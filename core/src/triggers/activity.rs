@@ -1,8 +1,33 @@
 //! Activity admission and delivery evidence. Neither is execution authority.
 
 use super::*;
-use crate::activities::ActivityService;
+use crate::activities::{ActivityService, ActivityState};
 use crate::agent::service::{Job, Store};
+use crate::i18n::{current_locale, translate, Locale, LocalizedStr};
+
+const LIMITS_MISSING: LocalizedStr =
+    LocalizedStr::new("Activity triggers require configured finite execution limits")
+        .zh("活动触发器需要先配置有限的执行限制。");
+const LIMITS_DISABLED: LocalizedStr =
+    LocalizedStr::new("Activity execution limits are disabled").zh("活动的执行限制已停用。");
+const LIMITS_EXPIRED: LocalizedStr =
+    LocalizedStr::new("Activity execution limits have expired").zh("活动的执行限制已过期。");
+const ATTEMPTS_REACHED: LocalizedStr =
+    LocalizedStr::new("Activity execution attempt limit reached").zh("已达到活动的执行次数上限。");
+const POLICY_DISABLED: LocalizedStr =
+    LocalizedStr::new("Activity capability policy is disabled").zh("活动的权限策略已停用。");
+pub(super) const RULE_RETIRED: LocalizedStr = LocalizedStr::new(
+    "In-flight delivery retired because the rule was removed, re-armed, or replaced; no work was replayed. Inspect the recorded Job for any earlier submission.",
+)
+.zh("规则已移除、重新启用或替换，因此进行中的投递已作废；没有重复执行任何工作。请检查记录的作业，确认此前是否已提交。");
+pub(super) const LEGACY_PENDING: LocalizedStr = LocalizedStr::new(
+    "Indeterminate legacy pending Activity delivery has no durable Job identity; no automatic replay. Inspect prior tasks and explicitly enable the rule.",
+)
+.zh("一次旧的待处理活动投递没有持久的作业标识，结果无法确定；不会自动重试。请检查之前的任务，然后明确启用该规则。");
+pub(super) const WORK_INACTIVE: LocalizedStr = LocalizedStr::new(
+    "Activity is inactive; this event was consumed without waking automatic work.",
+)
+.zh("活动未在进行中；此事件已处理，但没有唤醒自动工作。");
 
 pub(super) fn canonical_id(activity_id: &str) -> Result<String, String> {
     uuid::Uuid::parse_str(activity_id)
@@ -30,20 +55,14 @@ pub(crate) fn validate_activity_trigger(
         .get(owner_uid, &activity_id)
         .map_err(|error| error.to_string())?;
     if !activity.state.allows_work() {
-        return Err(format!(
-            "Activity {} is {}; trigger work is blocked",
-            activity.id,
-            activity.state.as_str()
-        ));
+        return Err(not_active(&activity.id, activity.state, Locale::En));
     }
     let limits = service
         .execution_limits(owner_uid, &activity.id)
         .map_err(|error| error.to_string())?
-        .ok_or_else(|| {
-            "Activity triggers require configured finite execution limits".to_string()
-        })?;
+        .ok_or_else(|| LIMITS_MISSING.en().to_string())?;
     if !limits.enabled {
-        return Err("Activity execution limits are disabled".to_string());
+        return Err(LIMITS_DISABLED.en().to_string());
     }
     limits
         .limits
@@ -52,19 +71,56 @@ pub(crate) fn validate_activity_trigger(
     let expiry = chrono::DateTime::parse_from_rfc3339(&limits.limits.expires_at)
         .map_err(|error| format!("invalid Activity execution expiry: {error}"))?;
     if expiry <= chrono::Utc::now() {
-        return Err("Activity execution limits have expired".to_string());
+        return Err(LIMITS_EXPIRED.en().to_string());
     }
     if limits.used_attempts >= limits.limits.max_attempts {
-        return Err("Activity execution attempt limit reached".to_string());
+        return Err(ATTEMPTS_REACHED.en().to_string());
     }
     if service
         .capability_policy(owner_uid, &activity.id)
         .map_err(|error| error.to_string())?
         .is_some_and(|policy| !policy.enabled)
     {
-        return Err("Activity capability policy is disabled".to_string());
+        return Err(POLICY_DISABLED.en().to_string());
     }
     Ok(activity.id)
+}
+
+fn not_active(id: &str, state: ActivityState, locale: Locale) -> String {
+    let zh_state = match state {
+        ActivityState::Active => "进行中",
+        ActivityState::Paused => "已暂停",
+        ActivityState::Completed => "已完成",
+        ActivityState::Cancelled => "已取消",
+    };
+    locale.pick(
+        format!("Activity {id} is {}; trigger work is blocked", state.as_str()),
+        format!("活动 {id} {zh_state}，已阻止触发的工作。"),
+    )
+}
+
+/// Why Activity work was refused or lost, for the owner to read. The reason
+/// itself stays English: it is audited, compared and read by tools.
+pub(super) fn reason_for_owner(reason: &str, activity_id: Option<&str>) -> String {
+    let locale = current_locale();
+    if let Some(id) = activity_id {
+        for state in [ActivityState::Paused, ActivityState::Completed, ActivityState::Cancelled] {
+            if not_active(id, state, Locale::En) == reason {
+                return not_active(id, state, locale);
+            }
+        }
+    }
+    let known = [
+        LIMITS_MISSING,
+        LIMITS_DISABLED,
+        LIMITS_EXPIRED,
+        ATTEMPTS_REACHED,
+        POLICY_DISABLED,
+        RULE_RETIRED,
+        LEGACY_PENDING,
+        WORK_INACTIVE,
+    ];
+    translate(reason, &known, locale).to_string()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -194,11 +250,17 @@ pub(super) fn emit(
             crate::notifications::Severity::Warning
         },
         if indeterminate {
-            "Automation needs inspection"
+            tr("Automation needs inspection", "自动化需要检查")
         } else {
-            "Automation did not start"
+            tr("Automation did not start", "自动化未启动")
         },
-        format!("Trigger `{rule_id}`: {}", diagnostic.message),
+        tr(
+            format!("Trigger `{rule_id}`: {}", diagnostic.message),
+            format!(
+                "触发器“{rule_id}”：{}",
+                reason_for_owner(&diagnostic.message, activity_id)
+            ),
+        ),
     )
     .dedupe(format!(
         "trigger:{}:{}",

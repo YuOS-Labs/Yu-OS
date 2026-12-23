@@ -49,6 +49,7 @@ use serde_json::json;
 
 use super::client_identity::ClientIdentity;
 use crate::caps::{Cap, CapSet, Role, Scope, Verb};
+use crate::i18n::tr;
 
 fn work_wakeup() -> &'static tokio::sync::Notify {
     static WAKEUP: OnceLock<tokio::sync::Notify> = OnceLock::new();
@@ -300,19 +301,19 @@ fn emit_signal(sig: &Signal) {
     let (severity, title) = match (sig.key, sig.severity) {
         ("memory_low", Severity::Critical) => (
             crate::notifications::Severity::Critical,
-            "Memory is critically low",
+            tr("Memory is critically low", "内存严重不足"),
         ),
         ("memory_low", _) => (
             crate::notifications::Severity::Warning,
-            "Available memory is low",
+            tr("Available memory is low", "可用内存不足"),
         ),
         ("load_high", Severity::Critical) => (
             crate::notifications::Severity::Critical,
-            "System load is critically high",
+            tr("System load is critically high", "系统负载严重过高"),
         ),
         _ => (
             crate::notifications::Severity::Warning,
-            "System load is high",
+            tr("System load is high", "系统负载较高"),
         ),
     };
     super::notifications::publish_for_known_owners(
@@ -321,7 +322,7 @@ fn emit_signal(sig: &Signal) {
             event_type,
             severity,
             title,
-            sig.message.clone(),
+            tr(sig.message.clone(), zh_message(sig)),
         )
         .dedupe(format!(
             "heartbeat:{}:{}",
@@ -333,6 +334,20 @@ fn emit_signal(sig: &Signal) {
             }
         )),
     );
+}
+
+/// `sig.message` stays English: it belongs to the event that the model reads.
+fn zh_message(sig: &Signal) -> String {
+    let value = |name: &str| sig.detail[name].as_f64().unwrap_or_default();
+    match sig.key {
+        "memory_low" => format!("可用内存不足：剩余 {:.1}%", value("mem_avail_ratio") * 100.0),
+        _ => format!(
+            "系统负载较高：{:.2}，共 {} 个 CPU（每核 {:.2}）",
+            value("load1"),
+            value("cpus"),
+            value("per_core")
+        ),
+    }
 }
 
 /// Recovery is only an event for triggers; it does not notify the user.

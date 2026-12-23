@@ -1,5 +1,6 @@
 //! Fixed anonymous AirDrop wake advertisement; never contact hashes or pairing.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
@@ -63,7 +64,10 @@ impl Registration {
             })
             .map(|(path, _)| path)
             .min_by(|a, b| a.as_str().cmp(b.as_str()))
-            .ok_or("No Bluetooth LE advertising adapter; enable a supported Bluetooth adapter.")?;
+            .ok_or_else(|| tr(
+                "No Bluetooth LE advertising adapter; enable a supported Bluetooth adapter.",
+                "没有支持低功耗蓝牙广播的适配器；请启用受支持的蓝牙适配器。",
+            ))?;
         let properties = zbus::fdo::PropertiesProxy::builder(&connection)
             .destination("org.bluez")
             .map_err(|e| e.to_string())?
@@ -84,7 +88,10 @@ impl Registration {
             .try_into()
             .map_err(|e: zbus::zvariant::Error| e.to_string())?;
         if !powered {
-            return Err("Bluetooth is off. Enable it explicitly; nearby sharing does not silently change its power state.".into());
+            return Err(tr(
+                "Bluetooth is off. Enable it explicitly; nearby sharing does not silently change its power state.",
+                "蓝牙已关闭。请手动开启；附近共享不会擅自更改其开关状态。",
+            ).into());
         }
         let id = uuid::Uuid::new_v4();
         let path: OwnedObjectPath = format!("/org/yuos/Nearby/advert_{}", id.simple())
@@ -128,7 +135,10 @@ impl Registration {
                 &(ObjectPath::from(self.path.clone()),),
             )
             .await
-            .map_err(|e| format!("Bluetooth advertisement cleanup: {e}"));
+            .map_err(|e| tr(
+                format!("Bluetooth advertisement cleanup: {e}"),
+                format!("清理蓝牙广播时出错：{e}"),
+            ));
         let _ = self
             .connection
             .object_server()

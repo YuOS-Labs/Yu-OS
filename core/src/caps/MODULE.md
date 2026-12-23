@@ -42,6 +42,11 @@ narrowest scope and do not reinterpret scope strings independently.
 resolution, containment check or authorization and does not replace canonical
 scope data.
 
+Labels, descriptions, risk levels and roles have an English and a Simplified
+Chinese text ([`../i18n/MODULE.md`](../i18n/MODULE.md)). `request_reason` words
+what an approval asks for, the same way for every producer. Denials and their
+hints are English: logs, the command line and the model read them.
+
 Activity boundaries consume `ActivityService` and pin an execution's owner,
 session and policy revision. They are constraints, not capabilities: deny
 prevents consent escalation, and required confirmation precedes the standing

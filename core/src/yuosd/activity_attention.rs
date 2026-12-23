@@ -9,6 +9,7 @@ use crate::activities::ActivityService;
 use crate::agent::service::{ExecutionPhase, Job, JobStatus, Store};
 use crate::approvals::{self, presentation::LegacyReview};
 use crate::caps::{Risk, Scope, Verb};
+use crate::i18n::tr;
 use crate::notifications::{NotificationService, TaskNotificationPage};
 
 use super::activities::{decode, list_limit, owner, service_error};
@@ -198,16 +199,18 @@ fn project_jobs(owner_uid: u32, jobs: &[Job]) -> (Counts, Vec<Decision>, Vec<Iss
         };
         if let Some(kind) = kind {
             let message = match kind {
-                IssueKind::Indeterminate => job.error.as_deref().unwrap_or(
+                IssueKind::Indeterminate => job.error.as_deref().unwrap_or(tr(
                     "Execution outcome is not established; inspect the task before retrying.",
+                    "执行结果尚未确定；重试之前请先检查任务。",
+                )),
+                IssueKind::WaitingApproval => tr(
+                    "This task is waiting for permission decisions; notification acknowledgement is not consent.",
+                    "此任务正在等待权限决定；确认通知不等于同意。",
                 ),
-                IssueKind::WaitingApproval => {
-                    "This task is waiting for permission decisions; notification acknowledgement is not consent."
-                }
-                IssueKind::Failed => job
-                    .error
-                    .as_deref()
-                    .unwrap_or("This attempt failed; open the task to inspect its result."),
+                IssueKind::Failed => job.error.as_deref().unwrap_or(tr(
+                    "This attempt failed; open the task to inspect its result.",
+                    "此次尝试失败；请打开任务检查结果。",
+                )),
             };
             issues.push(Issue {
                 job_id: job.id.clone(),
@@ -262,7 +265,10 @@ fn read_decision(owner_uid: u32, job: &Job, id: &str) -> Decision {
             return unavailable(
                 job,
                 id,
-                "Approval details are unavailable or changing; refresh the task or open OS reviews.",
+                tr(
+                    "Approval details are unavailable or changing; refresh the task or open OS reviews.",
+                    "批准详情不可用或正在变化；请刷新任务或打开系统的权限查看。",
+                ),
             );
         }
     };
@@ -273,23 +279,38 @@ fn read_decision(owner_uid: u32, job: &Job, id: &str) -> Decision {
             .as_ref()
             .is_some_and(|execution| execution.identity.task_id == job.id)
     {
-        return unavailable(job, id, "The request is not linked to this Activity task.");
+        return unavailable(job, id, tr(
+            "The request is not linked to this Activity task.",
+            "此请求没有关联到这个活动任务。",
+        ));
     }
     let Some(verb) = Verb::parse(&request.verb) else {
-        return unavailable(job, id, "The request names an unavailable capability.");
+        return unavailable(job, id, tr(
+            "The request names an unavailable capability.",
+            "此请求包含不可用的权限。",
+        ));
     };
     let (capability, risk) = match approvals::canonical_capability(verb, request.scope.clone()) {
         Ok(capability) => capability,
-        Err(_) => return unavailable(job, id, "The request capability is unavailable."),
+        Err(_) => return unavailable(job, id, tr(
+            "The request capability is unavailable.",
+            "请求的权限不可用。",
+        )),
     };
     match serde_json::to_vec(&capability.scope) {
         Ok(bytes) if bytes.len() <= MAX_SCOPE_BYTES => {}
         Ok(_) => return unavailable(
             job,
             id,
-            "The capability scope exceeds the Activity summary limit; inspect it in OS reviews.",
+            tr(
+                "The capability scope exceeds the Activity summary limit; inspect it in OS reviews.",
+                "权限范围超出活动摘要的长度限制；请在系统的权限查看中检查。",
+            ),
         ),
-        Err(_) => return unavailable(job, id, "The request scope cannot be rendered safely."),
+        Err(_) => return unavailable(job, id, tr(
+            "The request scope cannot be rendered safely.",
+            "无法安全地显示此请求的范围。",
+        )),
     }
     Decision {
         id: id.to_string(),

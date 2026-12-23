@@ -1,5 +1,6 @@
 //! The fixed transport helper has an empty home and no D-Bus socket.
 
+use crate::i18n::tr;
 use yuosd_client::nearby::*;
 use std::{os::fd::AsRawFd, os::unix::process::CommandExt, path::Path, process::Stdio};
 use tokio::{
@@ -14,7 +15,10 @@ pub(super) fn spawn(root: &Path, owner: u32) -> Result<Child, String> {
     tokio::process::Command::from(command)
         .kill_on_drop(true)
         .spawn()
-        .map_err(|e| format!("start isolated nearby transport: {e}"))
+        .map_err(|e| tr(
+            format!("start isolated nearby transport: {e}"),
+            format!("启动隔离的附近共享传输时出错：{e}"),
+        ))
 }
 
 fn sandbox_command(
@@ -137,7 +141,7 @@ pub(super) async fn send(input: &mut ChildStdin, command: &WorkerCommand) -> Res
         input.flush().await
     })
     .await
-    .map_err(|_| "nearby helper write timed out")?
+    .map_err(|_| tr("nearby helper write timed out", "写入附近共享助手超时"))?
     .map_err(|e| e.to_string())
 }
 

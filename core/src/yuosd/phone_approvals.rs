@@ -26,6 +26,7 @@ use super::client_identity::ClientIdentity;
 use super::protocol::BrokerError;
 use super::system_review::{agent_request, apply_decision, presentation};
 use super::wire::requests as body;
+use crate::i18n::{tr, LocalizedStr};
 
 const ROOT: &str = "/var/lib/yuos/phone-approvals";
 const MAX_BYTES: u64 = 64 * 1024;
@@ -33,6 +34,8 @@ const MAX_PHONES: usize = 16;
 const MAX_CHALLENGES: usize = 256;
 const ENROLLMENT_SECS: u64 = 5 * 60;
 const CHALLENGE_LIFETIME: Duration = Duration::from_secs(60);
+const NOT_AVAILABLE: LocalizedStr =
+    LocalizedStr::new("This phone request is no longer available").zh("此手机请求已不再可用");
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -43,11 +46,11 @@ enum Method {
 }
 
 impl Method {
-    fn label(self) -> &'static str {
+    fn label(self) -> LocalizedStr {
         match self {
-            Self::Face => "Face unlock",
-            Self::Fingerprint => "Fingerprint",
-            Self::Passcode => "Screen lock passcode",
+            Self::Face => LocalizedStr::new("Face unlock").zh("面容解锁"),
+            Self::Fingerprint => LocalizedStr::new("Fingerprint").zh("指纹"),
+            Self::Passcode => LocalizedStr::new("Screen lock passcode").zh("锁屏密码"),
         }
     }
 
@@ -160,9 +163,8 @@ fn view(owner: u32, enrollment: &Enrollment) -> Result<SystemReview, String> {
         label: label.into(),
         value: value.into(),
     };
-    presentation::stamped(
-        owner,
-        SystemReview {
+    presentation::stamped(owner, |locale| {
+        Ok(SystemReview {
             schema_version: yuosd_client::system_review::SCHEMA_VERSION,
             id: phone.id.clone(),
             revision: 0,
@@ -178,7 +180,7 @@ fn view(owner: u32, enrollment: &Enrollment) -> Result<SystemReview, String> {
             initiator: format!("uid:{owner}"),
             context: vec![
                 detail("Code", &match_code(&phone.public_key)),
-                detail("Unlock method", phone.method.label()),
+                detail("Unlock method", phone.method.label().get(locale)),
             ],
             permissions: Vec::new(),
             disclosures: Vec::new(),
@@ -190,15 +192,15 @@ fn view(owner: u32, enrollment: &Enrollment) -> Result<SystemReview, String> {
                 Vec::new()
             },
             requires_administrator: false,
-        },
-    )
+        })
+    })
 }
 
 pub(super) fn get_view(owner: u32, id: &str) -> Result<SystemReview, String> {
     let enrollment = load(owner)?
         .enrollment
         .filter(|enrollment| enrollment.phone.id == id)
-        .ok_or("This phone request is no longer available")?;
+        .ok_or_else(|| NOT_AVAILABLE.current())?;
     view(owner, &enrollment)
 }
 
@@ -218,10 +220,14 @@ pub(super) fn decide(owner: u32, decision: &ReviewDecision) -> Result<SystemRevi
             .filter(|enrollment| {
                 enrollment.phone.id == decision.id && status(enrollment) == ReviewStatus::Pending
             })
-            .ok_or("This phone request is no longer available")?;
+            .ok_or_else(|| NOT_AVAILABLE.current())?;
         if decision.action == ReviewAction::ConfirmPhone {
             if store.phones.len() >= MAX_PHONES {
-                return Err("Remove a phone before adding another".into());
+                return Err(tr(
+                    "Remove a phone before adding another",
+                    "请先移除一部手机，再添加另一部",
+                )
+                .into());
             }
             enrollment.status = ReviewStatus::Completed;
             store.phones.push(enrollment.phone.clone());
@@ -332,7 +338,13 @@ fn enrolled(owner: u32, id: &str) -> Result<Phone, String> {
         .phones
         .into_iter()
         .find(|phone| phone.id == id)
-        .ok_or_else(|| "This phone may not approve requests on this computer".into())
+        .ok_or_else(|| {
+            tr(
+                "This phone may not approve requests on this computer",
+                "此手机不能批准这台电脑上的请求",
+            )
+            .into()
+        })
 }
 
 pub async fn challenge(params: Value, client: &ClientIdentity) -> Result<Value, BrokerError> {
@@ -340,19 +352,20 @@ pub async fn challenge(params: Value, client: &ClientIdentity) -> Result<Value, 
         params,
         client,
         |owner, body: body::PhoneApprovalChallenge| {
-            const ON_COMPUTER: &str = "Decide this request on the computer";
+            const ON_COMPUTER: LocalizedStr =
+                LocalizedStr::new("Decide this request on the computer").zh("请在电脑上决定此请求");
             let phone = enrolled(owner, body.phone.as_str())?;
             let review = presentation::get(owner, body.id.as_str())?;
             let choice: PermissionChoice = serde_json::from_value(json!(body.choice))
                 .map_err(|_| "unknown permission choice")?;
             let [permission] = review.permissions.as_slice() else {
-                return Err(ON_COMPUTER.into());
+                return Err(ON_COMPUTER.current().into());
             };
             if review.kind != ReviewKind::Capability
                 || review.requires_administrator
                 || !phone.method.allows(choice)
             {
-                return Err(ON_COMPUTER.into());
+                return Err(ON_COMPUTER.current().into());
             }
             let decision = ReviewDecision {
                 id: review.id.clone(),
@@ -384,7 +397,11 @@ pub async fn challenge(params: Value, client: &ClientIdentity) -> Result<Value, 
             let mut challenges = CHALLENGES.lock().unwrap_or_else(PoisonError::into_inner);
             challenges.retain(|_, challenge| challenge.issued.elapsed() < CHALLENGE_LIFETIME);
             if challenges.len() >= MAX_CHALLENGES {
-                return Err("Too many approvals are waiting for a phone".into());
+                return Err(tr(
+                    "Too many approvals are waiting for a phone",
+                    "等待手机批准的请求过多",
+                )
+                .into());
             }
             challenges.insert(
                 id,
@@ -411,7 +428,7 @@ pub async fn sign(params: Value, client: &ClientIdentity) -> Result<Value, Broke
             .filter(|challenge| {
                 challenge.owner == owner && challenge.issued.elapsed() < CHALLENGE_LIFETIME
             })
-            .ok_or("This approval expired. Try again.")?;
+            .ok_or_else(|| tr("This approval expired. Try again.", "此批准已过期，请重试。"))?;
         let phone = enrolled(owner, &challenge.phone)?;
         verify(
             &phone.public_key,
@@ -445,5 +462,5 @@ fn verify(public_key: &str, statement: &[u8], signature: &str) -> Result<(), Str
         decode(public_key)?,
     )
     .verify(statement, &decode(signature)?)
-    .map_err(|_| "The phone's signature is not valid".into())
+    .map_err(|_| tr("The phone's signature is not valid", "手机的签名无效").into())
 }

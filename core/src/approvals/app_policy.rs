@@ -13,6 +13,7 @@ pub const APP_CALL_SESSION_PREFIX: &str = "app-call:";
 
 use crate::apps::permission_review::{PermissionReview, RequestedPermission};
 use crate::caps::{AppPermission, PermissionTier};
+use crate::i18n::LocalizedStr;
 use crate::provenance::{Ceiling, runtime::PackageRef};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -456,6 +457,11 @@ fn matching_receipt(
     Ok(authorization == expected && approved_generation == Some(generation))
 }
 
+pub(crate) const REQUEST_STALE: LocalizedStr = LocalizedStr::new(
+    "App permission request is stale or does not match the owner/App policy",
+)
+.zh("此 App 权限请求已失效，或与所有者的 App 策略不符");
+
 /// Recheck under the approval store lock as well as at the trusted broker
 /// entry point, so a revocation cannot race a previously validated decision.
 pub(crate) fn validate_request(request: &super::Request) -> Result<(u32, String), String> {
@@ -480,9 +486,7 @@ pub(crate) fn validate_request(request: &super::Request) -> Result<(u32, String)
             && block.cap.verb.as_str() == request.verb
             && block.cap.scope == request.scope
     }) {
-        return Err(
-            "App permission request is stale or does not match the owner/App policy".into(),
-        );
+        return Err(REQUEST_STALE.en().into());
     }
     Ok((uid, app.to_string()))
 }
@@ -518,7 +522,7 @@ pub fn require(uid: u32, app: &str, caps: &CapSet) -> Result<(), String> {
                 return Err(format!(
                     "App `{app}` permission `{}` ({}) is revoked; enable it in Settings › Privacy & Security",
                     perm.as_str(),
-                    perm.label()
+                    perm.label().en()
                 ));
             }
         }

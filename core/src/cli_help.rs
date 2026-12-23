@@ -71,8 +71,8 @@ pub(crate) fn show_apps(
     for (name, app) in discovered {
         app_list.push(json!({
             "name": name,
-            "label": app.manifest.name.current(),
-            "description": app.manifest.summary.current(),
+            "label": app.manifest.name.en_str(),
+            "description": app.manifest.summary.en_str(),
             "commands": app_command_labels(app),
             "trust": app.trust_label(),
             "runnable": app.is_verified(),
@@ -95,9 +95,9 @@ pub(crate) fn show_apps(
 pub(crate) fn show_app_help(name: &str, app: &apps::App) -> Result<Option<String>, String> {
     let mut output = json!({
         "app": name,
-        "label": app.manifest.name.current(),
+        "label": app.manifest.name.en_str(),
         "version": app.manifest.version,
-        "description": app.manifest.summary.current(),
+        "description": app.manifest.summary.en_str(),
         "commands": app_command_labels(app),
         "hint": format!("Run: yu app {name} <command> [args]"),
     });
@@ -113,13 +113,13 @@ pub(crate) fn show_app_help(name: &str, app: &apps::App) -> Result<Option<String
 fn app_command_labels(app: &apps::App) -> serde_json::Map<String, Value> {
     let mut labels: serde_json::Map<String, Value> = mcp_cli_commands(&app.manifest)
         .into_iter()
-        .map(|(command, tool)| (command, json!(tool.summary.current())))
+        .map(|(command, tool)| (command, json!(tool.summary.en_str())))
         .collect();
     labels.extend(
         app.manifest
             .operations
             .iter()
-            .map(|(name, operation)| (name.clone(), json!(operation.label.current()))),
+            .map(|(name, operation)| (name.clone(), json!(operation.label.en_str()))),
     );
     labels
 }
@@ -1515,8 +1515,8 @@ pub(crate) fn show_app_schema(app_name: &str, app: &apps::App) -> Result<Option<
         let schema = apps::tool_schema(tool);
         commands.push(json!({
             "command": command,
-            "label": tool.summary.current(),
-            "description": tool.summary.current(),
+            "label": tool.summary.en_str(),
+            "description": tool.summary.en_str(),
             "parameters": schema["parameters"].clone(),
             "stdin": schema["stdin"].clone(),
         }));
@@ -1525,8 +1525,8 @@ pub(crate) fn show_app_schema(app_name: &str, app: &apps::App) -> Result<Option<
         let schema = apps::operation_schema(op);
         commands.push(json!({
             "command": cmd_name,
-            "label": op.label.current(),
-            "description": op.summary.current(),
+            "label": op.label.en_str(),
+            "description": op.summary.en_str(),
             "parameters": schema["parameters"].clone(),
             "stdin": schema["stdin"].clone(),
         }));
@@ -1534,8 +1534,8 @@ pub(crate) fn show_app_schema(app_name: &str, app: &apps::App) -> Result<Option<
 
     let mut output = json!({
         "app": app_name,
-        "label": app.manifest.name.current(),
-        "description": app.manifest.summary.current(),
+        "label": app.manifest.name.en_str(),
+        "description": app.manifest.summary.en_str(),
         "commands": commands,
     });
     append_object_schema(&mut output, app);

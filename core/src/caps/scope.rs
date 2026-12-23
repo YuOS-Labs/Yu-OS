@@ -30,6 +30,8 @@
 
 use std::fmt;
 
+use crate::i18n::Locale;
+
 /// Starts the scope name of one exact root command; its JSON operation follows.
 pub(crate) const ROOT_EXEC_PREFIX: &str = "root-exec:";
 /// Longest rendered scope one root command approval may carry.
@@ -93,23 +95,33 @@ impl Scope {
     }
 
     /// Presentation only: does not resolve a path or evaluate authority.
-    pub fn human_target(&self) -> String {
+    pub fn human_target(&self, locale: Locale) -> String {
         match self {
-            Scope::Path(path) if matches!(path.as_str(), "/" | "/**" | "**") => {
-                "All files and folders on this computer".to_string()
-            }
-            Scope::Path(path) if path == "~/**" => {
-                "Your home folder and everything inside it".to_string()
-            }
+            Scope::Path(path) if matches!(path.as_str(), "/" | "/**" | "**") => locale
+                .pick("All files and folders on this computer", "这台电脑上的所有文件和文件夹")
+                .to_string(),
+            Scope::Path(path) if path == "~/**" => locale
+                .pick("Your home folder and everything inside it", "你的个人文件夹及其中的所有内容")
+                .to_string(),
             Scope::Path(path) => path.strip_suffix("/**").map_or_else(
                 || path.clone(),
-                |root| format!("{root} and everything inside it"),
+                |root| {
+                    locale.pick(
+                        format!("{root} and everything inside it"),
+                        format!("{root} 及其中的所有内容"),
+                    )
+                },
             ),
             Scope::Host(host) => host.clone(),
             Scope::Name(name) => root_command(name).unwrap_or_else(|| name.clone()),
-            Scope::SelfRef(reference) if reference == "self" => "This Agent session".to_string(),
-            Scope::SelfRef(reference) => format!("This Agent's {reference} resource"),
-            Scope::Wild => "All resources".to_string(),
+            Scope::SelfRef(reference) if reference == "self" => {
+                locale.pick("This Agent session", "此 Agent 对话").to_string()
+            }
+            Scope::SelfRef(reference) => locale.pick(
+                format!("This Agent's {reference} resource"),
+                format!("此 Agent 的 {reference} 资源"),
+            ),
+            Scope::Wild => locale.pick("All resources", "所有资源").to_string(),
         }
     }
 

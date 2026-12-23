@@ -25,6 +25,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::caps::{require_or_json, Cap, CapSet, Role, Scope, Verb};
+use crate::i18n::tr;
 use chrono::Timelike;
 
 const DEFAULT_TIMEOUT_SECS: u64 = 300;
@@ -2718,8 +2719,11 @@ fn publish_cron_started(job: &CronJob, run_id: &str) {
         "cron",
         "cron.started",
         crate::notifications::Severity::Info,
-        "Automation started",
-        format!("{} is running.", job.display_title()),
+        tr("Automation started", "自动化已启动"),
+        tr(
+            format!("{} is running.", job.display_title()),
+            format!("“{}”正在运行。", job.display_title()),
+        ),
     )
     .activity()
     .dedupe(format!("cron:{}:{run_id}:started", job.id));
@@ -2755,21 +2759,35 @@ fn publish_cron_result(job: &CronJob, result: &CronRunResult) {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(|s| s.chars().take(200).collect::<String>())
-                .unwrap_or_else(|| format!("{} finished.", job.display_title())),
+                .unwrap_or_else(|| {
+                    tr(
+                        format!("{} finished.", job.display_title()),
+                        format!("“{}”已完成。", job.display_title()),
+                    )
+                }),
         ),
         "timeout" => (
             "cron.timeout",
             crate::notifications::Severity::Error,
-            format!("{} timed out", job.display_title()),
-            format!("Automation `{}` exceeded its time limit.", job.id),
+            tr(
+                format!("{} timed out", job.display_title()),
+                format!("“{}”已超时", job.display_title()),
+            ),
+            tr(
+                format!("Automation `{}` exceeded its time limit.", job.id),
+                format!("自动化“{}”超出了时间限制。", job.id),
+            ),
         ),
         _ => (
             "cron.failed",
             crate::notifications::Severity::Error,
-            format!("{} failed", job.display_title()),
-            format!(
-                "Automation `{}` failed. Open Automations for details.",
-                job.id
+            tr(
+                format!("{} failed", job.display_title()),
+                format!("“{}”运行失败", job.display_title()),
+            ),
+            tr(
+                format!("Automation `{}` failed. Open Automations for details.", job.id),
+                format!("自动化“{}”运行失败。请打开“自动化”查看详情。", job.id),
             ),
         ),
     };
@@ -2788,7 +2806,7 @@ fn publish_cron_result(job: &CronJob, result: &CronRunResult) {
         .actions
         .push(crate::notifications::NotificationAction {
             id: "open-scheduled-task".to_string(),
-            label: "View task".to_string(),
+            label: tr("View task", "查看任务").to_string(),
             uri: format!("yuos://agent/cron/{}", job.id),
         });
     publish_cron(owner_uid, &job.id, draft);
@@ -2802,8 +2820,11 @@ fn publish_cron_skipped(owner_uid: u32, job_id: &str, reason: &str) {
         "cron",
         "cron.overlap_skipped",
         crate::notifications::Severity::Warning,
-        "Scheduled task skipped",
-        format!("Cron job `{job_id}` was skipped because another run is still active."),
+        tr("Scheduled task skipped", "已跳过定时任务"),
+        tr(
+            format!("Cron job `{job_id}` was skipped because another run is still active."),
+            format!("定时任务“{job_id}”已跳过，因为另一次运行仍在进行。"),
+        ),
     )
     .activity()
     .dedupe(format!("cron:{job_id}:skipped:{reason}"));

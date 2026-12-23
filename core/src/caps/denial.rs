@@ -3,10 +3,8 @@
 //! Returning a typed `Denial` (instead of a stringly-typed error) lets
 //! the kernel uniformly render the same information across:
 //!   - audit logs (machine-readable JSON),
-//!   - approval prompts (human-readable, localized),
+//!   - approval prompts (human-readable),
 //!   - LLM-facing error reports (so the agent can self-correct).
-
-use crate::i18n::LocalizedStr;
 
 use super::cap::{Cap, CapSet};
 use super::consent::ConsentContext;
@@ -25,9 +23,7 @@ pub struct Denial {
     pub granted_scopes: Vec<Scope>,
     /// Why the denial happened.
     pub reason: DenialReason,
-    /// Optional remediation hint, localized via [`LocalizedStr`].
-    /// Kept as a plain `&'static str` when set from constants; dynamic
-    /// hints go through the formatter.
+    /// Optional remediation hint, in English like [`summary`](Self::summary).
     pub hint: Option<String>,
     /// Capability-aware consent state, when this denial reached the
     /// approval workflow.
@@ -133,15 +129,15 @@ impl Denial {
         self
     }
 
-    /// Localized one-line summary suitable for logs and CLI errors.
+    /// One-line English summary for logs, CLI errors and the model.
     pub fn summary(&self) -> String {
         let header = match self.reason {
-            DenialReason::ActivityPolicy => SUMMARY_ACTIVITY_POLICY.current(),
-            DenialReason::ActivityApprovalRequired => SUMMARY_ACTIVITY_APPROVAL.current(),
-            DenialReason::VerbNotGranted => SUMMARY_VERB_NOT_GRANTED.current(),
-            DenialReason::ScopeOutOfRange => SUMMARY_SCOPE_OUT_OF_RANGE.current(),
-            DenialReason::NoSession => SUMMARY_NO_SESSION.current(),
-            DenialReason::PidAncestryMismatch { .. } => SUMMARY_PID_MISMATCH.current(),
+            DenialReason::ActivityPolicy => SUMMARY_ACTIVITY_POLICY,
+            DenialReason::ActivityApprovalRequired => SUMMARY_ACTIVITY_APPROVAL,
+            DenialReason::VerbNotGranted => SUMMARY_VERB_NOT_GRANTED,
+            DenialReason::ScopeOutOfRange => SUMMARY_SCOPE_OUT_OF_RANGE,
+            DenialReason::NoSession => SUMMARY_NO_SESSION,
+            DenialReason::PidAncestryMismatch { .. } => SUMMARY_PID_MISMATCH,
         };
         format!(
             "{}: {} on {}",
@@ -186,17 +182,12 @@ impl std::fmt::Display for Denial {
 
 impl std::error::Error for Denial {}
 
-const SUMMARY_VERB_NOT_GRANTED: LocalizedStr =
-    LocalizedStr::new("Permission denied (capability not granted)");
-const SUMMARY_SCOPE_OUT_OF_RANGE: LocalizedStr =
-    LocalizedStr::new("Permission denied (outside granted scope)");
-const SUMMARY_NO_SESSION: LocalizedStr = LocalizedStr::new("Permission denied (no active session)");
-const SUMMARY_PID_MISMATCH: LocalizedStr =
-    LocalizedStr::new("Permission denied (process tree mismatch)");
-const SUMMARY_ACTIVITY_POLICY: LocalizedStr =
-    LocalizedStr::new("Permission denied (Activity capability boundary)");
-const SUMMARY_ACTIVITY_APPROVAL: LocalizedStr =
-    LocalizedStr::new("Permission denied (Activity requires confirmation)");
+const SUMMARY_VERB_NOT_GRANTED: &str = "Permission denied (capability not granted)";
+const SUMMARY_SCOPE_OUT_OF_RANGE: &str = "Permission denied (outside granted scope)";
+const SUMMARY_NO_SESSION: &str = "Permission denied (no active session)";
+const SUMMARY_PID_MISMATCH: &str = "Permission denied (process tree mismatch)";
+const SUMMARY_ACTIVITY_POLICY: &str = "Permission denied (Activity capability boundary)";
+const SUMMARY_ACTIVITY_APPROVAL: &str = "Permission denied (Activity requires confirmation)";
 
 #[cfg(test)]
 mod tests {

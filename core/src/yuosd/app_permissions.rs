@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 use super::{authority::Decision, client_identity::ClientIdentity};
 use crate::approvals::{self, app_policy};
 use crate::caps::{AppPermission, Cap, Scope, Verb, ALL_APP_PERMISSIONS};
+use crate::i18n::{Locale, LocalizedStr};
 
 fn coarse_permission_from_params(params: &Value) -> Option<AppPermission> {
     params
@@ -16,6 +17,7 @@ fn coarse_permission_from_params(params: &Value) -> Option<AppPermission> {
 fn build_by_permission_catalog(
     uid: u32,
     discovered: &crate::apps::Discovery,
+    locale: Locale,
 ) -> Result<Vec<Value>, String> {
     let all_choices = app_policy::all_owner_coarse_choices(uid).unwrap_or_default();
     let mut catalog = Vec::with_capacity(ALL_APP_PERMISSIONS.len());
@@ -52,8 +54,8 @@ fn build_by_permission_catalog(
         catalog.push(json!({
             "permission": perm.as_str(),
             "permission_id": perm.as_str(),
-            "label": perm.label(),
-            "description": perm.description(),
+            "label": perm.label().get(locale),
+            "description": perm.description().get(locale),
             "tier": perm.tier().as_str(),
             "apps": app_entries,
         }));
@@ -61,7 +63,11 @@ fn build_by_permission_catalog(
     Ok(catalog)
 }
 
-fn coarse_app_permissions_view(uid: u32, app: &crate::apps::App) -> Result<Vec<Value>, String> {
+fn coarse_app_permissions_view(
+    uid: u32,
+    app: &crate::apps::App,
+    locale: Locale,
+) -> Result<Vec<Value>, String> {
     let effective = app.manifest.effective_permissions();
     let choices = app_policy::coarse_choices(uid, &app.manifest.id)?;
     let mut perms: std::collections::BTreeSet<AppPermission> = effective.into_iter().collect();
@@ -74,10 +80,10 @@ fn coarse_app_permissions_view(uid: u32, app: &crate::apps::App) -> Result<Vec<V
         out.push(json!({
             "permission": perm.as_str(),
             "permission_id": perm.as_str(),
-            "label": perm.label(),
-            "description": perm.description(),
+            "label": perm.label().get(locale),
+            "description": perm.description().get(locale),
             "tier": perm.tier().as_str(),
-            "target": perm.label(),
+            "target": perm.label().get(locale),
             "manageable": true,
             "enabled": state.is_enabled(),
             "state": state.as_str(),
@@ -123,13 +129,15 @@ pub(super) async fn owner_settings(
     home: &std::path::Path,
     state: &super::state::DaemonState,
 ) -> Result<Value, String> {
+    use crate::i18n::{current_locale, tr};
+
     let action = super::permissions::required_string(&params, "action")?;
     if matches!(action.as_str(), "overview" | "by_permission") {
         let root = std::path::PathBuf::from(
             std::env::var("YUOS_APPS_DIR").unwrap_or_else(|_| "/usr/lib/yuos/apps".into()),
         );
         let discovered = crate::apps::discover_all(&root);
-        let permissions = build_by_permission_catalog(uid, &discovered)?;
+        let permissions = build_by_permission_catalog(uid, &discovered, current_locale())?;
         return Ok(json!({ "permissions": permissions }));
     }
     let app_id = super::permissions::required_string(&params, "app_id")?;
@@ -137,7 +145,10 @@ pub(super) async fn owner_settings(
     crate::paths::with_user_override(uid, home.to_path_buf(), async move {
         let show = matches!(action.as_str(), "show_choices" | "show");
         if !show && matches!(app_id.as_str(), "yuos-settings" | "desktop-shell") {
-            return Err("The system Settings window and desktop do not take App permission choices.".into());
+            return Err(tr(
+                "The system Settings window and desktop do not take App permission choices.",
+                "系统的“设置”窗口和桌面不接受 App 权限选择。",
+            ).into());
         }
         let fence = if show { None } else {
             Some(std::sync::Arc::new(super::app_mutation::fence_owner(&app_id, uid).await?))
@@ -151,7 +162,7 @@ pub(super) async fn owner_settings(
                 .map_err(|error| error.to_string())?,
         );
         if show {
-            let permissions = coarse_app_permissions_view(uid, &app)?;
+            let permissions = coarse_app_permissions_view(uid, &app, current_locale())?;
             let app_calls = app_calls_view(uid, &app)?;
             return Ok(json!({
                 "app_id": app_id,
@@ -168,7 +179,7 @@ pub(super) async fn owner_settings(
                     .get("enabled")
                     .and_then(Value::as_bool)
                     .ok_or("set requires boolean `enabled`")?,
-                _ => return Err("Invalid App call permission choice.".into()),
+                _ => return Err(tr("Invalid App call permission choice.", "App 调用权限的选项无效。").into()),
             };
             app_policy::set_app_call_permission(uid, &app_id, target, allowed)?;
             crate::provenance::audit("app.call_permission_changed", json!({
@@ -187,7 +198,7 @@ pub(super) async fn owner_settings(
             }));
         }
         let perm = coarse_permission_from_params(&params)
-            .ok_or("This permission is not available for the current app.")?;
+            .ok_or_else(|| tr("This permission is not available for the current app.", "此权限不适用于当前 App。"))?;
         let allowed = match action.as_str() {
             "allow" | "grant" | "enable" => true,
             "deny" | "revoke" | "disable" => false,
@@ -195,7 +206,7 @@ pub(super) async fn owner_settings(
                 .get("enabled")
                 .and_then(Value::as_bool)
                 .ok_or("set requires boolean `enabled`")?,
-            _ => return Err("Invalid App permission choice.".into()),
+            _ => return Err(tr("Invalid App permission choice.", "App 权限的选项无效。").into()),
         };
         app_policy::set_coarse_permission(uid, &app_id, perm, allowed)?;
         crate::provenance::audit("app.permission_changed", json!({
@@ -217,6 +228,8 @@ pub(super) async fn owner_settings(
     }).await
 }
 
+/// For the command line and Apps, so its text is English in every language;
+/// [`owner_settings`] is what a person sees.
 pub async fn control(
     params: Value,
     client: &ClientIdentity,
@@ -296,7 +309,7 @@ pub async fn control(
                 .take(256)
             {
                 let app = super::app_sessions::installed_app(id)?;
-                let coarse_perms = coarse_app_permissions_view(uid, &app).unwrap_or_default();
+                let coarse_perms = coarse_app_permissions_view(uid, &app, Locale::En).unwrap_or_default();
                 apps.push(json!({"app_id": id, "name": app.manifest.name,
                     "trust": app.trust_label(), "version": app.manifest.version,
                     "permissions": coarse_perms}));
@@ -312,7 +325,7 @@ pub async fn control(
             if let Some(desktop) = system_desktop {
                 include_system_desktop(&mut apps, &mut quarantined, &mut truncated, shell_id, desktop);
             }
-            let by_permission = build_by_permission_catalog(uid, &discovered)?;
+            let by_permission = build_by_permission_catalog(uid, &discovered, Locale::En)?;
             return Ok(json!({
                 "apps": apps,
                 "permissions": by_permission,
@@ -326,7 +339,7 @@ pub async fn control(
             app_policy::InstalledPolicy::from_app(uid, &app, &home)?;
         }
         if matches!(action.as_str(), "show" | "show_choices") {
-            let permissions = coarse_app_permissions_view(uid, &app)?;
+            let permissions = coarse_app_permissions_view(uid, &app, Locale::En)?;
             let app_calls = app_calls_view(uid, &app)?;
             return Ok(json!({
                 "app_id": app_id,
@@ -424,6 +437,10 @@ pub(crate) fn validate_approval(request: &approvals::Request) -> Result<(), Stri
     approval_app(request).map(|_| ())
 }
 
+pub(crate) const NOT_DECLARED: LocalizedStr =
+    LocalizedStr::new("permission is no longer declared by the verified App")
+        .zh("已验证的 App 不再声明此权限");
+
 pub(crate) fn approval_app(request: &approvals::Request) -> Result<crate::apps::App, String> {
     let (_, app_id) = app_policy::validate_request(request)?;
     let (app, _package_lock) = permission_app(&app_id)?;
@@ -437,7 +454,7 @@ pub(crate) fn approval_app(request: &approvals::Request) -> Result<crate::apps::
         .iter()
         .any(|perm| perm.representative_cap() == cap);
     if !declared {
-        return Err("permission is no longer declared by the verified App".into());
+        return Err(NOT_DECLARED.en().into());
     }
     if !app
         .require_verified()?

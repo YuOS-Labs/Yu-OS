@@ -1,6 +1,7 @@
 //! OS panel descriptor transport. The managed App owns rendering and preferences.
 
 fn main() {
+    yu::i18n::init_locale_from_env();
     #[cfg(target_os = "linux")]
     let result = panel::run();
     #[cfg(not(target_os = "linux"))]

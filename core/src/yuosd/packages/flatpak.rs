@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::tr;
+
 pub(crate) const NOT_DISPATCHED: i32 = 2;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -70,16 +72,26 @@ pub(crate) struct Plan {
 
 impl Plan {
     pub(crate) fn review_summary(&self) -> String {
-        let title = if self.install {
-            "Install Flatpak"
+        let (title, zh_title) = if self.install {
+            ("Install Flatpak", "安装 Flatpak")
         } else {
-            "Update Flatpak"
+            ("Update Flatpak", "更新 Flatpak")
         };
-        let mut summary = format!("{title} from {}. Exact deployments:", self.remote_url);
+        let mut summary = tr(
+            format!("{title} from {}. Exact deployments:", self.remote_url),
+            format!("从 {} {zh_title}。确切的部署：", self.remote_url),
+        );
         for item in &self.operations {
-            summary.push_str(&format!(
-                "\n{} {} from {} ({})",
-                item.operation, item.reference, item.remote_url, item.commit
+            summary.push_str(&tr(
+                format!(
+                    "\n{} {} from {} ({})",
+                    item.operation, item.reference, item.remote_url, item.commit
+                ),
+                format!(
+                    "\n{} {}，来自 {}（{}）",
+                    if item.operation == "install" { "安装" } else { "更新" },
+                    item.reference, item.remote_url, item.commit
+                ),
             ));
         }
         summary
@@ -123,7 +135,10 @@ mod linux {
         )
         .await?;
         serde_json::from_value(result)
-            .map_err(|_| "Flatpak returned an invalid resolved plan".into())
+            .map_err(|_| tr(
+                "Flatpak returned an invalid resolved plan",
+                "Flatpak 返回的解析计划无效",
+            ).into())
     }
 
     pub(crate) async fn apply(
@@ -168,7 +183,7 @@ mod linux {
         static REFRESH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
         let _refresh = REFRESH
             .try_lock()
-            .map_err(|_| "Flatpak sources are already refreshing")?;
+            .map_err(|_| tr("Flatpak sources are already refreshing", "正在刷新 Flatpak 来源"))?;
         let (user, system) = tokio::join!(
             run_helper(
                 owner,
@@ -335,12 +350,16 @@ mod linux {
                         .last()
                         .and_then(Result::ok)
                         .unwrap_or_default();
-                    return Err(format!(
-                        "Flatpak did not confirm the requested operation: {}",
-                        message.chars().take(512).collect::<String>()
+                    let message: String = message.chars().take(512).collect();
+                    return Err(tr(
+                        format!("Flatpak did not confirm the requested operation: {message}"),
+                        format!("Flatpak 没有确认所请求的操作：{message}"),
                     ));
                 }
-                serde_json::from_slice(&stdout).map_err(|_| "Invalid Flatpak outcome".into())
+                serde_json::from_slice(&stdout).map_err(|_| tr(
+                    "Invalid Flatpak outcome",
+                    "Flatpak 返回的结果无效",
+                ).into())
             })();
             if run.is_err() && child.try_wait().is_ok_and(|status| status.is_none()) {
                 unsafe {

@@ -6,6 +6,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::{parse_id, validate_text, ActivityError};
+use crate::i18n::LocalizedStr;
 
 pub const MAX_WORK_HISTORY: usize = 1000;
 pub const MAX_WORK_CHECKPOINT_BYTES: usize = 32 * 1024;
@@ -632,6 +633,21 @@ pub enum ActivityWorkOutcome {
     Failed(String),
     Indeterminate(String),
     Cancelled,
+}
+
+/// What a Job reports without an error text of its own. A history record keeps
+/// the English, which the model of the next segment reads.
+impl ActivityWorkOutcome {
+    pub(crate) const FAILED: LocalizedStr =
+        LocalizedStr::new("The work Job failed.").zh("工作作业失败。");
+    pub(crate) const INDETERMINATE: LocalizedStr =
+        LocalizedStr::new("The Job outcome is indeterminate.").zh("作业的结果无法确定。");
+    pub(crate) const MISSING: LocalizedStr = LocalizedStr::new(
+        "The reserved work Job is missing or its identity differs. No automatic publication or replay; inspect retained work before resuming.",
+    )
+    .zh("预留的工作作业不存在，或其标识不一致。不会自动发布或重试；继续之前请先检查保留的工作。");
+    pub(crate) const CANCELLED: LocalizedStr =
+        LocalizedStr::new("The work Job was cancelled.").zh("工作作业已取消。");
 }
 
 pub(crate) fn work_time(value: &str) -> Result<DateTime<Utc>, ActivityError> {

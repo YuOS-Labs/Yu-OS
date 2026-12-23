@@ -10,8 +10,6 @@ fn parse_object_form() {
     let t: LocalizedText = serde_json::from_str(r#"{"en": "Files", "zh-CN": "文件"}"#).unwrap();
     assert_eq!(t.en_str(), "Files");
     assert_eq!(t.get(Locale::En), "Files");
-    // The fallback works for an unrecognised locale even though our
-    // Locale enum only has En right now.
 }
 
 #[test]

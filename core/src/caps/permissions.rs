@@ -16,6 +16,8 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::{current_locale, LocalizedStr};
+
 use super::cap::{Cap, CapSet};
 use super::risk::Risk;
 use super::scope::Scope;
@@ -190,58 +192,97 @@ impl AppPermission {
         }
     }
 
-    pub const fn label(self) -> &'static str {
+    pub const fn label(self) -> LocalizedStr {
         match self {
-            Self::Network => "Network Access",
-            Self::Background => "Background Activity & Startup",
-            Self::Usb => "USB Devices",
-            Self::Printing => "Printing",
-            Self::Files => "Files and Folders",
-            Self::Camera => "Camera",
-            Self::Microphone => "Microphone",
-            Self::Location => "Location Services",
-            Self::Bluetooth => "Bluetooth",
-            Self::Contacts => "Contacts",
-            Self::Calendar => "Calendar",
-            Self::CalendarInvitations => "Calendar Invitation Changes",
-            Self::CalendarWrite => "Calendar & Tasks (Add Only)",
-            Self::Screen => "Screen Recording",
-            Self::Notifications => "Notifications",
-            Self::Apps => "App Automation & Media",
-            Self::Clipboard => "Pasteboard / Clipboard",
-            Self::Ai => "System AI Models",
-            Self::Browser => "Browser Control",
-            Self::FullDisk => "Full Disk Access",
-            Self::Accessibility => "Accessibility",
-            Self::InputMonitoring => "Input Monitoring",
+            Self::Network => LocalizedStr::new("Network Access").zh("网络访问"),
+            Self::Background => LocalizedStr::new("Background Activity & Startup")
+                .zh("后台活动与启动"),
+            Self::Usb => LocalizedStr::new("USB Devices").zh("USB 设备"),
+            Self::Printing => LocalizedStr::new("Printing").zh("打印"),
+            Self::Files => LocalizedStr::new("Files and Folders").zh("文件与文件夹"),
+            Self::Camera => LocalizedStr::new("Camera").zh("摄像头"),
+            Self::Microphone => LocalizedStr::new("Microphone").zh("麦克风"),
+            Self::Location => LocalizedStr::new("Location Services").zh("定位服务"),
+            Self::Bluetooth => LocalizedStr::new("Bluetooth").zh("蓝牙"),
+            Self::Contacts => LocalizedStr::new("Contacts").zh("通讯录"),
+            Self::Calendar => LocalizedStr::new("Calendar").zh("日历"),
+            Self::CalendarInvitations => LocalizedStr::new("Calendar Invitation Changes")
+                .zh("日历邀请更改"),
+            Self::CalendarWrite => LocalizedStr::new("Calendar & Tasks (Add Only)")
+                .zh("日历与任务（仅添加）"),
+            Self::Screen => LocalizedStr::new("Screen Recording").zh("屏幕录制"),
+            Self::Notifications => LocalizedStr::new("Notifications").zh("通知"),
+            Self::Apps => LocalizedStr::new("App Automation & Media").zh("App 自动化与媒体"),
+            Self::Clipboard => LocalizedStr::new("Pasteboard / Clipboard").zh("剪贴板"),
+            Self::Ai => LocalizedStr::new("System AI Models").zh("系统 AI 模型"),
+            Self::Browser => LocalizedStr::new("Browser Control").zh("浏览器控制"),
+            Self::FullDisk => LocalizedStr::new("Full Disk Access").zh("完全磁盘访问权限"),
+            Self::Accessibility => LocalizedStr::new("Accessibility").zh("辅助功能"),
+            Self::InputMonitoring => LocalizedStr::new("Input Monitoring").zh("输入监控"),
         }
     }
 
-    pub const fn description(self) -> &'static str {
+    pub const fn description(self) -> LocalizedStr {
         match self {
-            Self::Network => "Make outbound network connections, resolve DNS, and listen on local ports.",
-            Self::Background => "Run scheduled background tasks and launch automatically at login.",
-            Self::Usb => "Communicate directly with connected USB devices.",
-            Self::Printing => "Send documents to local and network printers.",
-            Self::Files => "Read and write files in Documents, Downloads, Pictures, Music, Videos, and Desktop.",
-            Self::Camera => "Capture photo and video from your camera.",
-            Self::Microphone => "Record audio from your microphone.",
-            Self::Location => "Access your current geographic location.",
-            Self::Bluetooth => "Discover and communicate with nearby Bluetooth devices.",
-            Self::Contacts => "Read and update your system contacts.",
-            Self::Calendar => "Read and update your calendar events.",
-            Self::CalendarInvitations => "Apply one confirmed invitation change to your local calendar. Does not read your calendar or send a reply.",
-            Self::CalendarWrite => "Add events and tasks to your local calendar without reading existing items.",
-            Self::Screen => "Capture screenshots or record the contents of your screen.",
-            Self::Notifications => "Display desktop alerts and notifications.",
-            Self::Apps => "Invoke tools exposed by other Apps and control media playback.",
-            Self::Clipboard => "Read text and media copied to your clipboard.",
-            Self::Ai => "Use the system-configured AI models subject to your AI budget.",
-            Self::Browser => "Inspect tabs, navigate pages, and interact with websites in your browser.",
-            Self::FullDisk => "Read and write all files in your home folder and mounted volumes.",
-            Self::Accessibility => "Inspect UI elements and control desktop windows.",
-            Self::InputMonitoring => "Monitor or synthesize keyboard and pointer input.",
+            Self::Network => LocalizedStr::new("Make outbound network connections, resolve DNS, and listen on local ports.")
+                .zh("发起出站网络连接、解析 DNS，并监听本地端口。"),
+            Self::Background => LocalizedStr::new("Run scheduled background tasks and launch automatically at login.")
+                .zh("运行计划的后台任务，并在登录时自动启动。"),
+            Self::Usb => LocalizedStr::new("Communicate directly with connected USB devices.")
+                .zh("直接与已连接的 USB 设备通信。"),
+            Self::Printing => LocalizedStr::new("Send documents to local and network printers.")
+                .zh("将文档发送到本地和网络打印机。"),
+            Self::Files => LocalizedStr::new("Read and write files in Documents, Downloads, Pictures, Music, Videos, and Desktop.")
+                .zh("读取和写入“文档”“下载”“图片”“音乐”“视频”和“桌面”中的文件。"),
+            Self::Camera => LocalizedStr::new("Capture photo and video from your camera.")
+                .zh("使用你的摄像头拍摄照片和视频。"),
+            Self::Microphone => LocalizedStr::new("Record audio from your microphone.")
+                .zh("使用你的麦克风录制音频。"),
+            Self::Location => LocalizedStr::new("Access your current geographic location.")
+                .zh("访问你当前的地理位置。"),
+            Self::Bluetooth => LocalizedStr::new("Discover and communicate with nearby Bluetooth devices.")
+                .zh("发现附近的蓝牙设备并与其通信。"),
+            Self::Contacts => LocalizedStr::new("Read and update your system contacts.")
+                .zh("读取和更新你的系统通讯录。"),
+            Self::Calendar => LocalizedStr::new("Read and update your calendar events.")
+                .zh("读取和更新你的日历日程。"),
+            Self::CalendarInvitations => LocalizedStr::new("Apply one confirmed invitation change to your local calendar. Does not read your calendar or send a reply.")
+                .zh("将一项已确认的邀请更改应用到你的本地日历。不读取你的日历，也不发送回复。"),
+            Self::CalendarWrite => LocalizedStr::new("Add events and tasks to your local calendar without reading existing items.")
+                .zh("向你的本地日历添加日程和任务，不读取现有项目。"),
+            Self::Screen => LocalizedStr::new("Capture screenshots or record the contents of your screen.")
+                .zh("截取屏幕画面或录制屏幕内容。"),
+            Self::Notifications => LocalizedStr::new("Display desktop alerts and notifications.")
+                .zh("显示桌面提醒和通知。"),
+            Self::Apps => LocalizedStr::new("Invoke tools exposed by other Apps and control media playback.")
+                .zh("调用其他 App 提供的工具，并控制媒体播放。"),
+            Self::Clipboard => LocalizedStr::new("Read text and media copied to your clipboard.")
+                .zh("读取复制到剪贴板的文本和媒体。"),
+            Self::Ai => LocalizedStr::new("Use the system-configured AI models subject to your AI budget.")
+                .zh("使用系统配置的 AI 模型，受你的 AI 额度限制。"),
+            Self::Browser => LocalizedStr::new("Inspect tabs, navigate pages, and interact with websites in your browser.")
+                .zh("检查标签页、跳转页面，并在你的浏览器中与网站交互。"),
+            Self::FullDisk => LocalizedStr::new("Read and write all files in your home folder and mounted volumes.")
+                .zh("读取和写入你的个人文件夹和已挂载卷中的所有文件。"),
+            Self::Accessibility => LocalizedStr::new("Inspect UI elements and control desktop windows.")
+                .zh("检查界面元素并控制桌面窗口。"),
+            Self::InputMonitoring => LocalizedStr::new("Monitor or synthesize keyboard and pointer input.")
+                .zh("监测或模拟键盘和指针输入。"),
         }
+    }
+
+    /// What the first-use prompt asks the owner.
+    pub fn request_reason(self, app_name: &str) -> String {
+        let locale = current_locale();
+        let label = self.label().get(locale);
+        let description = self.description().get(locale);
+        locale.pick(
+            format!("{app_name} would like to access {label} ({description})."),
+            format!(
+                "“{app_name}”想要访问“{label}”（{}）。",
+                description.trim_end_matches('。')
+            ),
+        )
     }
 
     pub const fn risk(self) -> Risk {

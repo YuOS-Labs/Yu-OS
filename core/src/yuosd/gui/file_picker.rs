@@ -410,8 +410,10 @@ impl Window {
         drop(peer);
         let mut presentation = options.clone();
         if mode == Mode::File {
-            presentation.title = Text::parse(&format!(
-                "Open a file for {}", self.registration.launch.app_id(),
+            let app = self.registration.launch.app_id();
+            presentation.title = Text::parse(&crate::i18n::tr(
+                format!("Open a file for {app}"),
+                format!("为 {app} 打开文件"),
             )).map_err(BrokerError::execution)?;
         }
         let bytes = serde_json::to_vec(&presentation).expect("bounded picker options");

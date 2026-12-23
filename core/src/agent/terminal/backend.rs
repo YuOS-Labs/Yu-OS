@@ -2356,8 +2356,8 @@ fn parse_approval(value: &Value, status: &str) -> Result<ApprovalRequest, String
         id: required_string(value, "id")?,
         verb,
         scope,
-        label: metadata.label.current().to_string(),
-        description: metadata.blurb.current().to_string(),
+        label: metadata.label.en().to_string(),
+        description: metadata.blurb.en().to_string(),
         target: approval_target(&parsed_scope),
         reason: required_string(value, "reason")?,
         status: status.to_string(),
@@ -2391,7 +2391,7 @@ fn parse_approval_states(value: &Value, ids: &[String]) -> Result<Vec<ApprovalSt
 }
 
 fn approval_target(scope: &Scope) -> String {
-    scope.human_target()
+    scope.human_target(crate::i18n::Locale::En)
 }
 
 fn parse_notification(value: &Value) -> Result<NotificationItem, String> {

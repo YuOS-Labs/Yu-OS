@@ -136,47 +136,84 @@ fn status(review: &Review) -> Result<ReviewStatus, String> {
 
 fn view(review: &Review) -> Result<SystemReview, String> {
     let status = status(review)?;
-    let mut disclosures = vec![
-        ReviewDetail { label: "Requested system package operation".into(), value: serde_json::to_string(&review.operation).map_err(|error| error.to_string())? },
-        ReviewDetail { label: "Concrete plan: versions, architectures, hashes and removals".into(), value: serde_json::to_string(&review.plan_summary).map_err(|error| error.to_string())? },
-        ReviewDetail { label: "Scope".into(), value: "Stop every listed installed or retained App, across all owners, including the caller when present. Unsaved GUI work may be lost.".into() },
-        ReviewDetail { label: "All App identities".into(), value: review.all_apps.join(", ") },
-        ReviewDetail { label: "Known dependency/payload users".into(), value: if review.known_affected_apps.is_empty() { "None could be established precisely".into() } else { review.known_affected_apps.join(", ") } },
-        ReviewDetail { label: "APT plan digest (comparison only)".into(), value: review.plan_digest.clone() },
-        ReviewDetail { label: "Impact digest (comparison only)".into(), value: review.impact_digest.clone() },
-    ];
-    disclosures.extend(review.uncertainties.iter().map(|reason| ReviewDetail {
-        label: "Why the stop cannot be limited safely".into(),
-        value: reason.clone(),
-    }));
-    let mut result = SystemReview {
-        schema_version: yuosd_client::system_review::SCHEMA_VERSION,
-        id: review.id.clone(), revision: 0,
-        kind: ReviewKind::PackageImpact,
-        status,
-        status_message: Some("This permits only the all-App stop for this exact Root transaction. It is not package success, Critical package authority, App delivery confirmation, a runtime grant or AI consent.".into()),
-        subject: ReviewSubject {
-            app_id: None, name: "All-App stop for a system package transaction".into(),
-            version: None, publisher: None,
-        },
-        initiator: format!("Authenticated package transaction {}", review.request_id),
-        context: vec![
-            ReviewDetail { label: "Requested at (Unix seconds)".into(), value: review.requested_at.to_string() },
-            ReviewDetail { label: "Expires at (Unix seconds)".into(), value: review.expires_at.to_string() },
-        ],
-        permissions: Vec::new(), disclosures, changes: None,
-        contract_digest: Some(review.impact_digest.clone()),
-        actions: if status == ReviewStatus::Pending {
-            vec![ReviewAction::Cancel, ReviewAction::ConfirmGlobalAppStop]
-        } else { Vec::new() },
-        requires_administrator: false,
-    };
-    result.validate().map_err(|error| error.to_string())?;
-    let fingerprint =
-        crate::crypto::sha256_hex(&serde_json::to_vec(&result).map_err(|error| error.to_string())?);
-    result.revision =
-        crate::approvals::presentation::revision(review.owner_uid, &review.id, &fingerprint)?;
-    Ok(result)
+    crate::yuosd::system_review::presentation::stamped(review.owner_uid, |locale| {
+        let detail = |label: &str, value: String| ReviewDetail { label: label.into(), value };
+        let mut disclosures = vec![
+            detail(
+                locale.pick("Requested system package operation", "请求的系统软件包操作"),
+                serde_json::to_string(&review.operation).map_err(|error| error.to_string())?,
+            ),
+            detail(
+                locale.pick(
+                    "Concrete plan: versions, architectures, hashes and removals",
+                    "具体计划：版本、架构、哈希值和移除项",
+                ),
+                serde_json::to_string(&review.plan_summary).map_err(|error| error.to_string())?,
+            ),
+            detail("Scope", locale.pick(
+                "Stop every listed installed or retained App, across all owners, including the caller when present. Unsaved GUI work may be lost.",
+                "停止列出的每个已安装或保留的 App，涉及所有用户，也包括发起请求的 App（如果有）。未存储的图形界面工作可能会丢失。",
+            ).into()),
+            detail(locale.pick("All App identities", "所有 App 标识"), review.all_apps.join(", ")),
+            detail(
+                locale.pick("Known dependency/payload users", "已知的依赖项/内容使用者"),
+                if review.known_affected_apps.is_empty() {
+                    locale.pick("None could be established precisely", "无法准确确定").into()
+                } else {
+                    review.known_affected_apps.join(", ")
+                },
+            ),
+            detail(
+                locale.pick("APT plan digest (comparison only)", "APT 计划摘要（仅供比对）"),
+                review.plan_digest.clone(),
+            ),
+            detail(
+                locale.pick("Impact digest (comparison only)", "影响摘要（仅供比对）"),
+                review.impact_digest.clone(),
+            ),
+        ];
+        disclosures.extend(review.uncertainties.iter().map(|reason| detail(
+            locale.pick("Why the stop cannot be limited safely", "为何无法安全地缩小停止范围"),
+            reason.clone(),
+        )));
+        Ok(SystemReview {
+            schema_version: yuosd_client::system_review::SCHEMA_VERSION,
+            id: review.id.clone(), revision: 0,
+            kind: ReviewKind::PackageImpact,
+            status,
+            status_message: Some(locale.pick(
+                "This permits only the all-App stop for this exact Root transaction. It is not package success, Critical package authority, App delivery confirmation, a runtime grant or AI consent.",
+                "这仅允许为此特定的 Root 事务停止所有 App。它不表示软件包操作成功，也不是严重风险的软件包权限、App 交付确认、运行时授权或 AI 同意。",
+            ).into()),
+            subject: ReviewSubject {
+                app_id: None,
+                name: locale.pick(
+                    "All-App stop for a system package transaction",
+                    "为系统软件包事务停止所有 App",
+                ).into(),
+                version: None, publisher: None,
+            },
+            initiator: format!("{} {}",
+                locale.pick("Authenticated package transaction", "已验证的软件包事务"),
+                review.request_id),
+            context: vec![
+                detail(
+                    locale.pick("Requested at (Unix seconds)", "请求时间（Unix 秒）"),
+                    review.requested_at.to_string(),
+                ),
+                detail(
+                    locale.pick("Expires at (Unix seconds)", "过期时间（Unix 秒）"),
+                    review.expires_at.to_string(),
+                ),
+            ],
+            permissions: Vec::new(), disclosures, changes: None,
+            contract_digest: Some(review.impact_digest.clone()),
+            actions: if status == ReviewStatus::Pending {
+                vec![ReviewAction::Cancel, ReviewAction::ConfirmGlobalAppStop]
+            } else { Vec::new() },
+            requires_administrator: false,
+        })
+    })
 }
 
 pub(super) fn submit(owner: u32, request: &str, impact: &Impact) -> Result<String, String> {

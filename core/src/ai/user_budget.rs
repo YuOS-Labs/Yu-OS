@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use super::budget::Store;
+use crate::i18n::tr;
 use crate::paths;
 
 const NEAR_LIMIT_PERCENT: u64 = 80;
@@ -132,7 +133,12 @@ fn status_with(
             validate_limit(monthly_units)?;
             let bytes = serde_json::to_vec(&UserBudget { monthly_units }).map_err(|e| e.to_string())?;
             crate::agent::util::atomic_write_with_fsync(&config_path(), &bytes)
-                .map_err(|e| format!("Could not save the AI budget: {e}"))?;
+                .map_err(|e| {
+                    tr(
+                        format!("Could not save the AI budget: {e}"),
+                        format!("无法存储 AI 额度：{e}"),
+                    )
+                })?;
             monthly_units
         } else {
             load()?.monthly_units
@@ -163,11 +169,11 @@ fn publish_alert(owner: u32, status: &Status, refused: bool) {
     }
     let used = status.units_used;
     let (threshold, title) = if used >= limit {
-        ("limit", "App AI budget reached")
+        ("limit", tr("App AI budget reached", "App AI 额度已用完"))
     } else if refused {
-        ("limit", "Not enough App AI budget")
+        ("limit", tr("Not enough App AI budget", "App AI 额度不足"))
     } else if used as u128 * 100 >= limit as u128 * NEAR_LIMIT_PERCENT as u128 {
-        ("near", "App AI budget is nearly used")
+        ("near", tr("App AI budget is nearly used", "App AI 额度即将用完"))
     } else {
         return;
     };
@@ -176,7 +182,10 @@ fn publish_alert(owner: u32, status: &Status, refused: bool) {
         format!("ai-budget.{threshold}"),
         Severity::Warning,
         title,
-        format!("Yu OS recorded {used} of {limit} App AI units this month (UTC). Manage your limit in Settings > AI Budget."),
+        tr(
+            format!("Yu OS recorded {used} of {limit} App AI units this month (UTC). Manage your limit in Settings > AI Budget."),
+            format!("Yu OS 本月（UTC）已记录 {limit} 个 App AI 单位中的 {used} 个。可在“设置”>“AI 额度”中管理限额。"),
+        ),
     ).dedupe(format!("app-ai-budget:{}:{threshold}", status.period));
     if let Err(error) = crate::yuosd::notifications::publish_once_for_owner(owner, draft) {
         tracing::warn!(owner, %error, "could not publish the App AI budget alert");

@@ -420,6 +420,14 @@ actions before the underlying authority rechecks its own bounds.
 Protected revision files carry no authority and do not replace owner
 generation, package verification, atomic decision or consumption checks.
 
+Review text is in the system language ([`../i18n/MODULE.md`](../i18n/MODULE.md)).
+A revision identifies the English of its review, so a language change neither
+invalidates nor alters a decision. Presenters find some rows by label; those
+labels are always English and the presenter translates them: `Session`, `Code`,
+`Unlock method`, `Requested action`, `Requester-supplied reason`,
+`Execution consent context`, `Scope`, `Single launch`, `Single power action`,
+and `Once`, `Session` and `Reusable grant ceiling`.
+
 The older `permission.*` routes and capability-helper mode remain compatible
 with existing clients. This typed terminal/native cutover does not establish
 that every Settings or Agent Web approval caller has migrated to it.

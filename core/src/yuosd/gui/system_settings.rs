@@ -7,11 +7,79 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
+use crate::i18n::{current_locale, tr, translate, LocalizedStr};
 use crate::notifications::NotificationService;
 use crate::yuosd::protocol::BrokerError;
 use crate::yuosd::wire::requests::{SystemSettings, SystemSettingsAction};
 
 static CHANGE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// What `yuos-system-settings` and the tools it runs report to a person. They
+/// print English, which the journal and the saved update state keep.
+const HELPER_MESSAGES: &[LocalizedStr] = &[
+    LocalizedStr::new("The system did not confirm the action").zh("系统没有确认此操作"),
+    LocalizedStr::new("An active, unlocked local desktop is required").zh("需要一个正在使用且未锁定的本地桌面"),
+    LocalizedStr::new("Administrator authentication is required").zh("需要管理员身份验证"),
+    LocalizedStr::new("The authenticated desktop session subscriber is unavailable")
+        .zh("已验证的桌面会话程序不可用"),
+    LocalizedStr::new("The desktop session changed").zh("桌面会话已更改"),
+    LocalizedStr::new("Invalid username").zh("用户名无效"),
+    LocalizedStr::new("Enter a non-empty password of up to 256 bytes").zh("请输入不超过 256 字节的非空密码"),
+    LocalizedStr::new("Invalid new user details").zh("新用户的信息无效"),
+    LocalizedStr::new("That username or home directory already exists").zh("该用户名或个人文件夹已存在"),
+    LocalizedStr::new("Account was created but could not be verified; refresh Users")
+        .zh("账户已创建，但无法验证；请刷新“用户”"),
+    LocalizedStr::new("The selected local account changed; refresh Users").zh("所选的本地账户已更改；请刷新“用户”"),
+    LocalizedStr::new("The account was created but its password was not confirmed. Refresh Users.")
+        .zh("账户已创建，但其密码未确认。请刷新“用户”。"),
+    LocalizedStr::new("The password was not confirmed. Check the password policy.")
+        .zh("密码未确认。请检查密码策略。"),
+    LocalizedStr::new("The password outcome could not be verified; refresh Users")
+        .zh("无法验证密码更改的结果；请刷新“用户”"),
+    LocalizedStr::new("this account is not eligible for automatic login").zh("此账户不能使用自动登录"),
+    LocalizedStr::new("greetd already has a manually configured initial session")
+        .zh("greetd 已有手动配置的初始会话"),
+    LocalizedStr::new("Enable automatic updates before automatic restart").zh("请先开启自动更新，再开启自动重启"),
+    LocalizedStr::new("Check the signed Yu OS channel before preparing updates")
+        .zh("请先检查已签名的 Yu OS 频道，再准备更新"),
+    LocalizedStr::new("Review the interrupted install and repair dpkg before checking again")
+        .zh("请先检查中断的安装并修复 dpkg，再重新检查更新"),
+    LocalizedStr::new("See the Yu OS update service journal for details")
+        .zh("请查看 Yu OS 更新服务的日志了解详情"),
+    LocalizedStr::new("See the Yu OS first-run update service journal").zh("请查看 Yu OS 首次运行更新服务的日志"),
+    LocalizedStr::new("The signed Yu OS APT channel is not configured").zh("尚未配置已签名的 Yu OS APT 频道"),
+    LocalizedStr::new("No checked updates are available").zh("没有已检查的可用更新"),
+    LocalizedStr::new("Repair the incomplete dpkg transaction before updating")
+        .zh("更新前请先修复未完成的 dpkg 事务"),
+    LocalizedStr::new("An installed version or package hold changed; check again")
+        .zh("已安装的版本或软件包的保留状态已更改；请重新检查"),
+    LocalizedStr::new("This update needs a separate administrator APT transaction")
+        .zh("此更新需要由管理员单独执行 APT 事务"),
+    LocalizedStr::new("The APT plan changes packages outside the checked Yu OS release")
+        .zh("APT 计划会更改已检查的 Yu OS 版本以外的软件包"),
+    LocalizedStr::new("The signed APT index did not supply an archive hash")
+        .zh("已签名的 APT 索引没有提供归档的哈希值"),
+    LocalizedStr::new("The signed APT index did not supply all selected archives")
+        .zh("已签名的 APT 索引没有提供所有选定的归档"),
+    LocalizedStr::new("APT did not materialize a regular archive of the expected size")
+        .zh("APT 没有生成大小符合预期的普通归档文件"),
+    LocalizedStr::new("An offline update is already scheduled").zh("已安排离线更新"),
+    LocalizedStr::new("No offline Yu OS update is ready").zh("没有就绪的 Yu OS 离线更新"),
+    LocalizedStr::new("Other users are signed in; restart after they have signed out")
+        .zh("其他用户已登录；请在他们退出登录后重启"),
+    LocalizedStr::new("The system blocked the restart. Check for apps preventing restart.")
+        .zh("系统阻止了重启。请检查是否有 App 阻止重启。"),
+    LocalizedStr::new("The prepared update has no confirmed download").zh("已准备的更新没有已确认的下载"),
+    LocalizedStr::new("APT did not confirm the intended installed versions").zh("APT 没有确认预期安装的版本"),
+    LocalizedStr::new("Repair the incomplete dpkg transaction before rolling back")
+        .zh("回滚前请先修复未完成的 dpkg 事务"),
+    LocalizedStr::new("No saved previous Yu OS version is available for rollback")
+        .zh("没有已存储的旧版 Yu OS 可供回滚"),
+    LocalizedStr::new("Saved rollback metadata is invalid").zh("已存储的回滚元数据无效"),
+    LocalizedStr::new("Saved rollback metadata is missing").zh("缺少已存储的回滚元数据"),
+    LocalizedStr::new("APT did not confirm the rolled-back package versions")
+        .zh("APT 没有确认回滚后的软件包版本"),
+];
 
 #[derive(Default)]
 struct ModelDownloadState {
@@ -66,7 +134,10 @@ pub(super) async fn request(params: Value, owner: u32) -> Result<Value, BrokerEr
         };
         let _change = if desired.is_some() {
             Some(CHANGE.try_lock().map_err(|_| {
-                BrokerError::unavailable("Another system settings change is in progress")
+                BrokerError::unavailable(tr(
+                    "Another system settings change is in progress",
+                    "另一项系统设置更改正在进行中",
+                ))
             })?)
         } else {
             None
@@ -75,7 +146,10 @@ pub(super) async fn request(params: Value, owner: u32) -> Result<Value, BrokerEr
             crate::yuosd::battery_charge::settings(desired)
         })
         .await
-        .map_err(|_| BrokerError::unavailable("Battery charge settings unavailable"))?
+        .map_err(|_| BrokerError::unavailable(tr(
+            "Battery charge settings unavailable",
+            "电池充电设置不可用",
+        )))?
         .map_err(BrokerError::execution)?;
         if desired.is_some() {
             crate::provenance::audit(
@@ -84,7 +158,10 @@ pub(super) async fn request(params: Value, owner: u32) -> Result<Value, BrokerEr
             );
         }
         return serde_json::to_value(status)
-            .map_err(|_| BrokerError::execution("Could not read battery charge settings"));
+            .map_err(|_| BrokerError::execution(tr(
+                "Could not read battery charge settings",
+                "无法读取电池充电设置",
+            )));
     }
     if matches!(
         action,
@@ -127,7 +204,10 @@ pub(super) async fn request(params: Value, owner: u32) -> Result<Value, BrokerEr
         }
         let _change = if apply {
             Some(CHANGE.try_lock().map_err(|_| {
-                BrokerError::unavailable("Another system settings change is in progress")
+                BrokerError::unavailable(tr(
+                    "Another system settings change is in progress",
+                    "另一项系统设置更改正在进行中",
+                ))
             })?)
         } else {
             None
@@ -153,7 +233,10 @@ pub(super) async fn request(params: Value, owner: u32) -> Result<Value, BrokerEr
             );
         }
         return serde_json::to_value(preferences)
-            .map_err(|_| BrokerError::execution("Could not read notification preferences"));
+            .map_err(|_| BrokerError::execution(tr(
+                "Could not read notification preferences",
+                "无法读取通知偏好设置",
+            )));
     }
     if request.notification_preferences.is_some() {
         return Err(BrokerError::execution("Invalid system settings request"));
@@ -175,7 +258,10 @@ pub(super) async fn request(params: Value, owner: u32) -> Result<Value, BrokerEr
                 serde_json::json!({"owner_uid": owner, "action": action}),
             );
         }
-        return serde_json::to_value(state).map_err(|_| BrokerError::execution("Could not read AI budget settings"));
+        return serde_json::to_value(state).map_err(|_| BrokerError::execution(tr(
+            "Could not read AI budget settings",
+            "无法读取 AI 额度设置",
+        )));
     }
     if request.monthly_units.is_some() {
         return Err(BrokerError::execution("Invalid system settings request"));
@@ -205,7 +291,10 @@ pub(super) async fn request(params: Value, owner: u32) -> Result<Value, BrokerEr
         None
     } else {
         Some(CHANGE.try_lock().map_err(|_| {
-            BrokerError::unavailable("Another system settings change is in progress")
+            BrokerError::unavailable(tr(
+                "Another system settings change is in progress",
+                "另一项系统设置更改正在进行中",
+            ))
         })?)
     };
     let name = serde_json::to_value(action).expect("system settings action is serializable");
@@ -230,21 +319,31 @@ pub(super) async fn request(params: Value, owner: u32) -> Result<Value, BrokerEr
     })
     .await
     .map_err(|_| {
-        BrokerError::unavailable("System settings result is unconfirmed; refresh the page")
+        BrokerError::unavailable(tr(
+            "System settings result is unconfirmed; refresh the page",
+            "系统设置的结果未确认；请刷新页面",
+        ))
     })?
-    .map_err(|_| BrokerError::unavailable("Install the matching Yu OS Desktop package"))?;
+    .map_err(|_| BrokerError::unavailable(tr(
+        "Install the matching Yu OS Desktop package",
+        "请安装匹配的 Yu OS Desktop 软件包",
+    )))?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let error = translate(stderr.trim(), HELPER_MESSAGES, current_locale());
     if output.status.code() == Some(3) {
-        return Err(BrokerError::authorization(
-            String::from_utf8_lossy(&output.stderr).trim(),
-        ));
+        return Err(BrokerError::authorization(error));
     }
     if !output.status.success() {
-        return Err(BrokerError::execution(
-            String::from_utf8_lossy(&output.stderr).trim().to_string(),
-        ));
+        return Err(BrokerError::execution(error));
     }
-    let state = serde_json::from_slice(&output.stdout)
-        .map_err(|_| BrokerError::unavailable("Could not read the confirmed system settings"))?;
+    let mut state: Value = serde_json::from_slice(&output.stdout)
+        .map_err(|_| BrokerError::unavailable(tr(
+            "Could not read the confirmed system settings",
+            "无法读取已确认的系统设置",
+        )))?;
+    if let Some(Value::String(error)) = state.pointer_mut("/updates/error") {
+        *error = translate(error, HELPER_MESSAGES, current_locale()).to_string();
+    }
     if !matches!(action, SystemSettingsAction::Status) {
         crate::provenance::audit(
             "desktop.system_settings",
@@ -284,7 +383,10 @@ async fn decision_settings(
     };
     let _change = if mutation {
         Some(CHANGE.try_lock().map_err(|_| {
-            BrokerError::unavailable("Another system settings change is in progress")
+            BrokerError::unavailable(tr(
+                "Another system settings change is in progress",
+                "另一项系统设置更改正在进行中",
+            ))
         })?)
     } else {
         None
@@ -322,15 +424,30 @@ async fn decision_settings(
     }
     let output = tokio::time::timeout(Duration::from_secs(35), command.output())
         .await
-        .map_err(|_| BrokerError::unavailable("Decision setup result is unconfirmed; refresh the page"))?
-        .map_err(|_| BrokerError::unavailable("Could not start the owner Decision setup"))?;
+        .map_err(|_| BrokerError::unavailable(tr(
+            "Decision setup result is unconfirmed; refresh the page",
+            "决策模型设置的结果未确认；请刷新页面",
+        )))?
+        .map_err(|_| BrokerError::unavailable(tr(
+            "Could not start the owner Decision setup",
+            "无法启动所有者的决策模型设置",
+        )))?;
     if !output.status.success() || output.stdout.len() > 4096 {
-        return Err(BrokerError::execution("Could not complete Decision setup"));
+        return Err(BrokerError::execution(tr(
+            "Could not complete Decision setup",
+            "无法完成决策模型设置",
+        )));
     }
     let state: Value = serde_json::from_slice(&output.stdout)
-        .map_err(|_| BrokerError::unavailable("Could not read the Decision setup result"))?;
+        .map_err(|_| BrokerError::unavailable(tr(
+            "Could not read the Decision setup result",
+            "无法读取决策模型设置的结果",
+        )))?;
     if state["modality"] != "decision" || mutation && state["ok"] != true {
-        return Err(BrokerError::unavailable("Decision setup did not confirm the requested state"));
+        return Err(BrokerError::unavailable(tr(
+            "Decision setup did not confirm the requested state",
+            "决策模型设置没有确认所请求的状态",
+        )));
     }
     if mutation {
         crate::provenance::audit(
@@ -413,7 +530,10 @@ async fn download_model_for_owner(
         .spawn()
         .map_err(|error| crate::model::catalog::DownloadFailure {
             kind: "unknown",
-            detail: format!("Could not start owner model download: {error}"),
+            detail: tr(
+                format!("Could not start owner model download: {error}"),
+                format!("无法开始下载所有者的模型：{error}"),
+            ),
         })?;
     let stdout = child.stdout.take().expect("piped model download stdout");
     let stdout_task = tokio::spawn(async move {
@@ -429,7 +549,10 @@ async fn download_model_for_owner(
             .await
             .map_err(|error| crate::model::catalog::DownloadFailure {
                 kind: "unknown",
-                detail: format!("Could not read model download progress: {error}"),
+                detail: tr(
+                    format!("Could not read model download progress: {error}"),
+                    format!("无法读取模型下载进度：{error}"),
+                ),
             })?
     {
         let Some(progress) = line.strip_prefix("YUOS_MODEL_PROGRESS\t") else {
@@ -458,17 +581,26 @@ async fn download_model_for_owner(
         .await
         .map_err(|error| crate::model::catalog::DownloadFailure {
             kind: "unknown",
-            detail: format!("Could not wait for model download: {error}"),
+            detail: tr(
+                format!("Could not wait for model download: {error}"),
+                format!("无法等待模型下载完成：{error}"),
+            ),
         })?;
     let output = stdout_task
         .await
         .map_err(|error| crate::model::catalog::DownloadFailure {
             kind: "unknown",
-            detail: format!("Model download output task failed: {error}"),
+            detail: tr(
+                format!("Model download output task failed: {error}"),
+                format!("读取模型下载输出的任务失败：{error}"),
+            ),
         })?
         .map_err(|error| crate::model::catalog::DownloadFailure {
             kind: "unknown",
-            detail: format!("Could not read model download result: {error}"),
+            detail: tr(
+                format!("Could not read model download result: {error}"),
+                format!("无法读取模型下载结果：{error}"),
+            ),
         })?;
     if status.success() {
         return Ok(());
@@ -480,7 +612,10 @@ async fn download_model_for_owner(
                 .iter()
                 .find_map(|key| value.get(*key).and_then(Value::as_str).map(str::to_string))
         })
-        .unwrap_or_else(|| format!("Model download exited with status {status}"));
+        .unwrap_or_else(|| tr(
+            format!("Model download exited with status {status}"),
+            format!("模型下载已退出，状态为 {status}"),
+        ));
     Err(crate::model::catalog::DownloadFailure {
         kind: "unknown",
         detail,
@@ -497,7 +632,10 @@ async fn model_settings(
         SystemSettingsAction::ModelDownload => {
             let id = model_id.ok_or_else(|| BrokerError::execution("Missing model_id"))?;
             let entry = crate::model::catalog::find(id)
-                .ok_or_else(|| BrokerError::execution(format!("Unknown model: {id}")))?;
+                .ok_or_else(|| BrokerError::execution(tr(
+                    format!("Unknown model: {id}"),
+                    format!("未知模型：{id}"),
+                )))?;
             let home = crate::yuosd::system_caps::verified_owner_home(owner)
                 .map_err(BrokerError::execution)?;
             if crate::model::catalog::is_installed_for_owner(entry, &home) {
@@ -508,10 +646,13 @@ async fn model_settings(
             {
                 let mut dl = download_slot()
                     .lock()
-                    .map_err(|_| BrokerError::unavailable("Model download state unavailable"))?;
+                    .map_err(|_| BrokerError::unavailable(tr(
+                        "Model download state unavailable",
+                        "模型下载状态不可用",
+                    )))?;
                 if dl.active {
                     return Err(BrokerError::unavailable(
-                        "Another model download is already in progress",
+                        tr("Another model download is already in progress", "另一个模型正在下载"),
                     ));
                 }
                 dl.active = true;
@@ -579,16 +720,25 @@ async fn model_settings(
         SystemSettingsAction::ModelRemove => {
             let id = model_id.ok_or_else(|| BrokerError::execution("Missing model_id"))?;
             let entry = crate::model::catalog::find(id)
-                .ok_or_else(|| BrokerError::execution(format!("Unknown model: {id}")))?;
+                .ok_or_else(|| BrokerError::execution(tr(
+                    format!("Unknown model: {id}"),
+                    format!("未知模型：{id}"),
+                )))?;
             if !crate::model::catalog::is_installed(entry) {
                 return Err(BrokerError::execution(
-                    "Model is not installed in the system model directory",
+                    tr(
+                        "Model is not installed in the system model directory",
+                        "此模型未安装在系统模型目录中",
+                    ),
                 ));
             }
             if let Ok(dl) = download_slot().lock() {
                 if dl.active && dl.model_id == id {
                     return Err(BrokerError::unavailable(
-                        "Cannot remove a model while it is downloading",
+                        tr(
+                            "Cannot remove a model while it is downloading",
+                            "无法移除正在下载的模型",
+                        ),
                     ));
                 }
             }

@@ -98,14 +98,14 @@ impl PermissionReview {
             permissions.push(RequestedPermission {
                 permission: perm,
                 verb: rep.verb,
-                label: perm.label().to_string(),
-                description: perm.description().to_string(),
+                label: perm.label().en().to_string(),
+                description: perm.description().en().to_string(),
                 risk: perm.risk(),
                 scope: rep.scope,
                 when: None,
                 uses: vec![PermissionUse {
                     entry: perm.tier().as_str().to_string(),
-                    purpose: LocalizedText::en(perm.description()),
+                    purpose: perm.description().into(),
                     arguments: Vec::new(),
                     optional: perm.tier() != crate::caps::PermissionTier::Entitlement,
                 }],
@@ -195,7 +195,7 @@ impl PermissionReview {
         };
         let mut text = format!(
             "\nApp permission requests: {} ({}) version {}\n",
-            quote(self.name.current())?,
+            quote(self.name.en_str())?,
             quote(&self.app_id)?,
             quote(&self.app_version)?,
         );
@@ -242,7 +242,7 @@ impl PermissionReview {
             text.push_str(&format!(
                 "\nGUI {} - App's name: {}\n  Runtime: {}\n  Package entry: {}\n  Literal selector: {}\n",
                 quote(gui.name.as_deref().unwrap_or("(default)"))?,
-                quote(gui.label.current())?,
+                quote(gui.label.en_str())?,
                 gui.runtime.as_str(),
                 quote(&gui.entry)?,
                 quote(&gui.exec)?,

@@ -266,7 +266,10 @@ pub(super) async fn apply(
                         cap.verb,
                         cap.scope,
                         &prompt_session,
-                        "Add and update calendar invitations without reading existing events or sending replies.",
+                        crate::i18n::tr(
+                            "Add and update calendar invitations without reading existing events or sending replies.",
+                            "添加和更新日历邀请，不读取现有日程，也不发送回复。",
+                        ),
                         Some(format!("{source_app} · Calendar")),
                         Some(owner),
                     )

@@ -80,9 +80,8 @@ pub use scope::{Scope, ScopeKind};
 pub use verb::{Verb, ALL_VERBS};
 
 /// Run all static self-checks on the cap subsystem. Intended to be
-/// called once at boot (after [`crate::i18n::init_locale_from_env`])
-/// so any author who forgets to update the catalog gets a loud, early
-/// crash instead of a runtime mystery.
+/// called once at boot so any author who forgets to update the catalog
+/// gets a loud, early crash instead of a runtime mystery.
 ///
 /// Returns `Ok(())` on success or a human-readable description of the
 /// drift on failure. Callers can `unwrap()` in debug builds and log +

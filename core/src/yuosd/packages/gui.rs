@@ -245,10 +245,16 @@ impl WindowIntents {
                     target.capability.verb, target.capability.scope.clone(), entry.session.clone(),
                     match &entry.flatpak_plan {
                         Some(plan) => plan.review_summary(),
-                        None => format!("GUI {} requests {:?} for {} in exact package intent {}. \
-                            Critical package permission is not App delivery or all-App-stop consent.",
-                            self.registration.launch.app_id(), request.action,
-                            target.capability.scope, request.invocation_id.as_str()),
+                        None => {
+                            let (app, action) = (self.registration.launch.app_id(), &request.action);
+                            let (scope, intent) = (&target.capability.scope, request.invocation_id.as_str());
+                            crate::i18n::tr(
+                                format!("GUI {app} requests {action:?} for {scope} in exact package intent {intent}. \
+                                    Critical package permission is not App delivery or all-App-stop consent."),
+                                format!("图形界面 {app} 请求对 {scope} 执行 {action:?}（确切的软件包意图 {intent}）。\
+                                    严重风险的软件包权限不表示同意交付 App 或停止所有 App。"),
+                            )
+                        }
                     },
                     Some(format!("App {} / GUI {}", self.registration.launch.app_id(), self.registration.session_id)),
                     Some(self.registration.owner()), None, Some(&entry.digest),

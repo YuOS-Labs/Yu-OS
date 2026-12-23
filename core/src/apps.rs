@@ -400,8 +400,8 @@ pub fn verified_object_schema(app: &App) -> Result<Value, String> {
             (
                 name.clone(),
                 json!({
-                    "label": object.label.current(),
-                    "summary": object.summary.current(),
+                    "label": object.label.en_str(),
+                    "summary": object.summary.en_str(),
                     "resolve": object.resolve,
                 }),
             )
@@ -413,7 +413,7 @@ pub fn verified_object_schema(app: &App) -> Result<Value, String> {
 pub fn operation_schema(operation: &Operation) -> Value {
     let parameters = operation.args.iter().map(arg_schema).collect::<Vec<_>>();
     json!({
-        "description": operation.summary.current(),
+        "description": operation.summary.en_str(),
         "parameters": parameters,
         "stdin": operation.stdin,
     })
@@ -457,7 +457,7 @@ pub fn mcp_tool_for_command<'a>(
 pub fn tool_schema(tool: &McpTool) -> Value {
     let parameters = tool.args.iter().map(arg_schema).collect::<Vec<_>>();
     json!({
-        "description": tool.summary.current(),
+        "description": tool.summary.en_str(),
         "parameters": parameters,
         "stdin": false,
     })
@@ -476,7 +476,7 @@ fn arg_schema(arg: &Arg) -> Value {
         "type": if arg.repeatable { "array" } else { value_type },
         "required": arg.required,
         "repeatable": arg.repeatable,
-        "description": arg.label.current(),
+        "description": arg.label.en_str(),
         "kind": arg.effective_binding().as_str(),
         "binding": arg.effective_binding().as_str(),
     });

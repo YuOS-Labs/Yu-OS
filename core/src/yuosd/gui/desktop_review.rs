@@ -14,6 +14,7 @@ use yuos_display_control::{
 
 use crate::approvals::{self, DESKTOP_LAUNCH_APPROVAL, GrantDuration, RequestStatus};
 use crate::caps::{Cap, CapSet, Scope, Verb};
+use crate::i18n::tr;
 use crate::provenance::{PackageKind, TrustSource, VerifyOptions};
 use crate::yuosd::app_sessions::gui::Registration;
 use crate::yuosd::authority::GrantView;
@@ -362,7 +363,7 @@ impl Window {
                             target,
                         },
                         DESKTOP_LAUNCH_APPROVAL,
-                        format!("Open {name}?"),
+                        tr(format!("Open {name}?"), format!("打开“{name}”？")),
                     )
                 } else {
                     return Err("invalid desktop action".into());

@@ -10,7 +10,7 @@
 //! manifest schema:
 //!
 //! ```json
-//! "name": { "en": "Files" }
+//! "name": { "en": "Files", "zh-CN": "文件" }
 //! ```
 //!
 //! Lookup falls back to English when the requested locale is missing.
@@ -23,6 +23,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::locale::{current_locale, Locale};
+use super::string::LocalizedStr;
 
 /// A runtime-loaded, locale-aware string. Internally a sparse map
 /// from locale code (e.g. `"en"`, `"zh-CN"`) to translation.
@@ -56,12 +57,13 @@ impl LocalizedText {
     pub fn get(&self, locale: Locale) -> &str {
         self.entries
             .get(locale.code())
-            .map(String::as_str)
-            .or_else(|| self.entries.get("en").map(String::as_str))
-            .unwrap_or("")
+            .filter(|text| !text.trim().is_empty())
+            .map_or(self.en_str(), String::as_str)
     }
 
-    /// Translation for the process-wide current locale.
+    /// Translation for the process-wide current locale. Only for text that is
+    /// shown to a person in a GUI; everything else uses
+    /// [`en_str`](Self::en_str).
     pub fn current(&self) -> &str {
         self.get(current_locale())
     }
@@ -98,6 +100,12 @@ impl LocalizedText {
     /// True if no entries at all.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+}
+
+impl From<LocalizedStr> for LocalizedText {
+    fn from(text: LocalizedStr) -> Self {
+        Self::en(text.en()).with(Locale::ZhCn.code(), text.get(Locale::ZhCn))
     }
 }
 

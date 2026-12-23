@@ -1,13 +1,18 @@
 //! Projection into the one OS terminal/desktop review contract.
 
+use std::collections::BTreeMap;
+
 use crate::approvals::{
     self,
     presentation::LegacyReview,
     system_review::{permission_choices, ReviewRecord},
     GrantDuration,
 };
+use crate::apps::permission_review::PermissionReview;
 use crate::caps::{catalog, Risk, Verb};
+use crate::i18n::{current_locale, translate, Locale, LocalizedStr, LocalizedText};
 use crate::provenance::runtime::PackageRef;
+use crate::provenance::Ceiling;
 use yuosd_client::system_review::{
     PendingReviews, PermissionChoice, PermissionUse, ReviewAction, ReviewDetail, ReviewKind,
     ReviewPermission, ReviewRisk, ReviewScope, ReviewStatus, ReviewSubject, ScopeKind,
@@ -23,15 +28,27 @@ fn risk(value: Risk) -> ReviewRisk {
     }
 }
 
+/// Number the displayed state. Its English text identifies that state, so a
+/// change of the display language cannot invalidate or alter a decision.
+///
+/// Presenters find some `context` and `disclosures` rows by their label;
+/// those labels stay English in every language.
 pub(in crate::yuosd) fn stamped(
     owner: u32,
-    mut review: SystemReview,
+    describe: impl Fn(Locale) -> Result<SystemReview, String>,
 ) -> Result<SystemReview, String> {
-    review.validate().map_err(|error| error.to_string())?;
-    let bytes = serde_json::to_vec(&review)
+    let english = describe(Locale::En)?;
+    english.validate().map_err(|error| error.to_string())?;
+    let bytes = serde_json::to_vec(&english)
         .map_err(|error| format!("encode system review projection: {error}"))?;
-    review.revision =
-        approvals::presentation::revision(owner, &review.id, &crate::crypto::sha256_hex(&bytes))?;
+    let revision =
+        approvals::presentation::revision(owner, &english.id, &crate::crypto::sha256_hex(&bytes))?;
+    let mut review = match current_locale() {
+        Locale::En => english,
+        locale => describe(locale)?,
+    };
+    review.validate().map_err(|error| error.to_string())?;
+    review.revision = revision;
     Ok(review)
 }
 
@@ -50,7 +67,7 @@ pub(super) fn app(record: &ReviewRecord) -> Result<SystemReview, String> {
     .into_iter()
     .find(|tier| tier.as_str() == record.package.tier)
     .ok_or("unknown App review trust tier")?;
-    let ceiling = crate::provenance::Ceiling::for_package(tier, false, &record.package.id);
+    let ceiling = Ceiling::for_package(tier, false, &record.package.id);
     let status = match record.effective_state()? {
         ReviewState::Pending => ReviewStatus::Pending,
         ReviewState::Approved => ReviewStatus::Confirmed,
@@ -63,8 +80,22 @@ pub(super) fn app(record: &ReviewRecord) -> Result<SystemReview, String> {
         StoredKind::AppInstall => ReviewKind::Install,
         StoredKind::AppActivation => ReviewKind::Activation,
     };
+    stamped(record.owner_uid, |locale| {
+        describe_app(record, &disclosure, &previous, &ceiling, status, kind, locale)
+    })
+}
+
+fn describe_app(
+    record: &ReviewRecord,
+    disclosure: &PermissionReview,
+    previous: &BTreeMap<String, bool>,
+    ceiling: &Ceiling,
+    status: ReviewStatus,
+    kind: ReviewKind,
+    locale: Locale,
+) -> Result<SystemReview, String> {
     let permissions = disclosure.permissions.iter().map(|permission| {
-        let ai_choice = record.ai_choice(permission, &ceiling)?;
+        let ai_choice = record.ai_choice(permission, ceiling)?;
         let id = match &ai_choice {
             Some((id, _)) => id.clone(),
             None => permission.decision_id()?,
@@ -82,61 +113,80 @@ pub(super) fn app(record: &ReviewRecord) -> Result<SystemReview, String> {
         });
         let selectable = status == ReviewStatus::Pending && current.is_none()
             && (ai_choice.is_some() || (record.can_choose_permissions()
-                && permission.persistent_cap(&ceiling).is_some()));
+                && permission.persistent_cap(ceiling).is_some()));
         Ok(ReviewPermission {
             id,
             verb: permission.verb.as_str().to_string(),
-            label: permission.label.clone(),
+            label: permission.permission.label().get(locale).into(),
             blurb: if permission.requests_install_ai() {
-                "Optional. Allows this App's declared AI policy for this model after installation. The App may send text to the provider shown. Leaving AI off does not block the App.".into()
+                locale.pick(
+                    "Optional. Allows this App's declared AI policy for this model after installation. The App may send text to the provider shown. Leaving AI off does not block the App.",
+                    "可选。允许此 App 声明的 AI 策略在安装后用于此模型。此 App 可能会将文本发送给所示的提供商。不开启 AI 不会阻止此 App。",
+                ).into()
             } else {
-                permission.description.clone()
+                permission.permission.description().get(locale).into()
             },
             risk: risk(permission.risk),
             scope: ReviewScope {
                 kind: ScopeKind::Fixed,
                 description: match &ai_choice {
-                    Some((_, cap)) => format!("{} · {}", cap.scope.human_target(),
+                    Some((_, cap)) => format!("{} · {}", cap.scope.human_target(locale),
                         record.ai_model.as_ref().expect("AI choice has a model").provider),
-                    None if permission.requests_install_ai() => "Owner-configured model (no eligible model selected for this review)".into(),
-                    None => permission.scope.human_target(),
+                    None if permission.requests_install_ai() => locale.pick(
+                        "Owner-configured model (no eligible model selected for this review)",
+                        "所有者配置的模型（本次查看没有选定符合条件的模型）",
+                    ).into(),
+                    None => permission.scope.human_target(locale),
                 },
             },
             condition: permission.when.as_ref().map(serde_json::to_string).transpose()
                 .map_err(|error| format!("encode displayed permission condition: {error}"))?,
             uses: permission.uses.iter().map(|usage| PermissionUse {
                 function: usage.entry.clone(),
-                purpose: usage.purpose.current().to_string(),
+                purpose: usage.purpose.get(locale).to_string(),
             }).collect(),
             current,
             supported_choices: if selectable { vec![PermissionChoice::AllowAlways, PermissionChoice::Deny] } else { Vec::new() },
             unsupported_reason: (!selectable).then(|| if administrator {
-                "This is a system permission. An administrator must approve it when this third-party app uses it.".into()
+                locale.pick(
+                    "This is a system permission. An administrator must approve it when this third-party app uses it.",
+                    "这是系统权限。此第三方 App 使用它时，必须由管理员批准。",
+                )
             } else if current.is_some() {
                 if ai_choice.is_some() {
-                    "This choice takes effect only after verified installation. You can turn it off in Settings → Applications.".into()
+                    locale.pick(
+                        "This choice takes effect only after verified installation. You can turn it off in Settings → Applications.",
+                        "此选择仅在经过验证的安装完成后生效。你可以在“设置”→“应用程序”中将其关闭。",
+                    )
                 } else {
-                    "Your choice is saved. Change it in Settings → Applications.".into()
+                    locale.pick(
+                        "Your choice is saved. Change it in Settings → Applications.",
+                        "你的选择已存储。可在“设置”→“应用程序”中更改。",
+                    )
                 }
             } else {
-                "Installing the app does not grant this access. It is decided when the relevant action is used.".into()
-            }),
+                locale.pick(
+                    "Installing the app does not grant this access. It is decided when the relevant action is used.",
+                    "安装此 App 不会授予此访问权限。使用相关操作时再作决定。",
+                )
+            }).map(str::to_string),
         })
     }).collect::<Result<Vec<_>, String>>()?;
     let mut disclosures = Vec::new();
     if let Some(delivery) = &record.delivery {
         disclosures.push(ReviewDetail {
-            label: "APT delivery plan digest (comparison only)".into(),
+            label: locale.pick("APT delivery plan digest (comparison only)", "APT 交付计划摘要（仅供比对）").into(),
             value: delivery.digest.clone(),
         });
         for package in &delivery.packages {
             disclosures.push(ReviewDetail {
-                label: format!("Install or upgrade package {}", package.package),
+                label: format!("{} {}",
+                    locale.pick("Install or upgrade package", "安装或升级软件包"), package.package),
                 value: format!("{} [{}]", package.version, package.architecture),
             });
         }
     }
-    let arguments: std::collections::BTreeMap<_, _> = disclosure
+    let arguments: BTreeMap<_, _> = disclosure
         .permissions
         .iter()
         .flat_map(|permission| &permission.uses)
@@ -145,54 +195,64 @@ pub(super) fn app(record: &ReviewRecord) -> Result<SystemReview, String> {
         .collect();
     for (entry, arguments) in arguments {
         disclosures.push(ReviewDetail {
-            label: format!("Argument constraints for {entry}"),
+            label: locale.pick(
+                format!("Argument constraints for {entry}"),
+                format!("{entry} 的参数限制"),
+            ),
             value: serde_json::to_string(arguments)
                 .map_err(|error| format!("encode displayed App arguments: {error}"))?,
         });
     }
     if let Some(service) = &disclosure.service {
         disclosures.push(ReviewDetail {
-            label: "Service lifecycle".into(),
+            label: locale.pick("Service lifecycle", "服务生命周期").into(),
             value: serde_json::to_string(&service.lifecycle).map_err(|error| error.to_string())?,
         });
         disclosures.push(ReviewDetail {
-            label: "System Agent MCP enabled".into(),
+            label: locale.pick("System Agent MCP enabled", "已启用系统 Agent MCP").into(),
             value: service.access.system_agent.to_string(),
         });
     }
     for call in &disclosure.app_calls {
         disclosures.push(ReviewDetail {
-            label: "Calls another App's tool".into(),
+            label: locale.pick("Calls another App's tool", "调用其他 App 的工具").into(),
             value: call.clone(),
         });
     }
     for (tool, access) in &disclosure.app_access {
         disclosures.push(ReviewDetail {
-            label: format!("Tool {tool} may be called by Apps"),
+            label: locale.pick(
+                format!("Tool {tool} may be called by Apps"),
+                format!("工具 {tool} 可被 App 调用"),
+            ),
             value: serde_json::to_string(access).map_err(|error| error.to_string())?,
         });
     }
     if let Some(policy) = &disclosure.ai_policy {
         disclosures.push(ReviewDetail {
             label: if record.ai_model.is_some() {
-                "AI policy (included only if you explicitly allow the AI choice)".into()
+                locale.pick(
+                    "AI policy (included only if you explicitly allow the AI choice)",
+                    "AI 策略（仅当你明确允许 AI 选项时才包含）",
+                )
             } else {
-                "AI policy (separate consent required)".into()
-            },
+                locale.pick("AI policy (separate consent required)", "AI 策略（需要单独同意）")
+            }
+            .into(),
             value: serde_json::to_string_pretty(policy).map_err(|error| error.to_string())?,
         });
     }
     if let Some(desktop) = &disclosure.desktop {
         disclosures.push(ReviewDetail {
-            label: "Desktop entry and file types requested".into(),
+            label: locale.pick("Desktop entry and file types requested", "请求的桌面入口和文件类型").into(),
             value: serde_json::to_string(&desktop.mime_types).map_err(|error| error.to_string())?,
         });
     }
     for gui in &disclosure.gui_entries {
         disclosures.push(ReviewDetail {
-            label: format!(
-                "GUI {}: execution target",
-                gui.name.as_deref().unwrap_or("(default)")
+            label: locale.pick(
+                format!("GUI {}: execution target", gui.name.as_deref().unwrap_or("(default)")),
+                format!("图形界面 {}：执行目标", gui.name.as_deref().unwrap_or("（默认）")),
             ),
             value: serde_json::to_string(gui)
                 .map_err(|error| format!("encode displayed GUI entry: {error}"))?,
@@ -209,49 +269,63 @@ pub(super) fn app(record: &ReviewRecord) -> Result<SystemReview, String> {
     } else {
         Vec::new()
     };
-    stamped(
-        record.owner_uid,
-        SystemReview {
-            schema_version: yuosd_client::system_review::SCHEMA_VERSION,
-            id: record.id.clone(),
-            revision: 0,
-            kind,
-            status,
-            status_message: None,
-            subject: ReviewSubject {
-                app_id: Some(record.manifest.id.clone()),
-                name: record.manifest.name.current().to_string(),
-                version: Some(record.manifest.version.clone()),
-                publisher: record.package.publisher_key_id.clone(),
-            },
-            initiator: record.requester.clone(),
-            context: vec![
-                ReviewDetail {
-                    label: "Package digest".into(),
-                    value: record.package.content_digest.clone(),
-                },
-                ReviewDetail {
-                    label: "Trust tier".into(),
-                    value: record.package.tier.clone(),
-                },
-                ReviewDetail {
-                    label: "Requested at (Unix seconds)".into(),
-                    value: record.requested_at.to_string(),
-                },
-                ReviewDetail {
-                    label: "Expires at (Unix seconds)".into(),
-                    value: record.expires_at.to_string(),
-                },
-            ],
-            permissions,
-            disclosures,
-            changes: None,
-            contract_digest: Some(record.contract_digest.clone()),
-            actions,
-            requires_administrator: false,
+    Ok(SystemReview {
+        schema_version: yuosd_client::system_review::SCHEMA_VERSION,
+        id: record.id.clone(),
+        revision: 0,
+        kind,
+        status,
+        status_message: None,
+        subject: ReviewSubject {
+            app_id: Some(record.manifest.id.clone()),
+            name: record.manifest.name.get(locale).to_string(),
+            version: Some(record.manifest.version.clone()),
+            publisher: record.package.publisher_key_id.clone(),
         },
-    )
+        initiator: record.requester.clone(),
+        context: vec![
+            ReviewDetail {
+                label: locale.pick("Package digest", "软件包摘要").into(),
+                value: record.package.content_digest.clone(),
+            },
+            ReviewDetail {
+                label: locale.pick("Trust tier", "信任级别").into(),
+                value: record.package.tier.clone(),
+            },
+            ReviewDetail {
+                label: locale.pick("Requested at (Unix seconds)", "请求时间（Unix 秒）").into(),
+                value: record.requested_at.to_string(),
+            },
+            ReviewDetail {
+                label: locale.pick("Expires at (Unix seconds)", "过期时间（Unix 秒）").into(),
+                value: record.expires_at.to_string(),
+            },
+        ],
+        permissions,
+        disclosures,
+        changes: None,
+        contract_digest: Some(record.contract_digest.clone()),
+        actions,
+        requires_administrator: false,
+    })
 }
+
+/// Who a review is about, before the name is put into one language.
+struct Subject {
+    app_id: Option<String>,
+    name: LocalizedText,
+    version: Option<String>,
+    publisher: Option<String>,
+}
+
+/// Why a request can no longer be decided. Callers of `approvals` get these in
+/// English; the review shows them to a person.
+const STALE_REASONS: [LocalizedStr; 4] = [
+    approvals::EXECUTION_ENDED,
+    approvals::INVITATION_EXPIRED,
+    approvals::app_policy::REQUEST_STALE,
+    super::super::app_permissions::NOT_DECLARED,
+];
 
 pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, String> {
     let (request, mut status) = match review {
@@ -286,40 +360,40 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
         .or_else(|| crate::caps::AppPermission::from_verb_scope(verb, &request.scope));
     let mut subject = if let Some(app_id) = inferred_app_id {
         match super::super::app_sessions::installed_app(app_id) {
-            Ok(app) => ReviewSubject {
+            Ok(app) => Subject {
                 app_id: Some(app.manifest.id.clone()),
-                name: app.manifest.name.current().to_string(),
+                name: app.manifest.name.clone(),
                 version: Some(app.manifest.version.clone()),
                 publisher: app
                     .require_verified()
                     .ok()
                     .and_then(|pkg| PackageRef::of(pkg).publisher_key_id),
             },
-            Err(_) => ReviewSubject {
+            Err(_) => Subject {
                 app_id: Some(app_id.to_string()),
-                name: app_id.to_string(),
+                name: LocalizedText::en(app_id),
                 version: None,
                 publisher: None,
             },
         }
     } else if restoration {
-        ReviewSubject {
+        Subject {
             app_id: None,
-            name: "App permission restoration".into(),
+            name: LocalizedStr::new("App permission restoration").zh("恢复 App 权限").into(),
             version: None,
             publisher: None,
         }
     } else if request.context.is_some() {
-        ReviewSubject {
+        Subject {
             app_id: Some("com.yuos.Agent".into()),
-            name: "Yu Agent".into(),
+            name: LocalizedText::en("Yu Agent"),
             version: None,
             publisher: None,
         }
     } else {
-        ReviewSubject {
+        Subject {
             app_id: None,
-            name: meta.label.en().to_string(),
+            name: meta.label.into(),
             version: None,
             publisher: None,
         }
@@ -331,23 +405,17 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
         if restoration {
             match super::super::app_permissions::approval_app(&request) {
                 Ok(app) => {
-                    subject = ReviewSubject {
+                    subject = Subject {
                         app_id: Some(app.manifest.id.clone()),
-                        name: app.manifest.name.current().to_string(),
+                        name: app.manifest.name.clone(),
                         version: Some(app.manifest.version.clone()),
                         publisher: PackageRef::of(app.require_verified()?).publisher_key_id,
                     };
-                    let disclosure =
-                        crate::apps::permission_review::PermissionReview::from_manifest(
-                            &app.manifest,
-                        )?;
+                    let disclosure = PermissionReview::from_manifest(&app.manifest)?;
                     for permission in disclosure.permissions {
                         let matches = permission.verb == verb && permission.scope == request.scope;
                         if matches {
-                            uses.extend(permission.uses.into_iter().map(|usage| PermissionUse {
-                                function: usage.entry,
-                                purpose: usage.purpose.current().to_string(),
-                            }));
+                            uses.extend(permission.uses);
                         }
                     }
                     supported_choices = vec![PermissionChoice::Deny, PermissionChoice::Restore];
@@ -376,9 +444,6 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
             }
         }
     }
-    let unsupported_reason = supported_choices
-        .is_empty()
-        .then(|| "This request is no longer available for a permission decision.".to_string());
     let actions = if status == ReviewStatus::Pending {
         vec![ReviewAction::Cancel, ReviewAction::ApplyChoices]
     } else {
@@ -401,127 +466,157 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
         // Approved as one group, so it offers the group's highest-risk choices.
         supported_choices.retain(|choice| *choice != PermissionChoice::AllowForever);
     }
-    let mut context = vec![
-        ReviewDetail {
-            label: "Technical scope".into(),
-            value: capability.scope.to_string(),
-        },
-        ReviewDetail {
-            label: "Session".into(),
-            value: request.session.clone(),
-        },
-        ReviewDetail {
-            label: "Requested at (Unix seconds)".into(),
-            value: request.requested_at.to_string(),
-        },
-    ];
-    if !request.reason.trim().is_empty() && !diagnostic {
-        context.push(ReviewDetail {
-            label: if desktop_effect || calendar_invitation {
-                "Requested action"
-            } else {
-                "Requester-supplied reason"
-            }
-            .into(),
-            value: request.reason.clone(),
-        });
-    }
-    if let Some(consent) = request.context {
-        context.push(ReviewDetail {
-            label: "Execution consent context".into(),
-            value: serde_json::to_string(&consent).map_err(|error| error.to_string())?,
-        });
-    }
-    if let Some(digest) = &request.operation_digest {
-        context.push(ReviewDetail {
-            label: "Exact operation digest".into(),
-            value: digest.clone(),
-        });
-    }
-    let disclosures = if restoration {
-        vec![ReviewDetail {
-            label: "Restoration".into(),
-            value: "Restores the existing App policy only; it does not mint execution authority."
+    stamped(owner, |locale| {
+        let mut context = vec![
+            ReviewDetail {
+                label: locale.pick("Technical scope", "技术范围").into(),
+                value: capability.scope.to_string(),
+            },
+            ReviewDetail {
+                label: "Session".into(),
+                value: request.session.clone(),
+            },
+            ReviewDetail {
+                label: locale.pick("Requested at (Unix seconds)", "请求时间（Unix 秒）").into(),
+                value: request.requested_at.to_string(),
+            },
+        ];
+        if !request.reason.trim().is_empty() && !diagnostic {
+            context.push(ReviewDetail {
+                label: if desktop_effect || calendar_invitation {
+                    "Requested action"
+                } else {
+                    "Requester-supplied reason"
+                }
                 .into(),
-        }]
-    } else if calendar_invitation {
-        vec![ReviewDetail {
-            label: "One local Calendar change".into(),
-            value: "Only this invitation can be changed once, within five minutes of the request. This does not send an RSVP.".into(),
-        }]
-    } else if desktop_visual {
-        vec![ReviewDetail {
-            label: "One window for this task".into(),
-            value: "The selected model can receive images of this window and left-click its currently visible pixels for up to five minutes, ending sooner when the task ends or you revoke access.".into(),
-        }]
-    } else if desktop_effect {
-        vec![if verb == Verb::SYS_POWER {
-            ReviewDetail {
-                label: "Single power action".into(),
-                value: "Applies only to the selected power action in the current desktop login. This is not a standing power permission.".into(),
-            }
+                value: request.reason.clone(),
+            });
+        }
+        if let Some(consent) = request.context {
+            context.push(ReviewDetail {
+                label: "Execution consent context".into(),
+                value: serde_json::to_string(&consent).map_err(|error| error.to_string())?,
+            });
+        }
+        if let Some(digest) = &request.operation_digest {
+            context.push(ReviewDetail {
+                label: locale.pick("Exact operation digest", "确切操作摘要").into(),
+                value: digest.clone(),
+            });
+        }
+        let disclosures = if restoration {
+            vec![ReviewDetail {
+                label: locale.pick("Restoration", "恢复").into(),
+                value: locale.pick(
+                    "Restores the existing App policy only; it does not mint execution authority.",
+                    "仅恢复现有的 App 策略；不会产生执行权限。",
+                ).into(),
+            }]
+        } else if calendar_invitation {
+            vec![ReviewDetail {
+                label: locale.pick("One local Calendar change", "一次本地日历更改").into(),
+                value: locale.pick(
+                    "Only this invitation can be changed once, within five minutes of the request. This does not send an RSVP.",
+                    "只能在请求后的五分钟内更改这一个邀请一次。不会发送回复。",
+                ).into(),
+            }]
+        } else if desktop_visual {
+            vec![ReviewDetail {
+                label: locale.pick("One window for this task", "此任务可用的一个窗口").into(),
+                value: locale.pick(
+                    "The selected model can receive images of this window and left-click its currently visible pixels for up to five minutes, ending sooner when the task ends or you revoke access.",
+                    "所选模型可以接收此窗口的图像，并左键点击其当前可见的像素，最长五分钟；任务结束或你撤销访问权限时会提前结束。",
+                ).into(),
+            }]
+        } else if desktop_effect {
+            vec![if verb == Verb::SYS_POWER {
+                ReviewDetail {
+                    label: "Single power action".into(),
+                    value: locale.pick(
+                        "Applies only to the selected power action in the current desktop login. This is not a standing power permission.",
+                        "仅适用于当前桌面登录中所选的电源操作。这不是长期的电源权限。",
+                    ).into(),
+                }
+            } else {
+                ReviewDetail {
+                    label: "Single launch".into(),
+                    value: locale.pick(
+                        "Applies only to this selection in the current desktop login. The App's own activation and permissions are separate.",
+                        "仅适用于当前桌面登录中的这次选择。App 自身的启用和权限另行决定。",
+                    ).into(),
+                }
+            }]
+        } else if agent {
+            vec![ReviewDetail {
+                label: locale.pick("Allow for Session", "本次会话允许").into(),
+                value: locale.pick(
+                    "Yu Agent keeps this permission until you sign out of this desktop.",
+                    "Yu Agent 会保留此权限，直到你退出登录此桌面。",
+                ).into(),
+            }]
         } else {
-            ReviewDetail {
-                label: "Single launch".into(),
-                value: "Applies only to this selection in the current desktop login. The App's own activation and permissions are separate.".into(),
-            }
-        }]
-    } else if agent {
-        vec![ReviewDetail {
-            label: "Allow for Session".into(),
-            value: "Yu Agent keeps this permission until you sign out of this desktop.".into(),
-        }]
-    } else {
-        [
-            ("Once", GrantDuration::Once),
-            ("Session", GrantDuration::Session),
-            ("Reusable", GrantDuration::Forever),
-        ]
-        .into_iter()
-        .map(|(label, duration)| {
-            let (seconds, uses) = duration.limits();
-            let period = if seconds % 86400 == 0 {
-                format!("{} days", seconds / 86400)
-            } else if seconds % 3600 == 0 {
-                format!("{} hours", seconds / 3600)
-            } else {
-                format!("{seconds} seconds")
-            };
-            let uses = if uses == 1 {
-                "One use".into()
-            } else {
-                format!("Up to {uses} uses")
-            };
-            ReviewDetail {
-                label: format!("{label} grant ceiling"),
-                value: format!(
-                    "{uses} within {period}. You can end this permission earlier by revoking it."
-                ),
-            }
-        })
-        .collect()
-    };
-    if administrator {
-        context.push(ReviewDetail {
-            label: "Administrator approval".into(),
-            value: if verb == Verb::SYS_ROOT_EXEC {
-                "This command runs as root. Only an administrator can approve it."
-            } else {
-                "A third-party App is asking for a system permission. Only an administrator can approve it."
-            }
-            .into(),
-        });
-    }
-    stamped(
-        owner,
-        SystemReview {
+            [
+                ("Once", GrantDuration::Once),
+                ("Session", GrantDuration::Session),
+                ("Reusable", GrantDuration::Forever),
+            ]
+            .into_iter()
+            .map(|(label, duration)| {
+                let (seconds, uses) = duration.limits();
+                let (amount, unit) = if seconds % 86400 == 0 {
+                    (seconds / 86400, locale.pick("days", "天"))
+                } else if seconds % 3600 == 0 {
+                    (seconds / 3600, locale.pick("hours", "小时"))
+                } else {
+                    (seconds, locale.pick("seconds", "秒"))
+                };
+                let uses = if uses == 1 {
+                    locale.pick("One use", "使用一次").to_string()
+                } else {
+                    locale.pick(format!("Up to {uses} uses"), format!("最多使用 {uses} 次"))
+                };
+                ReviewDetail {
+                    label: format!("{label} grant ceiling"),
+                    value: locale.pick(
+                        format!("{uses} within {amount} {unit}. You can end this permission earlier by revoking it."),
+                        format!("{amount} {unit}内{uses}。你可以通过撤销提前结束此权限。"),
+                    ),
+                }
+            })
+            .collect()
+        };
+        if administrator {
+            context.push(ReviewDetail {
+                label: locale.pick("Administrator approval", "管理员批准").into(),
+                value: if verb == Verb::SYS_ROOT_EXEC {
+                    locale.pick(
+                        "This command runs as root. Only an administrator can approve it.",
+                        "此命令以 root 身份运行。只有管理员可以批准。",
+                    )
+                } else {
+                    locale.pick(
+                        "A third-party App is asking for a system permission. Only an administrator can approve it.",
+                        "第三方 App 正在请求系统权限。只有管理员可以批准。",
+                    )
+                }
+                .into(),
+            });
+        }
+        Ok(SystemReview {
             schema_version: yuosd_client::system_review::SCHEMA_VERSION,
             id: request.id.clone(),
             revision: 0,
             kind: ReviewKind::Capability,
             status,
-            status_message,
-            subject,
+            status_message: status_message
+                .as_deref()
+                .map(|message| translate(message, &STALE_REASONS, locale).to_string()),
+            subject: ReviewSubject {
+                app_id: subject.app_id.clone(),
+                name: subject.name.get(locale).to_string(),
+                version: subject.version.clone(),
+                publisher: subject.publisher.clone(),
+            },
             initiator: request
                 .requester
                 .clone()
@@ -529,24 +624,23 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
                 .unwrap_or_else(|| format!("uid:{owner}")),
             context,
             permissions: vec![ReviewPermission {
-                id: request.id,
-                verb: coarse_perm
-                    .map(|perm| perm.as_str().to_string())
-                    .unwrap_or(request.verb),
+                id: request.id.clone(),
+                verb: coarse_perm.map_or(request.verb.as_str(), |perm| perm.as_str()).to_string(),
                 label: if diagnostic {
-                    "System diagnostics".to_string()
+                    locale.pick("System diagnostics", "系统诊断")
                 } else {
-                    coarse_perm
-                        .map(|perm| perm.label().to_string())
-                        .unwrap_or_else(|| meta.label.current().to_string())
-                },
+                    coarse_perm.map_or(meta.label, |perm| perm.label()).get(locale)
+                }
+                .to_string(),
                 blurb: if diagnostic {
-                    "Read service status, crash reports, and system logs and events. Allow for Session covers all three.".to_string()
+                    locale.pick(
+                        "Read service status, crash reports, and system logs and events. Allow for Session covers all three.",
+                        "读取服务状态、崩溃报告以及系统日志和事件。“本次会话允许”涵盖全部三项。",
+                    )
                 } else {
-                    coarse_perm
-                        .map(|perm| perm.description().to_string())
-                        .unwrap_or_else(|| meta.blurb.current().to_string())
-                },
+                    coarse_perm.map_or(meta.blurb, |perm| perm.description()).get(locale)
+                }
+                .to_string(),
                 risk: if diagnostic {
                     ReviewRisk::High
                 } else {
@@ -557,27 +651,46 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
                 scope: ReviewScope {
                     kind: ScopeKind::Fixed,
                     description: if diagnostic {
-                        "Service status · Crash reports · System events".to_string()
+                        locale
+                            .pick(
+                                "Service status · Crash reports · System events",
+                                "服务状态 · 崩溃报告 · 系统事件",
+                            )
+                            .to_string()
                     } else {
-                        coarse_perm
-                            .map(|perm| perm.label().to_string())
-                            .unwrap_or_else(|| capability.scope.human_target())
+                        coarse_perm.map_or_else(
+                            || capability.scope.human_target(locale),
+                            |perm| perm.label().get(locale).to_string(),
+                        )
                     },
                 },
                 condition: None,
-                uses,
+                uses: uses
+                    .iter()
+                    .map(|usage| PermissionUse {
+                        function: usage.entry.clone(),
+                        purpose: usage.purpose.get(locale).to_string(),
+                    })
+                    .collect(),
                 current: (restoration && status == ReviewStatus::Pending)
                     .then_some(PermissionChoice::Deny),
-                supported_choices,
-                unsupported_reason,
+                supported_choices: supported_choices.clone(),
+                unsupported_reason: supported_choices.is_empty().then(|| {
+                    locale
+                        .pick(
+                            "This request is no longer available for a permission decision.",
+                            "此请求已无法再作权限决定。",
+                        )
+                        .to_string()
+                }),
             }],
             disclosures,
             changes: None,
             contract_digest: None,
-            actions,
+            actions: actions.clone(),
             requires_administrator: administrator,
-        },
-    )
+        })
+    })
 }
 
 pub(in crate::yuosd) fn get(owner: u32, id: &str) -> Result<SystemReview, String> {

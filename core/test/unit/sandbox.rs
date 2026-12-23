@@ -160,7 +160,7 @@ fn root_approval_binds_command_workdir_and_timeout() {
     .expect("different command approval");
 
     assert_eq!(
-        first.scope.human_target(),
+        first.scope.human_target(crate::i18n::Locale::En),
         format!("cd {} && apt install sl", first.workdir)
     );
     assert!(root_exec_matches(&first.scope, Some(&first.digest)));

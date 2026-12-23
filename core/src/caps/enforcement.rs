@@ -449,7 +449,7 @@ fn attach_approval_request(
     if context == ConsentContext::Unattended {
         denial.hint = Some(format!(
             "{} capability `{}` on `{}` requires attended consent; unattended work must receive the exact capability when it is scheduled",
-            meta.risk.label().current(),
+            meta.risk.label().en(),
             denial.verb.as_str(),
             denial.requested_scope
         ));
@@ -512,7 +512,7 @@ fn attach_approval_request(
             denial.verb,
             denial.requested_scope.clone(),
             session_id,
-            format!("{}: {}", meta.label.current(), denial.requested_scope),
+            meta.request_reason(&denial.requested_scope),
             Some("system-agent".to_string()),
             owner_uid,
             Some(context),

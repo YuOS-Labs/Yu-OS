@@ -39,10 +39,10 @@ impl Risk {
     /// Localised one-word label (e.g. "Low risk", "Critical").
     pub fn label(self) -> LocalizedStr {
         match self {
-            Risk::Low => LocalizedStr::new("Low risk"),
-            Risk::Medium => LocalizedStr::new("Medium risk"),
-            Risk::High => LocalizedStr::new("High risk"),
-            Risk::Critical => LocalizedStr::new("Critical risk"),
+            Risk::Low => LocalizedStr::new("Low risk").zh("低风险"),
+            Risk::Medium => LocalizedStr::new("Medium risk").zh("中等风险"),
+            Risk::High => LocalizedStr::new("High risk").zh("高风险"),
+            Risk::Critical => LocalizedStr::new("Critical risk").zh("严重风险"),
         }
     }
 

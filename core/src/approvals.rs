@@ -32,6 +32,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::caps::{Cap, ConsentContext, Risk, Scope, ScopeKind, Verb};
+use crate::i18n::LocalizedStr;
 
 pub mod app_policy;
 pub mod generations;
@@ -949,6 +950,13 @@ fn canonical_operation_digest(digest: Option<&str>) -> Result<Option<String>, St
     }
 }
 
+pub(crate) const EXECUTION_ENDED: LocalizedStr =
+    LocalizedStr::new("approval request no longer matches a live execution")
+        .zh("提出此批准请求的任务已不再运行");
+pub(crate) const INVITATION_EXPIRED: LocalizedStr =
+    LocalizedStr::new("Calendar invitation review expired; request a fresh approval")
+        .zh("日历邀请的查看已过期；请重新请求批准");
+
 fn authorization_for_request(request: &Request) -> Result<ApprovalAuthorization, String> {
     let verb = Verb::parse(&request.verb)
         .ok_or_else(|| format!("unknown capability verb: {}", request.verb))?;
@@ -966,7 +974,7 @@ fn authorization_for_request(request: &Request) -> Result<ApprovalAuthorization,
     }
     let now = now_secs();
     if is_calendar_invitation_approval(request) && !calendar_invitation_review_is_live(request) {
-        return Err("Calendar invitation review expired; request a fresh approval".into());
+        return Err(INVITATION_EXPIRED.en().into());
     }
     let mut resume_request_id = None;
     match (request.context, request.execution.as_ref()) {
@@ -981,7 +989,7 @@ fn authorization_for_request(request: &Request) -> Result<ApprovalAuthorization,
                 execution.can_wait_for_resume(request.owner_uid, &request.session, until, now)
             });
             if !live && !resumable {
-                return Err("approval request no longer matches a live execution".to_string());
+                return Err(EXECUTION_ENDED.en().to_string());
             }
             if request.resumable_until.is_some() {
                 resume_request_id = Some(request.id.clone());

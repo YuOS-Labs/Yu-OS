@@ -36,6 +36,10 @@ icon, popup timeout and transient metadata, never caller-provided authority.
 The additive SQLite v1 → v2 upgrade preserves every existing record and
 preference; the wire notification schema remains backwards-compatible v1.
 Owner and source are immutable and jointly partition deduplication.
+Titles, bodies and action labels are written in the system language at
+publication and are stored as written ([`../i18n/MODULE.md`](../i18n/MODULE.md)).
+Sources, kinds, dedupe keys and the `Yu OS …` sender names stay English:
+presenters compare them, and translate a sender name where they show it.
 System App AI budget alerts use a durable owner/source/threshold key per
 UTC month, independent of dismissal, delivery retry, and inbox retention.
 Acknowledgement/dismissal suppress pending deliveries; a stale receipt cannot

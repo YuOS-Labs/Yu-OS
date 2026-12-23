@@ -154,6 +154,29 @@ fn wait_for_review(app_id: &str, id: &str, deadline: Instant) -> Result<(), Stri
     )
 }
 
+/// What one revision stands for. Its text is left out: that follows the display
+/// language, which may change while the owner decides.
+fn presented_state(review: &SystemReview) -> impl PartialEq + '_ {
+    (
+        review.kind,
+        review.status,
+        &review.actions,
+        &review.contract_digest,
+        review.requires_administrator,
+        review
+            .permissions
+            .iter()
+            .map(|permission| {
+                (
+                    &permission.id,
+                    permission.current,
+                    &permission.supported_choices,
+                )
+            })
+            .collect::<Vec<_>>(),
+    )
+}
+
 fn poll_review(
     app_id: &str,
     id: &str,
@@ -169,7 +192,8 @@ fn poll_review(
         let complete = review_complete(&review, app_id, id)?;
         if displayed.as_ref().is_some_and(|previous| {
             review.revision < previous.revision
-                || (review.revision == previous.revision && review != *previous)
+                || (review.revision == previous.revision
+                    && presented_state(&review) != presented_state(previous))
         }) {
             return Err("OS review status changed without a newer presentation revision".into());
         }

@@ -244,13 +244,12 @@ fn tick_one(
                     JobStatus::Cancelled => ActivityWorkOutcome::Cancelled,
                     JobStatus::Error if job.execution_phase == ExecutionPhase::Indeterminate =>
                         ActivityWorkOutcome::Indeterminate(bounded_message(job.error.as_deref()
-                            .unwrap_or("The Job outcome is indeterminate."))),
+                            .unwrap_or(ActivityWorkOutcome::INDETERMINATE.en()))),
                     JobStatus::Error => ActivityWorkOutcome::Failed(bounded_message(job.error.as_deref()
-                        .unwrap_or("The work Job failed."))),
+                        .unwrap_or(ActivityWorkOutcome::FAILED.en()))),
                 }
             }
-            _ => ActivityWorkOutcome::Indeterminate(
-                "The reserved work Job is missing or its identity differs. No automatic publication or replay; inspect retained work before resuming.".into()),
+            _ => ActivityWorkOutcome::Indeterminate(ActivityWorkOutcome::MISSING.en().into()),
         };
         work = service
             .change_work(
@@ -285,7 +284,10 @@ fn tick_one(
     let rule = binding(owner, activity_id)?;
     let Some(rule) = rule.filter(|rule| rule.enabled && rule.generation == work.generation) else {
         if !work.has_in_flight() {
-            hold(service, &work, "The scheduler binding was removed, disabled or replaced; explicitly review and re-enable automatic work.")?;
+            hold(service, &work, tr(
+                "The scheduler binding was removed, disabled or replaced; explicitly review and re-enable automatic work.",
+                "调度绑定已移除、停用或替换；请明确查看并重新启用自动工作。",
+            ))?;
         }
         return Ok(());
     };
@@ -293,7 +295,7 @@ fn tick_one(
         .and_then(|_| execution_owner(&rule).map(|_| ()))
     {
         if !work.has_in_flight() {
-            hold(service, &work, &error)?;
+            hold(service, &work, &activity::reason_for_owner(&error, Some(activity_id)))?;
         }
         return Ok(());
     }
@@ -478,17 +480,18 @@ fn bounded_message(message: &str) -> String {
 }
 
 fn notify_review(work: &ActivityWork) {
+    let message = work.message.as_deref().unwrap_or(tr(
+        "Inspect the work before continuing.",
+        "继续之前请先检查该工作。",
+    ));
     let mut notification = crate::notifications::NotificationDraft::new(
         "trigger",
         "activity.work.review",
         crate::notifications::Severity::Warning,
-        "Activity work needs review",
-        format!(
-            "Activity {}: {}",
-            work.activity_id,
-            work.message
-                .as_deref()
-                .unwrap_or("Inspect the work before continuing.")
+        tr("Activity work needs review", "活动工作需要查看"),
+        tr(
+            format!("Activity {}: {message}", work.activity_id),
+            format!("活动 {}：{message}", work.activity_id),
         ),
     )
     .dedupe(format!(
@@ -499,7 +502,7 @@ fn notify_review(work: &ActivityWork) {
         .actions
         .push(crate::notifications::NotificationAction {
             id: "open-agent".into(),
-            label: "Open Agent".into(),
+            label: tr("Open Agent", "打开 Agent").into(),
             uri: "yuos://agent".into(),
         });
     if let Some(record) = &work.last_checkpoint {
@@ -548,7 +551,7 @@ pub(super) fn on_event(rule: &TriggerRule, event_index: u64) -> Result<(), Strin
                 TriggerDeliveryStatus::Blocked,
                 None,
                 None,
-                "Activity is inactive; this event was consumed without waking automatic work.",
+                activity::WORK_INACTIVE.en(),
             )?,
             Err(error) => return Err(error.to_string()),
         }

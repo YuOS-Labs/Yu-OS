@@ -2289,16 +2289,17 @@ fn mediate_approval(used: &mut u32, lease: &Lease, ask: &ApprovalAsk) -> Approva
                     request_id: Some(request.id),
                 };
             }
-            let label = crate::caps::lookup_meta(verb)
-                .map(|meta| meta.label.current().to_string())
-                .unwrap_or_else(|| verb.as_str().to_string());
             // Reason text is composed here from the catalog and the
             // canonical scope; no worker-authored string is persisted.
+            let reason = crate::caps::lookup_meta(verb).map_or_else(
+                || format!("{}: {scope}", verb.as_str()),
+                |meta| meta.request_reason(scope),
+            );
             match crate::approvals::submit_worker_request_for_operation(
                 verb,
                 scope.clone(),
                 session_id,
-                format!("{label}: {scope}"),
+                reason,
                 Some("agentd-worker".to_string()),
                 lease.owner_uid,
                 lease.task_id.clone(),

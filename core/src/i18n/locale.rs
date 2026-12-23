@@ -1,56 +1,56 @@
-//! The set of locales Yu OS can render strings in, plus the global
-//! current-locale cell.
+//! The languages Yu OS renders text in, and the one in effect.
 //!
-//! The enum is intentionally **closed** (no string variants): adding a
-//! new language is a deliberate, code-level change that forces every
-//! [`LocalizedStr`](super::string::LocalizedStr) author to consider
-//! whether they want to provide a translation. Locales not yet wired
-//! into the enum can still be referenced via their BCP-47 code in
-//! configuration files; the OS will warn and fall back to
-//! [`Locale::DEFAULT`].
+//! As on macOS, text follows the system language. The enum is intentionally
+//! closed: Yu OS supports exactly these languages, and any other system
+//! language shows English.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::sync::RwLock;
 
 /// Languages Yu OS knows how to render UI strings in.
-///
-/// To add a new locale:
-///   1. Add a variant here.
-///   2. Update [`Locale::code`] and [`Locale::parse`].
-///   3. Add the matching field on [`super::string::LocalizedStr`] and
-///      a `with_<code>(...)` builder.
-///   4. Optionally add translations to existing `LocalizedStr` constants.
 #[derive(Copy, Clone, Eq, PartialEq, Debug, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Locale {
     /// English (the canonical fallback).
     En,
-    // Placeholder for future locales. Adding `ZhCn`, `JaJp`, `EsEs`, …
-    // here is the only schema change needed; everything else is purely
-    // additive on `LocalizedStr`.
+    /// Simplified Chinese.
+    #[serde(rename = "zh-CN")]
+    ZhCn,
 }
 
 impl Locale {
-    /// The compile-time default. Used when no `YUOS_LOCALE` is set and
-    /// when a [`LocalizedStr`](super::string::LocalizedStr) does not
-    /// have a translation for the active locale.
+    /// Used when no supported language is set and when a text has no
+    /// translation for the active locale.
     pub const DEFAULT: Locale = Locale::En;
 
-    /// BCP-47-ish short code used in configuration files and env vars.
+    /// BCP 47 code, also the key of this language in App manifests.
     pub fn code(self) -> &'static str {
         match self {
             Locale::En => "en",
+            Locale::ZhCn => "zh-CN",
         }
     }
 
-    /// Parse a BCP-47-ish locale tag (`en`, `en-US`, `zh`, `zh-CN`, …).
-    /// Case-insensitive. Returns `None` for unknown locales so callers
-    /// can decide whether to warn or silently fall back.
-    pub fn parse(s: &str) -> Option<Self> {
-        let lower = s.trim().to_ascii_lowercase();
-        match lower.as_str() {
-            "en" | "en-us" | "en-gb" | "en-au" | "en-ca" => Some(Locale::En),
-            _ => None,
+    /// The supported language of a BCP 47 or POSIX tag (`en`, `en-US`,
+    /// `zh_CN.UTF-8`, …). `None` for every other language and for `C` and
+    /// `POSIX`, which name no language.
+    pub fn parse(tag: &str) -> Option<Self> {
+        let language = tag.trim().split(['-', '_', '.', '@']).next()?;
+        if language.eq_ignore_ascii_case("en") {
+            Some(Locale::En)
+        } else if language.eq_ignore_ascii_case("zh") {
+            Some(Locale::ZhCn)
+        } else {
+            None
+        }
+    }
+
+    /// The one of two translations that is in this language.
+    pub fn pick<T>(self, en: T, zh: T) -> T {
+        match self {
+            Locale::En => en,
+            Locale::ZhCn => zh,
         }
     }
 }
@@ -65,50 +65,75 @@ impl Default for Locale {
 // Global current-locale cell
 // ---------------------------------------------------------------------------
 
+static FOLLOW_SYSTEM: AtomicBool = AtomicBool::new(false);
+
 fn cell() -> &'static RwLock<Locale> {
     static CELL: OnceLock<RwLock<Locale>> = OnceLock::new();
     CELL.get_or_init(|| RwLock::new(Locale::DEFAULT))
 }
 
-/// The locale currently in effect for the running process.
+/// The language of text that this process shows to a person.
 ///
-/// Cheap (a single `RwLock::read`). Safe to call from any thread.
+/// English unless the program chose [`init_locale_from_env`] or
+/// [`follow_system_language`] at start.
 pub fn current_locale() -> Locale {
+    if FOLLOW_SYSTEM.load(Ordering::Relaxed) {
+        return system_language()
+            .and_then(|tag| Locale::parse(&tag))
+            .unwrap_or_default();
+    }
     cell().read().map(|g| *g).unwrap_or(Locale::DEFAULT)
 }
 
-/// Override the global locale. Normally called once at boot by
-/// [`init_locale_from_env`]; tests and the future `yu locale set` CLI
-/// may also use it.
+/// Override the global locale. Normally called once at start by
+/// [`init_locale_from_env`]; tests may also use it.
 pub fn set_locale(loc: Locale) {
     if let Ok(mut g) = cell().write() {
         *g = loc;
     }
 }
 
-/// Initialize the global locale from the environment.
+/// Use the language of the user's session. A program that draws UI as the
+/// user calls this once at start. The `yu` command line and the terminal
+/// Agent do not: they stay English.
 ///
-/// Resolution order:
-///   1. `YUOS_LOCALE` env var.
-///   2. `LC_ALL` / `LANG` env vars (POSIX convention).
-///   3. [`Locale::DEFAULT`].
-///
-/// Unknown tags are ignored (fall through to the next source). Returns
-/// the locale that was selected.
+/// The language comes from the first nonempty one of `LANGUAGE` (a colon
+/// separated list, most wanted first), `LC_ALL`, `LC_MESSAGES` and `LANG`.
 pub fn init_locale_from_env() -> Locale {
-    let sources = ["YUOS_LOCALE", "LC_ALL", "LANG"];
-    for key in sources {
-        if let Ok(val) = std::env::var(key) {
-            // POSIX LANG often looks like "en_US.UTF-8" — strip the codeset.
-            let cleaned = val.split('.').next().unwrap_or(&val).replace('_', "-");
-            if let Some(loc) = Locale::parse(&cleaned) {
-                set_locale(loc);
-                return loc;
-            }
-        }
+    let locale = ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .find(|value| !value.is_empty())
+        .and_then(|value| value.split(':').find_map(Locale::parse))
+        .unwrap_or_default();
+    set_locale(locale);
+    locale
+}
+
+/// Use the system language as it is each time text is produced. A service that
+/// outlives a change of the language calls this at start: `yuosd`, Agent Web
+/// and the phone connector.
+pub fn follow_system_language() {
+    FOLLOW_SYSTEM.store(true, Ordering::Relaxed);
+}
+
+/// The system language chosen in Settings, such as `zh_CN.UTF-8`: `LANG` in
+/// `/etc/locale.conf`. `None` when the system has none.
+pub fn system_language() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        yuos_display_control::locale::system_language()
     }
-    set_locale(Locale::DEFAULT);
-    Locale::DEFAULT
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+/// The one of two translations that is in the current language, for text that
+/// contains values or is used only once.
+pub fn tr<T>(en: T, zh: T) -> T {
+    current_locale().pick(en, zh)
 }
 
 #[cfg(test)]

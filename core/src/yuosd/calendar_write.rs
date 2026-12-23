@@ -132,12 +132,8 @@ pub(super) async fn write(
                     rep.verb,
                     rep.scope,
                     prompt_session,
-                    format!(
-                        "{caller_name} would like to access {} ({}).",
-                        perm.label(),
-                        perm.description()
-                    ),
-                    Some(format!("{caller_name} · Calendar")),
+                    perm.request_reason(&caller_name),
+                    Some(format!("{} · Calendar", caller.manifest.name.en_str())),
                     Some(uid),
                 )
                 .map_err(BrokerError::unavailable)?,

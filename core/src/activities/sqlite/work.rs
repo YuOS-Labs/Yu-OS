@@ -9,6 +9,7 @@ use crate::activities::{
     ActivityWorkChild, ActivityWorkNext, ActivityWorkOutcome, ActivityWorkPhase,
     ActivityWorkRecord, ActivityWorkSegment, MAX_STAGNANT_WORK_SEGMENTS, MAX_WORK_HISTORY,
 };
+use crate::i18n::{current_locale, tr, translate};
 
 pub(super) const MIGRATE_TO_V9: &str = r#"
 CREATE TABLE activity_work (
@@ -112,7 +113,13 @@ pub(super) fn hold_for_workspace_move(
     work.phase = ActivityWorkPhase::Held;
     work.next_wake_at = None;
     work.parallel = None;
-    work.message=Some("Workspace changed. Inspect retained execution evidence and explicitly provide a fresh next task; old private handoffs are not imported.".into());
+    work.message = Some(
+        tr(
+            "Workspace changed. Inspect retained execution evidence and explicitly provide a fresh next task; old private handoffs are not imported.",
+            "工作区已更改。请检查保留的执行证据，并明确提供新的下一步任务；旧的私有交接内容不会导入。",
+        )
+        .into(),
+    );
     work.revision = work
         .revision
         .checked_add(1)
@@ -366,8 +373,13 @@ pub(super) fn change(
                     work.phase = ActivityWorkPhase::Held;
                 }
             }
-            work.message =
-                Some("Automatic progression is stopped; an existing Job is not cancelled.".into());
+            work.message = Some(
+                tr(
+                    "Automatic progression is stopped; an existing Job is not cancelled.",
+                    "已停止自动推进；现有的作业不会取消。",
+                )
+                .into(),
+            );
         }
         ActivityWorkChange::EditChild(edit) => {
             edit.validate()?;
@@ -523,7 +535,7 @@ pub(super) fn change(
                 ActivityWorkOutcome::Failed(message) => ("failed", Some(message)),
                 ActivityWorkOutcome::Indeterminate(message) => ("indeterminate", Some(message)),
                 ActivityWorkOutcome::Cancelled => {
-                    ("cancelled", Some("The work Job was cancelled.".into()))
+                    ("cancelled", Some(ActivityWorkOutcome::CANCELLED.en().into()))
                 }
             };
             let record = ActivityWorkRecord {
@@ -536,6 +548,14 @@ pub(super) fn change(
                 child,
             };
             record.validate()?;
+            let known = [
+                ActivityWorkOutcome::FAILED,
+                ActivityWorkOutcome::INDETERMINATE,
+                ActivityWorkOutcome::MISSING,
+                ActivityWorkOutcome::CANCELLED,
+            ];
+            let message =
+                message.map(|text| translate(&text, &known, current_locale()).to_string());
             let count: i64 = tx.query_row(
                 "SELECT COUNT(*) FROM activity_work_history WHERE owner_uid=?1 AND activity_id=?2",
                 params![owner, activity.id],
@@ -561,7 +581,10 @@ pub(super) fn change(
                     work.enabled = false;
                     work.message = message.or_else(|| match record.checkpoint.as_ref().map(|checkpoint| &checkpoint.next) {
                         Some(ActivityWorkNext::Blocked { reason } | ActivityWorkNext::Review { reason }) => Some(reason.clone()),
-                        _ => Some("A subtask ended without a completed handoff; review before continuing.".into()),
+                        _ => Some(tr(
+                            "A subtask ended without a completed handoff; review before continuing.",
+                            "一个子任务结束时没有完成交接；继续之前请先查看。",
+                        ).into()),
                     });
                 }
                 batch.finished.insert(child.task_id.clone(), record.clone());
@@ -570,7 +593,9 @@ pub(super) fn change(
                 } else if batch.failed() {
                     work.enabled = false;
                     if retried && record.child_reported_done() {
-                        work.message = Some("Another subtask still needs review.".into());
+                        work.message = Some(
+                            tr("Another subtask still needs review.", "另一个子任务仍需要查看。").into(),
+                        );
                     }
                     ActivityWorkPhase::Held
                 } else {
@@ -639,14 +664,18 @@ pub(super) fn change(
                         if work.stagnant_segments >= MAX_STAGNANT_WORK_SEGMENTS {
                             work.phase = ActivityWorkPhase::Review;
                             work.enabled = false;
-                            work.message = Some(
-                            "Three continuing segments reported no progress; review before continuing.".into(),
-                        );
+                            work.message = Some(tr(
+                                "Three continuing segments reported no progress; review before continuing.",
+                                "连续三段工作都报告没有进展；继续之前请先查看。",
+                            ).into());
                         }
                     } else {
                         work.phase = ActivityWorkPhase::Review;
                         work.enabled = false;
-                        work.message = Some("The Job ended without a structured handoff; inspect its result before continuing.".into());
+                        work.message = Some(tr(
+                            "The Job ended without a structured handoff; inspect its result before continuing.",
+                            "作业结束时没有结构化的交接；继续之前请先检查其结果。",
+                        ).into());
                     }
                 }
             }

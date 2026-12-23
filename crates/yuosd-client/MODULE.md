@@ -153,8 +153,10 @@ was used and the operation outcome is separate. Both states have no decision
 actions; any installation or activation result remains the owning operation's
 separate result.
 
-Terminal formatting is read-only and escapes control/bidi text. Native review
-presentation uses the same DTO and label keys, with matching English Fluent text.
+Terminal formatting is read-only and escapes control/bidi text. Its own labels
+are English, as in every command-line tool; the text inside the DTO follows the
+system language. Native review presentation uses the same DTO and label keys,
+with its own Fluent text in each language.
 Its per-request busy/error/stale/completed state is ephemeral presentation only.
 Every decision outcome is followed by a root-authenticated `show`; failed,
 ambiguous or missing requests are not silently treated as successful decisions.

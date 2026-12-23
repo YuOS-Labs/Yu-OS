@@ -7,6 +7,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::caps::Role;
+use crate::i18n::tr;
 use crate::notifications::{
     self, DeliveryAdapter, DeliveryChannel, DeliveryResult, Notification, NotificationAction,
     NotificationDraft, NotificationMutation, NotificationPreferences, NotificationService,
@@ -374,13 +375,13 @@ pub fn publish_due_nudges() {
                 "nudge",
                 "nudge.due",
                 Severity::Info,
-                "Reminder",
+                tr("Reminder", "提醒"),
                 crate::notifications::bounded_body(&nudge.message),
             )
             .dedupe(format!("nudge:{}:{}", nudge.id, nudge.due_at_epoch_s));
             draft.actions.push(NotificationAction {
                 id: "open-agent".to_string(),
-                label: "Open Agent".to_string(),
+                label: tr("Open Agent", "打开 Agent").to_string(),
                 uri: "yuos://agent".to_string(),
             });
             match publish_for_owner(owner_uid, draft) {

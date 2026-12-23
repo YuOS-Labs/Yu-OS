@@ -36,6 +36,7 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use crate::caps::{Cap, CapSet, Role, Scope, Verb};
+use crate::i18n::tr;
 use crate::proc::SessionInfo;
 
 use super::client_identity::ClientIdentity;
@@ -250,11 +251,11 @@ impl SchedulerCommand {
     /// What the owner's review says is asking.
     fn label(&self) -> String {
         let kind = match self.subsystem {
-            Subsystem::Cron => "Scheduled task",
-            Subsystem::Triggers => "Trigger",
+            Subsystem::Cron => tr("Scheduled task", "定时任务"),
+            Subsystem::Triggers => tr("Trigger", "触发器"),
         };
         match &self.target {
-            Some(target) => format!("{kind} “{target}”"),
+            Some(target) => tr(format!("{kind} “{target}”"), format!("{kind}“{target}”")),
             None => kind.to_string(),
         }
     }
@@ -740,11 +741,17 @@ fn request_approvals(
                 && pending.scope == cap.scope
         });
         let reason = match &cap.scope {
-            Scope::Name(name) if cap.verb == Verb::SECRET_READ => format!(
-                "{label} will use your saved “{}” each time it runs, also when you are away.",
-                name.trim_start_matches("default/")
+            Scope::Name(name) if cap.verb == Verb::SECRET_READ => {
+                let name = name.trim_start_matches("default/");
+                tr(
+                    format!("{label} will use your saved “{name}” each time it runs, also when you are away."),
+                    format!("{label}每次运行时都会使用你存储的“{name}”，你不在时也会如此。"),
+                )
+            }
+            scope => tr(
+                format!("{label} requires {}:{scope}", cap.verb.as_str()),
+                format!("{label}需要 {}:{scope}", cap.verb.as_str()),
             ),
-            scope => format!("{label} requires {}:{scope}", cap.verb.as_str()),
         };
         let submitted = match existing {
             Some(pending) => Ok(pending.id.clone()),

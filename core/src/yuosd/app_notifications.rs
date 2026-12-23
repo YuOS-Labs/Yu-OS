@@ -86,9 +86,9 @@ fn validate(request: AppNotificationRequest) -> Result<Intent, BrokerError> {
                     Severity::Info
                 },
                 if urgent {
-                    "Urgent notification"
+                    crate::i18n::tr("Urgent notification", "紧急通知")
                 } else {
-                    "Notification"
+                    crate::i18n::tr("Notification", "通知")
                 },
                 message.as_str(),
             );

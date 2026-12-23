@@ -273,7 +273,7 @@ fn recover_in_flight(cursor: &mut TriggerCursor) -> Result<Option<ActivityOutcom
             at_ms: now_ms(),
             job_id: Some(delivery.id.clone()),
             session_id: delivery.session_id.clone(),
-            message: "In-flight delivery retired because the rule was removed, re-armed, or replaced; no work was replayed. Inspect the recorded Job for any earlier submission.".to_string(),
+            message: activity::RULE_RETIRED.en().to_string(),
         };
         activity::emit(
             Some(delivery.owner_uid),
@@ -453,7 +453,7 @@ pub(super) fn tick() -> Result<Value, String> {
             continue;
         }
         if rule.activity_id.is_some() {
-            let error = "Indeterminate legacy pending Activity delivery has no durable Job identity; no automatic replay. Inspect prior tasks and explicitly enable the rule.";
+            let error = activity::LEGACY_PENDING.en();
             activity::record(
                 rule,
                 TriggerDeliveryStatus::Indeterminate,

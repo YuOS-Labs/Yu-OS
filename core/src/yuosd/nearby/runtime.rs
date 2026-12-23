@@ -6,6 +6,7 @@ use super::{
     files::{Source, Store},
     process, radio,
 };
+use crate::i18n::tr;
 use base64::Engine;
 use yuosd_client::nearby::*;
 use std::{
@@ -51,16 +52,19 @@ fn now() -> String {
 
 pub(super) async fn preflight_open(expected: RadioMode, allow: bool) -> Result<(), String> {
     if active().lock().await.is_some() {
-        return Err("Nearby radio is already in use.".into());
+        return Err(tr("Nearby radio is already in use.", "附近共享的无线功能正在使用中。").into());
     }
     if expected.disrupts_wifi() && !allow {
-        return Err("Explicitly acknowledge Wi-Fi interruption before starting this mode.".into());
+        return Err(tr(
+            "Explicitly acknowledge Wi-Fi interruption before starting this mode.",
+            "启动此模式前，请明确确认 Wi-Fi 会中断。",
+        ).into());
     }
     let probe = radio::probe().await;
     if !probe.available || probe.mode != Some(expected) {
-        return Err(format!(
-            "Radio is unavailable or its mode changed: {}",
-            probe.diagnostics.join("; ")
+        return Err(tr(
+            format!("Radio is unavailable or its mode changed: {}", probe.diagnostics.join("; ")),
+            format!("无线功能不可用，或其模式已更改：{}", probe.diagnostics.join("; ")),
         ));
     }
     Ok(())
@@ -71,22 +75,25 @@ pub(super) async fn send_address(owner: u32, session: &str, peer: &str) -> Resul
     let live = guard
         .as_ref()
         .filter(|live| live.owner == owner && live.id == session)
-        .ok_or("Sharing window changed; refresh.")?;
+        .ok_or_else(|| tr("Sharing window changed; refresh.", "共享窗口已更改，请刷新。"))?;
     let view = live.view.borrow();
     let state = view
         .session
         .as_ref()
         .filter(|state| state.phase == SessionPhase::Ready)
-        .ok_or("Sharing transport is not ready.")?;
+        .ok_or_else(|| tr("Sharing transport is not ready.", "共享传输尚未就绪。"))?;
     if !state.peers.iter().any(|item| item.id == peer) {
-        return Err("Recipient is not currently discovered.".into());
+        return Err(tr("Recipient is not currently discovered.", "目前没有发现该接收方。").into());
     }
     let result = live
         .targets
         .borrow()
         .get(peer)
         .map(|target| target.address.clone())
-        .ok_or("Recipient expired; discover it again.".into());
+        .ok_or_else(|| tr(
+            "Recipient expired; discover it again.",
+            "接收方已过期，请重新搜索。",
+        ).into());
     result
 }
 
@@ -119,7 +126,10 @@ pub(super) async fn status(owner: u32) -> Result<NearbyView, String> {
             session.phase,
             SessionPhase::Starting | SessionPhase::Ready | SessionPhase::Stopping
         ) {
-            end(session,SessionPhase::Interrupted,"The backend restarted or disappeared. Inspect any remote result; no transfer is replayed.");
+            end(session,SessionPhase::Interrupted,tr(
+                "The backend restarted or disappeared. Inspect any remote result; no transfer is replayed.",
+                "后端服务已重启或消失。请检查对方设备上的结果；不会重新进行任何传输。",
+            ));
         }
     }
     view.probe = probe;
@@ -153,7 +163,10 @@ async fn upload_view(store: &Store) -> Result<NearbyView, String> {
             end(
                 session,
                 SessionPhase::Interrupted,
-                "Backend interrupted; no transfer is replayed.",
+                tr(
+                    "Backend interrupted; no transfer is replayed.",
+                    "后端服务已中断；不会重新进行任何传输。",
+                ),
             );
         }
         saved
@@ -208,19 +221,25 @@ pub(super) async fn control(
         } => {
             let probe = radio::probe().await;
             if !probe.available || probe.mode != Some(*expected_mode) {
-                return Err(format!(
-                    "Radio availability or mode changed; refresh before activating: {}",
-                    probe.diagnostics.join("; ")
+                return Err(tr(
+                    format!("Radio availability or mode changed; refresh before activating: {}", probe.diagnostics.join("; ")),
+                    format!("无线功能的可用性或模式已更改；启用前请先刷新：{}", probe.diagnostics.join("; ")),
                 )
                 .into());
             }
             if expected_mode.disrupts_wifi() && !allow_disruption {
-                return Err(BrokerError::execution("This radio mode disconnects Wi-Fi. Explicitly acknowledge the interruption before starting."));
+                return Err(BrokerError::execution(tr(
+                    "This radio mode disconnects Wi-Fi. Explicitly acknowledge the interruption before starting.",
+                    "此无线模式会断开 Wi-Fi。启动前请明确确认会中断连接。",
+                )));
             }
             let mut guard = active().lock().await;
             if guard.is_some() {
                 return Err(BrokerError::execution(
-                    "The nearby radio is already in use. Refresh or stop your own window first.",
+                    tr(
+                        "The nearby radio is already in use. Refresh or stop your own window first.",
+                        "附近共享的无线功能正在使用中。请先刷新，或停止你自己的共享窗口。",
+                    ),
                 ));
             }
             let id = uuid::Uuid::new_v4().to_string();
@@ -288,7 +307,10 @@ pub(super) async fn control(
                 .as_ref()
                 .filter(|live| live.owner == owner)
                 .ok_or_else(|| {
-                    BrokerError::execution("No active nearby window for this owner; refresh.")
+                    BrokerError::execution(tr(
+                        "No active nearby window for this owner; refresh.",
+                        "此所有者没有活动的共享窗口，请刷新。",
+                    ))
                 })?;
             let expected = match &action {
                 NearbyAction::Discover { session_id }
@@ -300,7 +322,10 @@ pub(super) async fn control(
             };
             if *expected != live.id {
                 return Err(BrokerError::execution(
-                    "The nearby window changed; do not replay a stale action.",
+                    tr(
+                        "The nearby window changed; do not replay a stale action.",
+                        "共享窗口已更改；请勿重复执行过时的操作。",
+                    ),
                 ));
             }
             let commands = live.commands.clone();
@@ -309,16 +334,25 @@ pub(super) async fn control(
             commands
                 .send(Call { action, reply })
                 .await
-                .map_err(|_| BrokerError::unavailable("Nearby backend ended before admission"))?;
+                .map_err(|_| BrokerError::unavailable(tr(
+                    "Nearby backend ended before admission",
+                    "附近共享后端在接受操作前已结束",
+                )))?;
             let view = tokio::time::timeout(Duration::from_secs(60), answer)
                 .await
                 .map_err(|_| {
                     BrokerError::indeterminate(
-                        "Nearby operation acknowledgement timed out; refresh before retrying.",
+                        tr(
+                            "Nearby operation acknowledgement timed out; refresh before retrying.",
+                            "等待附近共享操作确认超时；重试前请先刷新。",
+                        ),
                     )
                 })?
                 .map_err(|_| {
-                    BrokerError::indeterminate("Nearby backend ended before acknowledgement")
+                    BrokerError::indeterminate(tr(
+                        "Nearby backend ended before acknowledgement",
+                        "附近共享后端在确认前已结束",
+                    ))
                 })??;
             Ok(NearbyResponse { view, upload: None })
         }
@@ -332,7 +366,10 @@ fn upload(store: &Store, action: &NearbyAction) -> Result<Option<UploadView>, St
             if current.len() >= MAX_FILES
                 || current.iter().map(|item| item.bytes).sum::<u64>() + bytes > MAX_TOTAL_BYTES
             {
-                return Err("Nearby upload quota reached; delete unused uploads first.".into());
+                return Err(tr(
+                    "Nearby upload quota reached; delete unused uploads first.",
+                    "附近共享的上传已达上限；请先删除不用的上传。",
+                ).into());
             }
             let id = uuid::Uuid::new_v4().to_string();
             OpenOptions::new()
@@ -360,7 +397,10 @@ fn upload(store: &Store, action: &NearbyAction) -> Result<Option<UploadView>, St
         } => {
             let mut view = store.upload(upload_id)?;
             if view.ready || *offset != view.written {
-                return Err("Upload offset changed; never replay an uncertain chunk.".into());
+                return Err(tr(
+                    "Upload offset changed; never replay an uncertain chunk.",
+                    "上传位置已更改；切勿重复发送不确定的数据块。",
+                ).into());
             }
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(data)
@@ -369,7 +409,10 @@ fn upload(store: &Store, action: &NearbyAction) -> Result<Option<UploadView>, St
                 || bytes.len() > UPLOAD_CHUNK_BYTES
                 || view.written + bytes.len() as u64 > view.bytes
             {
-                return Err("Upload exceeds its declared size.".into());
+                return Err(tr(
+                    "Upload exceeds its declared size.",
+                    "上传内容超出其声明的大小。",
+                ).into());
             }
             let mut file = OpenOptions::new()
                 .append(true)
@@ -377,7 +420,10 @@ fn upload(store: &Store, action: &NearbyAction) -> Result<Option<UploadView>, St
                 .open(store.upload_path(upload_id)?)
                 .map_err(|e| e.to_string())?;
             if file.metadata().map_err(|e| e.to_string())?.len() != view.written {
-                return Err("Upload data and metadata differ; delete this upload.".into());
+                return Err(tr(
+                    "Upload data and metadata differ; delete this upload.",
+                    "上传的数据与元数据不一致；请删除此上传。",
+                ).into());
             }
             file.write_all(&bytes).map_err(|e| e.to_string())?;
             file.sync_all().map_err(|e| e.to_string())?;
@@ -393,7 +439,10 @@ fn upload(store: &Store, action: &NearbyAction) -> Result<Option<UploadView>, St
                     .len()
                     != view.bytes
             {
-                return Err("Upload is incomplete; no partial file is sent.".into());
+                return Err(tr(
+                    "Upload is incomplete; no partial file is sent.",
+                    "上传不完整；不会发送部分文件。",
+                ).into());
             }
             view.ready = true;
             store.save_upload(&view)?;
@@ -435,7 +484,7 @@ fn ensure_receive_capacity(store: &Store, view: &NearbyView, id: &str) -> Result
         .offers
         .iter()
         .find(|offer| offer.id == id && offer.phase == TransferPhase::Offered)
-        .ok_or("The exact offer is no longer pending.")?;
+        .ok_or_else(|| tr("The exact offer is no longer pending.", "该共享请求已不再等待处理。"))?;
     session.transfers.push(NearbyTransfer {
         id: id.into(),
         incoming: true,
@@ -456,7 +505,10 @@ fn ensure_receive_capacity(store: &Store, view: &NearbyView, id: &str) -> Result
                     .into_owned()
             })
             .collect(),
-        message: Some("Files received into the dedicated inbox; not opened or executed.".into()),
+        message: Some(tr(
+            "Files received into the dedicated inbox; not opened or executed.",
+            "文件已接收到专用收件文件夹；未打开，也未执行。",
+        ).into()),
     });
     candidate.validate(store.owner)?;
     if serde_json::to_vec(&candidate)
@@ -464,10 +516,16 @@ fn ensure_receive_capacity(store: &Store, view: &NearbyView, id: &str) -> Result
         .len()
         > MAX_FRAME_BYTES - 16 * 1024
     {
-        return Err("This window cannot safely retain another receive result; stop it and open a new window.".into());
+        return Err(tr(
+            "This window cannot safely retain another receive result; stop it and open a new window.",
+            "此共享窗口无法再安全保留接收结果；请停止它并打开新的共享窗口。",
+        ).into());
     }
     Ok(())
 }
+
+/// Starts the message in each language; the language may change while a window is open.
+const BLUETOOTH_WAKE: [&str; 2] = ["Bluetooth wake is unavailable:", "蓝牙唤醒不可用："];
 
 async fn refresh_bluetooth_advert(
     advertisement: &mut Option<super::bluetooth::Registration>,
@@ -483,7 +541,7 @@ async fn refresh_bluetooth_advert(
                 if session
                     .message
                     .as_deref()
-                    .is_some_and(|m| m.starts_with("Bluetooth wake is unavailable:"))
+                    .is_some_and(|m| BLUETOOTH_WAKE.iter().any(|start| m.starts_with(start)))
                 {
                     session.message = None;
                 }
@@ -493,11 +551,13 @@ async fn refresh_bluetooth_advert(
         failed => {
             let error = match failed {
                 Ok(Err(error)) => error,
-                _ => "Bluetooth advertisement setup timed out".into(),
+                _ => tr("Bluetooth advertisement setup timed out", "设置蓝牙广播超时").into(),
             };
+            let [en, zh] = BLUETOOTH_WAKE;
             view.session.as_mut().ok_or("window disappeared")?.message = Some(clip(
-                &format!(
-                    "Bluetooth wake is unavailable: {error}. Receiving can continue; discovery may find only already-listening devices."
+                &tr(
+                    format!("{en} {error}. Receiving can continue; discovery may find only already-listening devices."),
+                    format!("{zh}{error}。仍可继续接收；搜索可能只会找到已在监听的设备。"),
                 ),
                 2048,
             ));
@@ -520,7 +580,10 @@ async fn run(
         radio::Lease::acquire(window.duration, receive),
     )
     .await
-    .map_err(|_| "Window expired during acquisition; radio recovery is not yet confirmed.")??;
+    .map_err(|_| tr(
+        "Window expired during acquisition; radio recovery is not yet confirmed.",
+        "获取无线功能期间共享窗口已过期；尚未确认无线功能已恢复。",
+    ))??;
     let mut advertisement = None;
     let mut stop_reply = None;
     let mut launched = false;
@@ -552,7 +615,10 @@ async fn run(
             loop {
                 tokio::select! {
                     event=process::event(&mut output,&mut event_bytes)=>{
-                        let Some(event)=event? else {return Err("Transport closed without checked shutdown.".to_string());};
+                        let Some(event)=event? else {return Err(tr(
+                            "Transport closed without checked shutdown.",
+                            "传输未经确认便已关闭。",
+                        ).to_string());};
                         if matches!(event,WorkerEvent::Stopped{}) {break;}
                         apply_event(store,&mut view,event,&mut targets,&mut offers,lease.link.index)?;
                         target_updates.send_replace(targets.clone());
@@ -581,7 +647,10 @@ async fn run(
                             }
                             Err(ActionError::Rejected(error))=>{let _=call.reply.send(Err(BrokerError::execution(error)));}
                             Err(ActionError::Transport(error))=>{
-                                let _=call.reply.send(Err(BrokerError::indeterminate(format!("Transport acknowledgement is uncertain; refresh, do not replay: {error}"))));
+                                let _=call.reply.send(Err(BrokerError::indeterminate(tr(
+                                    format!("Transport acknowledgement is uncertain; refresh, do not replay: {error}"),
+                                    format!("无法确定传输是否已确认；请刷新，不要重复操作：{error}"),
+                                ))));
                                 return Err(error);
                             }
                         }
@@ -608,10 +677,16 @@ async fn run(
                     status=child.wait(),if !exited=>{
                         let status=status.map_err(|e|e.to_string())?;
                         exited=true;
-                        if !status.success() {return Err(format!("Transport exited abnormally ({status})."));}
+                        if !status.success() {return Err(tr(
+                            format!("Transport exited abnormally ({status})."),
+                            format!("传输进程异常退出（{status}）。"),
+                        ));}
                     }
                 }
-                if stop_deadline.is_some_and(|deadline|Instant::now()>=deadline) {return Err("Transport shutdown timed out.".into());}
+                if stop_deadline.is_some_and(|deadline|Instant::now()>=deadline) {return Err(tr(
+                    "Transport shutdown timed out.",
+                    "关闭传输超时。",
+                ).into());}
             }
             Ok::<_,String>(())
         }.await;
@@ -623,7 +698,10 @@ async fn run(
         };
         reaped=true;
         let diagnostics=match diagnostics {Some(task)=>task.await.map_err(|e|e.to_string())??,None=>String::new()};
-        if !status.success() {return Err(format!("Transport retirement ended abnormally ({status}); {diagnostics}"));}
+        if !status.success() {return Err(tr(
+            format!("Transport retirement ended abnormally ({status}); {diagnostics}"),
+            format!("传输结束时出现异常（{status}）；{diagnostics}"),
+        ));}
         result.map_err(|error|format!("{error} {diagnostics}"))
     }.await;
     let bluetooth = match advertisement {
@@ -634,16 +712,25 @@ async fn run(
     let retired = if !launched || reaped {
         store.retire_session(&view.session.as_ref().ok_or("window disappeared")?.id)
     } else {
-        Err("Containment retirement is unconfirmed; private staged bytes were retained.".into())
+        Err(tr(
+            "Containment retirement is unconfirmed; private staged bytes were retained.",
+            "尚未确认隔离环境已结束；已保留私有暂存数据。",
+        ).into())
     };
     let errors: Vec<_> = [
         result.err(),
         bluetooth
             .err()
-            .map(|e| format!("Bluetooth retirement is unconfirmed: {e}")),
+            .map(|e| tr(
+                format!("Bluetooth retirement is unconfirmed: {e}"),
+                format!("尚未确认蓝牙已停止：{e}"),
+            )),
         restored
             .err()
-            .map(|e| format!("Radio recovery requires inspection: {e}")),
+            .map(|e| tr(
+                format!("Radio recovery requires inspection: {e}"),
+                format!("需要检查无线功能的恢复情况：{e}"),
+            )),
         retired.err(),
     ]
     .into_iter()
@@ -651,7 +738,10 @@ async fn run(
     .collect();
     let finished = if errors.is_empty() {
         end(view.session.as_mut().ok_or("window disappeared")?,SessionPhase::Ended,
-                "Window closed and radio restoration acknowledged. Interrupted sends may have remote effects.");
+                tr(
+                    "Window closed and radio restoration acknowledged. Interrupted sends may have remote effects.",
+                    "共享窗口已关闭，并已确认无线功能恢复。中断的发送可能已在对方设备上产生影响。",
+                ));
         publish(store, &mut view, updates)
     } else {
         let message = errors.join("; ");
@@ -661,7 +751,10 @@ async fn run(
             &message,
         );
         publish(store, &mut view, updates)
-            .map_err(|persist| format!("{message}; failure state persistence failed: {persist}"))?;
+            .map_err(|persist| tr(
+                format!("{message}; failure state persistence failed: {persist}"),
+                format!("{message}；无法存储失败状态：{persist}"),
+            ))?;
         Err(message)
     };
     if let Some(reply) = stop_reply {
@@ -701,7 +794,10 @@ async fn action(
     deadline: Instant,
 ) -> Result<bool, ActionError> {
     if Instant::now() >= deadline && !matches!(action, NearbyAction::Stop { .. }) {
-        return Err("Sharing window expired; refresh before starting another.".into());
+        return Err(tr(
+            "Sharing window expired; refresh before starting another.",
+            "共享窗口已过期；重新开始前请先刷新。",
+        ).into());
     }
     if let NearbyAction::Decide {
         offer_id,
@@ -714,12 +810,18 @@ async fn action(
     let session = view.session.as_mut().ok_or("window disappeared")?;
     if !matches!(session.phase, SessionPhase::Ready) && !matches!(action, NearbyAction::Stop { .. })
     {
-        return Err("Wait until the radio and isolated transport are ready.".into());
+        return Err(tr(
+            "Wait until the radio and isolated transport are ready.",
+            "请等待无线功能和隔离传输就绪。",
+        ).into());
     }
     match action {
         NearbyAction::Discover { .. } => {
             if session.discovering {
-                return Err("Discovery is already running; wait for its result.".into());
+                return Err(tr(
+                    "Discovery is already running; wait for its result.",
+                    "正在搜索，请等待结果。",
+                ).into());
             }
             session.peers.clear();
             targets.clear();
@@ -745,20 +847,32 @@ async fn action(
                     .any(|offer| offer.phase == TransferPhase::Accepted)
             {
                 return Err(
-                    "Finish the accepted incoming transfer before accepting another.".into(),
+                    tr(
+                        "Finish the accepted incoming transfer before accepting another.",
+                        "请先完成已接受的接收，再接受另一个。",
+                    ).into(),
                 );
             }
             let offer = session
                 .offers
                 .iter_mut()
                 .find(|offer| offer.id == offer_id && offer.phase == TransferPhase::Offered)
-                .ok_or("The offer is no longer pending.")?;
+                .ok_or_else(|| tr(
+                    "The offer is no longer pending.",
+                    "该共享请求已不再等待处理。",
+                ))?;
             let held = pending
                 .get(&offer_id)
                 .filter(|held| held.expires > Instant::now())
-                .ok_or("The offer expired; no decision was applied.")?;
+                .ok_or_else(|| tr(
+                    "The offer expired; no decision was applied.",
+                    "该共享请求已过期；没有应用任何决定。",
+                ))?;
             if accept && session.transfers.len() >= MAX_TRANSFERS {
-                return Err("Window transfer quota reached; close and open another.".into());
+                return Err(tr(
+                    "Window transfer quota reached; close and open another.",
+                    "此共享窗口的传输次数已达上限；请关闭并打开新的共享窗口。",
+                ).into());
             }
             process::send(
                 input,
@@ -804,17 +918,26 @@ async fn action(
                     .any(|transfer| !transfer.incoming && !transfer.phase.terminal())
             {
                 return Err(
-                    "Another send is in flight or this window reached its transfer quota.".into(),
+                    tr(
+                        "Another send is in flight or this window reached its transfer quota.",
+                        "另一项发送正在进行，或此共享窗口的传输次数已达上限。",
+                    ).into(),
                 );
             }
             let peer = session
                 .peers
                 .iter()
                 .find(|peer| peer.id == peer_id)
-                .ok_or("Recipient is not in this window's discovery results.")?;
+                .ok_or_else(|| tr(
+                    "Recipient is not in this window's discovery results.",
+                    "接收方不在此共享窗口的搜索结果中。",
+                ))?;
             let target = targets
                 .get(&peer_id)
-                .ok_or("Recipient expired; discover it again.")?;
+                .ok_or_else(|| tr(
+                    "Recipient expired; discover it again.",
+                    "接收方已过期，请重新搜索。",
+                ))?;
             let id = uuid::Uuid::new_v4().to_string();
             let _upload_guard = if uploads.is_empty() {
                 None
@@ -828,7 +951,10 @@ async fn action(
                         let canonical = store.source(path)?;
                         if canonical != std::path::Path::new(path) {
                             return Err(
-                                "Source path changed after authorization; select it again.".into(),
+                                tr(
+                                    "Source path changed after authorization; select it again.",
+                                    "授权后源路径已更改；请重新选择。",
+                                ).into(),
                             );
                         }
                         let name = canonical
@@ -850,7 +976,10 @@ async fn action(
                     Ok(snapshot) => snapshot,
                     Err(error) => {
                         store.retire_send(&session.id, &id).map_err(|retirement| {
-                            format!("{error}; staging cleanup failed: {retirement}")
+                            tr(
+                                format!("{error}; staging cleanup failed: {retirement}"),
+                                format!("{error}；清理暂存文件失败：{retirement}"),
+                            )
                         })?;
                         return Err(error.into());
                     }
@@ -858,7 +987,10 @@ async fn action(
             drop(_upload_guard);
             if Instant::now() >= deadline {
                 store.retire_send(&session.id, &id)?;
-                return Err("Window expired during staging; no send was dispatched.".into());
+                return Err(tr(
+                    "Window expired during staging; no send was dispatched.",
+                    "准备文件期间共享窗口已过期；没有发送任何内容。",
+                ).into());
             }
             process::send(
                 input,
@@ -890,7 +1022,10 @@ async fn action(
                 .find(|transfer| {
                     transfer.id == transfer_id && !transfer.incoming && !transfer.phase.terminal()
                 })
-                .ok_or("No matching in-flight send to cancel.")?;
+                .ok_or_else(|| tr(
+                    "No matching in-flight send to cancel.",
+                    "没有可取消的对应发送。",
+                ))?;
             process::send(
                 input,
                 &WorkerCommand::Cancel {
@@ -974,8 +1109,14 @@ fn apply_event(
             );
             store.save(view)?;
             let mut draft=crate::notifications::NotificationDraft::new("nearby","nearby.offer",
-                crate::notifications::Severity::Info,"Nearby device wants to share files",
-                "Open Nearby Sharing and confirm the exact offer before it expires. Device names are unverified.")
+                crate::notifications::Severity::Info,tr(
+                    "Nearby device wants to share files",
+                    "附近的设备想要共享文件",
+                ),
+                tr(
+                    "Open Nearby Sharing and confirm the exact offer before it expires. Device names are unverified.",
+                    "请打开“附近共享”，在请求过期前确认该请求。设备名称未经验证。",
+                ))
                 .dedupe(format!("nearby-offer:{offer_id}"));
             draft.expires_at_ms = Some(expires.timestamp_millis());
             if let Err(error) = crate::yuosd::notifications::publish_for_owner(store.owner, draft) {
@@ -987,7 +1128,10 @@ fn apply_event(
                 WorkerEvent::Withdrawn { id } => (
                     id,
                     TransferPhase::Expired,
-                    "The sender left or the offer expired.".to_string(),
+                    tr(
+                        "The sender left or the offer expired.",
+                        "发送方已离开，或共享请求已过期。",
+                    ).to_string(),
                 ),
                 WorkerEvent::ReceiveFailed { id, message } => {
                     (id, TransferPhase::Failed, clip(&message, 2048))
@@ -1030,7 +1174,10 @@ fn apply_event(
                     transfer.total_bytes = Some(imported.bytes);
                     transfer.phase = TransferPhase::Received;
                     transfer.message = Some(
-                        "Files received into the dedicated inbox; not opened or executed.".into(),
+                        tr(
+                            "Files received into the dedicated inbox; not opened or executed.",
+                            "文件已接收到专用收件文件夹；未打开，也未执行。",
+                        ).into(),
                     );
                     true
                 }
@@ -1038,9 +1185,9 @@ fn apply_event(
                     transfer.received_paths = error.paths;
                     transfer.phase = TransferPhase::Failed;
                     transfer.message = Some(clip(
-                        &format!(
-                            "Import did not complete. Inspect any listed partial inbox files: {}",
-                            error.message
+                        &tr(
+                            format!("Import did not complete. Inspect any listed partial inbox files: {}", error.message),
+                            format!("导入未完成。请检查收件文件夹中列出的部分文件：{}", error.message),
                         ),
                         2048,
                     ));
@@ -1063,11 +1210,20 @@ fn apply_event(
                 (
                     "nearby.received",
                     crate::notifications::Severity::Info,
-                    "Nearby files received",
-                    "Open Nearby Sharing to inspect the received files.",
+                    tr("Nearby files received", "已收到附近共享的文件"),
+                    tr(
+                        "Open Nearby Sharing to inspect the received files.",
+                        "打开“附近共享”检查收到的文件。",
+                    ),
                 )
             } else {
-                ("nearby.receive_failed",crate::notifications::Severity::Warning,"Nearby transfer needs inspection","Import did not complete. Inspect Nearby Sharing and any listed partial inbox files.")
+                ("nearby.receive_failed",crate::notifications::Severity::Warning,tr(
+                    "Nearby transfer needs inspection",
+                    "附近共享的传输需要检查",
+                ),tr(
+                    "Import did not complete. Inspect Nearby Sharing and any listed partial inbox files.",
+                    "导入未完成。请检查“附近共享”以及收件文件夹中列出的部分文件。",
+                ))
             };
             let draft = crate::notifications::NotificationDraft::new(
                 "nearby", event, severity, title, body,
@@ -1078,7 +1234,10 @@ fn apply_event(
             }
             if !received {
                 return Err(
-                    "Incoming import did not complete; the window is closing for inspection."
+                    tr(
+                        "Incoming import did not complete; the window is closing for inspection.",
+                        "导入未完成；共享窗口正在关闭以便检查。",
+                    )
                         .into(),
                 );
             }
@@ -1111,7 +1270,10 @@ fn apply_event(
                 _ => TransferPhase::Failed,
             };
             transfer.message = Some(if outcome == "delivered" {
-                "Receiver acknowledged the protocol transfer; this does not prove a person read the files.".into()
+                tr(
+                    "Receiver acknowledged the protocol transfer; this does not prove a person read the files.",
+                    "接收方已确认传输；这不能证明有人看过这些文件。",
+                ).into()
             } else {
                 clip(&outcome, 2048)
             });
@@ -1137,7 +1299,10 @@ fn end(session: &mut NearbySession, phase: SessionPhase, message: &str) {
     for transfer in &mut session.transfers {
         if !transfer.phase.terminal() {
             transfer.phase = TransferPhase::Interrupted;
-            transfer.message = Some("Outcome not confirmed; no automatic retry.".into());
+            transfer.message = Some(tr(
+                "Outcome not confirmed; no automatic retry.",
+                "结果未确认；不会自动重试。",
+            ).into());
         }
     }
 }

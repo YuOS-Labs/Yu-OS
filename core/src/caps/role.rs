@@ -66,14 +66,14 @@ impl Role {
     /// Short user-facing label.
     pub fn label(self) -> LocalizedStr {
         match self {
-            Role::Observer => LocalizedStr::new("Watcher"),
-            Role::Worker => LocalizedStr::new("Worker"),
-            Role::Curator => LocalizedStr::new("Organizer"),
-            Role::Connector => LocalizedStr::new("Researcher"),
-            Role::Automator => LocalizedStr::new("Automator"),
-            Role::AgentHost => LocalizedStr::new("Agent Coordinator"),
-            Role::Admin => LocalizedStr::new("Administrator"),
-            Role::Kernel => LocalizedStr::new("Kernel (system only)"),
+            Role::Observer => LocalizedStr::new("Watcher").zh("观察者"),
+            Role::Worker => LocalizedStr::new("Worker").zh("工作者"),
+            Role::Curator => LocalizedStr::new("Organizer").zh("整理者"),
+            Role::Connector => LocalizedStr::new("Researcher").zh("研究者"),
+            Role::Automator => LocalizedStr::new("Automator").zh("自动化执行者"),
+            Role::AgentHost => LocalizedStr::new("Agent Coordinator").zh("Agent 协调者"),
+            Role::Admin => LocalizedStr::new("Administrator").zh("管理员"),
+            Role::Kernel => LocalizedStr::new("Kernel (system only)").zh("内核（仅限系统）"),
         }
     }
 
@@ -82,28 +82,36 @@ impl Role {
         match self {
             Role::Observer => LocalizedStr::new(
                 "Reads files and watches for changes. Cannot modify, delete, or go online.",
-            ),
+            )
+            .zh("读取文件并监视变化。不能修改、删除或联网。"),
             Role::Worker => LocalizedStr::new(
                 "Reads and writes files in the granted folder. Cannot delete or use the network.",
-            ),
+            )
+            .zh("在已授权的文件夹中读取和写入文件。不能删除文件或使用网络。"),
             Role::Curator => LocalizedStr::new(
                 "Worker plus the ability to delete files (kept recoverable for 30 days).",
-            ),
+            )
+            .zh("在“工作者”的基础上还能删除文件（30 天内可恢复）。"),
             Role::Connector => LocalizedStr::new(
                 "Reads files and reaches the listed websites. Cannot modify your computer.",
-            ),
+            )
+            .zh("读取文件并访问列出的网站。不能修改你的电脑。"),
             Role::Automator => LocalizedStr::new(
                 "Reads, writes, deletes, runs programs, and reaches the network. The typical assistant.",
-            ),
+            )
+            .zh("读取、写入、删除文件，运行程序并访问网络。典型的助手。"),
             Role::AgentHost => LocalizedStr::new(
                 "Automator plus the ability to spawn helper agents and share permissions with them.",
-            ),
+            )
+            .zh("在“自动化执行者”的基础上还能启动辅助 Agent 并与其共享权限。"),
             Role::Admin => LocalizedStr::new(
                 "Almost full control of the computer, including installing software and managing services.",
-            ),
+            )
+            .zh("几乎完全控制电脑，包括安装软件和管理服务。"),
             Role::Kernel => LocalizedStr::new(
                 "Reserved for the operating system itself. Not assignable to user agents.",
-            ),
+            )
+            .zh("保留给操作系统自身。不能分配给用户的 Agent。"),
         }
     }
 

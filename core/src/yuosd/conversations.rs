@@ -487,7 +487,7 @@ fn presentation_metadata(
         .transpose()?
         .map(|id| id.session_id().to_string());
     let fallback_title = if meta.purpose == "Agent conversation" || meta.purpose.trim().is_empty() {
-        DEFAULT_TITLE.to_string()
+        crate::i18n::tr(DEFAULT_TITLE, "新对话").to_string()
     } else {
         validate_title(
             meta.purpose

@@ -361,13 +361,11 @@ pub async fn configure(params: Value, client: &ClientIdentity) -> Result<Value, 
             .map(|name| Cap::new(Verb::SECRET_READ, Scope::name(format!("default/{name}")))),
     );
     let operation = crate::crypto::sha256_hex(params.to_string().as_bytes());
-    let label = format!(
-        "The {} channel (account {}, channel {}, sender {}, Activity trigger {})",
-        platform.name(),
-        profile.account_id,
-        profile.channel_id,
-        profile.sender_id,
-        profile.trigger_id,
+    let (name, account, channel) = (platform.name(), &profile.account_id, &profile.channel_id);
+    let (sender, trigger) = (&profile.sender_id, &profile.trigger_id);
+    let label = crate::i18n::tr(
+        format!("The {name} channel (account {account}, channel {channel}, sender {sender}, Activity trigger {trigger})"),
+        format!("{name} 频道（账户 {account}，频道 {channel}，发送者 {sender}，活动触发器 {trigger}）"),
     );
     let owner =
         super::scheduler::authorize_channel_effect(client, &required, &operation, &label).await?;

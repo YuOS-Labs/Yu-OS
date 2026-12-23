@@ -42,6 +42,7 @@ mod imp {
     use serde::{Deserialize, Serialize};
 
     use super::{ChargeMode, Status};
+    use crate::i18n::{current_locale, tr, Locale, LocalizedStr};
 
     const STATE_MAX_BYTES: u64 = 256;
     const SSAM_CDEV_PATH: &str = "/dev/surface/aggregator";
@@ -51,6 +52,9 @@ mod imp {
     const SSAM_FLAG_HAS_RESPONSE: u16 = 0x0001;
     const FULL_TIMEOUT_SECS: u32 = 7 * 24 * 3600;
     const RENEW_BELOW_SECS: u32 = 3 * 24 * 3600;
+    const LIMIT_UNSUPPORTED: LocalizedStr =
+        LocalizedStr::new("Battery charge limit is not supported on this device")
+            .zh("此设备不支持电池充电上限");
 
     #[derive(Serialize, Deserialize)]
     struct SavedPolicy {
@@ -110,7 +114,12 @@ mod imp {
     fn save_mode(mode: ChargeMode) -> Result<(), String> {
         let bytes = serde_json::to_vec(&SavedPolicy { mode }).map_err(|e| e.to_string())?;
         crate::agent::util::atomic_write_with_fsync(&policy_path(), &bytes)
-            .map_err(|e| format!("Could not save battery charge mode: {e}"))
+            .map_err(|e| {
+                tr(
+                    format!("Could not save battery charge mode: {e}"),
+                    format!("无法存储电池充电模式：{e}"),
+                )
+            })
     }
 
     // --- Surface SSAM backend ---
@@ -272,14 +281,25 @@ mod imp {
         ssam_request(file, 0x01, 0x01, 0x43, 0x00, true, &[]).map(|_| ())
     }
 
-    fn ssam_wait_mode(file: &File, tid: u8, iid: u8, mode: u8) -> Result<(), String> {
+    fn ssam_wait_mode(
+        file: &File,
+        tid: u8,
+        iid: u8,
+        mode: u8,
+        locale: Locale,
+    ) -> Result<(), String> {
         for _ in 0..10 {
             std::thread::sleep(Duration::from_millis(100));
             if ssam_get_charge_state(file, tid, iid).is_some_and(|s| s.current_mode == mode) {
                 return Ok(());
             }
         }
-        Err("The battery firmware did not apply the charge mode".into())
+        Err(locale
+            .pick(
+                "The battery firmware did not apply the charge mode",
+                "电池固件没有应用此充电模式",
+            )
+            .into())
     }
 
     // Without a firmware Unlimited mode, 100% is Adaptive plus a Smart Charging
@@ -323,32 +343,49 @@ mod imp {
         None
     }
 
-    fn ssam_apply(file: &File, tid: u8, iid: u8, desired: ChargeMode) -> Result<(), String> {
+    /// `locale` is for the error: a person reads it in Settings, otherwise it is logged.
+    fn ssam_apply(
+        file: &File,
+        tid: u8,
+        iid: u8,
+        desired: ChargeMode,
+        locale: Locale,
+    ) -> Result<(), String> {
         if let Some(state) = ssam_get_charge_state(file, tid, iid) {
             match desired {
                 ChargeMode::Adaptive => {
                     if (state.modes_mask & 1) == 0 {
-                        return Err("Adaptive charging is not supported on this device".into());
+                        return Err(locale
+                            .pick(
+                                "Adaptive charging is not supported on this device",
+                                "此设备不支持自适应充电",
+                            )
+                            .into());
                     }
                     ssam_set_charge_mode(file, tid, iid, 0, 0)?;
-                    ssam_wait_mode(file, tid, iid, 0)?;
+                    ssam_wait_mode(file, tid, iid, 0, locale)?;
                 }
                 ChargeMode::Limit80 => {
                     if (state.modes_mask & 2) == 0 {
-                        return Err("80% charge limit is not supported on this device".into());
+                        return Err(locale
+                            .pick(
+                                "80% charge limit is not supported on this device",
+                                "此设备不支持 80% 充电上限",
+                            )
+                            .into());
                     }
                     ssam_set_charge_mode(file, tid, iid, 1, 80)?;
-                    ssam_wait_mode(file, tid, iid, 1)?;
+                    ssam_wait_mode(file, tid, iid, 1, locale)?;
                 }
                 ChargeMode::Full => {
                     if (state.modes_mask & 4) != 0 {
                         ssam_set_charge_mode(file, tid, iid, 2, FULL_TIMEOUT_SECS)?;
-                        ssam_wait_mode(file, tid, iid, 2)?;
+                        ssam_wait_mode(file, tid, iid, 2, locale)?;
                         let _ = ssam_bcl_disengage(file);
                     } else {
                         if state.current_mode == 1 && (state.modes_mask & 1) != 0 {
                             ssam_set_charge_mode(file, tid, iid, 0, 0)?;
-                            ssam_wait_mode(file, tid, iid, 0)?;
+                            ssam_wait_mode(file, tid, iid, 0, locale)?;
                         }
                         ssam_bcl_disengage(file)?;
                     }
@@ -360,12 +397,17 @@ mod imp {
             return match desired {
                 ChargeMode::Full => ssam_bcl_disengage(file),
                 ChargeMode::Adaptive => Ok(()),
-                ChargeMode::Limit80 => {
-                    Err("Fixed 80% limit is not supported on this device".into())
-                }
+                ChargeMode::Limit80 => Err(locale
+                    .pick(
+                        "Fixed 80% limit is not supported on this device",
+                        "此设备不支持固定的 80% 上限",
+                    )
+                    .into()),
             };
         }
-        Err("Surface battery charge control is unavailable".into())
+        Err(locale
+            .pick("Surface battery charge control is unavailable", "Surface 电池充电控制不可用")
+            .into())
     }
 
     // --- Standard Linux power_supply sysfs backend ---
@@ -405,13 +447,18 @@ mod imp {
         })
     }
 
-    fn sysfs_apply(dirs: &[PathBuf], desired: ChargeMode) -> Result<(), String> {
+    fn sysfs_apply(dirs: &[PathBuf], desired: ChargeMode, locale: Locale) -> Result<(), String> {
         if dirs.is_empty() {
-            return Err("Battery charge limit is not supported on this device".into());
+            return Err(LIMIT_UNSUPPORTED.get(locale).into());
         }
         match desired {
             ChargeMode::Adaptive => {
-                return Err("Adaptive charging is not supported on this device".into());
+                return Err(locale
+                    .pick(
+                        "Adaptive charging is not supported on this device",
+                        "此设备不支持自适应充电",
+                    )
+                    .into());
             }
             ChargeMode::Limit80 => {
                 for dir in dirs {
@@ -420,13 +467,23 @@ mod imp {
                         let _ = fs::write(&start_path, "75\n");
                     }
                     fs::write(dir.join("charge_control_end_threshold"), "80\n")
-                        .map_err(|e| format!("Failed to set 80% charge threshold: {e}"))?;
+                        .map_err(|e| {
+                            locale.pick(
+                                format!("Failed to set 80% charge threshold: {e}"),
+                                format!("无法设置 80% 充电上限：{e}"),
+                            )
+                        })?;
                 }
             }
             ChargeMode::Full => {
                 for dir in dirs {
                     fs::write(dir.join("charge_control_end_threshold"), "100\n")
-                        .map_err(|e| format!("Failed to set 100% charge threshold: {e}"))?;
+                        .map_err(|e| {
+                            locale.pick(
+                                format!("Failed to set 100% charge threshold: {e}"),
+                                format!("无法设置 100% 充电上限：{e}"),
+                            )
+                        })?;
                     let start_path = dir.join("charge_control_start_threshold");
                     if start_path.is_file()
                         && fs::write(&start_path, "0\n")
@@ -446,7 +503,7 @@ mod imp {
         if let Some((tid, iid)) = find_ssam_battery() {
             if let Ok(file) = open_ssam() {
                 if let Some(desired) = set_mode {
-                    ssam_apply(&file, tid, iid, desired)?;
+                    ssam_apply(&file, tid, iid, desired, current_locale())?;
                     save_mode(desired)?;
                     saved = Some(desired);
                 }
@@ -459,7 +516,7 @@ mod imp {
         let dirs = sysfs_batteries();
         if !dirs.is_empty() {
             if let Some(desired) = set_mode {
-                sysfs_apply(&dirs, desired)?;
+                sysfs_apply(&dirs, desired, current_locale())?;
                 save_mode(desired)?;
             }
             if let Some(status) = sysfs_status(&dirs) {
@@ -468,7 +525,7 @@ mod imp {
         }
 
         if set_mode.is_some() {
-            return Err("Battery charge limit is not supported on this device".into());
+            return Err(LIMIT_UNSUPPORTED.current().into());
         }
         Ok(Status::unsupported())
     }
@@ -493,7 +550,7 @@ mod imp {
                         }
                     };
                     if needs_apply {
-                        if let Err(error) = ssam_apply(&file, tid, iid, desired) {
+                        if let Err(error) = ssam_apply(&file, tid, iid, desired, Locale::En) {
                             tracing::warn!(%error, ?desired, "failed to maintain Surface battery charge mode");
                         }
                     }
@@ -510,7 +567,7 @@ mod imp {
         let dirs = sysfs_batteries();
         if let Some(current) = sysfs_status(&dirs) {
             if current.mode != Some(desired) {
-                if let Err(error) = sysfs_apply(&dirs, desired) {
+                if let Err(error) = sysfs_apply(&dirs, desired, Locale::En) {
                     tracing::warn!(%error, ?desired, "failed to maintain sysfs battery charge mode");
                 }
             }

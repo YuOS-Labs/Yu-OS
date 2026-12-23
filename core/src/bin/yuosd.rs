@@ -65,6 +65,7 @@ fn main() {
         }
     }
     tracing_subscriber::fmt::init();
+    yu::i18n::follow_system_language();
 
     let mut socket_path = None;
     let mut socket_mode = None;

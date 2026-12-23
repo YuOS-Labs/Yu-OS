@@ -1517,8 +1517,11 @@ pub(crate) async fn prepare_app_to_app_call(
                         invoke_cap.verb,
                         invoke_cap.scope,
                         prompt_session,
-                        format!("{caller_name} wants to use {target_name} ({tool})."),
-                        Some(format!("{caller_name} · App Automation")),
+                        crate::i18n::tr(
+                            format!("{caller_name} wants to use {target_name} ({tool})."),
+                            format!("“{caller_name}”想要使用“{target_name}”（{tool}）。"),
+                        ),
+                        Some(format!("{} · App Automation", caller.manifest.name.en_str())),
                         Some(uid),
                     )
                     .map_err(BrokerError::unavailable)?,
@@ -2663,6 +2666,7 @@ fn authorize_coarse_app_permissions(
 ) -> Result<CapSet, BrokerError> {
     use crate::approvals::app_policy::{self, CoarsePermissionState};
     use crate::caps::AppPermission;
+    use crate::i18n::tr;
 
     let app_id = app.manifest.id.as_str();
     if official {
@@ -2705,9 +2709,13 @@ fn authorize_coarse_app_permissions(
                         "permissions",
                         "app.background_granted",
                         crate::notifications::Severity::Info,
-                        format!("{app_name} Added to Background Items"),
-                        format!(
-                            "{app_name} can run in the background and at login. You can manage this in Settings › Privacy & Security."
+                        tr(
+                            format!("{app_name} Added to Background Items"),
+                            format!("“{app_name}”已添加到后台项目"),
+                        ),
+                        tr(
+                            format!("{app_name} can run in the background and at login. You can manage this in Settings › Privacy & Security."),
+                            format!("“{app_name}”可以在后台和登录时运行。你可以在“设置”›“隐私与安全性”中管理。"),
                         ),
                     )
                     .dedupe(format!("app-background:{uid}:{app_id}"));
@@ -2761,11 +2769,7 @@ fn authorize_coarse_app_permissions(
                     rep.verb,
                     rep.scope,
                     prompt_session,
-                    format!(
-                        "{app_name} would like to access {} ({}).",
-                        perm.label(),
-                        perm.description()
-                    ),
+                    perm.request_reason(&app_name),
                     Some(delegation.requester.clone()),
                     Some(uid),
                 ),

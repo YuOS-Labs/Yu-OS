@@ -1,5 +1,6 @@
 //! Fixed system-bus radio service. Callers never choose a bus or interface.
 
+use crate::i18n::tr;
 use yuosd_client::nearby::*;
 use std::{collections::HashMap, time::Duration};
 use zbus::zvariant::OwnedValue;
@@ -19,7 +20,10 @@ pub(super) struct Lease {
 pub(super) fn installed() -> Result<(), String> {
     for (_name, path) in [("yuos-nearby-worker", WORKER), ("yuos-nearby-radio", RADIO)] {
         crate::agentd::spawn::validate_root_owned_executable(std::path::Path::new(path))
-            .map_err(|error| format!("Nearby backend is not installed: {error}"))?;
+            .map_err(|error| tr(
+                format!("Nearby backend is not installed: {error}"),
+                format!("附近共享后端未安装：{error}"),
+            ))?;
     }
     Ok(())
 }
@@ -62,7 +66,10 @@ pub(super) async fn probe() -> RadioProbe {
             && value["missing"].as_array().is_some_and(Vec::is_empty)
             && mode.is_some();
         if available {
-            diagnostics.push("Host firewall rules are unchanged. AirDrop needs link-local IPv6 TCP 8770/8771 and UDP 5353 on awdl0; check scoped admission if discovery or transfer fails, never open these ports on the WAN.".into());
+            diagnostics.push(tr(
+                "Host firewall rules are unchanged. AirDrop needs link-local IPv6 TCP 8770/8771 and UDP 5353 on awdl0; check scoped admission if discovery or transfer fails, never open these ports on the WAN.",
+                "主机防火墙规则未更改。AirDrop 需要在 awdl0 上使用链路本地 IPv6 的 TCP 8770/8771 和 UDP 5353；如果搜索或传输失败，请检查限定范围的放行规则，切勿在广域网上开放这些端口。",
+            ).into());
         }
         Ok::<_, String>(RadioProbe {
             available,
@@ -83,7 +90,10 @@ pub(super) async fn probe() -> RadioProbe {
             available: false,
             mode: None,
             driver: None,
-            diagnostics: vec!["Radio probe timed out; no radio was acquired.".into()],
+            diagnostics: vec![tr(
+                "Radio probe timed out; no radio was acquired.",
+                "检测无线功能超时；没有占用无线功能。",
+            ).into()],
         },
     }
 }
@@ -97,7 +107,10 @@ impl Lease {
             proxy.call_method("Acquire", &duration),
         )
         .await
-        .map_err(|_| "Radio acquisition timed out; closing its owner connection.")?
+        .map_err(|_| tr(
+            "Radio acquisition timed out; closing its owner connection.",
+            "获取无线功能超时；正在关闭其所有者连接。",
+        ))?
         .map_err(|e| e.to_string())?;
         let sender = reply
             .header()
@@ -164,12 +177,15 @@ impl Lease {
                 .await
                 .map_err(|e| e.to_string())?;
             if id != self.id || state != "up" {
-                return Err("Radio lease ended or changed; no transfer is replayed.".into());
+                return Err(tr(
+                    "Radio lease ended or changed; no transfer is replayed.",
+                    "无线功能的使用权已结束或更改；不会重新进行任何传输。",
+                ).into());
             }
             Ok(())
         })
         .await
-        .map_err(|_| "Radio health check timed out".to_string())?;
+        .map_err(|_| tr("Radio health check timed out", "检查无线功能状态超时").to_string())?;
         checked
     }
 
@@ -177,7 +193,7 @@ impl Lease {
         let values: Vec<HashMap<String, OwnedValue>> =
             tokio::time::timeout(Duration::from_secs(3), self.proxy.get_property("Peers"))
                 .await
-                .map_err(|_| "Radio peer query timed out")?
+                .map_err(|_| tr("Radio peer query timed out", "查询附近设备超时"))?
                 .map_err(|e| e.to_string())?;
         let mut peers = Vec::new();
         for peer in values.into_iter().take(MAX_PEERS) {
@@ -214,7 +230,7 @@ impl Lease {
             self.proxy.call::<_, _, ()>("Release", &self.id),
         )
         .await
-        .map_err(|_| "Radio restoration timed out".to_string())?;
+        .map_err(|_| tr("Radio restoration timed out", "恢复无线功能超时").to_string())?;
         match result {
             Ok(()) => Ok(()),
             Err(zbus::Error::MethodError(name, _, _))
@@ -240,15 +256,24 @@ impl Lease {
                         Ok(())
                     } else {
                         Err(
-                            "Radio expiry did not provide a matching checked retirement receipt."
+                            tr(
+                                "Radio expiry did not provide a matching checked retirement receipt.",
+                                "无线功能到期时没有提供匹配的确认回执。",
+                            )
                                 .into(),
                         )
                     }
                 })
                 .await
-                .map_err(|_| "Radio expiry acknowledgement timed out".to_string())?
+                .map_err(|_| tr(
+                    "Radio expiry acknowledgement timed out",
+                    "等待无线功能到期确认超时",
+                ).to_string())?
             }
-            Err(error) => Err(format!("Radio restoration failed: {error}")),
+            Err(error) => Err(tr(
+                format!("Radio restoration failed: {error}"),
+                format!("恢复无线功能失败：{error}"),
+            )),
         }
     }
 }

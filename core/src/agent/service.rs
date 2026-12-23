@@ -3200,6 +3200,8 @@ fn task_notification_draft(
     job: &Job,
     phase: &str,
 ) -> Option<(u32, crate::notifications::NotificationDraft)> {
+    use crate::i18n::tr;
+
     let owner_uid = job.owner_uid.filter(|uid| *uid != 0)?;
     if matches!(phase, "submitted" | "started" | "resumed" | "recovered") {
         return None;
@@ -3249,8 +3251,12 @@ fn task_notification_draft(
     let (severity, title, body) = match phase {
         "waiting" => (
             crate::notifications::Severity::Warning,
-            "Agent task needs approval".to_string(),
-            "A background Agent task is waiting for a permission decision.".to_string(),
+            tr("Agent task needs approval", "Agent 任务需要批准").to_string(),
+            tr(
+                "A background Agent task is waiting for a permission decision.",
+                "一个后台 Agent 任务正在等待权限决定。",
+            )
+            .to_string(),
         ),
         "completed" if scheduled_trigger => {
             let clean_title = session_meta
@@ -3274,23 +3280,33 @@ fn task_notification_draft(
                         head
                     }
                 })
-                .unwrap_or_else(|| "Scheduled automation finished.".to_string());
+                .unwrap_or_else(|| {
+                    tr("Scheduled automation finished.", "计划的自动化已完成。").to_string()
+                });
             (crate::notifications::Severity::Info, clean_title, clean_body)
         }
         "completed" => (
             crate::notifications::Severity::Info,
-            "Agent task completed".to_string(),
-            "A background Agent task finished successfully.".to_string(),
+            tr("Agent task completed", "Agent 任务已完成").to_string(),
+            tr(
+                "A background Agent task finished successfully.",
+                "一个后台 Agent 任务已成功完成。",
+            )
+            .to_string(),
         ),
         "cancelled" => (
             crate::notifications::Severity::Warning,
-            "Agent task cancelled".to_string(),
-            "A background Agent task was cancelled.".to_string(),
+            tr("Agent task cancelled", "Agent 任务已取消").to_string(),
+            tr("A background Agent task was cancelled.", "一个后台 Agent 任务已取消。").to_string(),
         ),
         _ => (
             crate::notifications::Severity::Error,
-            "Agent task failed".to_string(),
-            "A background Agent task failed. Open the Agent to inspect the result.".to_string(),
+            tr("Agent task failed", "Agent 任务失败").to_string(),
+            tr(
+                "A background Agent task failed. Open the Agent to inspect the result.",
+                "一个后台 Agent 任务失败。请打开 Agent 查看结果。",
+            )
+            .to_string(),
         ),
     };
     // An approval request needs its own notification: a digest could hide it.
@@ -3322,7 +3338,7 @@ fn task_notification_draft(
             .actions
             .push(crate::notifications::NotificationAction {
                 id: "open-agent".to_string(),
-                label: "Open Agent".to_string(),
+                label: tr("Open Agent", "打开 Agent").to_string(),
                 uri: format!("yuos://agent/session/{session_id}"),
             });
     }

@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 
 use crate::apps::installation::DirectoryInstall;
 use crate::apps::store::{self, Catalog, Record};
+use crate::i18n::tr;
 use crate::yuosd::state::DaemonState;
 
 use super::{apps_root, read_json, retire_installed, root, secure_directory, with_mutation, write_json};
@@ -92,7 +93,10 @@ fn select_records<'a>(
                 && (pkg.architecture == arch || pkg.architecture == "all")
         })
         .ok_or_else(|| {
-            format!("Release {package} {version} is not in the signed Store catalog; refresh and retry")
+            tr(
+                format!("Release {package} {version} is not in the signed Store catalog; refresh and retry"),
+                format!("已签名的应用商店目录中没有 {package} {version}；请刷新后重试"),
+            )
         })?;
     let mut records = Vec::new();
     for app_id in &entry.apps {
@@ -104,14 +108,23 @@ fn select_records<'a>(
                     && rec.delivery.package_sha256 == entry.sha256
                     && rec.desktop_available()
             })
-            .ok_or_else(|| format!("Catalog missing signed snapshot for {app_id}"))?;
+            .ok_or_else(|| tr(
+                format!("Catalog missing signed snapshot for {app_id}"),
+                format!("目录中缺少 {app_id} 的已签名快照"),
+            ))?;
         records.push(record);
     }
     if records.is_empty() {
-        return Err(format!("Release {package} {version} has no signed App snapshots"));
+        return Err(tr(
+            format!("Release {package} {version} has no signed App snapshots"),
+            format!("{package} {version} 没有已签名的 App 快照"),
+        ));
     }
     if records.iter().any(|record| record.is_system()) {
-        return Err(format!("{package} is a system app and updates through system APT"));
+        return Err(tr(
+            format!("{package} is a system app and updates through system APT"),
+            format!("{package} 是系统 App，通过系统 APT 更新"),
+        ));
     }
     Ok(records)
 }
@@ -128,14 +141,20 @@ async fn download_verified_archive(
         .header(reqwest::header::ACCEPT_ENCODING, "identity")
         .send()
         .await
-        .map_err(|error| format!("App snapshot download failed: {error}"))?
+        .map_err(|error| tr(
+            format!("App snapshot download failed: {error}"),
+            format!("下载 App 快照失败：{error}"),
+        ))?
         .error_for_status()
-        .map_err(|error| format!("Official App snapshot is unavailable: {error}"))?;
+        .map_err(|error| tr(
+            format!("Official App snapshot is unavailable: {error}"),
+            format!("官方 App 快照不可用：{error}"),
+        ))?;
     if response
         .content_length()
         .is_some_and(|length| length > record.artifact.size || length > store::MAX_DOWNLOAD)
     {
-        return Err("App snapshot exceeds its declared size".into());
+        return Err(tr("App snapshot exceeds its declared size", "App 快照超出其声明的大小").into());
     }
     let mut file = std::fs::OpenOptions::new()
         .write(true)
@@ -151,7 +170,10 @@ async fn download_verified_archive(
             .checked_add(chunk.len() as u64)
             .ok_or("App snapshot size overflow")?;
         if written > record.artifact.size || written > store::MAX_DOWNLOAD {
-            return Err("App snapshot download exceeds its authenticated size".into());
+            return Err(tr(
+                "App snapshot download exceeds its authenticated size",
+                "下载的 App 快照超出经过验证的大小",
+            ).into());
         }
         hasher.update(&chunk);
         file.write_all(&chunk).map_err(|error| error.to_string())?;
@@ -159,10 +181,13 @@ async fn download_verified_archive(
     file.flush().map_err(|error| error.to_string())?;
     file.sync_all().map_err(|error| error.to_string())?;
     if written != record.artifact.size {
-        return Err("App snapshot download was truncated".into());
+        return Err(tr("App snapshot download was truncated", "下载的 App 快照不完整").into());
     }
     if hex::encode(hasher.finalize()) != record.artifact.sha256 {
-        return Err("Downloaded App snapshot failed SHA256 verification".into());
+        return Err(tr(
+            "Downloaded App snapshot failed SHA256 verification",
+            "下载的 App 快照未通过 SHA256 验证",
+        ).into());
     }
     Ok(())
 }
@@ -372,10 +397,16 @@ pub(crate) async fn verify_installed(package: &str, version: &str) -> Result<Val
         let app = discovery
             .verified
             .get(&record.app_id)
-            .ok_or_else(|| format!("App {} is not installed", record.app_id))?;
+            .ok_or_else(|| tr(
+                format!("App {} is not installed", record.app_id),
+                format!("未安装 App {}", record.app_id),
+            ))?;
         let verified = app.require_verified()?;
         if verified.content_digest() != record.provenance.content_digest {
-            return Err(format!("Installed App {} differs from {version}", record.app_id));
+            return Err(tr(
+                format!("Installed App {} differs from {version}", record.app_id),
+                format!("已安装的 App {} 与 {version} 不一致", record.app_id),
+            ));
         }
     }
     Ok(json!({

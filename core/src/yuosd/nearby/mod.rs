@@ -1,6 +1,7 @@
 //! Shared nearby transfer service; no model or graphical session is required.
 
 use super::{client_identity::ClientIdentity, protocol::BrokerError};
+use crate::i18n::tr;
 use yuosd_client::nearby::*;
 use serde_json::Value;
 
@@ -22,7 +23,7 @@ pub(super) fn clip(value: &str, limit: usize) -> String {
         .take(limit / 4)
         .collect();
     if output.trim().is_empty() {
-        "No further detail available.".into()
+        tr("No further detail available.", "没有更多详情。").into()
     } else {
         output
     }
@@ -32,7 +33,10 @@ fn human_owner(client: &ClientIdentity) -> Result<u32, BrokerError> {
     let owner = client.require_uid()?;
     if owner == 0 || client.extension_host.is_some() {
         return Err(BrokerError::authorization(
-            "Nearby sharing requires a non-root human owner",
+            tr(
+                "Nearby sharing requires a non-root human owner",
+                "附近共享需要由非 root 的真人用户使用",
+            ),
         ));
     }
     Ok(owner)
@@ -108,7 +112,10 @@ pub async fn control(params: Value, client: &ClientIdentity) -> Result<Value, Br
                         .and_then(|name| name.to_str())
                         .is_some_and(|name| file_name(name) && names.insert(name.to_string()))
                     {
-                        return Err(BrokerError::execution("Select safe distinct file names before requesting sharing permissions."));
+                        return Err(BrokerError::execution(tr(
+                            "Select safe distinct file names before requesting sharing permissions.",
+                            "请求共享权限前，请选择安全且不重复的文件名。",
+                        )));
                     }
                     required.push(Cap::new(Verb::FS_READ, Scope::path(path.to_string_lossy())));
                     *raw = path.to_string_lossy().into_owned();
@@ -130,7 +137,10 @@ pub async fn control(params: Value, client: &ClientIdentity) -> Result<Value, Br
                 client,
                 &required,
                 &operation,
-                &format!("Nearby sharing: {}", body.request.name()),
+                &tr(
+                    format!("Nearby sharing: {}", body.request.name()),
+                    format!("附近共享（{}）", body.request.name()),
+                ),
             )
             .await?;
         }
@@ -139,7 +149,10 @@ pub async fn control(params: Value, client: &ClientIdentity) -> Result<Value, Br
             .validate(owner, &body.request)
             .map_err(BrokerError::indeterminate)?;
         super::audit::record_nearby_control(&body.request,&response.view).map_err(|error|
-            BrokerError::indeterminate(format!("Sharing action was admitted but its audit record failed; refresh before retrying: {error}")))?;
+            BrokerError::indeterminate(tr(
+                format!("Sharing action was admitted but its audit record failed; refresh before retrying: {error}"),
+                format!("共享操作已被接受，但写入审计记录失败；重试前请先刷新：{error}"),
+            )))?;
         serde_json::to_value(response).map_err(|e| BrokerError::unavailable(e.to_string()))
     }
     #[cfg(not(target_os = "linux"))]

@@ -1,6 +1,7 @@
 //! Pinned owner file access and root-private transfer snapshots.
 
 use super::super::client_identity::FsIdentityGuard;
+use crate::i18n::tr;
 use yuosd_client::nearby::*;
 use std::{
     fs::{self, File, OpenOptions},
@@ -163,7 +164,10 @@ impl Store {
             fs::canonicalize(raw).map_err(error)?
         };
         if !path.starts_with(&self.home) {
-            return Err("send files must be inside the authenticated owner's home".into());
+            return Err(tr(
+                "send files must be inside the authenticated owner's home",
+                "要发送的文件必须位于已验证所有者的个人文件夹内",
+            ).into());
         }
         crate::worker::derive::reject_forbidden_for_owner(&path, &self.home)?;
         let _owner = FsIdentityGuard::enter(self.owner)?;
@@ -178,7 +182,10 @@ impl Store {
         )?;
         let meta = file.metadata().map_err(error)?;
         if !meta.is_file() || meta.len() > MAX_FILE_BYTES || meta.nlink() != 1 {
-            return Err("send source must be a single-link regular file of at most 128 MiB".into());
+            return Err(tr(
+                "send source must be a single-link regular file of at most 128 MiB",
+                "要发送的项目必须是不超过 128 MiB 且没有其他硬链接的普通文件",
+            ).into());
         }
         Ok(path)
     }
@@ -201,7 +208,10 @@ impl Store {
             let path = &source.path;
             let name = source.name.as_str();
             if !file_name(name) || !names.insert(name.to_string()) {
-                return Err("file names must be safe and distinct".into());
+                return Err(tr(
+                    "file names must be safe and distinct",
+                    "文件名必须安全且不重复",
+                ).into());
             }
             let mut input = {
                 let _owner = if uploaded {
@@ -228,13 +238,16 @@ impl Store {
                 || before.len() > MAX_FILE_BYTES
                 || uploaded && before.uid() != 0
             {
-                return Err("source changed or exceeds size bound".into());
+                return Err(tr(
+                    "source changed or exceeds size bound",
+                    "源文件已更改或超出大小限制",
+                ).into());
             }
             total = total
                 .checked_add(before.len())
                 .ok_or("source size overflow")?;
             if total > MAX_TOTAL_BYTES {
-                return Err("files exceed 512 MiB".into());
+                return Err(tr("files exceed 512 MiB", "文件总大小超过 512 MiB").into());
             }
             let target = root.join(name);
             let mut output = OpenOptions::new()
@@ -254,7 +267,10 @@ impl Store {
                 || before.mtime() != after.mtime()
                 || before.mtime_nsec() != after.mtime_nsec()
             {
-                return Err("source changed while creating the send snapshot".into());
+                return Err(tr(
+                    "source changed while creating the send snapshot",
+                    "创建发送快照时源文件发生了更改",
+                ).into());
             }
             output.sync_all().map_err(error)?;
             let gid = super::super::client_identity::owner_groups(self.owner)?.0;
@@ -324,11 +340,11 @@ impl Store {
         for id in ids {
             let view = self.upload(id)?;
             if !view.ready {
-                return Err("finish the upload before sending".into());
+                return Err(tr("finish the upload before sending", "发送前请先完成上传").into());
             }
             let source = self.upload_path(id)?;
             if !names.insert(view.name.clone()) {
-                return Err("selected upload names are duplicated".into());
+                return Err(tr("selected upload names are duplicated", "所选上传的名称重复").into());
             }
             paths.push(Source {
                 path: source,
@@ -359,7 +375,10 @@ impl Store {
         match fs::remove_file(&data) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(format!("Upload deletion needs recovery: {error}")),
+            Err(error) => return Err(tr(
+                format!("Upload deletion needs recovery: {error}"),
+                format!("删除上传未完成，需要恢复：{error}"),
+            )),
         }
         fs::remove_file(data.with_extension("deleting")).map_err(error)?;
         crate::agent::util::sync_dir(&self.root.join("uploads")).map_err(error)
@@ -391,7 +410,10 @@ impl Store {
                     || meta.len() > MAX_FILE_BYTES
                 {
                     return Err(
-                        "unsafe uncommitted upload; administrator inspection required".into(),
+                        tr(
+                            "unsafe uncommitted upload; administrator inspection required",
+                            "未提交的上传不安全；需要管理员检查",
+                        ).into(),
                     );
                 }
                 fs::remove_file(path).map_err(error)?;
@@ -415,7 +437,10 @@ impl Store {
                 fs::remove_dir_all(root).map_err(error)
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            _ => Err("unsafe transfer staging directory; administrator inspection required".into()),
+            _ => Err(tr(
+                "unsafe transfer staging directory; administrator inspection required",
+                "传输暂存目录不安全；需要管理员检查",
+            ).into()),
         }
     }
 
@@ -462,7 +487,10 @@ impl Store {
                     .iter()
                     .all(|name| files.iter().any(|f| f.name == *name))
             {
-                return Err("received files do not match the exact accepted offer".into());
+                return Err(tr(
+                    "received files do not match the exact accepted offer",
+                    "收到的文件与已接受的共享请求不一致",
+                ).into());
             }
             let incoming = directory(&self.session(session)?.join("incoming"))?;
             let _owner = FsIdentityGuard::enter(self.owner)?;
@@ -490,7 +518,10 @@ impl Store {
                 }
                 total += meta.len();
                 if total > MAX_TOTAL_BYTES {
-                    return Err("received files exceed 512 MiB".into());
+                    return Err(tr(
+                        "received files exceed 512 MiB",
+                        "收到的文件总大小超过 512 MiB",
+                    ).into());
                 }
                 let mut output = child(
                     &destination,
@@ -511,14 +542,18 @@ impl Store {
                 )
                 .map_err(error)?;
                 if count != meta.len() {
-                    return Err("received file changed during import".into());
+                    return Err(tr(
+                        "received file changed during import",
+                        "导入时收到的文件发生了更改",
+                    ).into());
                 }
                 output.sync_all().map_err(error)?;
                 let name_c = std::ffi::CString::new(name.as_str()).map_err(error)?;
                 if unsafe { libc::unlinkat(incoming.as_raw_fd(), name_c.as_ptr(), 0) } != 0 {
-                    return Err(format!(
-                        "received file was persisted, but staging retirement failed: {}",
-                        std::io::Error::last_os_error()
+                    let error = std::io::Error::last_os_error();
+                    return Err(tr(
+                        format!("received file was persisted, but staging retirement failed: {error}"),
+                        format!("收到的文件已存储，但清理暂存文件失败：{error}"),
                     ));
                 }
             }

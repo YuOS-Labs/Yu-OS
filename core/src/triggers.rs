@@ -27,6 +27,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::caps::{Cap, CapSet, Role, Scope, Verb};
 use crate::activities::ActivityService;
+use crate::i18n::tr;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -759,8 +760,11 @@ fn publish_trigger_success(rule: &TriggerRule, job: &crate::agent::service::Job)
         "trigger",
         "trigger.matched",
         crate::notifications::Severity::Info,
-        "Automation triggered",
-        format!("Trigger `{}` matched and queued an Agent task.", rule.id),
+        tr("Automation triggered", "自动化已触发"),
+        tr(
+            format!("Trigger `{}` matched and queued an Agent task.", rule.id),
+            format!("触发器“{}”已匹配，并将一个 Agent 任务加入队列。", rule.id),
+        ),
     )
     .activity()
     .dedupe(format!("trigger:{}:task:{}", rule.id, job.id));
@@ -800,10 +804,10 @@ fn publish_trigger_failure(rule: &TriggerRule) {
         "trigger",
         "trigger.failed",
         crate::notifications::Severity::Error,
-        "Automation failed",
-        format!(
-            "Trigger `{}` could not start its Agent task. Open the automation details for more information.",
-            rule.id
+        tr("Automation failed", "自动化失败"),
+        tr(
+            format!("Trigger `{}` could not start its Agent task. Open the automation details for more information.", rule.id),
+            format!("触发器“{}”无法启动其 Agent 任务。请打开自动化详情了解更多信息。", rule.id),
         ),
     )
     .dedupe(format!("trigger:{}:submission-failed", rule.id));
