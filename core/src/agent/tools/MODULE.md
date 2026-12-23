@@ -83,7 +83,9 @@ query, expand a source or inspect current authorized App/OS state, and reports
 unresolved gaps at the existing execution limits.
 Exact and semantic session recall both check the canonical active-replay
 projection; an excluded or missing source row is never returned through a
-stale FTS or embedding hit.
+stale FTS or embedding hit. `yu_recall_semantic` reads the system log's daily
+summaries only when namespace `log` or `log/<date>` is asked for; they live in
+a separate store and never enter unfiltered recall.
 
 Runtime dispatch depends on the registry plus one trusted
 `ToolExposureContext`, never on concrete tools directly. Composition resolves

@@ -108,7 +108,11 @@ impl SemanticInput {
                 .as_ref()
                 .is_some_and(|key| key.is_empty() || key.len() > 128)
             || self.namespace.as_ref().is_some_and(|ns| {
-                ns.len() > 256 || !(ns.starts_with("session/") || ns.starts_with("app/"))
+                ns.len() > 256
+                    || !(ns == "log"
+                        || ["session/", "app/", "log/"]
+                            .iter()
+                            .any(|kind| ns.starts_with(kind)))
             })
             || self
                 .session_id

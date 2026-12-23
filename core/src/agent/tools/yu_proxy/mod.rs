@@ -550,7 +550,9 @@ const PRIMITIVES: &[PrimitiveSpec] = &[
                       operation journal, for debugging and past activity \
                       (--source, --operation, --text, --failed, --since, \
                       --until, --limit). A non-null `next_until` in its result \
-                      means older records remain: pass it as --until.",
+                      means older records remain: pass it as --until. To search \
+                      that journal by meaning, use `yu_recall_semantic` with \
+                      namespace `log`.",
         primitive: crate::yuosd::agent_client::app_activity,
         commands: &["events", "operations"],
         parallel_safe: true,

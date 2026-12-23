@@ -7,6 +7,9 @@
 //! can find "things meaning roughly X" even when keyword search
 //! (`yu_recall search`) misses paraphrases.
 //!
+//! Through the Root gateway, namespace `log` searches the daily summaries of
+//! the system log (see [`crate::yuosd::log_index`]) instead.
+//!
 //! Subcommands:
 //! - `search  {query, limit?, session_id?}`  → top-K by cosine
 //! - `read    {namespace, key, offset?, revision?}` → versioned source page
@@ -58,6 +61,11 @@ impl Tool for YuRecallSemanticTool {
          `app/<source>` rows produced by calendar/email/search/gateway/etc. \
          Root further constrains namespaces and source reads to the current Workspace \
          or unassigned domain before ranking; temporary context is not transitive. \
+         Namespace `log` searches the system log instead, for debugging and past \
+         activity: per-day summaries of what the system and Apps did and what \
+         failed. It is never part of an unfiltered search. From a hit, read the \
+         exact records with `yu_app_activity operations` and its source, \
+         operation and times. \
          Use when the user paraphrases something they said or did earlier. \
          For exact-word search prefer `yu_recall`; for source-filtered \
          structured app-fact queries prefer `yu_app_memory`; for durable \
@@ -89,7 +97,7 @@ impl Tool for YuRecallSemanticTool {
                 },
                 "namespace": {
                     "type": "string",
-                    "description": "Exact index namespace, including app/<id> or session/<id>. Required for read; optional filter for search/count. Do not combine with session_id."
+                    "description": "Exact index namespace: app/<id>, session/<id>, or log/<YYYY-MM-DD> (UTC) for one day of the system log; log alone covers every day. Required for read; optional filter for search/count. Do not combine with session_id."
                 },
                 "key": {
                     "type": "string",

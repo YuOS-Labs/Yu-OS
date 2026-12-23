@@ -739,12 +739,19 @@ async fn semantic_recall(job: &Job, input: SemanticInput) -> Result<Value, Strin
     let (sessions, exclude) = memory_scope(owner, job)?;
     let namespace = input.namespace();
     let ns_filter = namespace.clone();
+    let logs = namespace
+        .as_deref()
+        .is_some_and(|ns| ns == "log" || ns.starts_with("log/"));
     let (store, db) = crate::yuosd::memory::run_as_owner(owner, move |path| {
         let db = crate::yuosd::memory::open_owner_db(&path, owner)?
             .ok_or("conversation memory is not initialized")?
             .with_session_scope(&sessions, exclude)
             .map_err(|e| e.to_string())?;
-        let path = crate::paths::yuosd_user_agent_state_dir(owner).join("semantic.db");
+        let path = if logs {
+            crate::yuosd::log_index::path(owner)
+        } else {
+            crate::paths::yuosd_user_agent_state_dir(owner).join("semantic.db")
+        };
         let store = if path.is_file() {
             Some(SemanticStore::open_read_only(path).map_err(|e| e.to_string())?)
         } else {
@@ -773,7 +780,10 @@ async fn semantic_recall(job: &Job, input: SemanticInput) -> Result<Value, Strin
     };
     let read_error = Mutex::new(None::<String>);
     let allowed = |ns: &str, key: &str| {
-        if ns_filter.as_deref().is_some_and(|filter| filter != ns) {
+        if ns_filter
+            .as_deref()
+            .is_some_and(|filter| filter != "log" && filter != ns)
+        {
             return false;
         }
         if let Some(session) = ns.strip_prefix("session/") {
@@ -793,7 +803,7 @@ async fn semantic_recall(job: &Job, input: SemanticInput) -> Result<Value, Strin
                 }
             };
         }
-        ns.starts_with("app/")
+        logs || ns.starts_with("app/")
     };
     match input.command.as_str() {
         "read" => {
@@ -838,14 +848,17 @@ async fn semantic_recall(job: &Job, input: SemanticInput) -> Result<Value, Strin
         "count" => {
             let mut count = 0i64;
             for ns in store.namespaces().map_err(|e| e.to_string())? {
-                if namespace.as_deref().is_some_and(|filter| filter != ns) {
+                if namespace
+                    .as_deref()
+                    .is_some_and(|filter| filter != "log" && filter != ns)
+                {
                     continue;
                 }
                 if let Some(sid) = ns.strip_prefix("session/") {
                     if db.count_session(sid).map_err(|e| e.to_string())? > 0 {
                         count += store.count(Some(&ns)).map_err(|e| e.to_string())?;
                     }
-                } else if ns.starts_with("app/") {
+                } else if logs || ns.starts_with("app/") {
                     count += store.count(Some(&ns)).map_err(|e| e.to_string())?;
                 }
             }

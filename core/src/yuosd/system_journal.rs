@@ -4,7 +4,7 @@ use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -483,6 +483,27 @@ pub(crate) fn scan(
         }
     }
     Ok(stopped_at)
+}
+
+/// The day the journal starts.
+pub(crate) fn first_day() -> Result<Option<NaiveDate>, String> {
+    for path in journal_files()?.iter().rev() {
+        let first = match File::open(path) {
+            Ok(mut file) => next_record(&mut file, 0),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+            Err(err) => Err(err),
+        };
+        let first = first.map_err(|err| {
+            format!(
+                "failed to read system operation journal {}: {err}",
+                path.display()
+            )
+        })?;
+        if let Some((_, ts)) = first {
+            return Ok(Some(ts.date_naive()));
+        }
+    }
+    Ok(None)
 }
 
 /// Hand lines to `visit` from the end of the file, or from `until`, until it

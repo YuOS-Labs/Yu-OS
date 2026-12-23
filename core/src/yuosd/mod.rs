@@ -52,6 +52,7 @@ pub mod widgets;
 pub mod gui;
 pub mod heartbeat;
 pub mod journal;
+mod log_index;
 pub(crate) mod login_session;
 pub mod memory;
 pub mod nearby;
