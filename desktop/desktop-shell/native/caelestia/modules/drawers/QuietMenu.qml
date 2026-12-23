@@ -2978,8 +2978,8 @@ StyledWindow {
                                         anchors.centerIn: parent
                                         width: person.modelData.avatar ? parent.width : 18
                                         height: width
-                                        source: person.modelData.avatar
-                                            ? `file:///usr/share/yuos/avatars/${person.modelData.avatar}.png`
+                                        source: person.modelData.avatar.startsWith("/") ? `file://${person.modelData.avatar}`
+                                            : person.modelData.avatar ? `file:///usr/share/yuos/avatars/${person.modelData.avatar}.png`
                                             : Quickshell.iconPath("yuos")
                                         sourceSize: Qt.size(64, 64)
                                         fillMode: Image.PreserveAspectFit

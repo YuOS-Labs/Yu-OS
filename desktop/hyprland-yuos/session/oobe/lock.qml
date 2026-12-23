@@ -7,7 +7,10 @@ import Quickshell.Wayland
 ShellRoot {
     id: root
 
+    readonly property string runtime: `/run/user/${shared.lockedUid}`
+
     function unlock(): void {
+        since.setText("0");
         lock.locked = false;
         // A display host from before an update expects 0.
         Qt.exit(Number(Quickshell.env("YUOS_UNLOCKED_STATUS") ?? 0));
@@ -20,6 +23,8 @@ ShellRoot {
         lockedUid: Number(Quickshell.env("YUOS_LOCKED_UID"))
         onAuthenticate: pam.start()
         onRespond: answer => pam.respond(answer)
+        onMediaRequested: command => Quickshell.execDetached(["/usr/bin/env",
+            `DBUS_SESSION_BUS_ADDRESS=unix:path=${root.runtime}/bus`, "/usr/bin/playerctl", "-p", media.player, command])
         onOpen: account => {
             handover.command = ["/usr/bin/systemctl", "--no-ask-password", "start",
                                 `yuos-switch-user@${account.uid}.service`];
@@ -98,6 +103,22 @@ ShellRoot {
         }
     }
 
+    // The Shell shows what happened since, and answers with the feed.
+    FileView {
+        id: since
+        path: `${root.runtime}/yuos-lock-since`
+        preload: false
+        blockWrites: true
+        printErrors: false
+    }
+    FileView {
+        path: `${root.runtime}/yuos-lock-feed.json`
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: shared.feed = text() ? JSON.parse(text()) : {}
+    }
+
     InputSource {
         id: input
     }
@@ -106,8 +127,10 @@ ShellRoot {
         id: lock
         locked: true
         onSecureStateChanged: {
-            if (secure)
-                finger.listen();
+            if (!secure)
+                return;
+            finger.listen();
+            since.setText(`${Date.now()}`);
         }
 
         WlSessionLockSurface {

@@ -157,8 +157,8 @@ the light Yu OS wallpaper with dark captions. The login screen runs before anyon
 can open a home folder, so [`yuos-sign-in-profile`](session/yuos-sign-in-profile)
 publishes what it shows to `/var/lib/yuos/sign-in/<uid>/`, which each account owns:
 the picture chosen in Settings (`~/.config/cosmic/com.yuos.LockScreen/v1/wallpaper`)
-or else the desktop wallpaper, and `profile.json` with the language and clock
-format. A user path unit runs it when a choice changes. Both screens read only
+or else the desktop wallpaper, and `profile.json` with the language, clock format
+and the password hint shown after three wrong passwords. A user path unit runs it when a choice changes. Both screens read only
 that folder. [`SignInText.js`](session/oobe/SignInText.js) holds their texts in the
 wizard's languages. The top right shows the battery, the network and, on a lock
 screen with several keyboard layouts, the one in use.
@@ -232,6 +232,11 @@ password field through `yuos-desktop-lock-fingerprint`; a typed password never
 waits for it. Signing in takes the password, which also opens the keyring. The engine rejects empty passwords and
 expired accounts, and passwords never reach the desktop Shell or the input method.
 Authentication feedback and Caps Lock status stay on the lock surface.
+While the desktop is locked, the Shell's [`LockFeed.qml`](../desktop-shell/native/caelestia/daemons/LockFeed.qml)
+writes new notifications and the current player to the runtime directory, in
+memory, and [`SignInFeed.qml`](session/oobe/SignInFeed.qml) shows them. The locker
+itself never joins the session bus. Notification content stays hidden unless
+Settings shows it, and the file is emptied on unlock.
 Other accounts appear beside the locked one; choosing one hands the screen over
 as described in [Switching users](#switching-users).
 The bottom-right power button opens Sleep, Shut down, and Restart on both screens.

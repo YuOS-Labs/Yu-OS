@@ -77,4 +77,5 @@ ShellRoot {
     GameMode {}
     IdleInhibit {}
     IdleMonitors {}
+    LockFeed {}
 }

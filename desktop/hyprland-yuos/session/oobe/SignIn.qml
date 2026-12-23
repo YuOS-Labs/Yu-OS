@@ -24,6 +24,7 @@ Scope {
     property bool responding: false
     property bool echo: false
     property bool rejected: false
+    property int failures: 0
     property bool capsLock: false
     property string submitted: ""
     // Whether the password service can take a new attempt.
@@ -40,8 +41,7 @@ Scope {
     readonly property bool twentyFourHour: typeof profile.twentyFourHour === "boolean" ? profile.twentyFourHour
         : !/a/i.test(Qt.locale(language).timeFormat(Locale.ShortFormat))
     readonly property string date: Qt.locale(language).toString(now, Texts.dateFormat(language))
-    readonly property string time: (twentyFourHour ? `${now.getHours()}`.padStart(2, "0") : now.getHours() % 12 || 12)
-        + ":" + `${now.getMinutes()}`.padStart(2, "0")
+    readonly property string time: clockText(now)
     property string powerError: ""
     // Whether the reader accepts a finger instead of the password.
     property bool fingerprint: false
@@ -56,6 +56,10 @@ Scope {
     readonly property bool asksPassword: otherAccount || !(selectedAccount ? opensAlone(selectedAccount) : !locked)
     readonly property bool canSubmit: available && !busy && password !== "" && (locked || username !== "")
     readonly property bool canChoose: !busy && !responding
+    // What the locked desktop reports: new notifications and the current player.
+    property var feed: ({})
+    readonly property var notifications: feed.notifications ?? []
+    readonly property var media: feed.media ?? null
     readonly property var powerActions: [
         {name: tr("Sleep"), icon: "sleep", method: "Suspend"},
         {name: tr("Shut down"), icon: "power", method: "PowerOff"},
@@ -73,6 +77,13 @@ Scope {
     // That account's desktop, or its login, asks for the password itself.
     signal open(var account)
     signal entryRequested
+    signal mediaRequested(string command)
+
+    function clockText(at: date): string {
+        const hours = at.getHours();
+        return (twentyFourHour ? `${hours}`.padStart(2, "0") : hours % 12 || 12)
+            + ":" + `${at.getMinutes()}`.padStart(2, "0");
+    }
 
     function tr(text: string): string {
         return Texts.text(language, text);
@@ -107,6 +118,8 @@ Scope {
     }
 
     function reset(username: string, other = false): void {
+        if (other || otherAccount || username !== selected)
+            failures = 0;
         otherAccount = other;
         selected = username;
         notice = "";
@@ -178,6 +191,8 @@ Scope {
         busy = false;
         rejected = wrongPassword;
         notice = message;
+        if (wrongPassword && ++failures >= 3 && typeof profile.hint === "string" && profile.hint)
+            notice += "\n" + tr("Hint: %1").arg(profile.hint.slice(0, 200));
         entryRequested();
     }
 

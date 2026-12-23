@@ -291,6 +291,8 @@ Singleton {
 
     // An app's notification does not pop up over its own focused window.
     function isFocused(names: var): bool {
+        if (ScreenLock.locked)
+            return false;
         const rawCls = `${ToplevelManager.activeToplevel?.appId ?? ""}`;
         if (!rawCls)
             return false;

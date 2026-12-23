@@ -459,9 +459,11 @@ def sign_in_accounts(bus):
                     GLib.Variant("(ss)", ("org.freedesktop.Accounts.User", "IconFile")),
                     GLib.VariantType.new("(v)"), Gio.DBusCallFlags.NONE, remaining, None,
                 )
-                match = re.fullmatch(r"/usr/share/yuos/avatars/([a-z]{1,24})\.png", reply.unpack()[0])
-                if match:
-                    avatar = match[1]
+                icon = reply.unpack()[0]
+                match = re.fullmatch(r"/usr/share/yuos/avatars/([a-z]{1,24})\.png", icon)
+                # A personal photo is the copy AccountsService keeps for everyone to read.
+                if match or icon == f"/var/lib/AccountsService/icons/{row.pw_name}":
+                    avatar = match[1] if match else icon
             except GLib.Error:
                 pass
         rows.append({"username": row.pw_name, "uid": row.pw_uid,

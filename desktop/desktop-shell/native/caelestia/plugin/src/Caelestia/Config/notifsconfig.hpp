@@ -11,6 +11,7 @@ class NotifsConfig : public settings::ObjectNode {
 
     CONFIG_GLOBAL_PROPERTY(bool, expire, true)
     CONFIG_GLOBAL_ENUM_PROPERTY(NotifsFullscreen, fullscreen, NotifsFullscreen::On)
+    CONFIG_GLOBAL_ENUM_PROPERTY(NotifsLockScreen, lockScreen, NotifsLockScreen::Private)
     CONFIG_GLOBAL_PROPERTY(int, defaultExpireTimeout, 5000)
     CONFIG_GLOBAL_PROPERTY(int, fullscreenExpireTimeout, 2000)
     CONFIG_PROPERTY(qreal, clearThreshold, 0.3)

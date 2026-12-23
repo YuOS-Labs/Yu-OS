@@ -6,9 +6,25 @@ import Caelestia
 import Caelestia.I18n
 
 Singleton {
+    id: root
+
+    // When the lock screen appeared, or 0. It records this itself, whoever asked for it.
+    property double since: 0
+    readonly property bool locked: since > 0
+    readonly property string runtime: Quickshell.env("XDG_RUNTIME_DIR")
+
     function request(): void {
         if (!effect.running)
             effect.running = true;
+    }
+
+    FileView {
+        path: `${root.runtime}/yuos-lock-since`
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: root.since = Number(text())
+        onLoadFailed: root.since = 0
     }
 
     Process {

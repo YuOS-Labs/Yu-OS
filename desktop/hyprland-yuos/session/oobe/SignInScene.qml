@@ -89,6 +89,7 @@ FocusScope {
         anchors.fill: parent
 
         Column {
+            id: clock
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top
             anchors.topMargin: Math.min(root.dp(112), Math.round(scene.height * 0.09))
@@ -133,7 +134,8 @@ FocusScope {
                     verticalAlignment: Text.AlignVCenter
                 }
             }
-            Symbol {
+            SignInSymbol {
+                width: root.dp(22)
                 ink: root.ink
                 markup: root.signIn.wired ? `<path d="M7 4h10v7H7zM12 11v5M5 20v-4h14v4"/>`
                     : `<g opacity="${root.signIn.connection ? 1 : 0.4}"><circle cx="12" cy="18.6" r=".6"/>`
@@ -151,7 +153,7 @@ FocusScope {
                     text: Math.round((root.signIn.battery?.percentage ?? 0) * 100) + "%"
                     verticalAlignment: Text.AlignVCenter
                 }
-                Symbol {
+                SignInSymbol {
                     readonly property real level: root.signIn.battery?.percentage ?? 0
                     readonly property string bolt: "M11.9 3.6 6.9 12.9h3.4l-.8 7.5 5.1-9.3h-3.5z"
                     ink: root.ink
@@ -161,6 +163,14 @@ FocusScope {
                         + (UPower.onBattery ? "" : `<path stroke-width="2.6" stroke="${root.light ? "#f3f5f7" : "#101923"}" fill="${ink}" d="${bolt}"/><path stroke="none" fill="${ink}" d="${bolt}"/>`)
                 }
             }
+        }
+
+        SignInFeed {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: clock.y + clock.height + root.dp(20)
+            width: Math.min(root.dp(360), scene.width - root.dp(48))
+            height: (people.visible ? people.y : access.y) - y - root.dp(16)
+            scene: root
         }
 
         ListView {
@@ -372,7 +382,8 @@ FocusScope {
                     color: powerMenu.currentIndex === action.index ? "#24ffffff" : "transparent"
                 }
                 contentItem: Item {
-                    Symbol {
+                    SignInSymbol {
+                        width: root.dp(22)
                         x: root.dp(10)
                         anchors.verticalCenter: parent.verticalCenter
                         name: action.modelData.icon
@@ -431,29 +442,13 @@ FocusScope {
                 border.color: powerButton.visualFocus ? "#80bbff" : "#80ffffff"
             }
             contentItem: Item {
-                Symbol {
+                SignInSymbol {
+                    width: root.dp(22)
                     anchors.centerIn: parent
                     name: "power"
                 }
             }
         }
-    }
-
-    component Symbol: Image {
-        property string name
-        property string markup: `<path d="${paths[name]}"/>`
-        property color ink: "#f4f8ff"
-        readonly property var paths: ({
-            power: "M12 3.5v8.2M6.9 6.8a7.2 7.2 0 1 0 10.2 0",
-            restart: "M12 4.8a7.2 7.2 0 1 1-7.2 7.2M4.8 7.6V12h4.4",
-            sleep: "M19.5 14.2A7.8 7.8 0 1 1 9.8 4.5a6.2 6.2 0 0 0 9.7 9.7z",
-            check: "M5 12.6l4.3 4.3L19 7.2"
-        })
-        width: root.dp(22)
-        height: width
-        sourceSize.width: Math.ceil(width * root.pixelRatio)
-        source: "data:image/svg+xml;utf8," + encodeURIComponent(
-            `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${ink}" stroke-width="${name === "check" ? 2.6 : 1.7}" stroke-linecap="round" stroke-linejoin="round">${markup}</svg>`)
     }
 
     component Person: Controls.AbstractButton {
@@ -496,7 +491,7 @@ FocusScope {
                 border.width: root.dp(2)
                 border.color: "#f3f5f7"
 
-                Symbol {
+                SignInSymbol {
                     anchors.centerIn: parent
                     width: root.dp(13)
                     name: "check"
