@@ -714,6 +714,15 @@ pub(crate) fn wake_pending(store: &Store) {
     }
 }
 
+/// The conversation `session_id` works for: the root of its agent tree, or
+/// the session itself.
+pub(crate) fn root_session(session_id: &str) -> String {
+    Store::open_default()
+        .ok()
+        .and_then(|store| Registry::open(&store).record(session_id))
+        .map_or_else(|| session_id.to_string(), |record| record.root)
+}
+
 /// Parent conversation ids for the owner-scoped conversation projection.
 pub(crate) fn conversation_paths(
     owner_uid: u32,

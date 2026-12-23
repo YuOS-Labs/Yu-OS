@@ -174,11 +174,13 @@ audit.
   is shared with the TUI. Desktop consumes the same global binding first;
   terminal-only sessions receive it through enhanced keyboard reporting.
 - Active approvals default-highlight Authorize once. Enter confirms the
-  highlighted action, Left/Right changes it, `a`/`d` remain direct shortcuts,
+  highlighted action, Left/Right changes it, `a`/`s`/`d` remain direct shortcuts,
   key repeats are ignored, and Esc/Ctrl+C stops the task without deciding.
   Deny stays inside the alternate-screen TUI. Authorize once first asks
   `yuosd` to decide, which works only when this terminal or desktop login
   already authenticated; `yuosd` accepts only `once` and refuses owner selectors.
+  Authorize for session sends the shared review's `AllowConversation` choice
+  and appears only where `yuosd::system_review::conversation_request` allows it.
   Otherwise, like sudo, the TUI leaves the full screen while
   `router::system_review::approve_here` runs the approval helper (the
   administrator copy for a third-party App's system permission or a root

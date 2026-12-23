@@ -6,6 +6,11 @@
 //! until that login ends. The login is the kernel audit identity
 //! (`loginuid`/`sessionid`), never request data, and both records end with the
 //! authenticated display epoch (sign-out) or a `yuosd` restart.
+//!
+//! A permission allowed for one conversation covers every target of that
+//! permission in the conversation and its agents, whichever terminal approved
+//! it. It ends when the desktop logins open at that moment have signed out;
+//! without one (SSH, a text console) it lasts until `yuosd` restarts.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
@@ -29,6 +34,20 @@ struct Entry {
 }
 
 static LOGINS: Mutex<BTreeMap<Login, Entry>> = Mutex::new(BTreeMap::new());
+
+struct Conversation {
+    logins: Vec<(Login, Epoch)>,
+    caps: CapSet,
+}
+
+impl Conversation {
+    fn live(&self, logins: &[(Login, Epoch)]) -> bool {
+        self.logins.is_empty() || self.logins.iter().any(|login| logins.contains(login))
+    }
+}
+
+/// Keyed by owner and root conversation id.
+static CONVERSATIONS: Mutex<BTreeMap<(u32, String), Conversation>> = Mutex::new(BTreeMap::new());
 
 /// Read-only system diagnostics approved as one group.
 pub(crate) fn diagnostics() -> [Cap; 3] {
@@ -63,12 +82,21 @@ pub(super) fn authenticated(client: &ClientIdentity) -> bool {
 
 /// Is `owner` signed in to the desktop?
 pub(super) fn signed_in(owner: u32) -> bool {
-    yuos_display_registry::Registry::get().is_ok_and(|registry| {
-        registry
-            .owner_sessions(owner)
-            .into_iter()
-            .any(|session| current(Login { owner, session }).is_some())
-    })
+    !desktop_logins(owner).is_empty()
+}
+
+fn desktop_logins(owner: u32) -> Vec<(Login, Epoch)> {
+    let Ok(registry) = yuos_display_registry::Registry::get() else {
+        return Vec::new();
+    };
+    registry
+        .owner_sessions(owner)
+        .into_iter()
+        .filter_map(|session| {
+            let login = Login { owner, session };
+            current(login).map(|epoch| (login, epoch))
+        })
+        .collect()
 }
 
 /// Remember a Yu Agent "Allow for Session" choice made from `client`'s login.
@@ -87,6 +115,32 @@ pub(super) fn allow_owner(owner: u32, cap: &Cap) {
     }
 }
 
+/// Allow `verb` for every target in the conversation `root`.
+pub(super) fn allow_conversation(owner: u32, root: &str, verb: Verb) {
+    let logins = desktop_logins(owner);
+    let mut conversations = conversations();
+    conversations.retain(|(uid, _), conversation| *uid != owner || conversation.live(&logins));
+    conversations
+        .entry((owner, root.to_string()))
+        .or_insert_with(|| Conversation {
+            logins,
+            caps: CapSet::new(),
+        })
+        .caps
+        .insert(Cap::new(verb, Scope::Wild));
+}
+
+fn conversation_covers(owner: u32, session_id: &str, cap: &Cap) -> bool {
+    if !conversations().keys().any(|(uid, _)| *uid == owner) {
+        return false;
+    }
+    let key = (owner, super::agents::root_session(session_id));
+    let logins = desktop_logins(owner);
+    conversations()
+        .get(&key)
+        .is_some_and(|conversation| conversation.live(&logins) && conversation.caps.covers(cap))
+}
+
 fn insert(entry: &mut Entry, cap: &Cap) {
     if is_diagnostic(cap) {
         for cap in diagnostics().to_vec() {
@@ -97,8 +151,13 @@ fn insert(entry: &mut Entry, cap: &Cap) {
     }
 }
 
-/// Does a live login of `owner` allow its Yu Agent to use `cap`?
-pub(crate) fn covers(owner: u32, cap: &Cap) -> bool {
+/// Does a live login of `owner`, or the conversation of `session_id`, allow
+/// its Yu Agent to use `cap`?
+pub(crate) fn covers(owner: u32, session_id: &str, cap: &Cap) -> bool {
+    login_covers(owner, cap) || conversation_covers(owner, session_id, cap)
+}
+
+fn login_covers(owner: u32, cap: &Cap) -> bool {
     let logins: Vec<Login> = entries()
         .keys()
         .filter(|login| login.owner == owner)
@@ -146,6 +205,12 @@ fn update_login(login: Login, apply: impl FnOnce(&mut Entry)) {
 
 fn entries() -> std::sync::MutexGuard<'static, BTreeMap<Login, Entry>> {
     LOGINS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn conversations() -> std::sync::MutexGuard<'static, BTreeMap<(u32, String), Conversation>> {
+    CONVERSATIONS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
 }
 
 fn current(login: Login) -> Option<Epoch> {

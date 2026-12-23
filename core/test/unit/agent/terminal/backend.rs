@@ -41,6 +41,7 @@ fn approval_parser_projects_catalog_text_and_human_scope() {
             requested_at: 42,
             requester: Some("Yu OS Agent".into()),
             risk: Some("low".into()),
+            session_allowed: false,
             decided_at: None,
             duration: None,
             note: None,

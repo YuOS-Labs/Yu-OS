@@ -153,13 +153,19 @@ Controls:
 - `Ctrl-C` cancels active work, or exits while idle.
 - `Ctrl-D` exits while idle.
 - During an approval, **Authorize once** is highlighted by default.
-  `Left` / `Right` switch between it and **Deny**, and `Enter` confirms the
-  highlighted action; `a` / `d` remain direct shortcuts. `Esc` or `Ctrl-C`
+  `Left` / `Right` move between it, **Authorize for session** and **Deny**, and
+  `Enter` confirms the highlighted action; `a` / `s` / `d` remain direct
+  shortcuts. `Esc` or `Ctrl-C`
   stops the task without deciding. Decision keys act only on key press, never
   auto-repeat. **Authorize once** is restricted to that exact request and
   cannot become a session or reusable grant. **Deny** grants nothing and never
   needs a password.
-- **Authorize once** needs your password, because any program can open a
+- **Authorize for session** allows that permission for any target in the current
+  conversation and its agents, including requests already waiting there. It ends
+  when you sign out of the desktop, or when `yuosd` restarts if you were not
+  signed in to the desktop. A new conversation asks again. Critical permissions,
+  root commands and a third-party App's system permission do not offer it.
+- Authorizing needs your password, because any program can open a
   terminal. Like sudo, the TUI briefly leaves the full screen to ask, then
   returns. That terminal then decides further Yu Agent requests without asking:
   until you sign out when you are signed in to the desktop, and for five minutes
@@ -180,8 +186,9 @@ Controls:
 - In a durable task detail, `c` cancels a non-terminal task, `r` retries a
   terminal task as a new durable task, and `Up` / `Down` scroll its bounded
   redacted result.
-- In Approval Center, `a` requests one-time approval and `d` requests denial
-  only while the selected request is still pending. Both stay inside the TUI;
+- In Approval Center, `a` requests one-time approval, `s` approval for the
+  session where it is offered, and `d` requests denial, only while the selected
+  request is still pending. All stay inside the TUI;
   recent decisions are read-only.
 - In Notification Inbox, `m` marks an unread record read, `a` acknowledges it
   and `d` dismisses it. Opening a detail does not mutate durable state.
@@ -326,8 +333,9 @@ rewrite task state.
 view of pending and recent approval records. Details show the exact capability,
 scope, risk, requester, session, reason and decision metadata. A historical
 approved, consumed or denied record cannot be decided again. Pending decisions
-stay inside the TUI. Approval is limited to one exact request and needs the
-owner's password as described above; denial creates no authority. The
+stay inside the TUI. Approval covers one exact request, or that permission for
+the session where offered, and needs the owner's password as described above;
+denial creates no authority. The
 client verifies pending state before deciding and verifies the resulting
 root-owned state afterward.
 

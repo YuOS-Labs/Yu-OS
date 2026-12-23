@@ -187,7 +187,7 @@ pub(super) struct App {
     pub approval_scroll: u16,
     pub approval_watch: ApprovalWatch,
     /// A request to approve with a password in this terminal next.
-    pub password_approval: Option<String>,
+    pub password_approval: Option<(String, ReviewDecision)>,
     pub input_history: Vec<String>,
     pub history_index: Option<usize>,
     pub command_selection: usize,
@@ -698,15 +698,34 @@ impl App {
         self.pending_approvals.front()
     }
 
-    pub fn cycle_approval_choice(&mut self) {
-        self.approval_choice = match self.approval_choice {
-            ReviewDecision::ApproveOnce => ReviewDecision::Deny,
-            ReviewDecision::Deny => ReviewDecision::ApproveOnce,
-        };
+    pub fn approval_choices(&self) -> &'static [ReviewDecision] {
+        if self.current_approval().is_some_and(|request| request.session_allowed) {
+            &[ReviewDecision::ApproveOnce, ReviewDecision::ApproveSession, ReviewDecision::Deny]
+        } else {
+            &[ReviewDecision::ApproveOnce, ReviewDecision::Deny]
+        }
     }
 
-    pub fn select_approval_choice(&mut self, decision: ReviewDecision) {
-        self.approval_choice = decision;
+    fn approval_choice_index(&self) -> usize {
+        self.approval_choices()
+            .iter()
+            .position(|choice| *choice == self.approval_choice)
+            .unwrap_or(0)
+    }
+
+    pub fn cycle_approval_choice(&mut self) {
+        let choices = self.approval_choices();
+        self.approval_choice = choices[(self.approval_choice_index() + 1) % choices.len()];
+    }
+
+    pub fn previous_approval_choice(&mut self) {
+        self.approval_choice =
+            self.approval_choices()[self.approval_choice_index().saturating_sub(1)];
+    }
+
+    pub fn next_approval_choice(&mut self) {
+        let choices = self.approval_choices();
+        self.approval_choice = choices[(self.approval_choice_index() + 1).min(choices.len() - 1)];
     }
 
     pub fn resolve_approval(&mut self, id: &str, approved: bool) {

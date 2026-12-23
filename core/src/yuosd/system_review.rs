@@ -195,6 +195,15 @@ fn is_agent_request(request: &approvals::Request) -> bool {
         && !approvals::requires_administrator(request)
 }
 
+/// May the owner allow this permission for the conversation that asked? A
+/// critical one is decided every time.
+pub(crate) fn conversation_request(request: &approvals::Request) -> bool {
+    is_agent_request(request)
+        && request
+            .risk
+            .is_some_and(|risk| risk != crate::caps::Risk::Critical)
+}
+
 pub async fn decide(params: Value, client: &ClientIdentity) -> Result<Value, BrokerError> {
     let peer = client.require_uid().map_err(BrokerError::authorization)?;
     // After one helper authentication, the owner's own login or terminal
@@ -312,6 +321,7 @@ pub(super) fn apply_decision(
     if decision.id.starts_with("rv-") {
         return decide_app(owner, &decision.id, decision.action != ReviewAction::Cancel);
     }
+    let mut conversation = false;
     let duration = match decision.action {
         ReviewAction::Cancel => None,
         ReviewAction::ApplyChoices => {
@@ -324,6 +334,13 @@ pub(super) fn apply_decision(
                 PermissionChoice::Deny => None,
                 PermissionChoice::AllowOnce => Some(GrantDuration::Once),
                 PermissionChoice::AllowSession => Some(GrantDuration::Session),
+                PermissionChoice::AllowConversation => {
+                    if agent_request(owner, &decision.id).is_none() {
+                        return Err("only a Yu Agent conversation can keep this permission".into());
+                    }
+                    conversation = true;
+                    Some(GrantDuration::Session)
+                }
                 PermissionChoice::AllowForever => Some(GrantDuration::Forever),
                 PermissionChoice::Restore => {
                     let approvals::presentation::LegacyReview::Pending(request) =
@@ -353,8 +370,10 @@ pub(super) fn apply_decision(
         Some(duration) => approve(&decision.id, duration, by, None, Some(owner))?,
         None => approvals::deny_for_owner(&decision.id, by, None, Some(owner))?,
     };
+    if conversation {
+        allow_conversation(owner, &resolved.request);
     // A Yu Agent "Allow for Session" lasts for this desktop login.
-    if let (Some(GrantDuration::Session | GrantDuration::Forever), Some(client), false) =
+    } else if let (Some(GrantDuration::Session | GrantDuration::Forever), Some(client), false) =
         (duration, login, administrator)
     {
         if is_agent_request(&resolved.request) {
@@ -368,6 +387,33 @@ pub(super) fn apply_decision(
         owner,
         approvals::presentation::LegacyReview::Resolved(Box::new(resolved)),
     )
+}
+
+/// Allow the approved permission, for every target, in the conversation that
+/// asked, including the requests already waiting there.
+fn allow_conversation(owner: u32, approved: &approvals::Request) {
+    let Some(verb) = crate::caps::Verb::parse(&approved.verb) else {
+        return;
+    };
+    let conversation = super::agents::root_session(&approved.session);
+    super::login_session::allow_conversation(owner, &conversation, verb);
+    for waiting in approvals::list_pending_for_owner(Some(owner)) {
+        if waiting.verb != approved.verb
+            || !conversation_request(&waiting)
+            || super::agents::root_session(&waiting.session) != conversation
+        {
+            continue;
+        }
+        if let Err(error) = approvals::approve_for_owner(
+            &waiting.id,
+            GrantDuration::Once,
+            Some(format!("uid:{owner}")),
+            None,
+            Some(owner),
+        ) {
+            tracing::warn!(id = %waiting.id, %error, "could not approve a waiting request");
+        }
+    }
 }
 
 pub async fn consume(params: Value, client: &ClientIdentity) -> Result<Value, BrokerError> {

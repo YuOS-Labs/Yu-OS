@@ -374,8 +374,8 @@ fn review_request(
         move |app, result| {
             if let Err(error) = result {
                 // Like sudo: this terminal asks for the password.
-                if decision == ReviewDecision::ApproveOnce {
-                    app.password_approval = Some(id);
+                if decision != ReviewDecision::Deny {
+                    app.password_approval = Some((id, decision));
                     return Ok(());
                 }
                 if detail {
@@ -384,7 +384,7 @@ fn review_request(
                 return Err(error);
             }
             let previous = app.status;
-            let approved = decision == ReviewDecision::ApproveOnce;
+            let approved = decision != ReviewDecision::Deny;
             app.resolve_approval(&id, approved);
             if matches!(previous, RunStatus::Cancelling | RunStatus::Reconnecting) {
                 app.status = previous;
@@ -395,10 +395,10 @@ fn review_request(
                         approval.status = if approved { "approved" } else { "denied" }.into();
                     }
                 }
-                app.push_system(if approved {
-                    "Approval granted once."
-                } else {
-                    "Approval denied; no capability was granted."
+                app.push_system(match decision {
+                    ReviewDecision::ApproveOnce => "Approval granted once.",
+                    ReviewDecision::ApproveSession => "Approval granted for this session.",
+                    ReviewDecision::Deny => "Approval denied; no capability was granted.",
                 });
             }
             Ok(())

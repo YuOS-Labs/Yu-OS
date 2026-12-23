@@ -236,11 +236,11 @@ async fn run_with_backend(
     let mut nearby_polling=false;
 
     while !app.should_quit || requests.must_settle() {
-        if let Some(id) = app.password_approval.take() {
+        if let Some((id, decision)) = app.password_approval.take() {
             // Stop reading keys so pkexec owns the terminal, like sudo.
             drop(input);
             let outcome = terminal
-                .outside(|| crate::router::system_review::approve_here(&id))
+                .outside(|| crate::router::system_review::approve_here(&id, decision.choice()))
                 .map_err(|error| format!("Could not ask for the password: {error}"))
                 .and_then(|outcome| outcome);
             input = EventStream::new();
@@ -500,11 +500,11 @@ fn handle_key(app: &mut App, key: KeyEvent) -> InputAction {
                 InputAction::None
             }
             KeyCode::Left => {
-                app.select_approval_choice(ReviewDecision::ApproveOnce);
+                app.previous_approval_choice();
                 InputAction::None
             }
             KeyCode::Right => {
-                app.select_approval_choice(ReviewDecision::Deny);
+                app.next_approval_choice();
                 InputAction::None
             }
             KeyCode::Tab => {
@@ -514,6 +514,11 @@ fn handle_key(app: &mut App, key: KeyEvent) -> InputAction {
             KeyCode::Enter => InputAction::Review(app.approval_choice),
             KeyCode::Char('a') | KeyCode::Char('A') => {
                 InputAction::Review(ReviewDecision::ApproveOnce)
+            }
+            KeyCode::Char('s') | KeyCode::Char('S')
+                if app.approval_choices().contains(&ReviewDecision::ApproveSession) =>
+            {
+                InputAction::Review(ReviewDecision::ApproveSession)
             }
             KeyCode::Char('d') | KeyCode::Char('D') => {
                 InputAction::Review(ReviewDecision::Deny)
@@ -767,6 +772,7 @@ fn handle_key(app: &mut App, key: KeyEvent) -> InputAction {
     if let Some(approval) = &app.approval_detail {
         let approval_id = approval.id.clone();
         let pending = approval.status == "pending";
+        let session_allowed = approval.session_allowed;
         return match key.code {
             KeyCode::Esc => {
                 app.close_approval_detail();
@@ -782,6 +788,9 @@ fn handle_key(app: &mut App, key: KeyEvent) -> InputAction {
             }
             KeyCode::Char('a') | KeyCode::Char('A') if pending => {
                 InputAction::ApprovalReview(approval_id, ReviewDecision::ApproveOnce)
+            }
+            KeyCode::Char('s') | KeyCode::Char('S') if pending && session_allowed => {
+                InputAction::ApprovalReview(approval_id, ReviewDecision::ApproveSession)
             }
             KeyCode::Char('d') | KeyCode::Char('D') if pending => {
                 InputAction::ApprovalReview(approval_id, ReviewDecision::Deny)

@@ -2158,12 +2158,13 @@ fn mediate_approval(used: &mut u32, lease: &Lease, ask: &ApprovalAsk) -> Approva
     match ask {
         ApprovalAsk::Boundary { .. } => unreachable!("boundary checks do not spend consent"),
         ApprovalAsk::Consume { .. } => {
-            // A Yu Agent permission the owner allowed for this desktop login.
+            // A Yu Agent permission the owner allowed for this desktop login
+            // or this conversation.
             if boundary == Boundary::Normal
                 && lease.consent_context == ConsentContext::Attended
                 && ask.operation_digest().is_none()
                 && verb != crate::caps::Verb::SYS_ROOT_EXEC
-                && crate::yuosd::login_session::covers(lease.owner_uid, &cap)
+                && crate::yuosd::login_session::covers(lease.owner_uid, session_id, &cap)
             {
                 match crate::yuosd::authority::authorize_worker_login_permission(
                     lease.owner_uid,

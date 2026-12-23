@@ -900,7 +900,8 @@ pub(crate) fn authorize_worker_approval(
 }
 
 /// Exercise a Yu Agent permission the owner allowed for the current desktop
-/// login (see `yuosd::login_session`) for one live worker operation.
+/// login or conversation (see `yuosd::login_session`) for one live worker
+/// operation.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn authorize_worker_login_permission(
     owner_uid: u32,
@@ -911,8 +912,8 @@ pub(crate) fn authorize_worker_login_permission(
     lease_remaining: std::time::Duration,
     cap: crate::caps::Cap,
 ) -> Result<GrantView, String> {
-    if !super::login_session::covers(owner_uid, &cap) {
-        return Err("no Yu Agent permission for this login covers the capability".to_string());
+    if !super::login_session::covers(owner_uid, session_id, &cap) {
+        return Err("no Yu Agent permission for this login or conversation covers the capability".to_string());
     }
     let principal = Principal::of_process(owner_uid, worker_pid)
         .ok_or_else(|| "approval worker identity is no longer live".to_string())?;

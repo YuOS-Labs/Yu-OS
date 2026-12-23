@@ -67,11 +67,29 @@ fn wrap(text: &str, width: u16) -> Vec<String> {
     lines
 }
 
-fn action_rows(width: u16) -> u16 {
-    if width >= 28 {
+fn actions(app: &App, width: u16) -> Vec<(ReviewDecision, &'static str, Color)> {
+    app.approval_choices()
+        .iter()
+        .map(|decision| match decision {
+            ReviewDecision::ApproveOnce => (*decision, "[a] Authorize once", Color::Magenta),
+            ReviewDecision::ApproveSession if width >= 38 => (
+                *decision,
+                "[s] Authorize for session, any target",
+                Color::Magenta,
+            ),
+            ReviewDecision::ApproveSession => (*decision, "[s] All this session", Color::Magenta),
+            ReviewDecision::Deny => (*decision, "[d] Deny", Color::Red),
+        })
+        .collect()
+}
+
+fn action_rows(app: &App, width: u16) -> u16 {
+    let actions = actions(app, width);
+    let columns: usize = actions.iter().map(|(_, text, _)| text.len() + 2).sum();
+    if columns - 2 <= usize::from(width) {
         1
     } else {
-        2
+        actions.len() as u16
     }
 }
 
@@ -79,13 +97,13 @@ pub(super) fn height(width: u16, app: &App) -> u16 {
     let inner_width = width.saturating_sub(2);
     let content = body(app, inner_width).len().min(usize::from(u16::MAX)) as u16;
     content
-        .saturating_add(action_rows(inner_width))
+        .saturating_add(action_rows(app, inner_width))
         .saturating_add(2)
 }
 
 pub(super) fn scroll_limit(area: Rect, app: &App) -> u16 {
     let inner = Block::default().borders(Borders::ALL).inner(area);
-    let visible = inner.height.saturating_sub(action_rows(inner.width));
+    let visible = inner.height.saturating_sub(action_rows(app, inner.width));
     body(app, inner.width)
         .len()
         .saturating_sub(usize::from(visible))
@@ -95,7 +113,7 @@ pub(super) fn scroll_limit(area: Rect, app: &App) -> u16 {
 pub(super) fn render(frame: &mut Frame<'_>, area: Rect, app: &App, block: Block<'_>) {
     let inner = block.inner(area);
     let lines = body(app, inner.width);
-    let controls = action_rows(inner.width).min(inner.height);
+    let controls = action_rows(app, inner.width).min(inner.height);
     let content_height = inner.height.saturating_sub(controls);
     let max_scroll = lines.len().saturating_sub(usize::from(content_height));
     let offset = usize::from(app.approval_scroll).min(max_scroll);
@@ -115,25 +133,27 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, app: &App, block: Block<
         Paragraph::new(lines).scroll((offset.min(usize::from(u16::MAX)) as u16, 0)),
         content,
     );
-    let style = |decision, color| {
-        if app.approval_choice == decision {
-            Style::default()
-                .fg(Color::White)
-                .bg(color)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(Color::DarkGray)
-        }
-    };
-    let approve = Span::styled(
-        "[a] Authorize once",
-        style(ReviewDecision::ApproveOnce, Color::Magenta),
-    );
-    let deny = Span::styled("[d] Deny", style(ReviewDecision::Deny, Color::Red));
-    let actions = if controls == 1 {
-        vec![Line::from(vec![approve, Span::raw("  "), deny])]
+    let buttons = actions(app, inner.width)
+        .into_iter()
+        .map(|(decision, text, color)| {
+            let style = if app.approval_choice == decision {
+                Style::default()
+                    .fg(Color::White)
+                    .bg(color)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(Color::DarkGray)
+            };
+            Span::styled(text, style)
+        });
+    let actions: Vec<Line> = if controls == 1 {
+        vec![Line::from(
+            buttons
+                .flat_map(|button| [button, Span::raw("  ")])
+                .collect::<Vec<_>>(),
+        )]
     } else {
-        vec![Line::from(approve), Line::from(deny)]
+        buttons.map(Line::from).collect()
     };
     frame.render_widget(
         Paragraph::new(actions),

@@ -76,7 +76,7 @@ pub(crate) fn interactive() -> bool {
 pub(crate) fn decide_or_announce(ids: &[String]) -> Result<(), String> {
     for id in ids {
         if interactive() {
-            approve_here(id)?;
+            approve_here(id, PermissionChoice::AllowOnce)?;
         } else {
             eprintln!("Waiting for approval {id}. Approve it in a terminal with: yu review approve {id}");
         }
@@ -85,38 +85,57 @@ pub(crate) fn decide_or_announce(ids: &[String]) -> Result<(), String> {
 }
 
 /// Show one pending request, then authenticate with its fixed helper. A
-/// capability request is approved once: as with sudo, the password is the
+/// capability request gets `choice`: as with sudo, the password is the
 /// confirmation. Returns false when someone decided the request already.
-pub(crate) fn approve_here(id: &str) -> Result<bool, String> {
+pub(crate) fn approve_here(id: &str, choice: PermissionChoice) -> Result<bool, String> {
     let review = parse_review(request(Command::SystemReviewShow, json!({"id": id}))?)?;
     if review.status != ReviewStatus::Pending {
         return Ok(false);
     }
     present(&review)?;
     let action = approval_action(&review)?;
-    let mut decision = ReviewDecision {
-        id: review.id.clone(),
-        revision: review.revision,
-        action,
-        choices: Vec::new(),
-    };
     let submission = if action == ReviewAction::ApplyChoices {
-        decision.choices = review
-            .permissions
-            .iter()
-            .map(|permission| PermissionSelection {
-                permission_id: permission.id.clone(),
-                choice: PermissionChoice::AllowOnce,
-            })
-            .collect();
-        decision.into()
+        if choice == PermissionChoice::AllowConversation {
+            eprintln!("{}, for every target.", choice.text().english());
+        }
+        choose_all(&review, choice).into()
     } else {
         if !confirm(action)? {
             return Err("system review confirmation was cancelled".into());
         }
-        choose_for_app(&review, decision)?
+        choose_for_app(
+            &review,
+            ReviewDecision {
+                id: review.id.clone(),
+                revision: review.revision,
+                action,
+                choices: Vec::new(),
+            },
+        )?
     };
     submit(&review, submission).map(|_| true)
+}
+
+fn choose_all(review: &SystemReview, choice: PermissionChoice) -> ReviewDecision {
+    ReviewDecision {
+        id: review.id.clone(),
+        revision: review.revision,
+        action: ReviewAction::ApplyChoices,
+        choices: review
+            .permissions
+            .iter()
+            .map(|permission| PermissionSelection {
+                permission_id: permission.id.clone(),
+                choice,
+            })
+            .collect(),
+    }
+}
+
+/// `SystemReviewDecide` parameters that give a shown capability review `choice`.
+pub(crate) fn owner_decision(review: Value, choice: PermissionChoice) -> Result<Value, String> {
+    let review = parse_review(review)?;
+    Ok(direct_decision(&choose_all(&review, choice).into()))
 }
 
 /// Request body for deciding as the owner after this login or terminal
