@@ -164,6 +164,9 @@ wizard's languages. The top right shows the battery, the network and, on a lock
 screen with several keyboard layouts, the one in use.
 Hyprland starts [`welcome.qml`](session/oobe/welcome.qml) first: it keeps the same
 picture on screen until the Shell's wallpaper fades in over it.
+[`background-default`](session/background-default) installs as
+`/usr/share/cosmic/com.yuos.Background/v1/all`, so Settings shows the same
+default desktop wallpaper as the Shell until someone chooses another.
 [`DisplaySleep.qml`](session/oobe/DisplaySleep.qml) turns the displays off after
 five unused minutes at the login screen and, on battery, sleeps after thirty.
 Cage does not scale displays and spreads one window across all of them, so the
