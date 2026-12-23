@@ -2,6 +2,15 @@
 set -eu
 ulimit -c 0
 
+if [ -z "${WAYLAND_DISPLAY-}" ]; then
+    # Settings saves the sign-in keyboard layout here through localed.
+    [ ! -r /etc/vconsole.conf ] || . /etc/vconsole.conf
+    export XKB_DEFAULT_LAYOUT="${XKBLAYOUT:-us}" XKB_DEFAULT_VARIANT="${XKBVARIANT-}"
+    export XKB_DEFAULT_MODEL="${XKBMODEL-}" XKB_DEFAULT_OPTIONS="${XKBOPTIONS-}"
+    export WLR_RENDERER=pixman
+    exec /usr/bin/cage -s -- "$0"
+fi
+
 # The pre-login UI must render before GPU acceleration is available.
 export QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software QS_NO_RELOAD_POPUP=1
 marker=/etc/yuos/local-desktop-setup

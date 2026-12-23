@@ -7,5 +7,5 @@ source_profile = false
 
 [default_session]
 service = "greetd-greeter"
-command = "/usr/bin/systemd-cat --identifier=yuos-greeter /usr/bin/env WLR_RENDERER=pixman /usr/bin/cage -s -- /usr/libexec/yuos-greeter"
+command = "/usr/bin/systemd-cat --identifier=yuos-greeter /usr/libexec/yuos-greeter"
 user = "_greetd"

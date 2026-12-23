@@ -123,9 +123,10 @@ outside them and erasing internal disks ask even an administrator; a standard
 account's desktop asks for an administrator's password for all of these.
 [`49-yuos-desktop.rules`](session/49-yuos-desktop.rules) is the only file that
 removes such prompts, and actions it does not list keep their upstream default.
-Debian also blocks changing the language on D-Bus, before polkit is asked;
-[`org.yuos.desktop.locale.conf`](session/org.yuos.desktop.locale.conf) lifts
-that for `SetLocale` only.
+Debian also blocks changing the language and keyboard layout on D-Bus, before
+polkit is asked; [`org.yuos.desktop.locale.conf`](session/org.yuos.desktop.locale.conf)
+lifts that for `SetLocale` and `SetX11Keyboard` only. localed saves the layout in
+`/etc/vconsole.conf`, which the greeter and remote desktop read.
 Standard accounts still install
 and update Apps, join Wi-Fi networks, set the date, time and time zone, change
 their own password by entering the current one, and sleep, restart or shut down

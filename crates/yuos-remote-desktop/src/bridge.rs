@@ -778,7 +778,7 @@ struct Keymap {
 
 impl Keymap {
     fn load() -> Result<Self> {
-        let defaults = std::fs::read_to_string("/etc/default/keyboard").unwrap_or_default();
+        let defaults = std::fs::read_to_string("/etc/vconsole.conf").unwrap_or_default();
         let value = |key: &str| {
             defaults
                 .lines()
