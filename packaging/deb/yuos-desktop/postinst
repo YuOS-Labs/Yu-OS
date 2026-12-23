@@ -256,6 +256,10 @@ if [ "$1" = "configure" ]; then
                     systemctl --user daemon-reload >/dev/null 2>&1 || true
                 /usr/sbin/runuser -u "$uname" -- env XDG_RUNTIME_DIR="$user_rt" DBUS_SESSION_BUS_ADDRESS="unix:path=$user_rt/bus" \
                     systemctl --user restart yuos-memory-guard.service >/dev/null 2>&1 || true
+                # The next login screen should already show this account's picture.
+                install -d -o "$uid" -m 0755 "/var/lib/yuos/sign-in/$uid"
+                /usr/sbin/runuser -u "$uname" -- env XDG_RUNTIME_DIR="$user_rt" DBUS_SESSION_BUS_ADDRESS="unix:path=$user_rt/bus" \
+                    systemctl --user start yuos-sign-in-wallpaper.path yuos-sign-in-wallpaper.service >/dev/null 2>&1 || true
             done
         fi
         if [ -x /usr/lib/systemd/systemd-sysctl ] && [ -f /usr/lib/sysctl.d/60-yuos-desktop-responsiveness.conf ]; then
@@ -276,7 +280,7 @@ if [ "$1" = "configure" ]; then
         # Launch pragmas (icon theme, env) only apply at startup; the display
         # host respawns the Shell. Match the path: comm is cut to 15 chars.
         if ! pgrep -x yuos-gui-runner >/dev/null 2>&1; then
-            pkill -KILL -f '^/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell( |$)' >/dev/null 2>&1 || true
+            pkill -KILL -f '^/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell --gui( |$)' >/dev/null 2>&1 || true
         fi
         # The running display host and session keep the previous build until a restart.
         if [ -n "$2" ] && [ -d /run/systemd/system ]; then

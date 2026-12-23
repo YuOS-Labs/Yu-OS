@@ -1,0 +1,23 @@
+#!/usr/bin/python3 -I
+"""Publish this account's lock screen picture for the lock and login screens.
+
+The login screen runs before anyone has signed in and cannot open a home folder.
+"""
+
+import json
+import os
+from pathlib import Path
+import shutil
+
+
+CHOICE = Path.home() / ".config/cosmic/com.yuos.LockScreen/v1/wallpaper"
+PUBLISHED = Path("/var/lib/yuos/sign-in") / str(os.getuid()) / "wallpaper"
+
+picture = json.loads(CHOICE.read_text()) if CHOICE.exists() else ""
+if picture:
+    draft = PUBLISHED.with_name("wallpaper.new")
+    shutil.copyfile(picture, draft)
+    draft.chmod(0o644)
+    draft.replace(PUBLISHED)
+else:
+    PUBLISHED.unlink(missing_ok=True)

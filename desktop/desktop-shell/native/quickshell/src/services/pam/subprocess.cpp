@@ -99,7 +99,8 @@ PamIpcExitCode PamSubprocess::exec(const char* configDir, const char* config, co
 		return PamIpcExitCode::StartFailed;
 	}
 
-	result = pam_authenticate(handle, 0);
+	result = pam_authenticate(handle, PAM_DISALLOW_NULL_AUTHTOK);
+	if (result == PAM_SUCCESS) result = pam_acct_mgmt(handle, 0);
 	PamIpcExitCode code = PamIpcExitCode::OtherError;
 
 	switch (result) {

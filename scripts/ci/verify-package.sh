@@ -118,6 +118,7 @@ case "$component" in
         required=(
             usr/libexec/yuos-hyprland/Hyprland
             usr/libexec/yuos-hyprland/hyprctl
+            usr/libexec/yuos-hyprland/yuos-lockscreen
             usr/bin/hyprctl
             usr/local/bin/yuos-display-session
             usr/lib/yuos/bin/yuos-display-host
@@ -146,6 +147,7 @@ case "$component" in
             usr/lib/systemd/system/user.slice.d/50-yuos-core-memory.conf
             usr/lib/systemd/system/user-.slice.d/50-yuos-core-memory.conf
             usr/lib/systemd/system/user@.service.d/50-yuos-core-memory.conf
+            usr/lib/systemd/system/user@.service.d/50-yuos-sign-in.conf
             usr/lib/systemd/user/session.slice.d/50-yuos-core-memory.conf
             usr/lib/systemd/user/app.slice.d/50-yuos-app-limits.conf
             usr/lib/systemd/user/yuos-memory-guard.service
@@ -167,8 +169,14 @@ case "$component" in
             usr/lib/systemd/system/yuos-automatic-timezone.service
             usr/lib/systemd/user/yuos-location-agent.service
             usr/libexec/yuos-automatic-timezone
+            usr/libexec/yuos-sign-in-wallpaper
+            usr/lib/systemd/user/yuos-sign-in-wallpaper.service
+            usr/lib/systemd/user/yuos-sign-in-wallpaper.path
             usr/share/yuos/flatpak/flathub.flatpakrepo
             usr/share/yuos/oobe/greeter.qml
+            usr/share/yuos/oobe/lock.qml
+            usr/share/yuos/oobe/SignIn.qml
+            usr/share/yuos/oobe/SignInScene.qml
             usr/share/yuos/oobe/shell.qml
             usr/share/yuos/oobe/SetupSystemUpdate.qml
             usr/share/yuos/oobe/SetupHint.qml
@@ -196,6 +204,7 @@ case "$component" in
             etc/xdg/fcitx5/conf/waylandim.conf
             usr/share/wayland-sessions/yuos.desktop
             etc/pam.d/yuos-desktop
+            etc/pam.d/yuos-desktop-lock
             etc/greetd/yuos-desktop.toml
         )
         if grep -Eq '^\./usr/(local/bin/yuos-(agent-ui|agent-bridge|ask-launcher)|share/applications/com\.yuos\.Agent\.desktop)$' "$files"; then

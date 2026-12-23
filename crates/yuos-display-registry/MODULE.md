@@ -83,9 +83,10 @@ Lock requests carry no executable, password or owner selector. The supervisor
 links the fixed native locker to its compositor by a Root-held Wayland
 descriptor and reports lock only after compositor admission and native ready.
 Only the dedicated locker role receives the session-lock global; no GUI lease
-or normal login peer does. An abnormal locker exit retires the display, not
-its input guard. A successful child exit must follow the locker's PAM
-authentication and Wayland unlock acknowledgement.
+or normal login peer does. A locker reports a PAM unlock, acknowledged by the
+compositor, with its own exit status. Any other exit while locked leaves the
+compositor locked and starts the locker again; one before the lock is confirmed
+retires the display, not its input guard.
 
 The supervisor also locks on logind's `Lock` signal and whenever its session
 leaves the screen, so nobody can switch back to an open desktop. It reports a

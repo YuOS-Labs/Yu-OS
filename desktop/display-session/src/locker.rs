@@ -8,12 +8,16 @@ use yuos_display_control::{wire::monotonic_ms, Error, InstanceId, ProcessIdentit
 use yuos_display_registry::containment;
 
 const EXECUTABLE: &str = "/usr/libexec/yuos-hyprland/yuos-lockscreen";
+/// Any other exit, even a clean one, leaves the display locked.
+const UNLOCKED: i32 = 10;
 pub(super) use yuos_display_registry::LOCK_START_MS;
 
 pub(super) enum Status {
     Waiting,
     Locked,
     Unlocked,
+    /// It ended while the compositor still holds the lock.
+    Lost,
 }
 
 pub(super) struct Locker {
@@ -46,23 +50,12 @@ impl Locker {
         let parent = unsafe { libc::getpid() };
         let mut command = Command::new(EXECUTABLE);
         command
-            .args([
-                "--config",
-                "/dev/null",
-                "--ready-fd",
-                "4",
-                "--color",
-                "18151f",
-                "--ring-color",
-                "f7b7cb",
-                "--indicator-idle-visible",
-                "--ignore-empty-password",
-            ])
             .env_clear()
             .env("WAYLAND_SOCKET", "3")
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", "/")
             .env("LC_ALL", "C.UTF-8")
+            .env("YUOS_UNLOCKED_STATUS", UNLOCKED.to_string())
             .current_dir("/")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -184,12 +177,12 @@ impl Locker {
 
     pub fn poll(&mut self) -> Result<Status, Error> {
         if let Some(status) = self.child.try_wait()? {
-            return if self.readiness.is_none() && status.success() {
+            return if self.readiness.is_some() {
+                Err(Error::Protocol("native locker exited before it locked"))
+            } else if status.code() == Some(UNLOCKED) {
                 Ok(Status::Unlocked)
             } else {
-                Err(Error::Protocol(
-                    "native locker exited without checked PAM unlock",
-                ))
+                Ok(Status::Lost)
             };
         }
         if self.readiness.is_some() && monotonic_ms()? >= self.expires {

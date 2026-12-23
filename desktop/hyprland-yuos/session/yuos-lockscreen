@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+ulimit -c 0
+# Drawn on the CPU like the login screen, so a lock never waits for the GPU.
+export QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software QS_NO_RELOAD_POPUP=1 QS_DISABLE_CRASH_HANDLER=1
+# Keep the password away from the desktop's input method.
+export QT_IM_MODULE=compose
+YUOS_LOCKED_UID=$(id -u)
+export YUOS_LOCKED_UID
+exec /usr/lib/yuos/system-desktop/bin/yuos-desktop-shell --path /usr/share/yuos/oobe/lock.qml

@@ -57,7 +57,7 @@ case "$1" in
             fi
             touch /usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml 2>/dev/null || true
             if ! pgrep -x yuos-gui-runner >/dev/null 2>&1; then
-                pkill -KILL -f '^/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell( |$)' >/dev/null 2>&1 || true
+                pkill -KILL -f '^/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell --gui( |$)' >/dev/null 2>&1 || true
             fi
             # The running display host and session keep the previous build until a restart.
             if [ -n "$2" ] && [ -d /run/systemd/system ]; then

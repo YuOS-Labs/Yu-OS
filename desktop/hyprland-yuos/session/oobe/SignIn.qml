@@ -1,0 +1,180 @@
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+// Everything the login screen and the lock screen share. Each display shows a
+// SignInScene of this one state; greeter.qml and lock.qml only check passwords.
+Scope {
+    id: root
+
+    // The account whose desktop is locked, or -1 on the login screen.
+    property int lockedUid: -1
+    // Each account carries its logind session while its desktop is running here.
+    property var accounts: []
+    property string selected: ""
+    property bool otherAccount: false
+    property string otherName: ""
+    property string password: ""
+    property string notice: ""
+    property string prompt: ""
+    property bool busy: false
+    property bool responding: false
+    property bool echo: false
+    property bool rejected: false
+    property bool capsLock: false
+    property string submitted: ""
+    // Whether the password service can take a new attempt.
+    property bool available: true
+    property bool ready: locked
+    property string powerError: ""
+    readonly property bool powerPending: power.running
+    readonly property bool locked: lockedUid >= 0
+    readonly property date now: clock.date
+    readonly property var selectedAccount: otherAccount ? null
+        : accounts.find(account => account.username === selected) ?? null
+    readonly property string username: otherAccount ? otherName.trim() : selectedAccount?.username ?? ""
+    readonly property bool desktopsOpen: accounts.some(account => account.session)
+    readonly property bool picksPerson: !otherAccount && (accounts.length > 1 || (!locked && desktopsOpen))
+    readonly property bool asksPassword: otherAccount || !(selectedAccount ? opensAlone(selectedAccount) : !locked)
+    readonly property bool canSubmit: available && !busy && password !== "" && (locked || username !== "")
+    readonly property bool canChoose: !busy && !responding
+    readonly property var powerActions: [
+        {name: qsTr("Sleep"), icon: "sleep", method: "Suspend"},
+        {name: qsTr("Shut down"), icon: "power", method: "PowerOff"},
+        {name: qsTr("Restart"), icon: "restart", method: "Reboot"}
+    ]
+
+    signal authenticate
+    signal respond(string answer)
+    // That account's desktop, or its login, asks for the password itself.
+    signal open(var account)
+    signal entryRequested
+
+    function opensAlone(account): bool {
+        return locked ? account.uid !== lockedUid : !!account.session;
+    }
+
+    function show(state): void {
+        accounts = !locked || state.on_screen ? state.accounts
+            : state.accounts.filter(account => account.uid === lockedUid);
+        if (locked) {
+            if (!selectedAccount)
+                reset(accounts.find(account => account.uid === lockedUid)?.username ?? "");
+        } else if (canChoose && (state.select !== null || (!otherAccount && !selectedAccount))) {
+            // A name was chosen elsewhere, or this screen opens again: start fresh.
+            password = "";
+            reset((accounts.find(account => account.username === state.select)
+                   ?? accounts.find(account => !account.session))?.username ?? "", accounts.length === 0);
+        }
+        ready = true;
+    }
+
+    function reset(username: string, other = false): void {
+        otherAccount = other;
+        selected = username;
+        notice = "";
+        rejected = false;
+        entryRequested();
+    }
+
+    function choose(account): void {
+        if (!canChoose || !account)
+            return;
+        password = "";
+        reset(account.username);
+        if (opensAlone(account))
+            open(account);
+    }
+
+    function step(offset: int): void {
+        const index = accounts.findIndex(account => account.username === selected) + offset;
+        if (canChoose && index >= 0 && index < accounts.length)
+            selected = accounts[index].username;
+    }
+
+    function submit(): void {
+        if (!canSubmit)
+            return;
+        const running = accounts.find(account => account.username === username && opensAlone(account));
+        if (running && !responding) {
+            choose(running);
+            return;
+        }
+        const answer = password;
+        password = "";
+        notice = "";
+        rejected = false;
+        busy = true;
+        if (responding) {
+            responding = false;
+            prompt = "";
+            respond(answer);
+        } else {
+            submitted = answer;
+            authenticate();
+        }
+    }
+
+    // One PAM message. The typed password answers the first hidden question.
+    function ask(message: string, responseRequired: bool, visible: bool): void {
+        const answer = submitted;
+        if (!responseRequired) {
+            notice = message;
+        } else if (!visible && answer !== "") {
+            submitted = "";
+            respond(answer);
+        } else {
+            submitted = "";
+            echo = visible;
+            prompt = message;
+            responding = true;
+            busy = false;
+            entryRequested();
+        }
+    }
+
+    function fail(message: string, wrongPassword: bool): void {
+        submitted = "";
+        password = "";
+        prompt = "";
+        responding = false;
+        busy = false;
+        rejected = wrongPassword;
+        notice = message;
+        entryRequested();
+    }
+
+    function requestPower(action): void {
+        if (powerPending)
+            return;
+        powerError = "";
+        power.command = ["/usr/bin/busctl", "--system", "--allow-interactive-authorization=no", "call",
+                         "org.freedesktop.login1", "/org/freedesktop/login1",
+                         "org.freedesktop.login1.Manager", action.method, "b", "false"];
+        power.running = true;
+    }
+
+    SystemClock {
+        id: clock
+        precision: SystemClock.Minutes
+    }
+
+    Process {
+        running: true
+        command: ["/usr/libexec/yuos-oobe", "--accounts", "--watch"]
+        stdout: SplitParser {
+            onRead: line => root.show(JSON.parse(line))
+        }
+    }
+
+    Process {
+        id: power
+        stderr: StdioCollector {
+            id: powerFailure
+        }
+        // For example, someone else's desktop is still open.
+        onExited: exitCode => root.powerError = exitCode === 0 ? ""
+            : /interactive auth/i.test(powerFailure.text) ? qsTr("Needs an administrator. Sign in first.")
+            : powerFailure.text.replace(/^Call failed:\s*/, "").trim()
+    }
+}

@@ -147,10 +147,21 @@ password, or reset the password of a selected local account. The OS keeps
 that input out of the App credential store and process arguments.
 The first-run wizard uses the approved 04 design's two-column layout,
 controls, and appearance artwork. It stacks the columns on narrow displays.
-The greeter and in-session locker use the light Yu OS wallpaper full-screen,
-with dark clock and account captions and the password field at the bottom.
-Cage and Qt Quick render the pre-login UI in software; the authenticated
-desktop retains its normal graphics backend.
+The login screen and the lock screen are one interface: [`SignIn.qml`](session/oobe/SignIn.qml)
+holds the shared state and [`SignInScene.qml`](session/oobe/SignInScene.qml) draws
+it once per display. [`greeter.qml`](session/oobe/greeter.qml) checks passwords
+through greetd; [`lock.qml`](session/oobe/lock.qml) checks them through PAM and
+holds the session lock. Change what people see only in the shared files.
+Both show the account's lock screen picture, with a scrim and light captions, or
+the light Yu OS wallpaper with dark captions. The login screen runs before anyone
+can open a home folder, so `yuos-sign-in-wallpaper.path` copies the picture chosen
+in Settings (`~/.config/cosmic/com.yuos.LockScreen/v1/wallpaper`) to
+`/var/lib/yuos/sign-in/<uid>/`, which each account owns. Both screens read only
+that copy.
+Cage does not scale displays and spreads one window across all of them, so the
+greeter places a scene on each display and sizes it from the pixel density.
+Qt Quick renders both screens in software; the authenticated desktop retains
+its normal graphics backend.
 Before greetd starts, the OS hides the text cursor on its configured graphics
 VT only. Mode changes can still briefly blank the display; the login PAM path
 and the ordinary text consoles keep their normal behavior.
@@ -206,31 +217,23 @@ still uses the polkit helper; declining uses the owner-only cancellation route
 at the displayed revision.
 Neither the greeter nor the wizard grants App permissions. `stage-desktop.sh`
 installs the session wiring and compiled compositor into the Desktop package.
-The same stage builds the private `yuos-lockscreen` executable from pinned
-Swaylock source, with mandatory PAM and the dedicated `yuos-desktop-lock`
-service. This build artifact is not a lock or display authorization.
-[`locker-ui.c`](locker-ui.c) replaces the ring with a focused password field
-that masks typed characters. Enter and the arrow button use the same local
-PAM submission. The wallpaper is decoded once with GdkPixbuf and painted on an
-opaque backing; a minute change redraws only the clock and account overlay.
-The locker reads the owner's Settings choice from
-`~/.config/cosmic/com.yuos.LockScreen/v1/wallpaper` at each lock; an empty or
-unreadable path uses the Yu OS default. Other images get a dark scrim and light
-captions. The pinned Swaylock patch adds fractional-scale and viewporter
-surfaces, so the lock screen renders at the display's native pixel size.
-Authentication feedback and Caps Lock status stay on the lock surface;
-passwords never go to the renderer or the desktop Shell.
-Switch user appears under the password field when another account can sign in;
-Tab reaches it.
-The bottom-right power button opens Sleep, Shut down, and Restart on the lock surface.
+The private `yuos-lockscreen` starts `lock.qml` in the Shell's bundled Quickshell
+engine, with mandatory PAM through the dedicated `yuos-desktop-lock` service.
+It is not a lock or display authorization. The engine rejects empty passwords and
+expired accounts, and passwords never reach the desktop Shell or the input method.
+Authentication feedback and Caps Lock status stay on the lock surface.
+Other accounts appear beside the locked one; choosing one hands the screen over
+as described in [Switching users](#switching-users).
+The bottom-right power button opens Sleep, Shut down, and Restart on both screens.
 F10 opens the same menu; arrows or Tab select an action, Enter requests it,
-and Escape dismisses it. Requests use logind asynchronously with interactive
-authorization disabled, preserving system policy and shutdown inhibitors.
+and Escape dismisses it. Requests use logind with interactive authorization
+disabled, preserving system policy and shutdown inhibitors.
 Failures remain visible without unlocking or exposing the desktop.
 The Root supervisor admits the locker through its private Wayland descriptor.
 The compositor requires that role for the session-lock protocol and does not
-provide an owner Lua recovery unlock. PAM alone releases a live lock;
-supervisor retirement recovers a dead locker without exposing the old desktop.
+provide an owner Lua recovery unlock. PAM alone releases a live lock. If the
+locker ends any other way, the compositor stays locked and the supervisor starts
+it again, so the open desktop is neither exposed nor lost.
 The Root supervisor holds a logind sleep delay inhibitor and locks the display
 on `PrepareForSleep` before releasing it. It takes a new inhibitor after
 resume. Normal `systemctl suspend` and hibernate requests already use logind;
@@ -350,6 +353,7 @@ selection did not open a second App, and logout cancelled a pending selection.
 The session menu's denied PowerOff left the guest running; a separate
 approved PowerOff shut it down and left one correlated journal intent.
 The reviewed Restart action changed the guest's boot ID.
+The lock runs below predate the shared login and lock interface.
 The signed Shell's default Lock button used the private native locker in a
 fresh guest without a lab binding. A wrong password left it locked; the
 correct PAM password returned to the same compositor and Shell. A second

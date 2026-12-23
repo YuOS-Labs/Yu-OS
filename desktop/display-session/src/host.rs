@@ -784,6 +784,13 @@ impl Supervisor {
                     })?;
                 }
             }
+            LockStatus::Lost => {
+                eprintln!("the lock screen ended while locked; starting it again");
+                self.locker.take();
+                // The compositor drops the old connection first.
+                std::thread::sleep(Duration::from_millis(100));
+                self.start_lock(Instant::now() + Duration::from_millis(LOCK_START_MS))?;
+            }
             LockStatus::Unlocked => {
                 let pending_unlock = self.locker.as_mut().and_then(Locker::take_pending_unlock);
                 self.locker.take();

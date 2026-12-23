@@ -1,0 +1,541 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Controls.Basic as Controls
+import QtQuick.Layouts
+import QtQuick.Window
+
+// One display of the login or lock screen.
+FocusScope {
+    id: root
+
+    required property SignIn signIn
+    // Enlarges everything where the compositor does not scale the display.
+    property real density: 1
+    // Sizes are laid out at this scale. A transform would leave rough corners.
+    readonly property real unit: Math.min(density, Math.max(1, width) / 384, Math.max(1, height) / 440)
+    readonly property real pixelRatio: Window.window?.devicePixelRatio ?? 1
+    readonly property int wallpaperUid: signIn.locked ? signIn.lockedUid : signIn.selectedAccount?.uid ?? -1
+    // The Yu OS wallpaper is light; a chosen picture gets a scrim and light text.
+    property bool light: true
+    // Black until the wallpaper is known, so the wrong one never flashes.
+    property bool settled: false
+    readonly property color ink: light ? "#182634" : "#f4f8ff"
+    readonly property color quiet: light ? "#3e5366" : "#d7e3ef"
+    readonly property color alarm: light ? "#962620" : "#ffc4c0"
+    clip: true
+
+    function dp(size: real): real {
+        return Math.round(size * unit);
+    }
+
+    function settle(): void {
+        const waiting = wallpaperUid >= 0 && chosen.status !== Image.Ready && chosen.status !== Image.Error;
+        if (!signIn.ready || waiting)
+            return;
+        light = wallpaperUid < 0 || chosen.status === Image.Error;
+        settled = true;
+    }
+
+    function focusEntry(): void {
+        powerMenu.visible = false;
+        (signIn.otherAccount && signIn.otherName === "" ? other
+            : signIn.asksPassword ? password : people).focus = true;
+    }
+
+    function togglePower(): void {
+        if (powerMenu.visible) {
+            focusEntry();
+        } else {
+            signIn.powerError = "";
+            powerMenu.currentIndex = -1;
+            powerMenu.visible = true;
+            powerMenu.focus = true;
+        }
+    }
+
+    Component.onCompleted: {
+        focusEntry();
+        settle();
+    }
+    onWallpaperUidChanged: settle()
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_F10)
+            togglePower();
+        else if (powerMenu.visible && event.text !== "")
+            focusEntry();
+        else
+            return;
+        event.accepted = true;
+    }
+
+    Connections {
+        target: root.signIn
+        function onReadyChanged() {
+            root.settle();
+        }
+        function onEntryRequested() {
+            root.focusEntry();
+        }
+        function onPowerPendingChanged() {
+            if (!root.signIn.powerPending && root.signIn.powerError === "")
+                root.focusEntry();
+        }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        color: "black"
+    }
+    Wallpaper {
+        visible: root.light
+        source: !root.settled || !root.light ? "" : "file:///usr/share/backgrounds/yuos/yuos-default.jpg"
+    }
+    Wallpaper {
+        id: chosen
+        visible: !root.light
+        // yuos-sign-in-wallpaper publishes each account's lock screen picture here.
+        source: root.wallpaperUid < 0 ? "" : `file:///var/lib/yuos/sign-in/${root.wallpaperUid}/wallpaper`
+        retainWhileLoading: true
+        onStatusChanged: root.settle()
+    }
+    Rectangle {
+        anchors.fill: parent
+        visible: !root.light
+        gradient: Gradient {
+            GradientStop { position: 0; color: "#ab101923" }
+            GradientStop { position: 0.3; color: "#63101923" }
+            GradientStop { position: 0.59; color: "#16101923" }
+            GradientStop { position: 1; color: "#65101923" }
+        }
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        onClicked: root.focusEntry()
+    }
+
+    Item {
+        id: scene
+        visible: root.settled
+        anchors.fill: parent
+
+        Column {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: parent.top
+            anchors.topMargin: Math.min(root.dp(112), Math.round(scene.height * 0.09))
+            spacing: root.dp(-1)
+
+            Caption {
+                anchors.horizontalCenter: parent.horizontalCenter
+                height: root.dp(24)
+                text: Qt.formatDate(root.signIn.now, "dddd, MMMM d")
+                font.pixelSize: root.dp(20)
+                font.weight: Font.DemiBold
+                verticalAlignment: Text.AlignVCenter
+            }
+            Caption {
+                anchors.horizontalCenter: parent.horizontalCenter
+                height: font.pixelSize
+                text: Qt.formatTime(root.signIn.now, "hh:mm")
+                font.pixelSize: Math.min(root.dp(108), Math.round(scene.height * 0.135))
+                font.weight: Font.DemiBold
+                font.letterSpacing: root.dp(-3)
+                verticalAlignment: Text.AlignVCenter
+            }
+        }
+
+        ListView {
+            id: people
+            visible: root.signIn.picksPerson
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: access.top
+            anchors.bottomMargin: root.dp(8)
+            width: Math.min(contentWidth, scene.width - root.dp(48))
+            height: root.dp(98)
+            spacing: root.dp(8)
+            orientation: ListView.Horizontal
+            boundsBehavior: Flickable.StopAtBounds
+            clip: contentWidth > width
+            activeFocusOnTab: true
+            model: root.signIn.accounts
+            currentIndex: root.signIn.accounts.findIndex(account => account.username === root.signIn.selected)
+            onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+            Keys.onLeftPressed: root.signIn.step(-1)
+            Keys.onRightPressed: root.signIn.step(1)
+            Keys.onDownPressed: root.focusEntry()
+            Keys.onReturnPressed: root.signIn.choose(root.signIn.selectedAccount)
+            Keys.onEnterPressed: root.signIn.choose(root.signIn.selectedAccount)
+            Keys.onSpacePressed: root.signIn.choose(root.signIn.selectedAccount)
+            delegate: Person {}
+        }
+
+        ColumnLayout {
+            id: access
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: Math.max(footer.implicitHeight + root.dp(16),
+                                            Math.min(root.dp(106), Math.max(root.dp(64), Math.round(scene.height * 0.1))))
+            width: root.dp(280)
+            spacing: root.dp(8)
+
+            AccountAvatar {
+                visible: !root.signIn.picksPerson
+                Layout.alignment: Qt.AlignHCenter
+                implicitWidth: root.dp(62)
+                implicitHeight: implicitWidth
+                avatarId: root.signIn.selectedAccount?.avatar ?? ""
+            }
+            Caption {
+                visible: !root.signIn.picksPerson
+                Layout.alignment: Qt.AlignHCenter
+                Layout.fillWidth: true
+                Layout.preferredHeight: root.dp(32)
+                text: root.signIn.otherAccount
+                    ? (root.signIn.accounts.length ? qsTr("Other account") : qsTr("Sign in"))
+                    : root.signIn.selectedAccount?.name ?? ""
+                font.pixelSize: root.dp(18)
+                font.weight: Font.DemiBold
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+            }
+            SignInField {
+                id: other
+                visible: root.signIn.otherAccount
+                readOnly: !root.signIn.canChoose
+                Layout.fillWidth: true
+                placeholderText: qsTr("Username")
+                text: root.signIn.otherName
+                onTextEdited: root.signIn.otherName = text
+                onAccepted: password.focus = true
+            }
+            Caption {
+                visible: root.signIn.prompt !== ""
+                Layout.fillWidth: true
+                text: root.signIn.prompt
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+            }
+            Item {
+                Layout.fillWidth: true
+                implicitHeight: root.dp(44)
+                opacity: root.signIn.asksPassword ? 1 : 0
+
+                SignInField {
+                    id: password
+                    readonly property bool shown: root.signIn.responding && root.signIn.echo
+                    anchors.fill: parent
+                    enabled: root.signIn.asksPassword
+                    readOnly: root.signIn.busy
+                    rejected: root.signIn.rejected && text === ""
+                    rightPadding: submit.width + root.dp(2)
+                    placeholderText: shown ? qsTr("Response") : qsTr("Password")
+                    echoMode: shown ? TextInput.Normal : TextInput.Password
+                    inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+                    text: root.signIn.password
+                    onTextEdited: root.signIn.password = text
+                    onAccepted: root.signIn.submit()
+                    Keys.onUpPressed: people.focus = people.visible
+                    // Qt does not report Caps Lock; a letter's case against Shift does.
+                    Keys.onPressed: event => {
+                        if (event.key === Qt.Key_CapsLock)
+                            root.signIn.capsLock = !root.signIn.capsLock;
+                        else if (/^[a-z]$/i.test(event.text))
+                            root.signIn.capsLock = (event.text === event.text.toUpperCase())
+                                !== !!(event.modifiers & Qt.ShiftModifier);
+                        event.accepted = false;
+                    }
+                }
+                Controls.Button {
+                    id: submit
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: root.dp(44)
+                    height: width
+                    enabled: root.signIn.canSubmit
+                    focusPolicy: Qt.TabFocus
+                    Accessible.name: root.signIn.locked ? qsTr("Unlock") : qsTr("Sign in")
+                    onClicked: root.signIn.submit()
+                    background: Item {
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: root.dp(34)
+                            height: width
+                            radius: width / 2
+                            color: !submit.enabled ? "#24ffffff"
+                                : submit.down ? "#c5d6e8" : submit.hovered ? "#ffffff" : "#edf5ff"
+                            border.color: submit.visualFocus ? "#80bbff" : "transparent"
+                        }
+                    }
+                    contentItem: Caption {
+                        text: "\u2192"
+                        font.pixelSize: root.dp(21)
+                        color: submit.enabled ? "#172431" : "#b8c5d3"
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+            }
+        }
+
+        Column {
+            id: footer
+            anchors.top: access.bottom
+            anchors.topMargin: root.dp(6)
+            anchors.horizontalCenter: access.horizontalCenter
+            width: access.width
+            spacing: root.dp(2)
+
+            Caption {
+                visible: text !== ""
+                width: parent.width
+                wrapMode: Text.Wrap
+                horizontalAlignment: Text.AlignHCenter
+                color: root.signIn.rejected ? root.alarm : root.quiet
+                text: root.signIn.notice !== "" ? root.signIn.notice
+                    : root.signIn.busy ? qsTr("Checking password…")
+                    : root.signIn.capsLock && root.signIn.asksPassword ? qsTr("Caps Lock is on.") : ""
+            }
+            Controls.Button {
+                id: switchAccount
+                visible: !root.signIn.locked && root.signIn.accounts.length > 0
+                enabled: root.signIn.canChoose
+                anchors.horizontalCenter: parent.horizontalCenter
+                flat: true
+                implicitHeight: root.dp(26)
+                text: root.signIn.otherAccount ? qsTr("Choose an account") : qsTr("Other account")
+                background: null
+                contentItem: Caption {
+                    text: switchAccount.text
+                    color: switchAccount.hovered ? root.ink : root.quiet
+                    font.underline: switchAccount.hovered || switchAccount.visualFocus
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+                onClicked: {
+                    root.signIn.password = "";
+                    root.signIn.reset(root.signIn.selected, !root.signIn.otherAccount);
+                }
+            }
+        }
+
+        ListView {
+            id: powerMenu
+            visible: false
+            anchors.right: powerButton.right
+            anchors.bottom: powerButton.top
+            anchors.bottomMargin: root.dp(16)
+            anchors.rightMargin: root.dp(6)
+            width: root.dp(172)
+            height: contentHeight
+            interactive: false
+            keyNavigationEnabled: true
+            keyNavigationWraps: true
+            enabled: !root.signIn.powerPending
+            opacity: enabled ? 1 : 0.5
+            model: root.signIn.powerActions
+            Keys.onTabPressed: incrementCurrentIndex()
+            Keys.onReturnPressed: currentItem?.clicked()
+            Keys.onEnterPressed: currentItem?.clicked()
+            delegate: Controls.AbstractButton {
+                id: action
+                required property var modelData
+                required property int index
+                width: powerMenu.width
+                height: root.dp(40)
+                focusPolicy: Qt.NoFocus
+                text: modelData.name
+                onHoveredChanged: powerMenu.currentIndex = hovered ? index : -1
+                onClicked: root.signIn.requestPower(modelData)
+                background: Rectangle {
+                    radius: root.dp(9)
+                    color: powerMenu.currentIndex === action.index ? "#24ffffff" : "transparent"
+                }
+                contentItem: Item {
+                    Symbol {
+                        x: root.dp(10)
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: action.modelData.icon
+                    }
+                    Caption {
+                        x: root.dp(42)
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: action.text
+                        color: "#f4f8ff"
+                    }
+                }
+            }
+
+            Rectangle {
+                z: -1
+                anchors.fill: parent
+                anchors.margins: root.dp(-6)
+                radius: root.dp(14)
+                color: "#f5151c26"
+                border.color: "#55ffffff"
+            }
+        }
+        Rectangle {
+            visible: powerMenu.visible && root.signIn.powerError !== ""
+            anchors.right: powerButton.right
+            anchors.bottom: powerMenu.top
+            anchors.bottomMargin: root.dp(16)
+            width: Math.min(root.dp(320), scene.width - root.dp(56))
+            height: powerNotice.implicitHeight + root.dp(28)
+            radius: root.dp(12)
+            color: "#f5151c26"
+
+            Caption {
+                id: powerNotice
+                anchors.fill: parent
+                anchors.margins: root.dp(14)
+                wrapMode: Text.Wrap
+                color: "#ffc4c0"
+                text: root.signIn.powerError
+            }
+        }
+        Controls.AbstractButton {
+            id: powerButton
+            anchors.right: parent.right
+            anchors.rightMargin: root.dp(28)
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: root.dp(32)
+            width: root.dp(34)
+            height: width
+            focusPolicy: Qt.TabFocus
+            Accessible.name: qsTr("Power")
+            onClicked: root.togglePower()
+            background: Rectangle {
+                radius: width / 2
+                color: powerMenu.visible || powerButton.hovered ? "#ef151c26" : "#c4151c26"
+                border.color: powerButton.visualFocus ? "#80bbff" : "#80ffffff"
+            }
+            contentItem: Item {
+                Symbol {
+                    anchors.centerIn: parent
+                    name: "power"
+                }
+            }
+        }
+    }
+
+    component Wallpaper: Image {
+        anchors.fill: parent
+        fillMode: Image.PreserveAspectCrop
+        // Loaded once at up to 4K and scaled only when drawn: scaling to each
+        // display while loading is softer and repeats as the size settles.
+        sourceSize: Qt.size(3840, 2160)
+        autoTransform: true
+        // The lock covers the desktop with its first frame; the login screen starts on black.
+        asynchronous: !root.signIn.locked
+    }
+
+    component Symbol: Image {
+        property string name
+        property color ink: "#f4f8ff"
+        readonly property var paths: ({
+            power: "M12 3.5v8.2M6.9 6.8a7.2 7.2 0 1 0 10.2 0",
+            restart: "M12 4.8a7.2 7.2 0 1 1-7.2 7.2M4.8 7.6V12h4.4",
+            sleep: "M19.5 14.2A7.8 7.8 0 1 1 9.8 4.5a6.2 6.2 0 0 0 9.7 9.7z",
+            check: "M5 12.6l4.3 4.3L19 7.2"
+        })
+        width: root.dp(22)
+        height: width
+        sourceSize.width: Math.ceil(width * root.pixelRatio)
+        source: "data:image/svg+xml;utf8," + encodeURIComponent(
+            `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${ink}" stroke-width="${name === "check" ? 2.6 : 1.7}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`)
+    }
+
+    component Person: Controls.AbstractButton {
+        id: person
+        required property var modelData
+        readonly property bool current: root.signIn.selected === modelData.username
+        width: root.dp(112)
+        height: root.dp(98)
+        focusPolicy: Qt.NoFocus
+        Accessible.name: modelData.session ? qsTr("%1, signed in").arg(modelData.name) : modelData.name
+        onClicked: root.signIn.choose(modelData)
+
+        AccountAvatar {
+            id: face
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: root.dp(4)
+            implicitWidth: root.dp(62)
+            implicitHeight: implicitWidth
+            avatarId: person.modelData.avatar
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: parent.width + root.dp(8)
+                height: width
+                radius: width / 2
+                color: "transparent"
+                border.width: root.dp(2)
+                border.color: !person.current ? Qt.alpha(root.ink, person.hovered ? 0.4 : 0)
+                    : people.activeFocus ? "#28579e" : Qt.alpha(root.ink, 0.6)
+            }
+            Rectangle {
+                visible: !!person.modelData.session
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.margins: root.dp(-3)
+                width: root.dp(22)
+                height: width
+                radius: width / 2
+                color: "#28579e"
+                border.width: root.dp(2)
+                border.color: "#f3f5f7"
+
+                Symbol {
+                    anchors.centerIn: parent
+                    width: root.dp(13)
+                    name: "check"
+                    ink: "white"
+                }
+            }
+        }
+        Caption {
+            anchors.top: face.bottom
+            anchors.topMargin: root.dp(8)
+            width: parent.width
+            text: person.modelData.name
+            font.pixelSize: root.dp(16)
+            font.weight: person.current ? Font.DemiBold : Font.Normal
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+        }
+    }
+
+    component Caption: Text {
+        color: root.ink
+        font.family: "Inter"
+        font.pixelSize: root.dp(14)
+        textFormat: Text.PlainText
+    }
+
+    component SignInField: Controls.TextField {
+        id: field
+        property bool rejected: false
+        implicitHeight: root.dp(44)
+        maximumLength: 256
+        leftPadding: root.dp(17)
+        rightPadding: root.dp(17)
+        color: "#f4f8ff"
+        placeholderTextColor: "#d7e3ef"
+        font.family: "Inter"
+        font.pixelSize: root.dp(15)
+        Accessible.name: placeholderText
+        // A still caret lets the computer idle while the screen waits.
+        cursorDelegate: Rectangle {
+            visible: field.activeFocus && !field.readOnly
+            width: root.dp(1)
+            color: field.color
+        }
+        background: Rectangle {
+            color: "#c4151c26"
+            radius: height / 2
+            border.color: field.rejected ? "#ffc4c0" : field.activeFocus ? "#b3ffffff" : "#55ffffff"
+        }
+    }
+}

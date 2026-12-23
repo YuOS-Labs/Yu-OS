@@ -24,12 +24,6 @@ integration, see [`hyprland-yuos/MODULE.md`](hyprland-yuos/MODULE.md).
 The [Media Player App](https://github.com/YuOS-Labs/yuos-app/tree/main/products/media-player)
 records the provenance of its independently packaged native player.
 
-The independent native locker builds the MIT-licensed Swaylock 1.8.6
-source pinned in [`build-locker.sh`](hyprland-yuos/build-locker.sh). Its
-original notice ships with the binary. The Yu OS native password form replaces
-the upstream indicator. The PAM patch requires the dedicated Yu OS service
-for unlock and removes non-PAM recovery paths.
-
 The [default wallpaper](../assets/brand/wallpaper/yuos-default.svg) centers
 the Yu OS mark on a light-gray background. The image and its softened variant
 are original project artwork under [Apache-2.0](../LICENSE); see the

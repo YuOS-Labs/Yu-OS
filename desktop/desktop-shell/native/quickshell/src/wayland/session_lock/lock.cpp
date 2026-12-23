@@ -1,6 +1,8 @@
 #include "lock.hpp"
 
+#include <qguiapplication.h>
 #include <qtmetamacros.h>
+#include <wayland-client-core.h>
 #include <wayland-ext-session-lock-v1-client-protocol.h>
 
 #include "manager.hpp"
@@ -23,7 +25,13 @@ QSWaylandSessionLock::~QSWaylandSessionLock() {
 void QSWaylandSessionLock::unlock() {
 	if (this->isInitialized()) {
 		if (this->finished) this->destroy();
-		else this->unlock_and_destroy();
+		else {
+			this->unlock_and_destroy();
+			// The process may exit next. The compositor drops requests from a closed
+			// connection, which would leave the session locked.
+			if (auto* app = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>())
+				wl_display_roundtrip(app->display());
+		}
 
 		this->secure = false;
 		this->manager->active = nullptr;

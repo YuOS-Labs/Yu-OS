@@ -124,7 +124,6 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
     ln -sf /usr/libexec/yuos-hyprland/hyprctl "$stage/usr/bin/hyprctl"
     patchelf --set-rpath '$ORIGIN/lib' "$native/Hyprland"
     patchelf --set-rpath '$ORIGIN/lib' "$native/hyprctl"
-    patchelf --set-rpath '$ORIGIN/lib' "$native/yuos-lockscreen"
     find "$native/lib" -type f -name '*.so.*' -exec patchelf --set-rpath '$ORIGIN' {} +
     qt_lib="$shell_root/resources/usr/share/yuos-desktop-shell/qt/lib"
     for xkbname in libxkbcommon.so.0 libxkbcommon-x11.so.0; do
@@ -149,6 +148,8 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
         "$stage/usr/lib/systemd/system/user-.slice.d/50-yuos-core-memory.conf"
     install -Dm0644 "$session/50-yuos-core-user-service.conf" \
         "$stage/usr/lib/systemd/system/user@.service.d/50-yuos-core-memory.conf"
+    install -Dm0644 "$session/50-yuos-sign-in-user-service.conf" \
+        "$stage/usr/lib/systemd/system/user@.service.d/50-yuos-sign-in.conf"
     install -Dm0644 "$session/50-yuos-user-session-slice.conf" \
         "$stage/usr/lib/systemd/user/session.slice.d/50-yuos-core-memory.conf"
     rm -rf "$stage/usr/lib/systemd/system-generators" "$stage/usr/lib/systemd/user-generators"
@@ -182,6 +183,12 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
     install -Dm0755 "$session/yuos-open-browser" "$stage/usr/local/bin/yuos-open-browser"
     install -Dm0644 "$session/helium.desktop" "$stage/usr/local/share/applications/helium.desktop"
     install -Dm0755 "$session/yuos-greeter" "$stage/usr/libexec/yuos-greeter"
+    install -Dm0755 "$session/yuos-lockscreen" "$native/yuos-lockscreen"
+    install -Dm0644 "$session/yuos-desktop-lock.pam" "$stage/etc/pam.d/yuos-desktop-lock"
+    install -Dm0755 "$session/yuos-sign-in-wallpaper" "$stage/usr/libexec/yuos-sign-in-wallpaper"
+    for unit in yuos-sign-in-wallpaper.service yuos-sign-in-wallpaper.path; do
+        install -Dm0644 "$session/$unit" "$stage/usr/lib/systemd/user/$unit"
+    done
     install -Dm0755 "$session/yuos-switch-user" "$stage/usr/libexec/yuos-switch-user"
     install -Dm0644 "$session/yuos-switch-user.conf" "$stage/usr/lib/tmpfiles.d/yuos-switch-user.conf"
     for unit in yuos-switch-user@.service yuos-greetd@.service; do
@@ -257,7 +264,6 @@ install -Dm0644 "$CARGO_TARGET_DIR/release/libpam_yuos_display.so" \
     "$stage/usr/lib/$pam_multiarch/security/pam_yuos_display.so"
 
 source_adapter="$project/desktop/hyprland-yuos"
-bash "$source_adapter/build-locker.sh" "$stage" "$cache_root"
 compiler="$(python3 "$source_adapter/build-toolchain.py" "$cache_root")"
 export CC="$compiler/bin/gcc" CXX="$compiler/bin/g++"
 export LD_LIBRARY_PATH="$compiler/lib64:$compiler/lib"
@@ -302,7 +308,6 @@ done
 unset LD_LIBRARY_PATH
 patchelf --set-rpath '$ORIGIN/lib' "$native/Hyprland"
 patchelf --set-rpath '$ORIGIN/lib' "$native/hyprctl"
-patchelf --set-rpath '$ORIGIN/lib' "$native/yuos-lockscreen"
 find "$native/lib" -type f -name '*.so.*' -exec patchelf --set-rpath '$ORIGIN' {} +
 if find "$native/lib" -xtype l -print -quit | grep -q .; then
     echo "error: staged Hyprland has a broken shared-library link" >&2
@@ -343,6 +348,12 @@ install -Dm0644 "$session/yuos-file-portal.service" "$stage/usr/lib/systemd/user
 install -Dm0644 "$session/yuos-desktop.pam" "$stage/etc/pam.d/yuos-desktop"
 install -Dm0644 "$session/desktop-session.env" "$stage/usr/share/yuos/desktop-session.env"
 install -Dm0755 "$session/yuos-greeter" "$stage/usr/libexec/yuos-greeter"
+install -Dm0755 "$session/yuos-lockscreen" "$native/yuos-lockscreen"
+install -Dm0644 "$session/yuos-desktop-lock.pam" "$stage/etc/pam.d/yuos-desktop-lock"
+install -Dm0755 "$session/yuos-sign-in-wallpaper" "$stage/usr/libexec/yuos-sign-in-wallpaper"
+for unit in yuos-sign-in-wallpaper.service yuos-sign-in-wallpaper.path; do
+    install -Dm0644 "$session/$unit" "$stage/usr/lib/systemd/user/$unit"
+done
 install -Dm0755 "$session/yuos-switch-user" "$stage/usr/libexec/yuos-switch-user"
 install -Dm0644 "$session/yuos-switch-user.conf" "$stage/usr/lib/tmpfiles.d/yuos-switch-user.conf"
 for unit in yuos-switch-user@.service yuos-greetd@.service; do
@@ -389,6 +400,8 @@ install -Dm0644 "$session/50-yuos-core-user-slice.conf" \
     "$units/user-.slice.d/50-yuos-core-memory.conf"
 install -Dm0644 "$session/50-yuos-core-user-service.conf" \
     "$units/user@.service.d/50-yuos-core-memory.conf"
+install -Dm0644 "$session/50-yuos-sign-in-user-service.conf" \
+    "$units/user@.service.d/50-yuos-sign-in.conf"
 install -Dm0644 "$session/50-yuos-user-session-slice.conf" \
     "$stage/usr/lib/systemd/user/session.slice.d/50-yuos-core-memory.conf"
 install -Dm0644 "$session/50-yuos-user-app-slice.conf" \
@@ -536,7 +549,6 @@ done | LC_ALL=C sort -u >debian/shlibs.local
 mkdir "$stage/DEBIAN"
 dpkg-shlibdeps -O -l"$native/lib" "${shell_libargs[@]}" -xyuos-desktop "$native/Hyprland" "$native/hyprctl" "${libraries[@]}" \
     "${shell_elfs[@]}" \
-    "$native/yuos-lockscreen" \
     "$stage/usr/lib/yuos/bin/yuos-display-host" "$stage/usr/local/bin/yuos-display-session" \
     "$stage/usr/lib/yuos/bin/yuos-file-manager" \
     "$stage/usr/lib/yuos/bin/yuos-remote-desktop" \

@@ -7,7 +7,6 @@ scripts=(
     scripts/lib/*.sh
     packaging/deb/build-debs.sh
     packaging/deb/build-desktop-deb.sh
-    desktop/hyprland-yuos/build-locker.sh
     desktop/hyprland-yuos/stage-desktop.sh
     rootfs/features/desktop/install.sh
     crates/yuos-display-login/test/fixtures/bootstrap.sh
