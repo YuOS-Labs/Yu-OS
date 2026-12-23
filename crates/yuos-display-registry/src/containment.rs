@@ -13,9 +13,11 @@ pub struct Containment {
     leader: PathBuf,
     workload_path: PathBuf,
     compositor_path: PathBuf,
+    desktop_path: PathBuf,
     apps_path: PathBuf,
     pub workload: Workload,
     compositor_membership: OwnedFd,
+    desktop_membership: OwnedFd,
     apps_membership: OwnedFd,
     retired: bool,
 }
@@ -99,6 +101,8 @@ impl Containment {
             .path()
             .join(format!("yuos-display-{}", epoch.label()));
         let compositor_path = workload_path.join("compositor");
+        // Shares the compositor's resource floors, but not the commands it runs for the user.
+        let desktop_path = compositor_path.join("desktop");
         let apps_path = workload_path.join("apps");
         let mut preparation = Preparation {
             anchor: &anchor,
@@ -107,6 +111,7 @@ impl Containment {
             leader: &leader,
             workload: &workload_path,
             compositor: &compositor_path,
+            desktop: &desktop_path,
             apps: &apps_path,
             leader_created: false,
             parent_moved: false,
@@ -114,6 +119,7 @@ impl Containment {
             controllers_attempted: false,
             workload_created: false,
             compositor_created: false,
+            desktop_created: false,
             apps_created: false,
         };
         let result = (|| {
@@ -179,18 +185,14 @@ impl Containment {
             let _ = write_file(compositor.as_fd(), "memory.min", CORE_MEMORY_MIN);
             let _ = write_file(compositor.as_fd(), "memory.low", CORE_MEMORY_LOW);
             let _ = write_file(compositor.as_fd(), "cpu.weight", CORE_CPU_WEIGHT);
-            let descriptor = unsafe {
-                libc::openat(
-                    compositor.as_raw_fd(),
-                    c"cgroup.procs".as_ptr(),
-                    libc::O_WRONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
-                )
-            };
-            if descriptor < 0 {
+            let compositor_membership = membership(&compositor)?;
+            std::fs::create_dir(&desktop_path)?;
+            preparation.desktop_created = true;
+            let desktop = open_directory(&desktop_path)?;
+            if unsafe { libc::fchmod(desktop.as_raw_fd(), 0o755) } != 0 {
                 return Err(std::io::Error::last_os_error().into());
             }
-            use std::os::fd::FromRawFd;
-            let compositor_membership = unsafe { OwnedFd::from_raw_fd(descriptor) };
+            let desktop_membership = membership(&desktop)?;
             std::fs::create_dir(&apps_path)?;
             preparation.apps_created = true;
             let apps = open_directory(&apps_path)?;
@@ -209,21 +211,11 @@ impl Containment {
                     swap_max.to_string().as_bytes(),
                 );
             }
-            let apps_fd = unsafe {
-                libc::openat(
-                    apps.as_raw_fd(),
-                    c"cgroup.procs".as_ptr(),
-                    libc::O_WRONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
-                )
-            };
-            if apps_fd < 0 {
-                return Err(std::io::Error::last_os_error().into());
-            }
-            let apps_membership = unsafe { OwnedFd::from_raw_fd(apps_fd) };
+            let apps_membership = membership(&apps)?;
             workload.retire(Instant::now() + Duration::from_secs(1))?;
-            Ok((workload, compositor_membership, apps_membership))
+            Ok((workload, compositor_membership, desktop_membership, apps_membership))
         })();
-        let (workload, compositor_membership, apps_membership) = match result {
+        let (workload, compositor_membership, desktop_membership, apps_membership) = match result {
             Ok(prepared) => prepared,
             Err(error) => {
                 if let Err(rollback_error) = preparation.rollback() {
@@ -238,9 +230,11 @@ impl Containment {
             leader,
             workload_path,
             compositor_path,
+            desktop_path,
             apps_path,
             workload,
             compositor_membership,
+            desktop_membership,
             apps_membership,
             retired: false,
         })
@@ -248,6 +242,10 @@ impl Containment {
 
     pub fn compositor_membership(&self) -> &OwnedFd {
         &self.compositor_membership
+    }
+
+    pub fn desktop_membership(&self) -> &OwnedFd {
+        &self.desktop_membership
     }
 
     pub fn apps_membership(&self) -> &OwnedFd {
@@ -270,6 +268,7 @@ impl Containment {
             ));
         }
         std::fs::remove_dir(&self.apps_path)?;
+        std::fs::remove_dir(&self.desktop_path)?;
         std::fs::remove_dir(&self.compositor_path)?;
         std::fs::remove_dir(&self.workload_path)?;
         Ok(())
@@ -313,6 +312,7 @@ struct Preparation<'a> {
     leader: &'a std::path::Path,
     workload: &'a std::path::Path,
     compositor: &'a std::path::Path,
+    desktop: &'a std::path::Path,
     apps: &'a std::path::Path,
     leader_created: bool,
     parent_moved: bool,
@@ -320,6 +320,7 @@ struct Preparation<'a> {
     controllers_attempted: bool,
     workload_created: bool,
     compositor_created: bool,
+    desktop_created: bool,
     apps_created: bool,
 }
 
@@ -328,6 +329,9 @@ impl Preparation<'_> {
         // No child is released until both controllers acknowledge the completed preparation.
         if self.apps_created {
             std::fs::remove_dir(self.apps)?;
+        }
+        if self.desktop_created {
+            std::fs::remove_dir(self.desktop)?;
         }
         if self.compositor_created {
             std::fs::remove_dir(self.compositor)?;
@@ -374,6 +378,21 @@ impl Drop for Containment {
             }
         }
     }
+}
+
+fn membership(directory: &OwnedFd) -> Result<OwnedFd, Error> {
+    use std::os::fd::FromRawFd;
+    let descriptor = unsafe {
+        libc::openat(
+            directory.as_raw_fd(),
+            c"cgroup.procs".as_ptr(),
+            libc::O_WRONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
+        )
+    };
+    if descriptor < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(unsafe { OwnedFd::from_raw_fd(descriptor) })
 }
 
 fn members(directory: std::os::fd::BorrowedFd<'_>) -> Result<Vec<i32>, Error> {

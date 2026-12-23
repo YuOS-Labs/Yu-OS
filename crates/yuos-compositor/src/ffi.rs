@@ -328,6 +328,17 @@ unsafe extern "C" fn yuos_compositor_accepts_login(handle: *mut YuOsCompositor, 
 }
 
 #[no_mangle]
+unsafe extern "C" fn yuos_compositor_started_by_desktop(
+    handle: *mut YuOsCompositor,
+    fd: i32,
+) -> bool {
+    boundary(false, || unsafe {
+        let fd = descriptor(fd)?;
+        with_authority(handle, |authority| authority.started_by_desktop(fd))
+    })
+}
+
+#[no_mangle]
 unsafe extern "C" fn yuos_compositor_client_added(
     handle: *mut YuOsCompositor,
     origin: u32,

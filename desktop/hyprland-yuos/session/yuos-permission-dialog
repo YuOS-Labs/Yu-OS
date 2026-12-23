@@ -1,49 +1,16 @@
 #!/usr/bin/python3
-"""Ask the owner once whether a desktop App may record the screen.
-
-The compositor starts this for each new client. The answer lives in the portal
-permission store, where Settings > Privacy & Security lists and changes it.
-"""
+"""Ask the owner whether an App may record the screen until it quits."""
 
 import argparse
-import os
 
 import gi
-from gi.repository import Gio, GLib
 
-STORE = "org.freedesktop.impl.portal.PermissionStore"
-STORE_PATH = "/org/freedesktop/impl/portal/PermissionStore"
-SCREEN = "screencast"
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib
 
-
-def store(method, arguments):
-    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
-    return bus.call_sync(
-        STORE, STORE_PATH, STORE, method, arguments, None, Gio.DBusCallFlags.NONE, 5000
-    ).unpack()
-
-
-def remembered(app):
-    try:
-        permissions, _ = store("Lookup", GLib.Variant("(ss)", (SCREEN, SCREEN)))
-    except GLib.Error as error:
-        if Gio.DBusError.get_remote_error(error) == "org.freedesktop.portal.Error.NotFound":
-            return None
-        raise
-    return permissions.get(app, [None])[0]
-
-
-def ask(title, text, deny, allow):
-    gi.require_version("Gtk", "3.0")
-    # The desktop already centers this App ID and keeps the Agent from clicking it.
-    GLib.set_prgname("yuos-desktop-reviews")
-    from gi.repository import Gtk
-
-    question, _, detail = text.replace("<b>", "").replace("</b>", "").partition("\n\n")
-    dialog = Gtk.MessageDialog(title=title, text=question, secondary_text=detail)
-    dialog.add_button(deny, Gtk.ResponseType.NO)
-    dialog.add_button(allow, Gtk.ResponseType.YES)
-    return {Gtk.ResponseType.YES: "yes", Gtk.ResponseType.NO: "no"}.get(dialog.run())
+# The desktop already centers this App ID and keeps the Agent from clicking it.
+GLib.set_prgname("yuos-desktop-reviews")
+from gi.repository import Gtk
 
 
 def main():
@@ -52,14 +19,11 @@ def main():
         parser.add_argument(name, required=True)
     options = parser.parse_args()
     deny, allow = options.buttons.split(";")
-    app = os.environ["YUOS_PERMISSION_APP"]
-
-    answer = remembered(app) if app else None
-    if answer is None:
-        answer = ask(options.title, options.text, deny, allow)
-        if app and answer:
-            store("SetPermission", GLib.Variant("(sbssas)", (SCREEN, True, SCREEN, app, [answer])))
-    print(allow if answer == "yes" else deny)
+    question, _, detail = options.text.replace("<b>", "").replace("</b>", "").partition("\n\n")
+    dialog = Gtk.MessageDialog(title=options.title, text=question, secondary_text=detail)
+    dialog.add_button(deny, Gtk.ResponseType.NO)
+    dialog.add_button(allow, Gtk.ResponseType.YES)
+    print(allow if dialog.run() == Gtk.ResponseType.YES else deny)
 
 
 if __name__ == "__main__":

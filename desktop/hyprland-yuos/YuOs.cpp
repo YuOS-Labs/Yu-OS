@@ -21,6 +21,7 @@ namespace YuOs {
         wl_client*   client = nullptr;
         SOrigin      origin{};
         bool         admitted = false;
+        bool         desktop  = false;
     };
 
     struct SDisplayWatch {
@@ -46,6 +47,7 @@ namespace YuOs {
         wl_client* createClient(int descriptor, SOrigin origin);
         bool       known(const wl_client* client) const;
         bool       sandboxed(const wl_client* client) const;
+        bool       startedByDesktop(const wl_client* client) const;
 
       private:
         YuOsCompositor*                                                m_handle  = nullptr;
@@ -142,6 +144,7 @@ namespace YuOs {
         record->client         = client;
         record->origin         = origin;
         record->admitted       = !m_stopping && yuos_compositor_client_added(m_handle, origin.kind, origin.token, wl_client_get_fd(client));
+        record->desktop        = record->admitted && origin.kind == YUOS_ORIGIN_LOGIN && yuos_compositor_started_by_desktop(m_handle, wl_client_get_fd(client));
         record->destroy.notify = clientDestroyed;
         wl_client_add_destroy_listener(client, &record->destroy);
         const bool admitted = record->admitted;
@@ -170,6 +173,11 @@ namespace YuOs {
     bool CController::sandboxed(const wl_client* client) const {
         const auto found = m_clients.find(client);
         return found != m_clients.end() && found->second->origin.kind == YUOS_ORIGIN_SANDBOX;
+    }
+
+    bool CController::startedByDesktop(const wl_client* client) const {
+        const auto found = m_clients.find(client);
+        return found != m_clients.end() && found->second->desktop;
     }
 
     uint32_t CController::rights(const wl_client* client) const {
@@ -362,6 +370,14 @@ namespace YuOs {
 
     bool permitted(const wl_client* client, uint32_t right) {
         return right != 0 && controller() && controller()->known(client);
+    }
+
+    bool active() {
+        return !!controller();
+    }
+
+    bool startedByDesktop(const wl_client* client) {
+        return controller() && controller()->startedByDesktop(client);
     }
 
     bool globalAllowed(const wl_client* client, const wl_global* global, bool privileged) {

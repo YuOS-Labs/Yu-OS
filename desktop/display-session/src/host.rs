@@ -1518,7 +1518,7 @@ fn spawn_desktop_process(
     let runtime = format!("/run/user/{uid}");
     let is_core_process = matches!(&process, DesktopProcess::Shell | DesktopProcess::Agent);
     let membership = if is_core_process {
-        containment.compositor_membership().as_raw_fd()
+        containment.desktop_membership().as_raw_fd()
     } else {
         containment.apps_membership().as_raw_fd()
     };
@@ -1681,6 +1681,8 @@ fn spawn_desktop_process(
                     format!("unix:path={runtime}/bus"),
                 )
                 .env("YUOS_PERMS_MODE", "permissive")
+                // The owner's Python packages must not run with the desktop's screen access.
+                .env("PYTHONNOUSERSITE", "1")
                 .env("YUOS_APP_ID", "desktop-shell")
                 .env("YUOS_APP_GUI", "1")
                 .env("YUOS_APP_OPTIONAL_NEEDS_UNGRANTED_JSON", "[]")

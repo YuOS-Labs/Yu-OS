@@ -33,6 +33,9 @@ namespace YuOs {
     void desktopChanged();
     bool globalAllowed(const wl_client* client, const wl_global* global, bool privileged);
     bool permitted(const wl_client* client, uint32_t right);
+    bool active();
+    // By how the client was started, never by its executable or user configuration.
+    bool startedByDesktop(const wl_client* client);
     bool contextOrigin(wl_client* client, SOrigin& result);
     bool listenerAdded(SOrigin origin);
     void listenerRemoved(SOrigin origin);

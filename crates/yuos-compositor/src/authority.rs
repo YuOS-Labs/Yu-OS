@@ -207,6 +207,20 @@ impl PendingSelection {
     }
 }
 
+/// The Shell, the login client and the screen sharing portal, with their children.
+/// The portal is an owner service, so only its own picker protects it.
+fn desktop_cgroup(compositor: &str, client: &str) -> bool {
+    let Some((session, label)) = compositor
+        .strip_suffix("/compositor")
+        .and_then(|display| display.split_once("/yuos-display-"))
+    else {
+        return false;
+    };
+    client == format!("{compositor}/desktop")
+        || client == format!("{session}/yuos-login-{label}")
+        || client.ends_with("/session.slice/xdg-desktop-portal-hyprland.service")
+}
+
 pub(crate) struct Authority {
     link: CompositorLink,
     leases: HashMap<u64, Lease>,
@@ -271,6 +285,14 @@ impl Authority {
         self.link
             .binding()
             .is_login_peer(&ProcessIdentity::unix_peer(descriptor)?)
+    }
+
+    /// Whether the Root display session started this client, directly or through its parents.
+    pub fn started_by_desktop(&self, descriptor: BorrowedFd<'_>) -> Result<bool, Error> {
+        Ok(desktop_cgroup(
+            &ProcessIdentity::current()?.cgroup()?,
+            &ProcessIdentity::unix_peer(descriptor)?.cgroup()?,
+        ))
     }
 
     /// Sandboxes have their own PID namespace. Their identity is the private

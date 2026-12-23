@@ -110,6 +110,17 @@ impl ProcessIdentity {
         Ok(ids.as_slice() == [self.pid])
     }
 
+    /// The cgroup v2 path. The owner cannot move a process into a Root-owned cgroup.
+    pub fn cgroup(&self) -> Result<String, Error> {
+        let record = read_bounded(&format!("/proc/{}/cgroup", self.pid), 8192)?;
+        self.assert_current()?;
+        record
+            .lines()
+            .find_map(|line| line.strip_prefix("0::"))
+            .map(str::to_owned)
+            .ok_or(Error::Protocol("cgroup v2 is required for client identity"))
+    }
+
     pub(crate) fn from_credentials(credentials: libc::ucred) -> Result<Self, Error> {
         let identity = Self::read(credentials.pid)?;
         if identity.uid != credentials.uid || identity.gid != credentials.gid {

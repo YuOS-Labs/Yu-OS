@@ -6,6 +6,7 @@
 #include "../../config/ConfigValue.hpp"
 #include "../../helpers/MiscFunctions.hpp"
 #include "../../i18n/Engine.hpp"
+#include "../../../../hyprland-yuos/YuOs.hpp"
 
 #include <hyprutils/string/String.hpp>
 using namespace Hyprutils::String;
@@ -77,6 +78,20 @@ void CDynamicPermissionManager::addConfigPermissionRule(const std::string& binar
 }
 
 eDynamicPermissionAllowMode CDynamicPermissionManager::clientPermissionMode(wl_client* client, eDynamicPermissionType permission) {
+    // The owner's configuration is writable by every App, so it has no say here.
+    if (YuOs::active()) {
+        if (permission == PERMISSION_TYPE_CURSOR_POS || YuOs::startedByDesktop(client))
+            return PERMISSION_RULE_ALLOW_MODE_ALLOW;
+        if (permission != PERMISSION_TYPE_SCREENCOPY)
+            return PERMISSION_RULE_ALLOW_MODE_DENY;
+
+        const auto ANSWERED = std::ranges::find_if(m_rules, [client, permission](const auto& e) { return e->m_client == client && e->m_type == permission; });
+        if (ANSWERED != m_rules.end())
+            return (*ANSWERED)->m_allowMode;
+
+        askForPermission(client, binaryNameForWlClient(client).value_or(""), permission);
+        return PERMISSION_RULE_ALLOW_MODE_PENDING;
+    }
 
     static auto PPERM = CConfigValue<Config::INTEGER>("ecosystem:enforce_permissions");
 
@@ -150,6 +165,10 @@ eDynamicPermissionAllowMode CDynamicPermissionManager::clientPermissionMode(wl_c
 }
 
 eDynamicPermissionAllowMode CDynamicPermissionManager::clientPermissionModeWithString(pid_t pid, const std::string& str, eDynamicPermissionType permission) {
+    // Plugins run inside the compositor with everything it can see.
+    if (YuOs::active())
+        return permission == PERMISSION_TYPE_PLUGIN ? PERMISSION_RULE_ALLOW_MODE_DENY : PERMISSION_RULE_ALLOW_MODE_ALLOW;
+
     static auto PPERM = CConfigValue<Config::INTEGER>("ecosystem:enforce_permissions");
 
     if (*PPERM == 0)
@@ -264,8 +283,8 @@ void CDynamicPermissionManager::askForPermission(wl_client* client, const std::s
     const auto ALLOW = I18n::i18nEngine()->localize(I18n::TXT_KEY_PERMISSION_ALLOW);
     const auto DENY  = I18n::i18nEngine()->localize(I18n::TXT_KEY_PERMISSION_DENY);
 
-    // The Yu OS helper remembers answers per binary where Settings can change them,
-    // so nothing is kept here beyond the client's lifetime.
+    // Answers last until the client quits. A stored one could be used by any program
+    // that starts the same executable.
     rule->m_dialogBox = CAsyncDialogBox::create(I18n::i18nEngine()->localize(I18n::TXT_KEY_PERMISSION_TITLE), description, {DENY, ALLOW},
                                                 client ? "/usr/libexec/yuos-permission-dialog" : "");
 
@@ -276,7 +295,6 @@ void CDynamicPermissionManager::askForPermission(wl_client* client, const std::s
     }
 
     rule->m_dialogBox->m_priority = true;
-    rule->m_dialogBox->addEnv("YUOS_PERMISSION_APP", binaryPath);
     rule->m_promise               = rule->m_dialogBox->open();
     rule->m_promise->then([r = WP<CDynamicPermissionRule>(rule), ALLOW, DENY](SP<CPromiseResult<std::string>> pr) {
         if (!r)

@@ -49,6 +49,12 @@ layer shell. Those needs go through the desktop portals, which ask per App.
 Only the owner UID is checked, because sandboxes have their own PID namespace;
 a sandbox reaching the main display socket directly is still refused.
 
+A login client is part of the desktop when its cgroup is the Shell's
+`compositor/desktop` or the login leaf. Root owns both, so an ordinary program
+cannot join them. Commands the compositor runs for the owner stay in
+`compositor` and are not part of the desktop. The screen sharing portal is the
+one owner service also accepted.
+
 The bridge is mandatory in the native Hyprland build. The authenticated
 guest checks and official package activation remain separate gates.
 
