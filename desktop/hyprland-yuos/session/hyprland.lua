@@ -105,6 +105,9 @@ hl.animation({ leaf = "windowsOut",  enabled = true, speed = 1.6, bezier = "yuos
 hl.animation({ leaf = "fadeIn",      enabled = true, speed = 1.6, bezier = "yuos-ease" })
 hl.animation({ leaf = "fadeOut",     enabled = true, speed = 1.6, bezier = "yuos-ease" })
 hl.animation({ leaf = "windowsMove", enabled = true, speed = 1.4, bezier = "yuos-ease" })
+-- Fcitx reopens its candidate popup in GTK and Qt apps on every keystroke, so a
+-- fade leaves the previous ones on screen behind it.
+hl.animation({ leaf = "fadePopups",  enabled = false })
 
 hl.animation({ leaf = "workspacesIn",  enabled = true, speed = 4.6, bezier = "yuos-space", style = "slide" })
 hl.animation({ leaf = "workspacesOut", enabled = true, speed = 4.6, bezier = "yuos-space", style = "slide" })
