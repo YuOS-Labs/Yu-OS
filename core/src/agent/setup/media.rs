@@ -102,7 +102,7 @@ pub(super) fn tts_spec() -> &'static ModalitySpec {
             },
             ProviderChoice {
                 name: "minimax",
-                label: "MiniMax (speech-01-hd, speech-01-turbo)",
+                label: "MiniMax",
                 needs_credential: true,
                 default_env: "MINIMAX_API_KEY",
                 sample_models: &["speech-01-hd", "speech-01-turbo"],

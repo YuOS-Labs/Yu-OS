@@ -22,7 +22,7 @@ Column {
         ["decision", qsTr("Decision"), qsTr("Quick choices and scoring")]
     ]
     readonly property var providerOrder: ({
-        text: ["openai", "anthropic", "gemini", "copilot", "ollama", "azure", "bedrock", "deepseek", "openrouter", "xai"],
+        text: ["openai", "anthropic", "gemini", "copilot", "ollama", "azure", "bedrock", "deepseek", "kimi", "kimi-cn", "minimax", "minimax-cn", "zhipu", "zhipu-cn", "openrouter", "xai"],
         stt: ["local", "openai", "azure", "groq", "mistral"]
     })
     signal request(string action)
@@ -60,7 +60,7 @@ Column {
             azure: qsTr("Azure OpenAI"), copilot: qsTr("GitHub Copilot"), openai: "OpenAI",
             anthropic: "Anthropic", gemini: "Google Gemini", ollama: "Ollama", edge: "Microsoft Edge",
             bedrock: "Amazon Bedrock", deepseek: "DeepSeek", openrouter: "OpenRouter", xai: "xAI",
-            groq: "Groq", mistral: "Mistral", elevenlabs: "ElevenLabs", minimax: "MiniMax", fal: "fal.ai",
+            groq: "Groq", mistral: "Mistral", elevenlabs: "ElevenLabs", fal: "fal.ai",
             local: qsTr("Local")
         })[provider.name] ?? provider.label ?? provider.name;
     }

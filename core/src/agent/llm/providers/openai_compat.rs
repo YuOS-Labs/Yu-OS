@@ -1,8 +1,8 @@
 //! OpenAI-compatible chat-completions provider.
 //!
 //! One implementation, many backends. Anything that speaks the
-//! `POST /v1/chat/completions` shape — OpenAI, xAI, DeepSeek,
-//! OpenRouter, Together, Groq, Anyscale, Fireworks, self-hosted vLLM /
+//! `POST /v1/chat/completions` shape — OpenAI, xAI, DeepSeek, Kimi,
+//! MiniMax, Zhipu GLM, OpenRouter, Together, Groq, Anyscale, Fireworks, self-hosted vLLM /
 //! TGI / LMStudio, Ollama (`/v1` adapter) — all reachable by changing
 //! [`AgentConfig::base_url`] and the credential.
 //!
@@ -50,6 +50,12 @@ pub const PROVIDER_ALIASES: &[&str] = &[
     "openai",
     "xai",
     "deepseek",
+    "kimi",
+    "kimi-cn",
+    "minimax",
+    "minimax-cn",
+    "zhipu",
+    "zhipu-cn",
     "openrouter",
     "ollama",
     "azure",
@@ -59,6 +65,14 @@ pub const PROVIDER_ALIASES: &[&str] = &[
 const DEFAULT_OPENAI_BASE: &str = "https://api.openai.com/v1";
 const DEFAULT_XAI_BASE: &str = "https://api.x.ai/v1";
 const DEFAULT_DEEPSEEK_BASE: &str = "https://api.deepseek.com/v1";
+// Kimi, MiniMax and Zhipu each run separate international and China platforms.
+// A key issued by one is rejected by the other.
+const DEFAULT_KIMI_BASE: &str = "https://api.moonshot.ai/v1";
+const DEFAULT_KIMI_CN_BASE: &str = "https://api.moonshot.cn/v1";
+const DEFAULT_MINIMAX_BASE: &str = "https://api.minimax.io/v1";
+const DEFAULT_MINIMAX_CN_BASE: &str = "https://api.minimax.cn/v1";
+const DEFAULT_ZHIPU_BASE: &str = "https://api.z.ai/api/paas/v4";
+const DEFAULT_ZHIPU_CN_BASE: &str = "https://open.bigmodel.cn/api/paas/v4";
 const DEFAULT_OPENROUTER_BASE: &str = "https://openrouter.ai/api/v1";
 const DEFAULT_OLLAMA_BASE: &str = "http://localhost:11434/v1";
 // Azure has no universal default — every deployment lives at
@@ -78,25 +92,38 @@ struct AliasCompatibility {
     /// Whether Chat Completions accepts OpenAI's optional
     /// `stream_options.include_usage` request extension.
     chat_stream_usage: bool,
+    /// Whether every model thinks before answering and expects that thinking
+    /// back: see [`wire::build_thinking_request_body`].
+    thinking: bool,
 }
 
 impl AliasCompatibility {
     const STREAM_USAGE: Self = Self {
         chat_stream_usage: true,
+        thinking: false,
     };
     const STRICT: Self = Self {
         chat_stream_usage: false,
+        thinking: false,
     };
 }
 
 /// Resolve optional wire extensions by the explicitly selected provider
-/// alias. OpenAI and Azure accept stream usage; other aliases keep the
-/// baseline Chat Completions schema because some compatible servers reject it.
+/// alias. OpenAI, Azure, Kimi and MiniMax accept stream usage; other aliases
+/// keep the baseline Chat Completions schema because some compatible servers
+/// reject it. Zhipu always reports usage without being asked.
 fn compatibility_for_alias(alias: &str) -> AliasCompatibility {
-    if matches!(alias, PROVIDER_NAME | "azure") {
-        AliasCompatibility::STREAM_USAGE
-    } else {
-        AliasCompatibility::STRICT
+    match alias {
+        PROVIDER_NAME | "azure" => AliasCompatibility::STREAM_USAGE,
+        "kimi" | "kimi-cn" | "minimax" | "minimax-cn" => AliasCompatibility {
+            chat_stream_usage: true,
+            thinking: true,
+        },
+        "zhipu" | "zhipu-cn" => AliasCompatibility {
+            chat_stream_usage: false,
+            thinking: true,
+        },
+        _ => AliasCompatibility::STRICT,
     }
 }
 
@@ -106,6 +133,12 @@ pub fn default_base_url_for(alias: &str) -> &'static str {
     match alias {
         "xai" => DEFAULT_XAI_BASE,
         "deepseek" => DEFAULT_DEEPSEEK_BASE,
+        "kimi" => DEFAULT_KIMI_BASE,
+        "kimi-cn" => DEFAULT_KIMI_CN_BASE,
+        "minimax" => DEFAULT_MINIMAX_BASE,
+        "minimax-cn" => DEFAULT_MINIMAX_CN_BASE,
+        "zhipu" => DEFAULT_ZHIPU_BASE,
+        "zhipu-cn" => DEFAULT_ZHIPU_CN_BASE,
         "openrouter" => DEFAULT_OPENROUTER_BASE,
         "ollama" => DEFAULT_OLLAMA_BASE,
         "azure" => DEFAULT_AZURE_BASE,
@@ -630,14 +663,23 @@ fn build_wire_request_body(
 ) -> Result<serde_json::Value> {
     if request.extra.get("__yuos_reasoning_effort").is_some()
         && wire_api != super::copilot_auth::CopilotWireApi::Responses
+        && !compatibility.thinking
     {
         return Err(LlmError::InvalidRequest(
-            "reasoning effort requires a Copilot model with the Responses endpoint".into(),
+            "reasoning effort requires Kimi, MiniMax, Zhipu, or a Copilot model with the Responses endpoint"
+                .into(),
         ));
     }
     match wire_api {
         super::copilot_auth::CopilotWireApi::ChatCompletions => {
-            if compatibility.chat_stream_usage {
+            if compatibility.thinking {
+                wire::build_thinking_request_body(
+                    request,
+                    model,
+                    stream,
+                    compatibility.chat_stream_usage,
+                )
+            } else if compatibility.chat_stream_usage {
                 wire::build_request_body_with_stream_usage(request, model, stream)
             } else {
                 wire::build_request_body(request, model, stream)
@@ -872,7 +914,13 @@ impl Provider for OpenAICompatProvider {
                 super::copilot_auth::CopilotWireApi::ChatCompletions => {
                     serde_json::from_slice::<wire::Response>(&bytes)
                         .map_err(|e| LlmError::Parse(e.to_string()))
-                        .and_then(|parsed| wire::response_to_chat(parsed, &self.cfg.model))
+                        .and_then(|parsed| {
+                            if compatibility_for_alias(&self.cfg.alias).thinking {
+                                wire::thinking_response_to_chat(parsed, &self.cfg.model)
+                            } else {
+                                wire::response_to_chat(parsed, &self.cfg.model)
+                            }
+                        })
                 }
                 super::copilot_auth::CopilotWireApi::Responses => {
                     responses_wire::response_from_slice(&bytes, &self.cfg.model)
@@ -1021,10 +1069,15 @@ impl Provider for OpenAICompatProvider {
             let bytes_stream = resp.bytes_stream();
             let model = self.cfg.model.clone();
             return match target.wire_api {
-                super::copilot_auth::CopilotWireApi::ChatCompletions => Ok(
-                    wire::OpenAiStream::new(bytes_stream, model, self.cfg.pool.clone(), lease)
-                        .boxed(),
-                ),
+                super::copilot_auth::CopilotWireApi::ChatCompletions => {
+                    let stream =
+                        wire::OpenAiStream::new(bytes_stream, model, self.cfg.pool.clone(), lease);
+                    Ok(if compatibility_for_alias(&self.cfg.alias).thinking {
+                        stream.with_thinking().boxed()
+                    } else {
+                        stream.boxed()
+                    })
+                }
                 super::copilot_auth::CopilotWireApi::Responses => {
                     Ok(responses_wire::ResponsesStream::new(
                         bytes_stream,

@@ -1401,6 +1401,9 @@ fn default_env_name(provider: &str) -> String {
         "bedrock" => "AWS_BEARER_TOKEN_BEDROCK".into(),
         "xai" => "XAI_API_KEY".into(),
         "deepseek" => "DEEPSEEK_API_KEY".into(),
+        "kimi" | "kimi-cn" => "MOONSHOT_API_KEY".into(),
+        "minimax" | "minimax-cn" => "MINIMAX_API_KEY".into(),
+        "zhipu" | "zhipu-cn" => "ZAI_API_KEY".into(),
         "openrouter" => "OPENROUTER_API_KEY".into(),
         "ollama" => "OLLAMA_API_KEY".into(),
         other => format!("{}_API_KEY", other.to_uppercase()),
@@ -1483,15 +1486,28 @@ fn providers_llm() -> Value {
                     })
                 })
                 .collect();
-            let default_model = copilot::default_model_name(name).unwrap_or_else(|| {
-                models
-                    .first()
-                    .map(|m| m.name.to_string())
-                    .unwrap_or_default()
-            });
+            let default_model = match *name {
+                "kimi" | "kimi-cn" => "kimi-k3.1-pro".into(),
+                "minimax" | "minimax-cn" => "MiniMax-M4".into(),
+                "zhipu" | "zhipu-cn" => "glm-5.4".into(),
+                _ => copilot::default_model_name(name).unwrap_or_else(|| {
+                    models
+                        .first()
+                        .map(|m| m.name.to_string())
+                        .unwrap_or_default()
+                }),
+            };
             let mut entry = json!({
                 "name": name,
-                "label": *name,
+                "label": match *name {
+                    "kimi" => "Kimi (International)",
+                    "kimi-cn" => "Kimi (China)",
+                    "minimax" => "MiniMax (International)",
+                    "minimax-cn" => "MiniMax (China)",
+                    "zhipu" => "Zhipu GLM (International)",
+                    "zhipu-cn" => "Zhipu GLM (China)",
+                    other => other,
+                },
                 "needs_credential": provider_needs_credential(name),
                 "default_env": default_env_name(name),
                 "models": model_list,

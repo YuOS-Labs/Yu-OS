@@ -23,7 +23,7 @@ provider-neutral agent types and provider-specific HTTP/event protocols.
 | `anthropic.rs` | Anthropic Messages |
 | `gemini.rs` | Gemini generateContent |
 | `bedrock.rs` | AWS Bedrock |
-| `openai_compat.rs` | OpenAI-compatible Chat Completions provider |
+| `openai_compat.rs` | OpenAI-compatible Chat Completions provider; Kimi, MiniMax and Zhipu (`-cn` for their China platforms) also get their thinking replayed |
 | `../../../../test/unit/agent/llm/providers/openai_compat.rs` | Auth, routing, wire, streaming, pool regressions |
 | `openai_chat.rs` | Chat Completions request/response/SSE adapter |
 | `openai_responses.rs` | OpenAI Responses request/response/SSE adapter |

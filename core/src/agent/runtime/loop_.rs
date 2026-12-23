@@ -97,6 +97,9 @@ impl AgentError {
             llm::LlmError::Transport(_) => {
                 "Could not connect to the AI provider. Check your connection and try again."
             }
+            llm::LlmError::Provider { status: 402 | 429, .. } => {
+                "Your AI provider account is out of credit. Top it up, then try again."
+            }
             llm::LlmError::Provider { .. }
             | llm::LlmError::Infrastructure(_)
             | llm::LlmError::Parse(_)

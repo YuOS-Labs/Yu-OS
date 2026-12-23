@@ -86,7 +86,7 @@ pub(crate) fn build_request_body(
     model: &str,
     stream: bool,
 ) -> Result<serde_json::Value> {
-    build_request_body_inner(request, model, stream, false)
+    build_request_body_inner(request, model, stream, false, false)
 }
 
 /// Build an official OpenAI streaming request that asks for the terminal
@@ -97,7 +97,33 @@ pub(crate) fn build_request_body_with_stream_usage(
     model: &str,
     stream: bool,
 ) -> Result<serde_json::Value> {
-    build_request_body_inner(request, model, stream, true)
+    build_request_body_inner(request, model, stream, true, false)
+}
+
+/// Build a request for Kimi, MiniMax and Zhipu GLM, whose models always think.
+/// Each assistant message has to come back with its `reasoning_content`,
+/// sampling is fixed by the service, and fields outside their schema can be
+/// rejected.
+pub(crate) fn build_thinking_request_body(
+    request: &ChatRequest,
+    model: &str,
+    stream: bool,
+    include_stream_usage: bool,
+) -> Result<serde_json::Value> {
+    let mut body = build_request_body_inner(request, model, stream, include_stream_usage, true)?;
+    if let Some(effort) = request
+        .extra
+        .get("__yuos_reasoning_effort")
+        .and_then(serde_json::Value::as_str)
+    {
+        // The levels all three services support.
+        body["reasoning_effort"] = serde_json::json!(match effort {
+            "minimal" | "low" => "low",
+            "xhigh" => "max",
+            _ => "high",
+        });
+    }
+    Ok(body)
 }
 
 fn build_request_body_inner(
@@ -105,6 +131,7 @@ fn build_request_body_inner(
     model: &str,
     stream: bool,
     include_stream_usage: bool,
+    thinking: bool,
 ) -> Result<serde_json::Value> {
     let has_image = request.messages.iter().any(|message| {
         message
@@ -126,7 +153,7 @@ fn build_request_body_inner(
         messages.push(serde_json::json!({ "role": "system", "content": sys }));
     }
     for m in &request.messages {
-        for v in message_to_json_many(m)? {
+        for v in message_to_json_many(m, thinking)? {
             messages.push(v);
         }
     }
@@ -156,7 +183,7 @@ fn build_request_body_inner(
             };
             obj.insert(key.into(), serde_json::json!(v));
         }
-        let skip_sampling = omit_sampling_knobs(model);
+        let skip_sampling = thinking || omit_sampling_knobs(model);
         if let Some(v) = request.temperature {
             if !skip_sampling {
                 obj.insert("temperature".into(), serde_json::json!(v));
@@ -217,7 +244,10 @@ fn role_to_str(role: Role) -> &'static str {
 /// We fan out: a User message that consists *only* of
 /// ToolResult blocks becomes N separate `role=tool` messages
 /// preserving their order. All other messages map 1:1.
-fn message_to_json_many(m: &crate::agent::llm::Message) -> Result<Vec<serde_json::Value>> {
+fn message_to_json_many(
+    m: &crate::agent::llm::Message,
+    thinking: bool,
+) -> Result<Vec<serde_json::Value>> {
     let role = role_to_str(m.role);
 
     // Multi-tool-result fan-out: any message whose blocks are
@@ -270,6 +300,7 @@ fn message_to_json_many(m: &crate::agent::llm::Message) -> Result<Vec<serde_json
     let mut text_parts: Vec<String> = Vec::new();
     let mut content_parts: Vec<serde_json::Value> = Vec::new();
     let mut tool_calls: Vec<serde_json::Value> = Vec::new();
+    let mut reasoning = String::new();
     for block in &m.content {
         match block {
             ContentBlock::Text { text } => {
@@ -300,22 +331,25 @@ fn message_to_json_many(m: &crate::agent::llm::Message) -> Result<Vec<serde_json
                 // message. (Should not happen with the current
                 // runtime.)
             }
-            ContentBlock::Reasoning { .. } => {
-                // Responses-only provider state must not leak into the
-                // Chat Completions wire format.
+            ContentBlock::Reasoning { id, summary, .. } => {
+                // Responses-only provider state (it always has an id) must
+                // not leak into the Chat Completions wire format.
+                if thinking && id.is_empty() {
+                    reasoning.push_str(&summary.concat());
+                }
             }
             ContentBlock::ToolState { .. } => {
                 // Copilot-specific function-call metadata is only valid
                 // on the Responses wire format.
             }
             ContentBlock::Image { media_type, data } => {
-                let image_url = image_data_url(media_type, data)?;
+                let mut image_url = serde_json::json!({ "url": image_data_url(media_type, data)? });
+                if !thinking {
+                    image_url["detail"] = serde_json::json!("auto");
+                }
                 content_parts.push(serde_json::json!({
                     "type": "image_url",
-                    "image_url": {
-                        "url": image_url,
-                        "detail": "auto",
-                    },
+                    "image_url": image_url,
                 }));
             }
         }
@@ -329,6 +363,19 @@ fn message_to_json_many(m: &crate::agent::llm::Message) -> Result<Vec<serde_json
         obj.insert("content".into(), serde_json::json!(text_parts.join("\n")));
     } else if tool_calls.is_empty() {
         obj.insert("content".into(), serde_json::json!(""));
+    }
+    if thinking && m.role == Role::Assistant {
+        // Kimi rejects a whole conversation if one tool call lacks its
+        // thinking. Calls another model made earlier have none, and a space
+        // is the shortest value it accepts.
+        if reasoning.is_empty() && !tool_calls.is_empty() {
+            reasoning.push(' ');
+        }
+        if !reasoning.is_empty() {
+            obj.insert("reasoning_content".into(), serde_json::json!(reasoning));
+        }
+        obj.entry("content")
+            .or_insert_with(|| serde_json::json!(""));
     }
     if !tool_calls.is_empty() {
         obj.insert("tool_calls".into(), serde_json::Value::Array(tool_calls));
@@ -404,6 +451,8 @@ pub(crate) struct Choice {
 pub(crate) struct ChoiceMessage {
     #[serde(default)]
     pub content: Option<String>,
+    #[serde(default)]
+    pub reasoning_content: Option<String>,
     #[serde(default)]
     pub tool_calls: Vec<IncomingToolCall>,
 }
@@ -482,7 +531,7 @@ pub(crate) fn response_to_chat(resp: Response, fallback_model: &str) -> Result<C
         Some("stop") | Some("end_turn") | None => FinishReason::Stop,
         Some("length") | Some("max_tokens") => FinishReason::Length,
         Some("tool_calls") | Some("function_call") => FinishReason::ToolUse,
-        Some("content_filter") => FinishReason::ContentFilter,
+        Some("content_filter") | Some("sensitive") => FinishReason::ContentFilter,
         Some(_) => FinishReason::Other,
     };
     if !tool_calls.is_empty()
@@ -512,6 +561,30 @@ pub(crate) fn response_to_chat(resp: Response, fallback_model: &str) -> Result<C
     })
 }
 
+/// [`response_to_chat`] that keeps the thinking to send back next turn.
+pub(crate) fn thinking_response_to_chat(
+    mut resp: Response,
+    fallback_model: &str,
+) -> Result<ChatResponse> {
+    let thinking = resp
+        .choices
+        .first_mut()
+        .and_then(|choice| choice.message.reasoning_content.take())
+        .filter(|text| !text.is_empty());
+    let mut chat = response_to_chat(resp, fallback_model)?;
+    if let Some(text) = thinking {
+        chat.content.insert(
+            0,
+            ContentBlock::Reasoning {
+                id: String::new(),
+                summary: vec![text],
+                encrypted_content: None,
+            },
+        );
+    }
+    Ok(chat)
+}
+
 /// Map a non-2xx HTTP response into the right [`LlmError`].
 pub(crate) fn classify_http_error(status: reqwest::StatusCode, body: &[u8]) -> LlmError {
     let body_text = String::from_utf8_lossy(body).to_string();
@@ -519,7 +592,16 @@ pub(crate) fn classify_http_error(status: reqwest::StatusCode, body: &[u8]) -> L
 
     match status.as_u16() {
         401 | 403 => LlmError::Auth,
-        429 => {
+        // OpenAI, Kimi and Zhipu also answer 429 when the account is out of
+        // credit, which waiting does not fix.
+        429 if ![
+            "insufficient_quota",
+            "exceeded_current_quota_error",
+            "\"1113\"",
+        ]
+        .iter()
+        .any(|kind| body_text.contains(kind)) =>
+        {
             let retry_after_ms = extract_retry_after_ms(&body_text).unwrap_or(1_000);
             LlmError::RateLimited { retry_after_ms }
         }
@@ -602,6 +684,8 @@ struct StreamDelta {
     #[serde(default)]
     content: Option<String>,
     #[serde(default)]
+    reasoning_content: Option<String>,
+    #[serde(default)]
     tool_calls: Vec<StreamToolCall>,
 }
 
@@ -636,6 +720,9 @@ pub(crate) struct OpenAiStreamConverter {
     finish: FinishReason,
     tool_calls: std::collections::BTreeMap<usize, PartialToolCall>,
     finished: bool,
+    /// Thinking received so far, for providers that expect it back.
+    thinking: Option<String>,
+    saw_finish_reason: bool,
 }
 
 impl OpenAiStreamConverter {
@@ -646,11 +733,29 @@ impl OpenAiStreamConverter {
             finish: FinishReason::Stop,
             tool_calls: std::collections::BTreeMap::new(),
             finished: false,
+            thinking: None,
+            saw_finish_reason: false,
         }
     }
 
     pub(crate) fn is_finished(&self) -> bool {
         self.finished
+    }
+
+    /// MiniMax closes the stream after `finish_reason` without `[DONE]`.
+    fn is_complete_at_eof(&self) -> bool {
+        self.thinking.is_some() && self.saw_finish_reason
+    }
+
+    fn take_thinking(&mut self) -> Option<Result<StreamEvent>> {
+        let text = std::mem::take(self.thinking.as_mut()?);
+        (!text.is_empty()).then(|| {
+            Ok(StreamEvent::Reasoning {
+                id: String::new(),
+                summary: vec![text],
+                encrypted_content: None,
+            })
+        })
     }
 
     /// Process a single SSE event. Returns the StreamEvents to
@@ -692,10 +797,19 @@ impl OpenAiStreamConverter {
 
         let mut out: Vec<Result<StreamEvent>> = Vec::new();
         for ch in chunk.choices {
+            // One MiniMax delta can hold the end of the thinking and the start
+            // of the answer.
+            if let (Some(thinking), Some(text)) = (&mut self.thinking, ch.delta.reasoning_content) {
+                thinking.push_str(&text);
+            }
             if let Some(text) = ch.delta.content {
                 if !text.is_empty() {
+                    out.extend(self.take_thinking());
                     out.push(Ok(StreamEvent::TextDelta { text }));
                 }
+            }
+            if !ch.delta.tool_calls.is_empty() {
+                out.extend(self.take_thinking());
             }
             for tc in ch.delta.tool_calls {
                 let slot = self
@@ -750,11 +864,12 @@ impl OpenAiStreamConverter {
                 }
             }
             if let Some(fr) = ch.finish_reason {
+                self.saw_finish_reason = true;
                 self.finish = match fr.as_str() {
                     "stop" | "end_turn" => FinishReason::Stop,
                     "length" | "max_tokens" => FinishReason::Length,
                     "tool_calls" | "function_call" => FinishReason::ToolUse,
-                    "content_filter" => FinishReason::ContentFilter,
+                    "content_filter" | "sensitive" => FinishReason::ContentFilter,
                     _ => FinishReason::Other,
                 };
             }
@@ -771,6 +886,7 @@ impl OpenAiStreamConverter {
         }
         self.finished = true;
         let mut out: Vec<Result<StreamEvent>> = Vec::new();
+        out.extend(self.take_thinking());
         // Flush any unstarted tool calls (no name yet → impossible
         // but be defensive) and accumulate parsed args into a
         // ToolUse event each.
@@ -852,6 +968,12 @@ impl OpenAiStream {
         }
     }
 
+    /// Keep the model's thinking so it can be sent back next turn.
+    pub(crate) fn with_thinking(mut self) -> Self {
+        self.converter.thinking = Some(String::new());
+        self
+    }
+
     fn drain_parser(&mut self) {
         while let Some(sse) = self.parser.pop_event() {
             for ev in self.converter.process(&sse) {
@@ -927,7 +1049,10 @@ impl futures_util::Stream for OpenAiStream {
                         continue;
                     }
                     self.drain_parser();
-                    if !self.converter.is_finished() {
+                    if self.converter.is_complete_at_eof() {
+                        let end = self.converter.finish_stream();
+                        self.pending.extend(end);
+                    } else if !self.converter.is_finished() {
                         self.pending.push_back(Err(LlmError::UpstreamMalformed(
                             "openai chat stream ended before [DONE]".into(),
                         )));

@@ -22,7 +22,8 @@ use crate::config::AgentConfig;
 
 /// Names of every provider linked into this binary. The OpenAI-compatible
 /// provider is registered under multiple aliases (`openai`, `xai`,
-/// `deepseek`, `openrouter`, `ollama`, `copilot`) — they all share one
+/// `deepseek`, `kimi`, `minimax`, `zhipu`, `openrouter`, `ollama`,
+/// `copilot`; `-cn` selects a vendor's China platform) — they all share one
 /// impl but get different default base URLs and per-alias auth/header
 /// handling.
 pub const REGISTERED: &[&str] = &[
@@ -31,6 +32,12 @@ pub const REGISTERED: &[&str] = &[
     "openai",
     "xai",
     "deepseek",
+    "kimi",
+    "kimi-cn",
+    "minimax",
+    "minimax-cn",
+    "zhipu",
+    "zhipu-cn",
     "openrouter",
     "ollama",
     "azure",

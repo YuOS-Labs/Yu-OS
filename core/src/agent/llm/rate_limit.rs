@@ -208,7 +208,7 @@ impl Default for RetryPolicy {
 pub fn is_transient(err: &LlmError) -> bool {
     match err {
         LlmError::RateLimited { .. } | LlmError::Transport(_) => true,
-        LlmError::Provider { status, .. } => *status >= 500,
+        LlmError::Provider { status, .. } => *status == 429 || *status >= 500,
         _ => false,
     }
 }
@@ -254,6 +254,8 @@ impl Idempotency {
 fn is_transient_idem(err: &LlmError, hint: &Idempotency) -> bool {
     match err {
         LlmError::RateLimited { .. } | LlmError::Transport(_) => true,
+        // Out of credit: another pooled key may still have some.
+        LlmError::Provider { status: 429, .. } => true,
         LlmError::Provider { status, .. } => *status >= 500 && hint.allows_5xx_retry(),
         _ => false,
     }

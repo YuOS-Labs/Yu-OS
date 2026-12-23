@@ -134,6 +134,9 @@ pub struct AgentConfig {
     ///   - OpenAI:     `https://api.openai.com/v1` (default)
     ///   - xAI:        `https://api.x.ai/v1`
     ///   - DeepSeek:   `https://api.deepseek.com/v1`
+    ///   - Kimi:       `https://api.moonshot.ai/v1` (China: `api.moonshot.cn`)
+    ///   - MiniMax:    `https://api.minimax.io/v1` (China: `api.minimax.cn`)
+    ///   - Zhipu:      `https://api.z.ai/api/paas/v4` (China: `open.bigmodel.cn`)
     ///   - OpenRouter: `https://openrouter.ai/api/v1`
     ///   - Ollama:     `http://localhost:11434/v1`
     #[serde(default)]

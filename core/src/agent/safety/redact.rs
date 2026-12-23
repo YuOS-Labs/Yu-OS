@@ -32,6 +32,7 @@
 //!
 //!   * Generic `sk-` prefix keys (OpenAI, Anthropic, xAI, DeepSeek
 //!     all share the prefix today).
+//!   * Zhipu GLM keys (32 hex digits, a dot, 16 characters).
 //!   * GitHub PATs / OAuth tokens (`ghp_`, `gho_`, `ghu_`, `ghs_`,
 //!     `ghr_`, `github_pat_`).
 //!   * GitLab PATs (`glpat-`).
@@ -238,6 +239,8 @@ fn default_patterns() -> Vec<Pattern> {
         // mid-prefix subforms (sk-proj-, sk-ant-, etc.) by accepting
         // any non-whitespace continuation of length >= 20.
         pat(r"sk-[A-Za-z0-9_\-]{20,}", SecretKind::ApiKey, 0),
+        // Zhipu GLM.
+        pat(r"\b[0-9a-f]{32}\.[A-Za-z0-9]{16}\b", SecretKind::ApiKey, 0),
         // JWTs — three base64url segments separated by '.'.
         pat(
             r"eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+",

@@ -692,7 +692,12 @@ fn compatibility_alias_streams_omit_unsupported_stream_options() {
     for alias in PROVIDER_ALIASES
         .iter()
         .copied()
-        .filter(|alias| !matches!(*alias, "openai" | "azure"))
+        .filter(|alias| {
+            !matches!(
+                *alias,
+                "openai" | "azure" | "kimi" | "kimi-cn" | "minimax" | "minimax-cn"
+            )
+        })
     {
         let mut request = req_text("hi");
         request.extra = serde_json::json!({

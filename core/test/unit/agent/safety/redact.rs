@@ -191,8 +191,8 @@ fn redactor_is_idempotent() {
 
 #[test]
 fn redactor_default_count_includes_all_patterns() {
-    assert_eq!(Redactor::default_set().pattern_count(), 13);
-    assert_eq!(Redactor::strict().pattern_count(), 14);
+    assert_eq!(Redactor::default_set().pattern_count(), 14);
+    assert_eq!(Redactor::strict().pattern_count(), 15);
 }
 
 #[test]

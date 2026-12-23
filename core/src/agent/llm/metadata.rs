@@ -112,6 +112,34 @@ const TABLE: &[ModelMetadata] = &[
         supports_vision: true,
         supports_streaming: true,
     },
+    // ---------- Kimi ----------
+    ModelMetadata {
+        name: "kimi-k3",
+        provider: "kimi",
+        context_window: 1_048_576,
+        max_output_tokens: 1_048_576,
+        supports_tools: true,
+        supports_vision: true,
+        supports_streaming: true,
+    },
+    ModelMetadata {
+        name: "kimi-k3.1-pro",
+        provider: "kimi",
+        context_window: 1_048_576,
+        max_output_tokens: 1_048_576,
+        supports_tools: true,
+        supports_vision: true,
+        supports_streaming: true,
+    },
+    ModelMetadata {
+        name: "kimi-k3.1-pro-highspeed",
+        provider: "kimi",
+        context_window: 1_048_576,
+        max_output_tokens: 1_048_576,
+        supports_tools: true,
+        supports_vision: true,
+        supports_streaming: true,
+    },
     // ---------- Meta / local llama.cpp ----------
     ModelMetadata {
         name: "llama-3.3-70b-instruct",
@@ -120,6 +148,34 @@ const TABLE: &[ModelMetadata] = &[
         max_output_tokens: 8_192,
         supports_tools: true,
         supports_vision: false,
+        supports_streaming: true,
+    },
+    // ---------- MiniMax ----------
+    ModelMetadata {
+        name: "MiniMax-M3.1-Flash",
+        provider: "minimax",
+        context_window: 1_000_000,
+        max_output_tokens: 524_288,
+        supports_tools: true,
+        supports_vision: true,
+        supports_streaming: true,
+    },
+    ModelMetadata {
+        name: "MiniMax-M4",
+        provider: "minimax",
+        context_window: 1_000_000,
+        max_output_tokens: 262_144,
+        supports_tools: true,
+        supports_vision: true,
+        supports_streaming: true,
+    },
+    ModelMetadata {
+        name: "MiniMax-M4-Highspeed",
+        provider: "minimax",
+        context_window: 1_000_000,
+        max_output_tokens: 262_144,
+        supports_tools: true,
+        supports_vision: true,
         supports_streaming: true,
     },
     // ---------- Mistral ----------
@@ -175,6 +231,43 @@ const TABLE: &[ModelMetadata] = &[
         provider: "xai",
         context_window: 256_000,
         max_output_tokens: 16_384,
+        supports_tools: true,
+        supports_vision: true,
+        supports_streaming: true,
+    },
+    // ---------- Zhipu ----------
+    ModelMetadata {
+        name: "glm-5.3",
+        provider: "zhipu",
+        context_window: 1_000_000,
+        max_output_tokens: 131_072,
+        supports_tools: true,
+        supports_vision: false,
+        supports_streaming: true,
+    },
+    ModelMetadata {
+        name: "glm-5.3-flash",
+        provider: "zhipu",
+        context_window: 1_000_000,
+        max_output_tokens: 131_072,
+        supports_tools: true,
+        supports_vision: true,
+        supports_streaming: true,
+    },
+    ModelMetadata {
+        name: "glm-5.3-flashx",
+        provider: "zhipu",
+        context_window: 1_000_000,
+        max_output_tokens: 131_072,
+        supports_tools: true,
+        supports_vision: true,
+        supports_streaming: true,
+    },
+    ModelMetadata {
+        name: "glm-5.4",
+        provider: "zhipu",
+        context_window: 1_000_000,
+        max_output_tokens: 131_072,
         supports_tools: true,
         supports_vision: true,
         supports_streaming: true,
@@ -235,8 +328,10 @@ pub fn lookup(name: &str) -> Option<&'static ModelMetadata> {
 }
 
 /// Return all registered models for a provider, alphabetically by
-/// model name. Empty vec if provider unknown.
+/// model name. Empty vec if provider unknown. A vendor's China platform
+/// (`<provider>-cn`) serves the same models.
 pub fn list_for_provider(provider: &str) -> Vec<&'static ModelMetadata> {
+    let provider = provider.strip_suffix("-cn").unwrap_or(provider);
     let mut hits: Vec<_> = TABLE
         .iter()
         .filter(|m| m.provider.eq_ignore_ascii_case(provider))
