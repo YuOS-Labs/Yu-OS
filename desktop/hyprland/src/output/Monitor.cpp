@@ -78,6 +78,39 @@ using namespace Desktop::View;
 using namespace Render::GL;
 using namespace Monitor;
 
+// CVT reduced-blanking (v1) timing for a mode the output doesn't list. Aquamarine's own fallback uses CRT blanking,
+// which costs ~30% more bandwidth and starves other outputs on a shared (MST dock) link.
+static drmModeModeInfo reducedBlankingMode(const Vector2D& size, float refreshRate) {
+    constexpr double MIN_VBLANK_US = 460;
+    constexpr int    HFRONT = 48, HSYNC = 32, HBLANK = 160, VFRONT = 3, VBACK_MIN = 6;
+
+    const int        W = std::round(size.x), H = std::round(size.y);
+    const double     HZ     = refreshRate > 0 ? refreshRate : 60;
+    const auto       ASPECT = [&](int w, int h) { return W * h == H * w; };
+    const int        VSYNC  = ASPECT(4, 3) ? 4 : ASPECT(16, 9) ? 5 : ASPECT(16, 10) ? 6 : ASPECT(5, 4) || ASPECT(15, 9) ? 7 : 10;
+
+    const double     LINE_US = (1000000.0 / HZ - MIN_VBLANK_US) / H;
+    const int        VBLANK  = std::max(sc<int>(MIN_VBLANK_US / LINE_US) + 1, VFRONT + VSYNC + VBACK_MIN);
+
+    drmModeModeInfo  mode = {};
+    mode.type             = DRM_MODE_TYPE_USERDEF;
+    mode.flags            = DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_NVSYNC;
+    mode.hdisplay         = W;
+    mode.hsync_start      = W + HFRONT;
+    mode.hsync_end        = mode.hsync_start + HSYNC;
+    mode.htotal           = W + HBLANK;
+    mode.vdisplay         = H;
+    mode.vsync_start      = H + VFRONT;
+    mode.vsync_end        = mode.vsync_start + VSYNC;
+    mode.vtotal           = H + VBLANK;
+    mode.clock            = std::round(HZ * mode.htotal * mode.vtotal / 1000.0);
+    mode.vrefresh         = std::round(HZ);
+
+    const auto [nameEnd, len] = std::format_to_n(mode.name, sizeof(mode.name) - 1, "{}x{}", W, H);
+    *nameEnd                  = '\0';
+    return mode;
+}
+
 constexpr const char* drmFormatToString(uint32_t drmFormat) {
     switch (drmFormat) {
         case DRM_FORMAT_XRGB2101010: return "DRM_FORMAT_XRGB2101010";
@@ -780,9 +813,12 @@ bool CMonitor::applyMonitorRule(Config::CMonitorRule&& pMonitorRule) {
         if (!requestedModes.empty()) {
             auto bestMode = requestedModes.back();
             if (!DELTALESSTHAN(bestMode->pixelSize.x, RULE->m_resolution.x, 1) || !DELTALESSTHAN(bestMode->pixelSize.y, RULE->m_resolution.y, 1) ||
-                !DELTALESSTHAN(bestMode->refreshRate / 1000.f, RULE->m_refreshRate, 1))
-                requestedModes.push_back(
-                    makeShared<Aquamarine::SOutputMode>(Aquamarine::SOutputMode{.pixelSize = RULE->m_resolution, .refreshRate = RULE->m_refreshRate * 1000.f}));
+                !DELTALESSTHAN(bestMode->refreshRate / 1000.f, RULE->m_refreshRate, 1)) {
+                auto customMode = makeShared<Aquamarine::SOutputMode>(Aquamarine::SOutputMode{.pixelSize = RULE->m_resolution, .refreshRate = RULE->m_refreshRate * 1000.f});
+                if (m_output->getBackend()->type() == Aquamarine::eBackendType::AQ_BACKEND_DRM)
+                    customMode->modeInfo = reducedBlankingMode(RULE->m_resolution, RULE->m_refreshRate);
+                requestedModes.push_back(customMode);
+            }
         }
 
         // then if requested is custom, try custom mode first
@@ -864,8 +900,11 @@ bool CMonitor::applyMonitorRule(Config::CMonitorRule&& pMonitorRule) {
 
     // try requested as custom mode jic it works
     if (!success && RULE->m_resolution != Vector2D() && RULE->m_resolution != Vector2D(-1, -1) && RULE->m_resolution != Vector2D(-1, -2)) {
-        auto        refreshRate = m_output->getBackend()->type() == Aquamarine::eBackendType::AQ_BACKEND_DRM ? RULE->m_refreshRate * 1000 : 0;
+        const bool  ISDRM       = m_output->getBackend()->type() == Aquamarine::eBackendType::AQ_BACKEND_DRM;
+        auto        refreshRate = ISDRM ? RULE->m_refreshRate * 1000 : 0;
         auto        mode        = makeShared<Aquamarine::SOutputMode>(Aquamarine::SOutputMode{.pixelSize = RULE->m_resolution, .refreshRate = refreshRate});
+        if (ISDRM)
+            mode->modeInfo = reducedBlankingMode(RULE->m_resolution, RULE->m_refreshRate);
         std::string modeStr     = std::format("{:X0}@{:.2f}Hz", mode->pixelSize, mode->refreshRate / 1000.f);
 
         m_state.applyCustomModeWithSwapchain(mode);
