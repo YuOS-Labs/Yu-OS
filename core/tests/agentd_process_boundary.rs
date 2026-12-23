@@ -2523,8 +2523,7 @@ async fn host_crash_after_control_side_effect_is_terminal_without_requeue() {
     assert_eq!(finished.recovery_count, 0);
     let error = finished.error.unwrap_or_default();
     assert!(
-        error.contains("extension host exited early")
-            || error.contains("worker closed its channel"),
+        error.contains("without a confirmed result"),
         "unexpected terminal error: {error}"
     );
     assert!(

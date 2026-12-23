@@ -1344,13 +1344,21 @@ async fn pump(
             frame = frames.next_frame::<WorkerFrame>() => match frame {
                 Ok(Some(frame)) => {
                     last_progress = Instant::now();
-                    match accept(signer, broker_pid, &mut lease, &frame, hello_seen) {
-                        Ok(()) => {}
-                        Err(error) => {
-                            return TaskOutcome::Indeterminate(format!(
-                                "agent worker frame rejected: {error}"
-                            ));
-                        }
+                    let accepted = accept(signer, broker_pid, &mut lease, &frame, hello_seen)
+                        .and_then(|()| {
+                            if crate::proc::is_pid_alive(lease.worker_pid) {
+                                Ok(())
+                            } else {
+                                Err("worker process is gone".to_string())
+                            }
+                        });
+                    if let Err(error) = accepted {
+                        return worker_result_unconfirmed(
+                            job,
+                            format!("agent worker frame rejected: {error}"),
+                            None,
+                            false,
+                        );
                     }
                     match frame {
                         WorkerFrame::Prepared(_) => {
@@ -1734,22 +1742,35 @@ async fn pump(
                     );
                 }
                 Err(error) => {
-                    return TaskOutcome::Indeterminate(format!("agent worker protocol fault: {error}"));
+                    return worker_result_unconfirmed(
+                        job,
+                        format!("agent worker protocol fault: {error}"),
+                        None,
+                        false,
+                    );
                 }
             },
             status = child.wait() => {
-                // Drain remaining buffered frames (e.g. final Result written right before exit 0).
-                let drain_deadline = Instant::now() + Duration::from_secs(2);
-                while let Ok(Ok(Some(frame))) = tokio::time::timeout_at(
-                    tokio::time::Instant::from_std(drain_deadline),
-                    frames.next_frame::<WorkerFrame>(),
-                )
-                .await
-                {
-                    if accept(signer, broker_pid, &mut lease, &frame, hello_seen).is_err() {
-                        break;
+                // The result is often still buffered here. The worker is already
+                // reaped, so these frames must not require a live process.
+                let drain_deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+                let unread = loop {
+                    let frame = match tokio::time::timeout_at(
+                        drain_deadline,
+                        frames.next_frame::<WorkerFrame>(),
+                    )
+                    .await
+                    {
+                        Ok(Ok(Some(frame))) => frame,
+                        Ok(Ok(None)) => break "no result was sent".to_string(),
+                        Ok(Err(error)) => break error,
+                        Err(_) => break "timed out reading the remaining frames".to_string(),
+                    };
+                    if let Err(error) = accept(signer, broker_pid, &mut lease, &frame, hello_seen) {
+                        break error;
                     }
                     match frame {
+                        WorkerFrame::Audit { record, .. } => record_worker_audit(&lease, &record),
                         WorkerFrame::Stream { event, .. } => {
                             let _ = store.append_stream_event(&job.id, &event);
                         }
@@ -1794,10 +1815,10 @@ async fn pump(
                         }
                         _ => {}
                     }
-                }
+                };
                 let detail = match status {
-                    Ok(status) => format!("agent worker exited early ({status})"),
-                    Err(error) => format!("agent worker could not be reaped: {error}"),
+                    Ok(status) => format!("agent worker exited early ({status}): {unread}"),
+                    Err(error) => format!("agent worker could not be reaped: {error}; {unread}"),
                 };
                 return worker_result_unconfirmed(job, detail, execution_stop_reason, cancel_sent);
             },
@@ -1815,7 +1836,7 @@ async fn pump(
                     "crash",
                     false,
                 );
-                return post_assignment_interruption(detail, cancel_sent);
+                return worker_result_unconfirmed(job, detail, None, cancel_sent);
             },
             _ = ticker.tick() => {
                 if execution_stop_reason.is_none() {
@@ -2069,9 +2090,6 @@ fn accept(
     }
     if Instant::now() > lease.deadline {
         return Err("worker lease has expired".to_string());
-    }
-    if !crate::proc::is_pid_alive(lease.worker_pid) {
-        return Err("worker process is gone".to_string());
     }
     if let WorkerFrame::Hello(hello) = frame {
         lease.receipts_authorized = hello.grant.claims.allows_route(protocol::ROUTE_RECEIPT);
