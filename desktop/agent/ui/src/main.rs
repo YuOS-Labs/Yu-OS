@@ -404,6 +404,8 @@ pub struct App {
     attached_paths: Vec<dnd::AttachedPath>,
     dnd_hovered: bool,
     session_filter: String,
+    /// The lists changed while they could not be replaced.
+    lists_stale: bool,
     /// Content hits for the trimmed filter; kept until a newer query answers.
     session_hits: Vec<bridge::SessionSearchHit>,
     search_newest: bool,
@@ -510,6 +512,7 @@ impl Application for App {
             attached_paths: Vec::new(),
             dnd_hovered: false,
             session_filter: String::new(),
+            lists_stale: false,
             session_hits: Vec::new(),
             search_newest: false,
             tasks_open: false,
@@ -2389,7 +2392,8 @@ impl Application for App {
                 }
             }
             Message::SessionsTick => {
-                if self.flags.overlay || self.renaming_session.is_some() || !self.can_leave_chat() {
+                self.lists_stale = self.renaming_session.is_some() || !self.can_leave_chat();
+                if self.lists_stale {
                     return Task::none();
                 }
                 let Some(endpoint) = self.bridge.endpoint().cloned() else {
@@ -2796,10 +2800,15 @@ impl Application for App {
         if !self.flags.overlay {
             subscriptions.push(overlay::app_control_subscription().map(Message::AppControl));
         }
-        if !self.flags.overlay && self.bridge.endpoint().is_some() {
-            subscriptions.push(
-                cosmic::iced::time::every(Duration::from_secs(4)).map(|_| Message::SessionsTick),
-            );
+        if let Some(endpoint) = self.bridge.endpoint().filter(|_| !self.flags.overlay) {
+            subscriptions
+                .push(external::list_changes(endpoint.clone()).map(|()| Message::SessionsTick));
+            if self.lists_stale {
+                subscriptions.push(
+                    cosmic::iced::time::every(Duration::from_secs(1))
+                        .map(|_| Message::SessionsTick),
+                );
+            }
             if self.activities.should_poll() {
                 subscriptions.push(
                     cosmic::iced::time::every(Duration::from_secs(5))

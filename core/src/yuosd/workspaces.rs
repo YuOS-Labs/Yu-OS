@@ -270,6 +270,7 @@ pub(crate) async fn control_for_owner(
     let mut view = service
         .change_workspace(owner, request.request)
         .map_err(error)?;
+    super::conversations::changes::saved();
     if let WorkspaceAction::ReadLink { target, .. } = &changed {
         let link = view
             .workspace
@@ -354,9 +355,11 @@ fn cleanup(
     if pending {
         return Ok(view);
     }
-    service
+    let view = service
         .finish_workspace_cleanup(owner, &view.workspace.id)
-        .map_err(error)
+        .map_err(error)?;
+    super::conversations::changes::saved();
+    Ok(view)
 }
 
 pub async fn read(params: Value, client: &ClientIdentity) -> Result<Value, BrokerError> {

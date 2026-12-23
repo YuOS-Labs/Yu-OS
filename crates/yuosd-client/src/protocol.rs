@@ -90,6 +90,8 @@ pub enum Command {
     AgentConversationGet,
     #[serde(rename = "agent.conversation.list")]
     AgentConversationList,
+    #[serde(rename = "agent.conversation.changes")]
+    AgentConversationChanges,
     #[serde(rename = "agent.conversation.search")]
     AgentConversationSearch,
     #[serde(rename = "agent.conversation.update")]
@@ -197,7 +199,7 @@ impl Command {
         )
     }
 
-    pub const ALL: [Self; 81] = [
+    pub const ALL: [Self; 82] = [
         Self::WorkspaceList,
         Self::WorkspaceGet,
         Self::WorkspaceControl,
@@ -235,6 +237,7 @@ impl Command {
         Self::AgentConversationCreate,
         Self::AgentConversationGet,
         Self::AgentConversationList,
+        Self::AgentConversationChanges,
         Self::AgentConversationSearch,
         Self::AgentConversationUpdate,
         Self::AgentConversationFork,
@@ -320,6 +323,7 @@ impl Command {
             Self::AgentConversationCreate => "agent.conversation.create",
             Self::AgentConversationGet => "agent.conversation.get",
             Self::AgentConversationList => "agent.conversation.list",
+            Self::AgentConversationChanges => "agent.conversation.changes",
             Self::AgentConversationSearch => "agent.conversation.search",
             Self::AgentConversationUpdate => "agent.conversation.update",
             Self::AgentConversationFork => "agent.conversation.fork",

@@ -16,6 +16,7 @@ conversation metadata. Creating or branching a conversation never loads a model.
 | [`../conversations.rs`](../conversations.rs) | Owner checks, session issuance, presentation metadata and operations |
 | [`dto.rs`](dto.rs) | Closed request/response types and identifier, title and limit validation |
 | [`owner_memory.rs`](owner_memory.rs) | Owner-identity SQLite I/O without borrowing root filesystem access |
+| [`changes.rs`](changes.rs) | Waits until the owner's chat or Workspace list may read differently |
 | [`jobs.rs`](jobs.rs) | Bounded projections of actual owner-scoped job records, not inferred execution outcomes |
 | [`bindings.rs`](bindings.rs) | Owner/source checks, root-held inherited membership, and retained task-history proof |
 | [`../../agent/memory/conversations.rs`](../../agent/memory/conversations.rs) | Bounded history snapshots, exact stored-row branches and replay exclusions |
@@ -56,6 +57,11 @@ conversation metadata. Creating or branching a conversation never loads a model.
   deleted entries are omitted from either view. Results are newest-first.
   `conversation_count` counts the owner/archive-filtered visible entries before
   the requested limit; `conversations_truncated` identifies a limited view.
+- `changes` answers when the lists may read differently than at the cursor in
+  `seen`, immediately without one, and unchanged after 25 seconds. `yuosd` is
+  the only writer of chat details and Workspaces and announces those itself
+  through `changes::saved`; task workers write elsewhere, so active tasks and
+  owner memory are watched on disk. The cursor is opaque and holds no content.
 - `fork` creates a fresh session with freshly derived baseline capabilities.
   Its parent reference is not `SessionMeta::parent_session`, which is reserved
   for delegation. Existing Activity associations retain their owner and active

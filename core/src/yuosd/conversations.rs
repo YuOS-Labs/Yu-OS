@@ -4,6 +4,7 @@
 //! Constraints: presentation UUIDs never authorize work; mutation accepts only canonical session IDs.
 
 mod bindings;
+pub(super) mod changes;
 mod dto;
 mod jobs;
 mod owner_memory;
@@ -553,7 +554,9 @@ fn write_presentation(id: &SessionId, value: &Presentation) -> Result<(), String
         PRESENTATION_NAMESPACE,
         serde_json::to_value(value).map_err(|err| err.to_string())?,
     )
-    .map_err(|err| err.to_string())
+    .map_err(|err| err.to_string())?;
+    changes::saved();
+    Ok(())
 }
 
 fn validate_title(value: String) -> Result<String, String> {

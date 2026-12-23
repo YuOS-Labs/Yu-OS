@@ -661,6 +661,15 @@ pub struct AgentConversationList {
     pub limit: Option<u32>,
 }
 
+/// Answers once the lists differ from the cursor in `seen`, or right away
+/// without one.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentConversationChanges {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen: Option<Token<32>>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AgentConversationSearch {

@@ -203,6 +203,8 @@ pub struct Manager {
     path: PathBuf,
     records: Mutex<Vec<Record>>,
     live: Mutex<HashMap<String, Arc<Live>>>,
+    /// Counts changes to what [`Manager::list`] returns.
+    changes: Arc<watch::Sender<u64>>,
 }
 
 pub type SharedManager = Arc<Manager>;
@@ -218,7 +220,12 @@ impl Manager {
             path,
             records: Mutex::new(records),
             live: Mutex::new(HashMap::new()),
+            changes: Arc::new(watch::Sender::new(0)),
         })
+    }
+
+    pub fn changes(&self) -> watch::Receiver<u64> {
+        self.changes.subscribe()
     }
 
     fn save(&self, records: &[Record]) {
@@ -233,6 +240,7 @@ impl Manager {
         if let Err(error) = result {
             tracing::warn!(path = %self.path.display(), %error, "saving external agent sessions failed");
         }
+        self.changes.send_modify(|count| *count += 1);
     }
 
     fn update_record(&self, id: &str, change: impl FnOnce(&mut Record)) -> Option<Record> {
@@ -358,7 +366,7 @@ impl Manager {
         if let Some(live) = map.get(id) {
             return Some(live.clone());
         }
-        let live = Arc::new(Live::new(id.to_string()));
+        let live = Arc::new(Live::new(id.to_string(), self.changes.clone()));
         map.insert(id.to_string(), live.clone());
         drop(map);
         let manager = self.clone();
@@ -424,15 +432,17 @@ pub struct Live {
     state: Mutex<LiveState>,
     events: broadcast::Sender<ExternalEvent>,
     wake: Notify,
+    changes: Arc<watch::Sender<u64>>,
 }
 
 impl Live {
-    fn new(id: String) -> Self {
+    fn new(id: String, changes: Arc<watch::Sender<u64>>) -> Self {
         Self {
             id,
             state: Mutex::new(LiveState::default()),
             events: broadcast::channel(4096).0,
             wake: Notify::new(),
+            changes,
         }
     }
 
@@ -467,6 +477,9 @@ impl Live {
             _ => {}
         }
         Self::retain(&mut state.log, event.clone());
+        if matches!(event, ExternalEvent::Status { .. } | ExternalEvent::Queue { .. }) {
+            self.changes.send_modify(|count| *count += 1);
+        }
         let _ = self.events.send(event);
     }
 

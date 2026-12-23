@@ -646,6 +646,7 @@ the prior non-disruptive `start` behavior.
 | `POST /api/activities/:id/run` | `ActivityRunRequest` → `ActivityWorkResponse`; durable `activity.run` |
 | `POST /api/tasks/:task_id/retry` | `ActivityWorkResponse`; `task.retry` |
 | `GET /api/sessions` | `Vec<SessionSummary>` / `ErrorEnvelope` |
+| `GET /api/sessions/changes?seen=` | `{cursor}`; answers once a chat, Workspace or external agent session may read differently than at `seen`, or after 25 seconds. Joins `agent.conversation.changes` with the bridge's own external sessions; the native window reloads its lists on it instead of on a timer |
 | `GET /api/sessions/search?q=` | `Vec<SessionSearchHit>`; `agent.conversation.search` (case-insensitive substring over visible message text of listed conversations, since the FTS tokenizer cannot split CJK) |
 | `GET /api/sessions/:id` | `SessionSummary` / `ErrorEnvelope` |
 | `DELETE /api/sessions/:id` | `ErrorEnvelope` (not implemented) |

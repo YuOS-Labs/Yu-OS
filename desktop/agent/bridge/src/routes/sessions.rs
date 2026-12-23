@@ -25,6 +25,18 @@ pub struct ListQuery {
     archived: bool,
 }
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChangesQuery {
+    #[serde(default)]
+    seen: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Changes {
+    cursor: String,
+}
+
 #[derive(Debug, Deserialize)]
 struct ConversationList {
     conversations: Vec<Conversation>,
@@ -68,6 +80,37 @@ struct Conversation {
     task_bindings_error: Option<String>,
     #[serde(default)]
     presentation_error: Option<String>,
+}
+
+/// Answers once a chat, Workspace or external agent session may read
+/// differently than at `seen`; the cursor is `<yuosd cursor>.<external count>`.
+pub async fn changes(
+    State(state): State<AppState>,
+    Query(query): Query<ChangesQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let mut external = state.external.changes();
+    let seen = query
+        .seen
+        .as_deref()
+        .and_then(|seen| seen.split_once('.'))
+        .filter(|(_, count)| *count == external.borrow_and_update().to_string());
+    let request = state.yuosd.call(
+        Command::AgentConversationChanges,
+        seen.map_or_else(|| json!({}), |(cursor, _)| json!({ "seen": cursor })),
+    );
+    let cursor = tokio::select! {
+        result = request => {
+            let value = result.map_err(|error| ApiError::service_unavailable(error.to_string()))?;
+            serde_json::from_value::<Changes>(value)
+                .map_err(|error| ApiError::bad_gateway(format!("invalid change cursor: {error}")))?
+                .cursor
+        }
+        Ok(()) = external.changed(), if seen.is_some() => {
+            seen.map(|(cursor, _)| cursor.to_string()).unwrap_or_default()
+        }
+    };
+    let count = *external.borrow();
+    Ok(Json(json!({ "cursor": format!("{cursor}.{count}") })))
 }
 
 pub async fn list(

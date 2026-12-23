@@ -86,6 +86,13 @@ pub(super) struct GetRequest {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct ChangesRequest {
+    #[serde(default)]
+    pub(super) seen: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct ListRequest {
     #[serde(default)]
     pub(super) archived: Option<bool>,

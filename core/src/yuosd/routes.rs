@@ -926,6 +926,16 @@ routes! {
         audit: &[("archived", FieldRule::Flag), ("limit", FieldRule::Count)],
         run: |c| conversations::list(c.params, c.client).map_err(BrokerError::from),
     }
+    AgentConversationChanges {
+        name: "agent.conversation.changes",
+        access: Access::User,
+        kind: Kind::Query,
+        budget: Budget::poll(),
+        authority: peer(Audience::Task),
+        body: body::AgentConversationChanges,
+        audit: &[],
+        run: |c| conversations::changes::wait(c.params, c.client).await.map_err(BrokerError::from),
+    }
     AgentConversationSearch {
         name: "agent.conversation.search",
         access: Access::User,

@@ -21,6 +21,11 @@ use crate::fl;
 use crate::presented;
 use crate::session::{ChatMessage, ChatRole, LocalSession};
 
+#[derive(serde::Deserialize)]
+struct Changes {
+    cursor: String,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct PendingPermission {
     pub(crate) request_id: String,
@@ -278,6 +283,31 @@ pub(crate) async fn list_agents(endpoint: BridgeEndpoint) -> Result<Vec<External
 
 pub(crate) async fn list_sessions(endpoint: BridgeEndpoint) -> Result<Vec<ExternalSession>> {
     call(endpoint, reqwest::Method::GET, "/api/external-agents/sessions".into(), None).await
+}
+
+/// Emits when a chat, Workspace or external session list may read differently,
+/// and every few seconds while the bridge does not answer.
+pub(crate) fn list_changes(endpoint: BridgeEndpoint) -> Subscription<()> {
+    let key = StreamKey { id: "list-changes".into(), endpoint };
+    Subscription::run_with(key, |key| {
+        let endpoint = key.endpoint.clone();
+        async_stream::stream! {
+            let mut seen = String::new();
+            loop {
+                let path = format!("/api/sessions/changes?seen={seen}");
+                let pause = match call::<Changes>(endpoint.clone(), reqwest::Method::GET, path, None).await {
+                    Ok(Changes { cursor }) if cursor == seen => continue,
+                    Ok(Changes { cursor }) => {
+                        seen = cursor;
+                        2
+                    }
+                    Err(_) => 4,
+                };
+                yield ();
+                tokio::time::sleep(Duration::from_secs(pause)).await;
+            }
+        }
+    })
 }
 
 pub(crate) async fn create_session(endpoint: BridgeEndpoint, agent: String) -> Result<ExternalSession> {

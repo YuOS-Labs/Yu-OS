@@ -86,6 +86,10 @@ fn activity_commands_have_stable_names_and_round_trip() {
         (Command::AgentConversationGet, "agent.conversation.get"),
         (Command::AgentConversationList, "agent.conversation.list"),
         (
+            Command::AgentConversationChanges,
+            "agent.conversation.changes",
+        ),
+        (
             Command::AgentConversationSearch,
             "agent.conversation.search",
         ),
@@ -233,6 +237,10 @@ fn main_routes_survive_activity_inventory_merge() {
         (Command::AgentConversationGet, "agent.conversation.get"),
         (Command::AgentConversationList, "agent.conversation.list"),
         (
+            Command::AgentConversationChanges,
+            "agent.conversation.changes",
+        ),
+        (
             Command::AgentConversationSearch,
             "agent.conversation.search",
         ),
@@ -282,7 +290,7 @@ fn main_routes_survive_activity_inventory_merge() {
         (Command::WorkspaceRead,"workspace.read"),
         (Command::WorkspaceIndexSource,"workspace.index_source"),
     ];
-    assert_eq!(Command::ALL.len(), 78);
+    assert_eq!(Command::ALL.len(), 82);
     let mut names = std::collections::HashSet::new();
     for command in Command::ALL {
         assert!(names.insert(command.as_str()), "duplicate {command}");

@@ -66,6 +66,7 @@ const EXPECTED_USER_COMMANDS: &[&str] = &[
     "agent.conversation.create",
     "agent.conversation.get",
     "agent.conversation.list",
+    "agent.conversation.changes",
     "agent.conversation.search",
     "agent.conversation.update",
     "agent.conversation.fork",

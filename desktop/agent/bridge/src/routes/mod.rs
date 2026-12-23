@@ -147,6 +147,7 @@ pub fn api() -> Router<AppState> {
         .route("/tasks/:task_id/retry", post(activities::retry_job))
         .route("/sessions", get(sessions::list).post(sessions::create))
         .route("/sessions/search", get(sessions::search))
+        .route("/sessions/changes", get(sessions::changes))
         .route(
             "/sessions/:id",
             get(sessions::get)
