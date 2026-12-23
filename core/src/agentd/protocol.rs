@@ -845,31 +845,41 @@ impl<R: AsyncBufRead + Unpin> FrameReader<R> {
 
     pub async fn next_frame<T: for<'de> Deserialize<'de>>(&mut self) -> Result<Option<T>, String> {
         loop {
-            self.buf.clear();
-            let read = {
-                let mut limited = (&mut self.inner).take(MAX_FRAME_BYTES as u64 + 1);
+            {
+                // A competing select! branch can interrupt read_until after it
+                // appended bytes. Resume the same frame and its remaining budget.
+                let remaining = MAX_FRAME_BYTES + 1 - self.buf.len();
+                let mut limited = (&mut self.inner).take(remaining as u64);
                 limited
                     .read_until(b'\n', &mut self.buf)
                     .await
-                    .map_err(|error| format!("read agentd frame: {error}"))?
-            };
-            if read == 0 {
+                    .map_err(|error| format!("read agentd frame: {error}"))?;
+            }
+            if self.buf.is_empty() {
                 return Ok(None);
             }
             if !self.buf.ends_with(b"\n") {
+                self.buf.clear();
                 return Err(format!(
                     "agentd frame exceeded {MAX_FRAME_BYTES} bytes without a terminator"
                 ));
             }
-            let line = std::str::from_utf8(&self.buf)
-                .map_err(|_| "agentd frame is not valid UTF-8".to_string())?
-                .trim();
-            if line.is_empty() {
-                continue;
+            let frame = std::str::from_utf8(&self.buf)
+                .map_err(|_| "agentd frame is not valid UTF-8".to_string())
+                .and_then(|line| {
+                    let line = line.trim();
+                    if line.is_empty() {
+                        Ok(None)
+                    } else {
+                        serde_json::from_str(line)
+                            .map(Some)
+                            .map_err(|error| format!("decode agentd frame: {error}"))
+                    }
+                });
+            self.buf.clear();
+            if !matches!(frame, Ok(None)) {
+                return frame;
             }
-            let frame = serde_json::from_str::<T>(line)
-                .map_err(|error| format!("decode agentd frame: {error}"))?;
-            return Ok(Some(frame));
         }
     }
 }

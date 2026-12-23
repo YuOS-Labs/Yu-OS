@@ -799,6 +799,23 @@ fn post_assignment_interruption(detail: String, cancel_sent: bool) -> TaskOutcom
     }
 }
 
+fn worker_result_unconfirmed(
+    job: &Job,
+    detail: String,
+    execution_stop_reason: Option<String>,
+    cancel_sent: bool,
+) -> TaskOutcome {
+    tracing::warn!(task = %job.id, %detail, "Agent worker ended without a confirmed result");
+    if let Some(reason) = execution_stop_reason {
+        return TaskOutcome::Indeterminate(reason);
+    }
+    post_assignment_interruption(
+        "The task ended without a confirmed result. Check whether it made any changes before trying again."
+            .to_string(),
+        cancel_sent,
+    )
+}
+
 struct ExtensionRuntime {
     host: crate::extension_host::spawn::SpawnedExtensionHost,
     identity: Option<crate::extension_host::identity::ExtensionIdentityLease>,
@@ -1709,13 +1726,10 @@ async fn pump(
                     }
                 }
                 Ok(None) => {
-                    if let Some(reason) = execution_stop_reason {
-                        return TaskOutcome::Indeterminate(format!(
-                            "{reason}; worker closed before reporting its final outcome"
-                        ));
-                    }
-                    return post_assignment_interruption(
-                        "agent worker closed its channel without reporting a result".to_string(),
+                    return worker_result_unconfirmed(
+                        job,
+                        "agent worker closed its channel without reporting a result".into(),
+                        execution_stop_reason,
                         cancel_sent,
                     );
                 }
@@ -1785,10 +1799,7 @@ async fn pump(
                     Ok(status) => format!("agent worker exited early ({status})"),
                     Err(error) => format!("agent worker could not be reaped: {error}"),
                 };
-                if let Some(reason) = execution_stop_reason {
-                    return TaskOutcome::Indeterminate(format!("{reason}; {detail}"));
-                }
-                return post_assignment_interruption(detail, cancel_sent);
+                return worker_result_unconfirmed(job, detail, execution_stop_reason, cancel_sent);
             },
             status = extension_child.wait() => {
                 let detail = match status {
