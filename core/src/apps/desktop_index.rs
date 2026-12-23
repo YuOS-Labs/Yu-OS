@@ -726,7 +726,53 @@ pub(crate) fn collect_owner_desktop_env(uid: u32, home: &Path) -> BTreeMap<Strin
         }
     }
     env.insert("XDG_DATA_DIRS".to_string(), data_dirs.join(":"));
+    apply_desktop_session_env(&mut env);
     env
+}
+
+fn apply_desktop_session_env(env: &mut BTreeMap<String, String>) {
+    let path = Path::new("/usr/share/yuos/desktop-session.env");
+    let contents = match fs::read_to_string(path) {
+        Ok(contents) => contents,
+        Err(error) => {
+            tracing::warn!(path = %path.display(), %error, "failed to read desktop session environment");
+            return;
+        }
+    };
+
+    for (line_number, line) in contents.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+
+        let Some((key, value)) = line.split_once('=') else {
+            tracing::warn!(
+                path = %path.display(),
+                line = line_number + 1,
+                "ignoring malformed desktop session environment entry"
+            );
+            continue;
+        };
+        let key = key.trim();
+        let valid_key = key
+            .as_bytes()
+            .first()
+            .is_some_and(|byte| byte.is_ascii_alphabetic() || *byte == b'_')
+            && key
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
+        if !valid_key {
+            tracing::warn!(
+                path = %path.display(),
+                line = line_number + 1,
+                "ignoring invalid desktop session environment key"
+            );
+            continue;
+        }
+
+        env.insert(key.to_string(), value.trim().to_string());
+    }
 }
 
 pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
