@@ -21,6 +21,7 @@ Item {
     }
 
     property string source: Wallpapers.current
+    readonly property bool ready: live.ready
     property bool audible
     property ShaderEffectSource currentCapture: capture1
     property real transitionProgress: 1

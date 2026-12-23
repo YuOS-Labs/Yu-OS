@@ -157,8 +157,13 @@ the light Yu OS wallpaper with dark captions. The login screen runs before anyon
 can open a home folder, so [`yuos-sign-in-profile`](session/yuos-sign-in-profile)
 publishes what it shows to `/var/lib/yuos/sign-in/<uid>/`, which each account owns:
 the picture chosen in Settings (`~/.config/cosmic/com.yuos.LockScreen/v1/wallpaper`)
-or else the desktop wallpaper, and `profile.json` with the clock format. A user
-path unit runs it when a choice changes. Both screens read only that folder.
+or else the desktop wallpaper, and `profile.json` with the language and clock
+format. A user path unit runs it when a choice changes. Both screens read only
+that folder. [`SignInText.js`](session/oobe/SignInText.js) holds their texts in the
+wizard's languages. The top right shows the battery, the network and, on a lock
+screen with several keyboard layouts, the one in use.
+Hyprland starts [`welcome.qml`](session/oobe/welcome.qml) first: it keeps the same
+picture on screen until the Shell's wallpaper fades in over it.
 [`DisplaySleep.qml`](session/oobe/DisplaySleep.qml) turns the displays off after
 five unused minutes at the login screen and, on battery, sleeps after thirty.
 Cage does not scale displays and spreads one window across all of them, so the

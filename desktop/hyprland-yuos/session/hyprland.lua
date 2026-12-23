@@ -125,6 +125,12 @@ hl.layer_rule({
 })
 
 hl.layer_rule({
+    name = "yuos-welcome",
+    match = { namespace = "^yuos-welcome$" },
+    no_anim = true,
+})
+
+hl.layer_rule({
     name = "yuos-genie",
     match = { namespace = "^caelestia-yuos-genie$" },
     no_anim = true,
@@ -410,6 +416,10 @@ if not _G.__yuos_dictation_toggle_hooked then
         end
     end)
 end
+hl.on("hyprland.start", function()
+    hl.exec_cmd("QT_QUICK_BACKEND=software QS_NO_RELOAD_POPUP=1 QS_DISABLE_CRASH_HANDLER=1 "
+        .. "exec /usr/lib/yuos/system-desktop/bin/yuos-desktop-shell --path /usr/share/yuos/oobe/welcome.qml")
+end)
 if os.getenv("WAYLAND_DISPLAY") and os.getenv("WAYLAND_DISPLAY") ~= "" then
     pcall(hl.exec_cmd, agent_ui .. " --overlay --hidden")
 else

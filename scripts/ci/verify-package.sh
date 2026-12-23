@@ -178,6 +178,10 @@ case "$component" in
             usr/share/yuos/oobe/DisplaySleep.qml
             usr/share/yuos/oobe/SignIn.qml
             usr/share/yuos/oobe/SignInScene.qml
+            usr/share/yuos/oobe/SignInBackground.qml
+            usr/share/yuos/oobe/SignInText.js
+            usr/share/yuos/oobe/InputSource.qml
+            usr/share/yuos/oobe/welcome.qml
             usr/share/yuos/oobe/shell.qml
             usr/share/yuos/oobe/SetupSystemUpdate.qml
             usr/share/yuos/oobe/SetupHint.qml

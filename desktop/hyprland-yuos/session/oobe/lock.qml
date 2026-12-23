@@ -35,9 +35,9 @@ ShellRoot {
             if (result === PamResult.Success)
                 root.unlock();
             else
-                shared.fail(qsTr("Password not accepted. Try again."), true);
+                shared.fail(shared.tr("Password not accepted. Try again."), true);
         }
-        onError: shared.fail(qsTr("The password couldn't be checked. Try again."), false)
+        onError: shared.fail(shared.tr("The password couldn't be checked. Try again."), false)
     }
 
     // Like Touch ID, the reader works beside the password field.
@@ -48,13 +48,13 @@ ShellRoot {
         onActiveChanged: shared.fingerprint = active
         onPamMessage: {
             if (messageIsError && !shared.busy)
-                shared.notice = qsTr("Fingerprint not recognized.");
+                shared.notice = shared.tr("Fingerprint not recognized.");
         }
         onCompleted: result => {
             if (result === PamResult.Success)
                 root.unlock();
             else
-                shared.notice = qsTr("Enter your password.");
+                shared.notice = shared.tr("Enter your password.");
         }
         // It ends at once without a reader or an enrolled finger, but late when
         // the reader disappeared for a while, as it does during sleep.
@@ -81,7 +81,7 @@ ShellRoot {
                 finger.abort();
             shared.reset(shared.accounts.find(account => account.uid === shared.lockedUid)?.username ?? "");
             if (exitCode !== 0)
-                shared.fail(qsTr("That account couldn't be opened. Try again."), false);
+                shared.fail(shared.tr("That account couldn't be opened. Try again."), false);
         }
     }
 
@@ -96,6 +96,10 @@ ShellRoot {
                     root.unlock();
             }
         }
+    }
+
+    InputSource {
+        id: input
     }
 
     WlSessionLock {
@@ -113,6 +117,8 @@ ShellRoot {
                 anchors.fill: parent
                 focus: true
                 signIn: shared
+                inputSource: input.layout
+                onSwitchInput: input.next()
             }
         }
     }

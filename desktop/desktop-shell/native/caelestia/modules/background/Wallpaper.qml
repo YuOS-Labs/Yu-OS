@@ -14,6 +14,7 @@ Item {
     id: root
 
     property bool completed
+    readonly property bool ready: impl.ready || (completed && !impl.source)
 
     Component.onCompleted: completed = true
 

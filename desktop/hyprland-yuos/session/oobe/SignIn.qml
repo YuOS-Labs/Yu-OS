@@ -1,6 +1,9 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Networking
+import Quickshell.Services.UPower
+import "SignInText.js" as Texts
 
 // Everything the login screen and the lock screen share. Each display shows a
 // SignInScene of this one state; greeter.qml and lock.qml only check passwords.
@@ -32,8 +35,11 @@ Scope {
     property var profile: ({})
     property int profileUid: -1
     readonly property bool ready: listed && profileUid === shownUid
+    readonly property string language: typeof profile.language === "string" ? profile.language.split(".")[0]
+        : Qt.locale().name
     readonly property bool twentyFourHour: typeof profile.twentyFourHour === "boolean" ? profile.twentyFourHour
-        : !/a/i.test(Qt.locale().timeFormat(Locale.ShortFormat))
+        : !/a/i.test(Qt.locale(language).timeFormat(Locale.ShortFormat))
+    readonly property string date: Qt.locale(language).toString(now, Texts.dateFormat(language))
     readonly property string time: (twentyFourHour ? `${now.getHours()}`.padStart(2, "0") : now.getHours() % 12 || 12)
         + ":" + `${now.getMinutes()}`.padStart(2, "0")
     property string powerError: ""
@@ -51,16 +57,26 @@ Scope {
     readonly property bool canSubmit: available && !busy && password !== "" && (locked || username !== "")
     readonly property bool canChoose: !busy && !responding
     readonly property var powerActions: [
-        {name: qsTr("Sleep"), icon: "sleep", method: "Suspend"},
-        {name: qsTr("Shut down"), icon: "power", method: "PowerOff"},
-        {name: qsTr("Restart"), icon: "restart", method: "Reboot"}
+        {name: tr("Sleep"), icon: "sleep", method: "Suspend"},
+        {name: tr("Shut down"), icon: "power", method: "PowerOff"},
+        {name: tr("Restart"), icon: "restart", method: "Reboot"}
     ]
+
+    readonly property var battery: UPower.displayDevice.ready && UPower.displayDevice.isPresent
+        ? UPower.displayDevice : null
+    readonly property var connection: Networking.devices.values.find(device => device.connected) ?? null
+    readonly property bool wired: connection?.type === DeviceType.Wired
+    readonly property real signalStrength: connection?.networks?.values.find(network => network.connected)?.signalStrength ?? 0
 
     signal authenticate
     signal respond(string answer)
     // That account's desktop, or its login, asks for the password itself.
     signal open(var account)
     signal entryRequested
+
+    function tr(text: string): string {
+        return Texts.text(language, text);
+    }
 
     function opensAlone(account): bool {
         return locked ? account.uid !== lockedUid : !!account.session;
@@ -208,7 +224,7 @@ Scope {
         }
         // For example, someone else's desktop is still open.
         onExited: exitCode => root.powerError = exitCode === 0 ? ""
-            : /interactive auth/i.test(powerFailure.text) ? qsTr("Needs an administrator. Sign in first.")
+            : /interactive auth/i.test(powerFailure.text) ? tr("Needs an administrator. Sign in first.")
             : powerFailure.text.replace(/^Call failed:\s*/, "").trim()
     }
 }

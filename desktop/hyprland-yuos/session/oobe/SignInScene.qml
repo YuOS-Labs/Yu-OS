@@ -4,36 +4,30 @@ import QtQuick
 import QtQuick.Controls.Basic as Controls
 import QtQuick.Layouts
 import QtQuick.Window
+import Quickshell.Services.UPower
 
 // One display of the login or lock screen.
 FocusScope {
     id: root
 
     required property SignIn signIn
+    // The keyboard layout, when there is another one to switch to.
+    property string inputSource: ""
     // Enlarges everything where the compositor does not scale the display.
     property real density: 1
     // Sizes are laid out at this scale. A transform would leave rough corners.
     readonly property real unit: Math.min(density, Math.max(1, width) / 384, Math.max(1, height) / 440)
     readonly property real pixelRatio: Window.window?.devicePixelRatio ?? 1
-    // The Yu OS wallpaper is light; a chosen picture gets a scrim and light text.
-    property bool light: true
-    // Black until the wallpaper is known, so the wrong one never flashes.
-    property bool settled: false
+    readonly property alias light: background.light
     readonly property color ink: light ? "#182634" : "#f4f8ff"
     readonly property color quiet: light ? "#3e5366" : "#d7e3ef"
     readonly property color alarm: light ? "#962620" : "#ffc4c0"
     clip: true
 
+    signal switchInput
+
     function dp(size: real): real {
         return Math.round(size * unit);
-    }
-
-    function settle(): void {
-        const waiting = signIn.published !== "" && chosen.status !== Image.Ready && chosen.status !== Image.Error;
-        if (!signIn.ready || waiting)
-            return;
-        light = signIn.published === "" || chosen.status === Image.Error;
-        settled = true;
     }
 
     function focusEntry(): void {
@@ -53,10 +47,7 @@ FocusScope {
         }
     }
 
-    Component.onCompleted: {
-        focusEntry();
-        settle();
-    }
+    Component.onCompleted: focusEntry()
     Keys.onPressed: event => {
         if (event.key === Qt.Key_F10)
             togglePower();
@@ -69,9 +60,6 @@ FocusScope {
 
     Connections {
         target: root.signIn
-        function onReadyChanged() {
-            root.settle();
-        }
         function onEntryRequested() {
             root.focusEntry();
         }
@@ -81,30 +69,13 @@ FocusScope {
         }
     }
 
-    Rectangle {
+    SignInBackground {
+        id: background
         anchors.fill: parent
-        color: "black"
-    }
-    Wallpaper {
-        visible: root.light
-        source: !root.settled || !root.light ? "" : "file:///usr/share/backgrounds/yuos/yuos-default.jpg"
-    }
-    Wallpaper {
-        id: chosen
-        visible: !root.light
-        source: root.signIn.published && `file://${root.signIn.published}/wallpaper`
-        retainWhileLoading: true
-        onStatusChanged: root.settle()
-    }
-    Rectangle {
-        anchors.fill: parent
-        visible: !root.light
-        gradient: Gradient {
-            GradientStop { position: 0; color: "#ab101923" }
-            GradientStop { position: 0.3; color: "#63101923" }
-            GradientStop { position: 0.59; color: "#16101923" }
-            GradientStop { position: 1; color: "#65101923" }
-        }
+        published: root.signIn.published
+        ready: root.signIn.ready
+        // The lock covers the desktop with its first frame.
+        immediate: root.signIn.locked
     }
 
     MouseArea {
@@ -114,7 +85,7 @@ FocusScope {
 
     Item {
         id: scene
-        visible: root.settled
+        visible: background.settled
         anchors.fill: parent
 
         Column {
@@ -126,7 +97,7 @@ FocusScope {
             Caption {
                 anchors.horizontalCenter: parent.horizontalCenter
                 height: root.dp(24)
-                text: Qt.formatDate(root.signIn.now, "dddd, MMMM d")
+                text: root.signIn.date
                 font.pixelSize: root.dp(20)
                 font.weight: Font.DemiBold
                 verticalAlignment: Text.AlignVCenter
@@ -139,6 +110,56 @@ FocusScope {
                 font.weight: Font.DemiBold
                 font.letterSpacing: root.dp(-3)
                 verticalAlignment: Text.AlignVCenter
+            }
+        }
+
+        Row {
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.topMargin: root.dp(20)
+            anchors.rightMargin: root.dp(28)
+            height: root.dp(22)
+            spacing: root.dp(12)
+
+            Controls.AbstractButton {
+                visible: root.inputSource !== ""
+                height: parent.height
+                focusPolicy: Qt.NoFocus
+                Accessible.name: root.signIn.tr("Switch keyboard layout")
+                onClicked: root.switchInput()
+                contentItem: Caption {
+                    text: root.inputSource
+                    font.weight: Font.DemiBold
+                    verticalAlignment: Text.AlignVCenter
+                }
+            }
+            Symbol {
+                ink: root.ink
+                markup: root.signIn.wired ? `<path d="M7 4h10v7H7zM12 11v5M5 20v-4h14v4"/>`
+                    : `<g opacity="${root.signIn.connection ? 1 : 0.4}"><circle cx="12" cy="18.6" r=".6"/>`
+                        + `<path d="M9.4 15.6a3.9 3.9 0 0 1 5.2 0"/>`
+                        + `<path opacity="${root.signIn.signalStrength > 0.33 ? 1 : 0.4}" d="M6.6 12.6a8 8 0 0 1 10.8 0"/>`
+                        + `<path opacity="${root.signIn.signalStrength > 0.66 ? 1 : 0.4}" d="M3.6 9.5a12.4 12.4 0 0 1 16.8 0"/></g>`
+            }
+            Row {
+                visible: !!root.signIn.battery
+                height: parent.height
+                spacing: root.dp(5)
+
+                Caption {
+                    height: parent.height
+                    text: Math.round((root.signIn.battery?.percentage ?? 0) * 100) + "%"
+                    verticalAlignment: Text.AlignVCenter
+                }
+                Symbol {
+                    readonly property real level: root.signIn.battery?.percentage ?? 0
+                    readonly property string bolt: "M11.9 3.6 6.9 12.9h3.4l-.8 7.5 5.1-9.3h-3.5z"
+                    ink: root.ink
+                    width: root.dp(26)
+                    markup: `<rect x="1.5" y="6.5" width="18.5" height="11" rx="3"/><path d="M22.6 10.6v2.8"/>`
+                        + `<rect x="3.7" y="8.7" width="${(14.1 * level).toFixed(2)}" height="6.6" rx="1.2" stroke="none" fill="${level > 0.1 ? ink : root.alarm}"/>`
+                        + (UPower.onBattery ? "" : `<path stroke-width="2.6" stroke="${root.light ? "#f3f5f7" : "#101923"}" fill="${ink}" d="${bolt}"/><path stroke="none" fill="${ink}" d="${bolt}"/>`)
+                }
             }
         }
 
@@ -189,7 +210,7 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.preferredHeight: root.dp(32)
                 text: root.signIn.otherAccount
-                    ? (root.signIn.accounts.length ? qsTr("Other account") : qsTr("Sign in"))
+                    ? (root.signIn.accounts.length ? root.signIn.tr("Other account") : root.signIn.tr("Sign in"))
                     : root.signIn.selectedAccount?.name ?? ""
                 font.pixelSize: root.dp(18)
                 font.weight: Font.DemiBold
@@ -202,7 +223,7 @@ FocusScope {
                 visible: root.signIn.otherAccount
                 readOnly: !root.signIn.canChoose
                 Layout.fillWidth: true
-                placeholderText: qsTr("Username")
+                placeholderText: root.signIn.tr("Username")
                 text: root.signIn.otherName
                 onTextEdited: root.signIn.otherName = text
                 onAccepted: password.focus = true
@@ -227,8 +248,8 @@ FocusScope {
                     readOnly: root.signIn.busy
                     rejected: root.signIn.rejected && text === ""
                     rightPadding: submit.width + root.dp(2)
-                    placeholderText: shown ? qsTr("Response")
-                        : root.signIn.fingerprint ? qsTr("Fingerprint or password") : qsTr("Password")
+                    placeholderText: shown ? root.signIn.tr("Response")
+                        : root.signIn.fingerprint ? root.signIn.tr("Fingerprint or password") : root.signIn.tr("Password")
                     echoMode: shown ? TextInput.Normal : TextInput.Password
                     inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
                     text: root.signIn.password
@@ -253,7 +274,7 @@ FocusScope {
                     height: width
                     enabled: root.signIn.canSubmit
                     focusPolicy: Qt.TabFocus
-                    Accessible.name: root.signIn.locked ? qsTr("Unlock") : qsTr("Sign in")
+                    Accessible.name: root.signIn.locked ? root.signIn.tr("Unlock") : root.signIn.tr("Sign in")
                     onClicked: root.signIn.submit()
                     background: Item {
                         Rectangle {
@@ -292,8 +313,8 @@ FocusScope {
                 horizontalAlignment: Text.AlignHCenter
                 color: root.signIn.rejected ? root.alarm : root.quiet
                 text: root.signIn.notice !== "" ? root.signIn.notice
-                    : root.signIn.busy ? qsTr("Checking password…")
-                    : root.signIn.capsLock && root.signIn.asksPassword ? qsTr("Caps Lock is on.") : ""
+                    : root.signIn.busy ? root.signIn.tr("Checking password…")
+                    : root.signIn.capsLock && root.signIn.asksPassword ? root.signIn.tr("Caps Lock is on.") : ""
             }
             Controls.Button {
                 id: switchAccount
@@ -302,7 +323,7 @@ FocusScope {
                 anchors.horizontalCenter: parent.horizontalCenter
                 flat: true
                 implicitHeight: root.dp(26)
-                text: root.signIn.otherAccount ? qsTr("Choose an account") : qsTr("Other account")
+                text: root.signIn.otherAccount ? root.signIn.tr("Choose an account") : root.signIn.tr("Other account")
                 background: null
                 contentItem: Caption {
                     text: switchAccount.text
@@ -402,7 +423,7 @@ FocusScope {
             width: root.dp(34)
             height: width
             focusPolicy: Qt.TabFocus
-            Accessible.name: qsTr("Power")
+            Accessible.name: root.signIn.tr("Power")
             onClicked: root.togglePower()
             background: Rectangle {
                 radius: width / 2
@@ -418,19 +439,9 @@ FocusScope {
         }
     }
 
-    component Wallpaper: Image {
-        anchors.fill: parent
-        fillMode: Image.PreserveAspectCrop
-        // Loaded once at up to 4K and scaled only when drawn: scaling to each
-        // display while loading is softer and repeats as the size settles.
-        sourceSize: Qt.size(3840, 2160)
-        autoTransform: true
-        // The lock covers the desktop with its first frame; the login screen starts on black.
-        asynchronous: !root.signIn.locked
-    }
-
     component Symbol: Image {
         property string name
+        property string markup: `<path d="${paths[name]}"/>`
         property color ink: "#f4f8ff"
         readonly property var paths: ({
             power: "M12 3.5v8.2M6.9 6.8a7.2 7.2 0 1 0 10.2 0",
@@ -442,7 +453,7 @@ FocusScope {
         height: width
         sourceSize.width: Math.ceil(width * root.pixelRatio)
         source: "data:image/svg+xml;utf8," + encodeURIComponent(
-            `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${ink}" stroke-width="${name === "check" ? 2.6 : 1.7}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`)
+            `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${ink}" stroke-width="${name === "check" ? 2.6 : 1.7}" stroke-linecap="round" stroke-linejoin="round">${markup}</svg>`)
     }
 
     component Person: Controls.AbstractButton {
@@ -452,7 +463,7 @@ FocusScope {
         width: root.dp(112)
         height: root.dp(98)
         focusPolicy: Qt.NoFocus
-        Accessible.name: modelData.session ? qsTr("%1, signed in").arg(modelData.name) : modelData.name
+        Accessible.name: modelData.session ? root.signIn.tr("%1, signed in").arg(modelData.name) : modelData.name
         onClicked: root.signIn.choose(modelData)
 
         AccountAvatar {

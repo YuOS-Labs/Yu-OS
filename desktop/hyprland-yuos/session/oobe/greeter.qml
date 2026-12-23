@@ -26,7 +26,7 @@ ShellRoot {
         id: handover
         onExited: exitCode => {
             if (exitCode !== 0)
-                shared.fail(qsTr("That desktop couldn't be opened. Try again."), false);
+                shared.fail(shared.tr("That desktop couldn't be opened. Try again."), false);
             else if (Quickshell.env("YUOS_EXTRA_LOGIN") === "1")
                 Qt.quit();
         }
@@ -58,16 +58,16 @@ ShellRoot {
             shared.ask(message, responseRequired, echoResponse);
         }
         function onAuthFailure(message) {
-            shared.fail(qsTr("Password not accepted. Try again."), true);
+            shared.fail(shared.tr("Password not accepted. Try again."), true);
         }
         function onError(message) {
             // greetd may also reject cancellation after closing a failed PAM attempt.
             if (!shared.rejected)
-                shared.fail(qsTr("The sign-in service couldn't complete the request. Try again."), false);
+                shared.fail(shared.tr("The sign-in service couldn't complete the request. Try again."), false);
         }
         function onReadyToLaunch() {
             shared.submitted = "";
-            shared.notice = qsTr("Opening your desktop…");
+            shared.notice = shared.tr("Opening your desktop…");
             Greetd.launch(["/usr/bin/systemd-cat", "--identifier=yuos-desktop",
                            "/usr/local/bin/yuos-display-session", "--desktop"], ["XDG_SESSION_TYPE=wayland"]);
         }

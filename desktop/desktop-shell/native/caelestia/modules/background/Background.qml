@@ -70,6 +70,8 @@ Scope {
                 id: win
 
                 property bool contextMenuOpen: false
+                // The login screen's picture stays behind until the wallpaper is ready.
+                property bool shown: false
                 property real menuX: 0
                 property real menuY: 0
 
@@ -80,7 +82,7 @@ Scope {
                 WlrLayershell.keyboardFocus: contextMenuOpen
                     ? WlrKeyboardFocus.OnDemand
                     : WlrKeyboardFocus.None
-                color: contentItem.Config.background.wallpaperEnabled ? "black" : "transparent"
+                color: contentItem.Config.background.wallpaperEnabled && wallpaper.opacity === 1 ? "black" : "transparent"
                 surfaceFormat.opaque: false
 
                 anchors.top: true
@@ -106,8 +108,21 @@ Scope {
 
                         anchors.fill: parent
                         active: Config.background.wallpaperEnabled
+                        opacity: win.shown ? 1 : 0
 
-                        sourceComponent: Wallpaper {}
+                        sourceComponent: Wallpaper {
+                            onReadyChanged: {
+                                if (ready)
+                                    win.shown = true;
+                            }
+                        }
+
+                        Behavior on opacity {
+                            NumberAnimation {
+                                duration: 500
+                                easing.type: Easing.OutCubic
+                            }
+                        }
                     }
                 }
 
