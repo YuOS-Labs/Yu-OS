@@ -803,7 +803,10 @@ async fn semantic_recall(job: &Job, input: SemanticInput) -> Result<Value, Strin
                 }
             };
         }
-        logs || ns.starts_with("app/")
+        if logs {
+            return crate::yuosd::log_index::visible_in(key, job.workspace_id.as_deref());
+        }
+        ns.starts_with("app/")
     };
     match input.command.as_str() {
         "read" => {

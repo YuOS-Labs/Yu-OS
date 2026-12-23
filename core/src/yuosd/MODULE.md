@@ -116,7 +116,7 @@ and agent tasks.
 | `packages.rs`, `packages/query.rs` | System-wide package effects under Critical `sys.package`; separate bounded catalog/installed-state/update and named package/command availability reads under exact `sys.observe` scopes, with no fixed client identity, raw bus, package-state mount or requested-command execution |
 | `packages/catalog_reader.py` | Bounded, revision-paged standard system AppStream metadata under `sys.observe:packages`; unprivileged Metadata parsing preserves XML/YAML/localization for product-owned UI conversion, without Pool refresh, persistent cache writes, caller paths or authority-bearing cursors |
 | `system_journal.rs` | Weekly system operation journal: appends, including the outcomes `audit.rs` records that no request carries (approvals, root commands, extension host, nearby transfers), and owner-scoped reads by source, operation, text, failure and time that go backward from the newest record in bounded blocks |
-| `log_index.rs` | Hourly per-owner summaries of that journal and of failed Agent tool calls, one namespace per UTC day, embedded with the owner's model into `log-index.db`; `yu_recall_semantic` reads them under namespace `log`. A tool-failure entry holds only the tool, count, times and session ids to read with `yu_recall tools`, because this index is not divided by Workspace. The index is derived and rebuilt when the model changes |
+| `log_index.rs` | Hourly per-owner summaries of that journal and of failed Agent tool calls, one namespace per UTC day, embedded with the owner's model into `log-index.db`; `yu_recall_semantic` reads them under namespace `log`. A tool-failure entry holds only the tool, count, times and session ids to read with `yu_recall tools`. A task entry's key starts with `workspace/<id>/` when the task ran in a Workspace, and work in another Workspace cannot read it. The index is derived and rebuilt when the model changes |
 | `system_caps.rs` | System capability derivation |
 | `session_scope.rs` | Trusted-session override and its owner-policy clamp |
 
@@ -663,9 +663,11 @@ command-keyed policy table. Handler messages are caller-derived and are stored
 as a length plus a keyed digest; a route that wants its failure named uses
 `BrokerError::classified` or a typed `BrokerError` constructor. Only the
 journal also stores the message itself, as `error.text`: redacted and cut to
-300 characters, so that the owner can find why something failed. A route whose
-messages may quote a credential or a sign-in declares `private_errors: true`
-and keeps the digest alone, and so does a task in a Workspace or temporary chat.
+300 characters, so that the owner can find why something failed. Only a task in
+a temporary chat keeps the digest alone. A handler therefore never puts a
+credential in an error message; the redactor is the second line, not the first.
+A task's record carries its `workspace_id`: a request sent by a task in another
+Workspace does not see it, and every other caller of the owner does.
 
 A request refused before dispatch is recorded differently and more narrowly: a
 stable class from `wire::Fault`, the byte count the daemon had accepted, and —

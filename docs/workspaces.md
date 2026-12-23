@@ -74,6 +74,7 @@ view:
 | --- | --- | --- |
 | Personal notes, App memory, todos | read and write | read and write |
 | Workspace notes and history | its own only | every Workspace, archived ones included |
+| Why a Workspace's task failed, in the system log | its own only | every Workspace |
 
 After a conversation, automatic curation puts preferences, identity and skills
 in the owner's `MEMORY.md`. Everything else learned in a Workspace goes to that

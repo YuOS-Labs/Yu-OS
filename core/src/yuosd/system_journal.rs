@@ -8,13 +8,12 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::agent::service::Job;
+use crate::agent::service::{Job, JobStatus, Store};
 use crate::approvals::{Request as ApprovalRequest, Resolved as ResolvedApproval};
 use crate::audit_policy::{self, ProtocolFailureFacts, RequestFacts, ResponseFacts};
 
 use super::client_identity::ClientIdentity;
 use super::context_events::{optional_string, optional_timestamp};
-use super::routes::Command;
 
 /// How much of a journal file one read holds in memory.
 const BLOCK: u64 = 1024 * 1024;
@@ -26,6 +25,9 @@ const QUERY_TIME: Duration = Duration::from_secs(10);
 #[derive(Default)]
 pub(crate) struct Filter {
     pub owner_uid: Option<u32>,
+    /// The Workspace the reader works in. Tasks of other Workspaces are left
+    /// out; without one, every task is included.
+    pub workspace: Option<String>,
     pub source: Option<String>,
     pub operation: Option<String>,
     /// Lowercase text the record must contain.
@@ -50,7 +52,10 @@ impl Filter {
         let wanted = is("source", &self.source)
             && is("operation", &self.operation)
             && !(self.failed && record.get("ok").and_then(Value::as_bool) != Some(false))
-            && operation_visible_to(&record, self.owner_uid);
+            && operation_visible_to(&record, self.owner_uid)
+            && (self.workspace.is_none()
+                || record["workspace_id"].is_null()
+                || is("workspace_id", &self.workspace));
         wanted.then_some(record)
     }
 }
@@ -76,8 +81,6 @@ fn yuosd_request_record(
     duration: Duration,
     client: &ClientIdentity,
 ) -> Value {
-    let quotable =
-        Command::parse(request.command).is_some_and(|command| !command.route().private_errors);
     json!({
         "ts": Utc::now(),
         "event": "system.operation",
@@ -87,14 +90,14 @@ fn yuosd_request_record(
         "duration_ms": duration.as_millis(),
         "client": client,
         "request": request,
-        "error": error_value(outcome, quotable),
+        "error": error_value(outcome),
     })
 }
 
-/// The stored facts of a failure, and its text where that may be stored.
-fn error_value(outcome: &ResponseFacts, quotable: bool) -> Value {
+/// The stored facts of a failure, and its text.
+fn error_value(outcome: &ResponseFacts) -> Value {
     let mut value = json!(outcome.error);
-    if let (true, Some(error)) = (quotable, &outcome.error) {
+    if let Some(error) = &outcome.error {
         value["text"] = json!(error.text);
     }
     value
@@ -124,7 +127,7 @@ fn protocol_failure_record(
         "duration_ms": duration.as_millis(),
         "client": client,
         "request": request,
-        "error": error_value(outcome, true),
+        "error": error_value(outcome),
     })
 }
 
@@ -286,9 +289,9 @@ pub fn record_audited(mut record: Value) {
 
 fn task_event_record(event: &'static str, job: &Job) -> Value {
     let mut error = json!(audit_policy::optional_text_digest(job.error.as_deref()));
-    // Worker failures can quote the prompt, which stays inside its Workspace
-    // or temporary chat.
-    if let (Some(message), None, false) = (&job.error, &job.workspace_id, job.temporary) {
+    // Worker failures can quote the prompt, and a temporary chat leaves
+    // nothing behind.
+    if let (Some(message), false) = (&job.error, job.temporary) {
         error["text"] = json!(audit_policy::error_text(message));
     }
     json!({
@@ -303,6 +306,7 @@ fn task_event_record(event: &'static str, job: &Job) -> Value {
         "execution_phase": job.execution_phase.as_str(),
         "execution_generation": job.execution_generation.as_deref().map(audit_policy::safe_identity),
         "session_id": job.session_id.as_deref().map(audit_policy::safe_reference),
+        "workspace_id": job.workspace_id,
         "worker_pid": job.worker_pid,
         "worker_start_time_ticks": job.worker_start_time_ticks,
         "provider": job.provider.as_deref().map(audit_policy::safe_identity),
@@ -384,15 +388,41 @@ pub fn record_journal_mutation(
 }
 
 pub fn query(params: Value) -> Result<Value, String> {
-    query_with_owner(params, None)
+    query_with_owner(params, None, None)
 }
 
 pub fn query_for_client(params: Value, client: &ClientIdentity) -> Result<Value, String> {
     let uid = client.require_uid()?;
-    query_with_owner(params, (uid != 0).then_some(uid))
+    let owner_uid = (uid != 0).then_some(uid);
+    query_with_owner(params, owner_uid, caller_workspace(client, owner_uid)?)
 }
 
-fn query_with_owner(params: Value, owner_uid: Option<u32>) -> Result<Value, String> {
+/// The Workspace of the Agent task that sent a request. Any other caller, and
+/// a task outside a Workspace, has none.
+fn caller_workspace(
+    client: &ClientIdentity,
+    owner_uid: Option<u32>,
+) -> Result<Option<String>, String> {
+    let Some(pid) = client.pid else {
+        return Ok(None);
+    };
+    let running = Store::open_default()
+        .and_then(|store| store.list_bucket_for_owner(JobStatus::Running, None, owner_uid))
+        .map_err(|error| format!("failed to read running tasks: {error}"))?;
+    Ok(running
+        .into_iter()
+        .find(|job| {
+            job.worker_pid
+                .is_some_and(|worker| crate::proc::process_descends_from(pid, worker))
+        })
+        .and_then(|job| job.workspace_id))
+}
+
+fn query_with_owner(
+    params: Value,
+    owner_uid: Option<u32>,
+    workspace: Option<String>,
+) -> Result<Value, String> {
     let limit = params
         .get("limit")
         .and_then(Value::as_u64)
@@ -401,6 +431,7 @@ fn query_with_owner(params: Value, owner_uid: Option<u32>) -> Result<Value, Stri
         .clamp(1, 1_000);
     let filter = Filter {
         owner_uid,
+        workspace,
         source: optional_string(&params, "source"),
         operation: optional_string(&params, "operation"),
         text: optional_string(&params, "text").map(|text| text.to_lowercase()),

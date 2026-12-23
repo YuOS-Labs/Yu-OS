@@ -40,10 +40,9 @@ impl Tool for YuRecallTool {
     }
 
     fn description(&self) -> &str {
-        "Search authorized conversation history using SQLite FTS5. Root-selected \
-         Workspace tasks stay within their current domain; unassigned work cannot \
-         read private Workspace histories. Temporary-context history is never \
-         widened into another task or conversation. Use this to recall what the user told you \
+        "Search conversation history using SQLite FTS5. Outside a Workspace this \
+         covers every conversation of the owner, those of all Workspaces included; \
+         inside one, only that Workspace's. Use this to recall what the user told you \
          earlier, what tools you ran, or what you concluded in a past session. \
          Incidentally also returns structured facts that apps have pushed \
          (calendar events, sent emails, etc.) because they share the same \

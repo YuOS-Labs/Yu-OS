@@ -550,8 +550,8 @@ const PRIMITIVES: &[PrimitiveSpec] = &[
                       operation journal, for debugging and past activity \
                       (--source, --operation, --text, --failed, --since, \
                       --until, --limit). A failed operation has its error \
-                      message in `error.text`, except for sign-in and \
-                      credential requests. A non-null `next_until` in its result \
+                      message in `error.text`, except for a task in a \
+                      temporary chat. A non-null `next_until` in its result \
                       means older records remain: pass it as --until. To search \
                       that journal by meaning, use `yu_recall_semantic` with \
                       namespace `log`.",

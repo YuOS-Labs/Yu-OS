@@ -59,15 +59,14 @@ impl Tool for YuRecallSemanticTool {
          given, restricts to that conversation; with `session_id` omitted \
          (recommended for cross-app recall), scans every namespace including \
          `app/<source>` rows produced by calendar/email/search/gateway/etc. \
-         Root further constrains namespaces and source reads to the current Workspace \
-         or unassigned domain before ranking; temporary context is not transitive. \
+         Outside a Workspace this covers every conversation and task of the owner, \
+         those of all Workspaces included; inside one, only that Workspace's. \
          Namespace `log` searches the system log instead, for debugging and past \
          activity: per-day summaries of what the system and Apps did and what \
          failed. It is never part of an unfiltered search. From a hit, read the \
          exact records with `yu_app_activity operations` and its source, \
          operation and times; a hit about a failed Agent tool names the sessions \
-         to read with `yu_recall tools`, which returns nothing for a session \
-         outside your Workspace. \
+         to read with `yu_recall tools`. \
          Use when the user paraphrases something they said or did earlier. \
          For exact-word search prefer `yu_recall`; for source-filtered \
          structured app-fact queries prefer `yu_app_memory`; for durable \

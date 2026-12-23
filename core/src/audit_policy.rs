@@ -24,8 +24,7 @@
 //! A failure's message is the one exception. [`ErrorFacts::text`] keeps
 //! it redacted and shortened, never serialized with the other facts, so
 //! only a sink that asks for it stores it. The system operations journal
-//! does, for routes that do not declare `private_errors`, because the
-//! owner debugs from that journal.
+//! does, because the owner debugs from that journal.
 //!
 //! Consumers: [`crate::yuosd::audit`], [`crate::yuosd::system_journal`],
 //! [`crate::agent::runtime::hooks`]. They must project through this

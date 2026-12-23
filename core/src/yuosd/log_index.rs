@@ -1,7 +1,7 @@
 //! @agent-file
 //! Responsibility: summarize the system operation journal and failed Agent tool calls by day and embed them for semantic recall.
 //! Key dependencies: system_journal reads, the owner's memory database, embedding model and SemanticStore.
-//! Constraints: an owner sees only their own records; the sources keep the details, an entry says where to read them.
+//! Constraints: an owner sees only their own records, and work in a Workspace no other Workspace's tasks; the sources keep the details, an entry says where to read them.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -28,6 +28,9 @@ const MAX_KEY_CHARS: usize = 128;
 const MAX_DETAILS: usize = 8;
 const MAX_DETAIL_CHARS: usize = 160;
 const MAX_SESSIONS: usize = 10;
+
+/// Starts the key of an entry about one Workspace's tasks: its id follows.
+const WORKSPACE_KEY: &str = "workspace/";
 
 /// Record fields worth searching for, besides the request parameters.
 const DETAIL_FIELDS: &[&str] = &[
@@ -75,6 +78,15 @@ struct Entry {
 
 pub(super) fn path(owner: u32) -> PathBuf {
     crate::paths::yuosd_user_agent_state_dir(owner).join("log-index.db")
+}
+
+/// Whether work in `workspace` may read an entry. Another Workspace's tasks are
+/// hidden from it; work outside any Workspace reads everything.
+pub(super) fn visible_in(key: &str, workspace: Option<&str>) -> bool {
+    let about = key
+        .strip_prefix(WORKSPACE_KEY)
+        .and_then(|rest| rest.split('/').next());
+    workspace.is_none() || about.is_none() || about == workspace
 }
 
 pub(super) fn spawn() {
@@ -227,7 +239,10 @@ fn describe(owner: u32, day: NaiveDate) -> Result<Vec<Entry>, String> {
         .into_iter()
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>();
-        let key = format!("{source}/{}", outcome.join("/"));
+        let mut key = format!("{source}/{}", outcome.join("/"));
+        if let Some(workspace) = record["workspace_id"].as_str() {
+            key.insert_str(0, &format!("{WORKSPACE_KEY}{workspace}/"));
+        }
         let group = groups
             .entry(key.chars().take(MAX_KEY_CHARS).collect())
             .or_insert_with(|| Group {
@@ -294,9 +309,8 @@ fn describe(owner: u32, day: NaiveDate) -> Result<Vec<Entry>, String> {
     Ok(entries)
 }
 
-/// One entry per Agent tool that failed. It names the sessions and quotes
-/// nothing, because this index is not divided by Workspace and
-/// `yu_recall` is.
+/// One entry per Agent tool that failed, across all Workspaces. It names the
+/// sessions and quotes nothing: `yu_recall` decides who may read them.
 fn failed_tools(owner: u32, day: NaiveDate) -> Result<Vec<Entry>, String> {
     let calls = super::memory::run_as_owner(owner, move |path| {
         let Some(db) = super::memory::open_owner_db(&path, owner)? else {
