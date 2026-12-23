@@ -534,15 +534,19 @@ impl SessionState {
                 if !summary.title.trim().is_empty() {
                     existing.title = summary.title;
                 }
-                let newer = summary.last_ts_ms > existing.last_ts_ms
-                    || summary.message_count > existing.message_count;
+                // The open reply updates its own chat.
+                let live = index == self.active
+                    && existing.messages.last().is_some_and(|message| message.in_progress);
+                let newer = !live
+                    && (summary.last_ts_ms > existing.last_ts_ms
+                        || summary.message_count > existing.message_count);
                 existing.last_ts_ms = match (existing.last_ts_ms, summary.last_ts_ms) {
                     (Some(a), Some(b)) => Some(a.max(b)),
                     (a, b) => a.or(b),
                 };
                 existing.message_count = existing.message_count.max(summary.message_count);
                 existing.archived = summary.archived;
-                existing.running = summary.running;
+                existing.running = summary.running && !live;
                 existing.manageable = summary.manageable;
                 existing.legacy = summary.legacy;
                 existing.workspace_id = summary.workspace_id;
@@ -626,6 +630,7 @@ impl SessionState {
         match result {
             Ok(response) => {
                 session.workspace_id=response.workspace_id.clone();
+                session.running = false;
                 let active = response
                     .jobs
                     .iter()
@@ -924,6 +929,16 @@ impl SessionState {
         if let Some(session) = self.sessions.get_mut(index)
             && session.remote_id.is_some()
         {
+            session.history = HistoryState::NotLoaded;
+        }
+    }
+
+    /// The chat's reply goes on in the background; opening it follows it again.
+    pub(crate) fn keep_running(&mut self, index: usize) {
+        if let Some(session) = self.sessions.get_mut(index) {
+            session.remote_id = session.remote_id.take().or(session.provisional_remote_id.take());
+            session.persistent_context = None;
+            session.running = true;
             session.history = HistoryState::NotLoaded;
         }
     }

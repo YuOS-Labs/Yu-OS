@@ -108,7 +108,7 @@ impl StreamState {
         if let Some(abort) = active.abort.take() {
             abort.abort();
         }
-        sessions.finalize_stream(active.session_index, None, false);
+        sessions.finalize_stream(active.session_index, None, active.pending_stop.is_some());
         self.next_generation = self.next_generation.wrapping_add(1);
         Some(active.session_index)
     }

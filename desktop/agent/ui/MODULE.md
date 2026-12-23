@@ -111,8 +111,10 @@ Legacy memory-only sessions remain read-only. The UI keeps only drafts,
 selection and branch-collapse state; presentation IDs, lineage, archive state,
 idle-session locking and history remain broker-owned.
 
-Closing or navigating away from a live stream detaches only the viewer after
-task identity and canonical session identity are known. Reopening fetches the
+Every chat is independent: New chat and other chats stay available while Yu
+replies, and leaving or closing detaches only the viewer once the task exists.
+A click before that is repeated when it does. Leaving a temporary chat cancels
+its task and discards it. Reopening fetches the
 broker's bounded Job/message projection, refuses incomplete task bindings, and
 replays the existing task from cursor zero without resubmission. Stop remains
 an explicit `task.cancel`. While busy, Enter steers (interrupts the running

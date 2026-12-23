@@ -416,6 +416,8 @@ pub struct App {
     queue_pending: bool,
     pending_followups: VecDeque<(String, Vec<ChatAttachment>, bool)>,
     in_flight_followup: Option<String>,
+    /// The click that leaves the open chat, repeated once its Job exists.
+    leaving: Option<Message>,
     auto_scroll: bool,
     chat_font_size: f32,
     voice_prefs: overlay::VoicePrefs,
@@ -519,6 +521,7 @@ impl Application for App {
             queue_pending: false,
             pending_followups: VecDeque::new(),
             in_flight_followup: None,
+            leaving: None,
             auto_scroll: true,
             chat_font_size: load_chat_font_size(),
             voice_prefs: overlay::load_voice_prefs(),
@@ -754,56 +757,18 @@ impl Application for App {
                 cosmic::Theme::dark()
             }),
             Message::ToggleTemporaryChat => {
-                self.spaces.hide();
-                self.memory.hide();
-                self.activities.hide();
-                if self.stream.is_cancelling() || self.queue_pending {
+                let temporary = self.sessions.is_active_temporary();
+                let Some(leave) = self.leave_chat(Message::ToggleTemporaryChat) else {
                     return Task::none();
-                }
-                if self.sessions.is_active_temporary() {
-                    let cancel = if self.stream.is_active() {
-                        self.stop_stream()
-                    } else {
-                        Task::none()
-                    };
+                };
+                if temporary {
                     self.sessions.discard_temporary();
-                    self.input = text_editor::Content::new();
-                    self.clear_attachments();
-                    self.renaming_session = None;
-                    self.queued_followups = 0;
-                    self.queue_tail_task_id = None;
-                    self.pending_followups.clear();
-                    self.in_flight_followup = None;
-                    self.error = None;
-                    return Task::batch([cancel, focus_editor(), self.snap_bottom()]);
+                } else {
+                    self.sessions.new_temporary_session();
                 }
-                if self.stream.is_active() {
-                    if self.stream.task_id().is_none()
-                        || self
-                            .active_session()
-                            .and_then(|session| session.remote_id.as_deref())
-                            .is_none()
-                        || self.queue_pending
-                    {
-                        return Task::none();
-                    }
-                    if let Some(previous) = self.stream.detach(&mut self.sessions) {
-                        if let Some(prev) = self.sessions.get_mut(previous) {
-                            prev.running = true;
-                        }
-                        self.sessions.invalidate_history(previous);
-                    }
-                }
-                self.sessions.new_temporary_session();
                 self.input = text_editor::Content::new();
                 self.clear_attachments();
-                self.renaming_session = None;
-                self.queued_followups = 0;
-                self.queue_tail_task_id = None;
-                self.pending_followups.clear();
-                self.in_flight_followup = None;
-                self.error = None;
-                Task::batch([focus_editor(), self.snap_bottom()])
+                Task::batch([leave, focus_editor(), self.snap_bottom()])
             }
             Message::ToggleSidebar => {
                 self.sidebar_open = !self.sidebar_open;
@@ -870,7 +835,7 @@ impl Application for App {
                 }
                 Task::none()
             }
-            Message::OpenAgent(id) => self.select_and_load_remote_session(id),
+            Message::OpenAgent(id) => self.select_and_load_remote_session(id, String::new()),
             Message::ToggleAgentPicker => {
                 self.agent_picker_open = !self.agent_picker_open;
                 match (self.agent_picker_open, self.bridge.endpoint().cloned()) {
@@ -2143,48 +2108,22 @@ impl Application for App {
                 }
             }
             Message::SelectSession(index) => {
-                self.spaces.hide();
-                self.memory.hide();
-                if self.stream.is_cancelling() || self.queue_pending {
+                if index == self.sessions.active_index() {
+                    self.leaving = None;
+                    self.activities.hide();
+                    self.memory.hide();
+                    self.spaces.hide();
+                    return Task::batch([self.maybe_fetch_history(index), self.snap_bottom()]);
+                }
+                let Some(leave) = self.leave_chat(Message::SelectSession(index)) else {
                     return Task::none();
-                }
-                let mut cancel_temp = Task::none();
-                if self.sessions.is_active_temporary() {
-                    if self.stream.is_active() {
-                        cancel_temp = self.stop_stream();
-                    }
-                } else if self.stream.is_active() && self.stream.session_index() != Some(index) {
-                    if self.stream.task_id().is_none()
-                        || self
-                            .active_session()
-                            .and_then(|session| session.remote_id.as_deref())
-                            .is_none()
-                        || self.queue_pending
-                    {
-                        return Task::none();
-                    }
-                    if let Some(previous) = self.stream.detach(&mut self.sessions) {
-                        if let Some(prev) = self.sessions.get_mut(previous) {
-                            prev.running = true;
-                        }
-                        self.sessions.invalidate_history(previous);
-                    }
-                }
-                let Some(index) = self.sessions.discard_temporary_and_remap(index) else {
-                    return cancel_temp;
                 };
-                if !self.sessions.select(index) {
-                    return cancel_temp;
-                }
-                self.activities.hide();
+                let Some(index) = self.sessions.discard_temporary_and_remap(index) else {
+                    return leave;
+                };
+                self.sessions.select(index);
                 self.clear_attachments();
-                self.renaming_session = None;
-                self.queued_followups = 0;
-                self.queue_tail_task_id = None;
-                self.pending_followups.clear();
-                self.in_flight_followup = None;
-                self.error = None;
-                Task::batch([cancel_temp, self.maybe_fetch_history(index), self.snap_bottom()])
+                Task::batch([leave, self.maybe_fetch_history(index), self.snap_bottom()])
             }
             Message::NewSession => self.new_chat(None),
             Message::SessionFilterChanged(value) => {
@@ -2218,21 +2157,8 @@ impl Application for App {
                 Task::none()
             }
             Message::OpenArchivedSession(summary) => {
-                self.spaces.hide();
-                self.memory.hide();
-                self.activities.hide();
-                if self.stream.is_active() || self.stream.is_cancelling() || self.queue_pending {
-                    return Task::none();
-                }
-                let index = self.sessions.apply_remote_summary(summary, true);
-                self.clear_attachments();
-                self.renaming_session = None;
-                self.queued_followups = 0;
-                self.queue_tail_task_id = None;
-                self.pending_followups.clear();
-                self.in_flight_followup = None;
-                self.error = None;
-                Task::batch([self.maybe_fetch_history(index), self.snap_bottom()])
+                let index = self.sessions.apply_remote_summary(summary, false);
+                self.update(Message::SelectSession(index))
             }
             Message::BeginRenameSession(index) => {
                 let Some(session) = self
@@ -2328,9 +2254,6 @@ impl Application for App {
                 )
             }
             Message::ForkSession(index) => {
-                if self.stream.is_active() || self.stream.is_cancelling() || self.queue_pending {
-                    return Task::none();
-                }
                 let Some(id) = self
                     .sessions
                     .get(index)
@@ -2412,16 +2335,8 @@ impl Application for App {
                 Task::none()
             }
             Message::SessionForked(Ok(summary)) => {
-                let select =
-                    !self.stream.is_active() && !self.stream.is_cancelling() && !self.queue_pending;
-                let index = self.sessions.apply_remote_summary(summary, select);
-                if !select {
-                    return Task::none();
-                }
-                self.activities.hide();
-                self.renaming_session = None;
-                self.error = None;
-                Task::batch([self.maybe_fetch_history(index), scroll_to_bottom()])
+                let index = self.sessions.apply_remote_summary(summary, false);
+                self.update(Message::SelectSession(index))
             }
             Message::SessionForked(Err(error)) => {
                 self.error = Some(error);
@@ -2474,11 +2389,7 @@ impl Application for App {
                 }
             }
             Message::SessionsTick => {
-                if self.flags.overlay
-                    || self.renaming_session.is_some()
-                    || self.stream.is_active()
-                    || self.stream.is_cancelling()
-                {
+                if self.flags.overlay || self.renaming_session.is_some() || !self.can_leave_chat() {
                     return Task::none();
                 }
                 let Some(endpoint) = self.bridge.endpoint().cloned() else {
@@ -2494,7 +2405,7 @@ impl Application for App {
                 self.sessions.set_error(None);
                 let active_updated = self.sessions.sync_active_remote(summaries);
                 if let Some(target_id) = self.pending_open_session.take() {
-                    return self.select_and_load_remote_session(target_id);
+                    return self.select_and_load_remote_session(target_id, String::new());
                 }
                 // Debug builds can open a session directly for UI parity screenshots.
                 #[cfg(debug_assertions)]
@@ -2533,7 +2444,7 @@ impl Application for App {
                     return Task::batch([self.maybe_scroll_to_bottom(), flush]);
                 };
                 if !is_active_session {
-                    self.sessions.invalidate_history(reattach.session_index);
+                    self.sessions.keep_running(reattach.session_index);
                     return Task::none();
                 }
                 let Some(endpoint) = self.bridge.endpoint().cloned() else {
@@ -2698,6 +2609,11 @@ impl Application for App {
         })();
         if self.flags.overlay {
             self.sync_panel_voice_state();
+        }
+        if self.can_leave_chat()
+            && let Some(leaving) = self.leaving.take()
+        {
+            return Task::batch([task, Task::done(cosmic::Action::App(leaving))]);
         }
         task
     }
@@ -2919,7 +2835,7 @@ impl App {
         if matches!(message, activities::Message::Show) { self.memory.hide();self.spaces.hide(); }
         if self.flags.overlay
             || (matches!(message, activities::Message::Show)
-                && (self.stream.is_active() || self.voice.is_active()))
+                && self.voice.is_active())
         {
             return Task::none();
         }
@@ -2940,30 +2856,7 @@ impl App {
         let Some(title) = self.activities.session_title(&id) else {
             return Task::none();
         };
-        self.sessions.merge_remote(vec![SessionSummary {
-            id: id.clone(),
-            title,
-            last_ts_ms: None,
-            message_count: 0,
-            manageable: true,
-            ..SessionSummary::default()
-        }]);
-        let index = self
-            .sessions
-            .iter()
-            .position(|session| session.remote_id.as_deref() == Some(&id));
-        let Some(index) = index else {
-            return Task::none();
-        };
-        if (!self.stream.is_active() || self.stream.session_index() != Some(index))
-            && let Some(session) = self.sessions.get_mut(index)
-        {
-            session.history = HistoryState::NotLoaded;
-        }
-        self.sessions.select(index);
-        self.activities.hide();
-        self.error = None;
-        Task::batch([self.maybe_fetch_history(index), scroll_to_bottom()])
+        self.select_and_load_remote_session(id, title)
     }
 
     fn active_session(&self) -> Option<&LocalSession> {
@@ -2984,7 +2877,9 @@ impl App {
         self.voice_hud.clear();
         self.text_selection.clear();
         self.error = None;
+        let mut leave = Task::none();
         if self.sessions.is_active_temporary() {
+            leave = self.detach_stream();
             self.sessions.discard_temporary();
         } else if self
             .active_session()
@@ -2993,7 +2888,7 @@ impl App {
             self.sessions.new_session();
         }
         self.overlay.report_panel_voice("idle", 0.0);
-        self.overlay.close_surface()
+        Task::batch([leave, self.overlay.close_surface()])
     }
 
     fn sync_panel_voice_state(&mut self) {
@@ -3077,7 +2972,7 @@ impl App {
             .position(|session| session.remote_id.as_deref() == Some(&id));
         if found.is_some() {
             self.pending_open_session = None;
-            let mut tasks = vec![self.select_and_load_remote_session(id)];
+            let mut tasks = vec![self.select_and_load_remote_session(id, String::new())];
             if let Some(endpoint) = self.bridge.endpoint().cloned() {
                 tasks.push(effects::fetch_sessions_task(endpoint, false));
             }
@@ -3090,7 +2985,7 @@ impl App {
         }
     }
 
-    fn select_and_load_remote_session(&mut self, id: String) -> Task<Message> {
+    fn select_and_load_remote_session(&mut self, id: String, title: String) -> Task<Message> {
         if !self
             .sessions
             .iter()
@@ -3098,7 +2993,7 @@ impl App {
         {
             self.sessions.merge_remote(vec![SessionSummary {
                 id: id.clone(),
-                title: String::new(),
+                title,
                 last_ts_ms: None,
                 message_count: 0,
                 manageable: true,
@@ -3117,13 +3012,7 @@ impl App {
         {
             session.history = HistoryState::NotLoaded;
         }
-        self.sessions.select(index);
-        self.activities.hide();
-        self.memory.hide();
-        self.spaces.hide();
-        self.page = Page::Chat;
-        self.error = None;
-        Task::batch([self.maybe_fetch_history(index), scroll_to_bottom()])
+        self.update(Message::SelectSession(index))
     }
 
     pub(crate) fn voice_hud_message(&self) -> Option<&session::ChatMessage> {
@@ -3607,53 +3496,65 @@ impl App {
         Task::batch(tasks)
     }
 
-    /// Leaves the current chat, which keeps running, for an empty one. `None`
-    /// when the current chat cannot be left yet.
-    fn begin_chat(&mut self, workspace: Option<String>) -> Option<Task<Message>> {
-        self.agent_picker_open = false;
-        self.spaces.hide();
-        self.memory.hide();
-        if self.stream.is_cancelling() || self.queue_pending {
+    /// A chat can be left once its Job exists and no queue change is in flight.
+    fn can_leave_chat(&self) -> bool {
+        !self.queue_pending
+            && (self.stream.session_index().is_none() || self.stream.task_id().is_some())
+    }
+
+    /// Stops following the live reply, which goes on in the background. Only a
+    /// temporary chat ends with it.
+    fn detach_stream(&mut self) -> Task<Message> {
+        let task_id = self.stream.task_id().map(str::to_string);
+        let Some(index) = self.stream.detach(&mut self.sessions) else {
+            return Task::none();
+        };
+        self.cancel_voice_reply();
+        self.overlay.consume_stream_context();
+        if !self.sessions.get(index).is_some_and(|session| session.temporary) {
+            self.sessions.keep_running(index);
+            return Task::none();
+        }
+        task_id.map_or_else(Task::none, |task_id| self.cancel_task(task_id, 0))
+    }
+
+    /// Leaves the open chat for another one. `None` when it cannot be left yet;
+    /// `click` is then repeated as soon as it can.
+    fn leave_chat(&mut self, click: Message) -> Option<Task<Message>> {
+        if !self.can_leave_chat() {
+            self.leaving = Some(click);
             return None;
         }
-        let mut cancel_temp = Task::none();
-        if self.sessions.is_active_temporary() {
-            if self.stream.is_active() {
-                cancel_temp = self.stop_stream();
-            }
-            self.sessions.discard_temporary();
-        } else if self.stream.is_active() {
-            if self.stream.task_id().is_none()
-                || self
-                    .active_session()
-                    .and_then(|session| session.remote_id.as_deref())
-                    .is_none()
-            {
-                return None;
-            }
-            if let Some(previous) = self.stream.detach(&mut self.sessions) {
-                if let Some(prev) = self.sessions.get_mut(previous) {
-                    prev.running = true;
-                }
-                self.sessions.invalidate_history(previous);
-            }
-        }
+        self.leaving = None;
+        let detach = self.detach_stream();
         self.activities.hide();
-        self.sessions.new_session();
-        if let Some(session) = self.sessions.active_mut() {
-            session.workspace_id = workspace;
-        }
+        self.memory.hide();
+        self.spaces.hide();
         self.renaming_session = None;
         self.queued_followups = 0;
         self.queue_tail_task_id = None;
         self.pending_followups.clear();
         self.in_flight_followup = None;
         self.error = None;
-        Some(cancel_temp)
+        let queue_reset = self.queue.update(queue_panel::Message::Poll(None), None);
+        Some(Task::batch([detach, queue_reset]))
+    }
+
+    /// Leaves the open chat for an empty one.
+    fn begin_chat(&mut self, workspace: Option<String>, click: Message) -> Option<Task<Message>> {
+        self.agent_picker_open = false;
+        let leave = self.leave_chat(click)?;
+        self.sessions.discard_temporary();
+        self.sessions.new_session();
+        if let Some(session) = self.sessions.active_mut() {
+            session.workspace_id = workspace;
+        }
+        Some(leave)
     }
 
     fn new_chat(&mut self, workspace: Option<String>) -> Task<Message> {
-        let Some(leave) = self.begin_chat(workspace) else {
+        let click = workspace.clone().map_or(Message::NewSession, Message::NewChatIn);
+        let Some(leave) = self.begin_chat(workspace, click) else {
             return Task::none();
         };
         self.input = text_editor::Content::new();
@@ -3669,7 +3570,7 @@ impl App {
             {
                 return Task::none();
             }
-            let Some(leave) = self.begin_chat(Some(workspace)) else {
+            let Some(leave) = self.begin_chat(Some(workspace), Message::Submit) else {
                 return Task::none();
             };
             return Task::batch([leave, self.submit(voice_reply)]);
@@ -3679,6 +3580,12 @@ impl App {
             .is_some_and(|session| session.external.is_some())
         {
             return self.submit_external();
+        }
+        // The Quick panel opens an empty chat while an earlier reply goes on.
+        if self.can_leave_chat()
+            && self.stream.session_index().is_some_and(|index| index != self.sessions.active_index())
+        {
+            return Task::batch([self.detach_stream(), self.submit(voice_reply)]);
         }
         let mut prompt = self.input.text().trim().to_string();
         if prompt.is_empty() && self.attachments.is_empty() && self.attached_paths.is_empty() {

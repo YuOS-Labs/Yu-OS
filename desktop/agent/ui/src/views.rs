@@ -3482,13 +3482,12 @@ impl App {
 
     /// "New chat" starts a Yu conversation; its chevron picks Yu or an installed external agent.
     fn new_chat_button(&self) -> Element<'_, Message> {
-        let idle = !self.stream.is_active();
         let trigger = Row::new()
             .push(
-                text_button(Some(icons::PLUS), "New chat", Btn::Primary, 32.0, idle.then_some(Message::NewSession))
+                text_button(Some(icons::PLUS), "New chat", Btn::Primary, 32.0, Some(Message::NewSession))
                     .width(Length::Fill),
             )
-            .push(icon_button(icons::CHEVRON_DOWN, 14, 32.0, Btn::Primary, idle.then_some(Message::ToggleAgentPicker)))
+            .push(icon_button(icons::CHEVRON_DOWN, 14, 32.0, Btn::Primary, Some(Message::ToggleAgentPicker)))
             .spacing(2);
         if !self.agent_picker_open {
             return trigger.into();
@@ -3616,7 +3615,7 @@ impl App {
         let menu_open = self.session_menu == Some(index);
         let show_more = session.manageable
             && (menu_open || self.hovered_session == Some(index))
-            && !self.stream.is_active();
+            && !working;
         let more: Element<'_, Message> = if show_more {
             icon_button(icons::ELLIPSIS, 14, 22.0, Btn::Ghost, Some(Message::SessionMenu(Some(index))))
         } else {
@@ -3734,7 +3733,6 @@ impl App {
 
     fn sidebar_view(&self) -> Element<'_, Message> {
         let p = styles::active();
-        let idle = !self.stream.is_active() && !self.voice.is_active();
         let brand = Row::new()
             .push(
                 container(Self::brand_symbol(24.0))
@@ -3767,7 +3765,7 @@ impl App {
                 icons::TARGET,
                 "Activities",
                 self.activities.is_visible(),
-                idle.then_some(Message::Activities(crate::activities::Message::Show)),
+                (!self.voice.is_active()).then_some(Message::Activities(crate::activities::Message::Show)),
                 0,
             ))
             .push(Self::nav_item(
