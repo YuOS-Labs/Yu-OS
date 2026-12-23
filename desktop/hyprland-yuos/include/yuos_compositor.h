@@ -56,6 +56,14 @@ enum YuOsDesktopKind {
     YUOS_DESKTOP_VISUAL_POINT    = 14,
 };
 
+/* `x` of a VISUAL_POINT request that has no box (`width` is zero). */
+enum YuOsPointerTarget {
+    YUOS_POINTER_CLAIM = 0,
+    YUOS_POINTER_CARET = 1,
+    YUOS_POINTER_TITLE = 2,
+    YUOS_POINTER_CLOSE = 3,
+};
+
 typedef struct YuOsDesktopRequest {
     uint32_t kind;
     uint64_t identifier;

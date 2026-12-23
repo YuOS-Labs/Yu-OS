@@ -136,7 +136,15 @@ class CInputManager {
     bool               isConstrained();
     bool               isLocked();
     bool               hasHeldButtons();
-    bool               clickVisualWindow(const PHLWINDOW& window, const Vector2D& point);
+    struct SVisualHit {
+        PHLWINDOW               window;
+        SP<CWLSurfaceResource>  surface;
+        Vector2D                local;
+    };
+    // What a mouse at this point would be over, without moving the physical one.
+    SVisualHit         visualHitAt(const Vector2D& point);
+    // The same when a click there is allowed and lands in this window.
+    std::optional<SVisualHit> visualClickTarget(const PHLWINDOW& window, const Vector2D& point);
 
     bool               anyHidHasCap(eHIDCapabilityType type);
 
@@ -287,11 +295,6 @@ class CInputManager {
 
     uint32_t           m_capabilities = 0;
 
-    struct SVisualHit {
-        PHLWINDOW               window;
-        SP<CWLSurfaceResource>  surface;
-        Vector2D                local;
-    };
     void mouseMoveUnified(uint32_t, bool refocus = false, bool mouse = false, std::optional<Vector2D> overridePos = std::nullopt,
                           bool pointerOnly = false, SVisualHit* visualHit = nullptr);
     void               recheckMouseWarpOnMouseInput();

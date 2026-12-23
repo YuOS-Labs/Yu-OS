@@ -8,8 +8,6 @@
 #include "../devices/IKeyboard.hpp"
 #include <vector>
 
-class CEventLoopTimer;
-
 constexpr size_t MAX_SERIAL_STORE_LEN = 100;
 
 class CWLSurfaceResource;
@@ -94,10 +92,14 @@ class CSeatManager {
     void                       sendPointerFrame();
     void                       sendPointerFrame(WP<CWLSeatResource> pResource);
 
-    // One Agent click through the target client's own wl_pointer. The physical pointer, its focus and the keyboard focus stay where they are.
-    bool                       agentClick(SP<CWLSurfaceResource> surf, const Vector2D& local, uint32_t timeMs);
-    // The Agent pointer is still inside this client, so physical motion is held back from it.
-    bool                       agentPointerIn(wl_client* client) const;
+    // The Agent's own mice. Each drives the wl_pointer of the client below it with the same events as the
+    // physical mouse, whose position, focus and keyboard focus stay untouched. A null surface leaves the client.
+    void                       agentPointerMotion(uint32_t id, SP<CWLSurfaceResource> surf, const Vector2D& local, uint32_t timeMs);
+    bool                       agentPointerButton(uint32_t id, uint32_t timeMs, wl_pointer_button_state state);
+    // While busy, a mouse keeps its client to itself. At rest it makes way for the physical one.
+    void                       setAgentPointerBusy(uint32_t id, bool busy);
+    void                       removeAgentPointer(uint32_t id);
+    bool                       agentPointerBusyIn(wl_client* client) const;
     bool                       isAgentSerial(uint32_t serial) const;
     void                       sendPointerAxis(uint32_t timeMs, wl_pointer_axis axis, double value, int32_t discrete, int32_t value120, wl_pointer_axis_source source,
                                                wl_pointer_axis_relative_direction relative);
@@ -193,13 +195,21 @@ class CSeatManager {
     SP<SSeatResourceContainer>              containerForResource(SP<CWLSeatResource> seatResource);
 
     void                                    refocusGrab();
-    void                                    releaseAgentPointer();
 
-    struct {
-        wl_client*            client = nullptr;
-        SP<CEventLoopTimer>   release;
-        std::vector<uint32_t> serials;
-    } m_agentPointer;
+    struct SAgentPointer {
+        uint32_t               id     = 0;
+        wl_client*             client = nullptr;
+        WP<CWLSurfaceResource> surface;
+        bool                   busy = false;
+    };
+
+    std::vector<SAgentPointer> m_agentPointers;
+    std::vector<uint32_t>      m_agentSerials;
+
+    SAgentPointer&             agentPointer(uint32_t id);
+    // Leaves the client and gives it back to the physical pointer when that one is there.
+    void                       leaveAgentClient(SAgentPointer& pointer);
+    void                       leaveAgentClients(wl_client* client);
 
     struct {
         CHyprSignalListener newSeatResource;

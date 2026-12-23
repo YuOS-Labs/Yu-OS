@@ -17,12 +17,16 @@ snapshot. It can also send one key chord such as `ctrl+s` to the bound
 window when that window already holds keyboard focus. It can focus any
 listed window, as in the window manager.
 
-The Agent has its own pointer and never moves yours. It has the shape of your
-mouse pointer in the accent colour, one for each window the Agent works in,
-and it is only drawn for you: it glides to a control, outlines it when its
-position is known, ripples on a click and glows while the Agent thinks. It
-disappears with its window. You can keep using your mouse and keyboard in
-other windows meanwhile. Click a window the Agent is working in, or press Esc
+The Agent has its own mouse and never moves yours. It has the shape of your
+mouse pointer in the accent colour. It works like yours: it travels across the
+screen, the windows it passes and reaches get the same hover, press and release
+events, and it stays where it last acted. Every action in the user interface
+goes through it: clicks, typing, key chords, controls, web pages in the attached
+browser, and focusing, closing, moving or opening windows. App tools, commands
+and APIs change nothing on screen, so they show nothing. A second mouse appears
+only when two actions overlap in time. The pointer outlines a control when its
+position is known and glows while the Agent thinks. You can keep using your
+mouse and keyboard in other windows meanwhile. Click a window the Agent is working in, or press Esc
 twice, to take over; the Agent then stops and asks you how to proceed.
 Typing and key chords still need keyboard focus. If you moved to another
 window, the Agent does not take focus back and fills fields by ref instead.

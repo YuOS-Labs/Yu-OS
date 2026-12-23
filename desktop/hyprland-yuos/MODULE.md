@@ -82,15 +82,17 @@ events it marks the view as changed, without opening a second socket.
 window in an isolated GL framebuffer. On click it re-renders the crop,
 checks the window and frame, then uses the compositor's normal hit test
 before delivering one button pair to the target surface.
-`CSeatManager::agentClick` sends that pair through the target client's own
-`wl_pointer`, so the physical pointer, its focus and the keyboard focus do not
-move. The Agent pointer stays in that client for 150 ms because iced resolves
-clicks against the last position of an event batch; physical motion is held
-back from that client meanwhile. A popup opened by an Agent click gets no seat
-grab. Frames, activity and user takeover are per window, and `yuos-agent-cursor`
-events on the Hyprland event socket (`move`, `click`, `point`, `key`, `active`,
-`gone`, `takeover`, then the window ID) drive the pointers in the Desktop
-Shell's `modules/agentcursor/AgentCursor.qml`. A key chord is sent
+The Agent has its own mouse. `DesktopVision.cpp` moves it every 8 ms along a
+slightly curved path and `CSeatManager::agentPointerMotion` sends the client
+below it real enter, motion and leave events through that client's own
+`wl_pointer`; a press is released 60 ms later. The physical pointer, its focus
+and the keyboard focus do not move. While the Agent's mouse travels or presses,
+the target client gets no physical motion; at rest it makes way for the physical
+mouse. Other clients that the physical mouse is in are skipped on the way. A
+popup opened by an Agent click gets no seat grab. Frames, activity and user
+takeover are per window. `yuos-agent-cursor` events on the Hyprland event socket
+(`at`, `press`, `box`, `gone` with a mouse ID, and `key`, `active`, `takeover`)
+let the Desktop Shell's `modules/agentcursor/AgentCursor.qml` draw it where it is. A key chord is sent
 only when the approved window already holds keyboard focus, no physical key
 or seat grab is active and the session is unlocked; the previous modifier
 state is restored afterwards. No temporary

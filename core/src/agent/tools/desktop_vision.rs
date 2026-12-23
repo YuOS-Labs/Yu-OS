@@ -67,6 +67,22 @@ pub enum Operation {
     Focus {
         window: String,
     },
+    Close {
+        window: String,
+    },
+    Move {
+        window: String,
+        workspace: String,
+    },
+    Workspace {
+        workspace: String,
+    },
+    /// Internal: the active window, before another tool opens or raises one.
+    Active,
+    /// Internal: moves the Agent pointer to the window that step brought up.
+    Reveal {
+        after: Option<String>,
+    },
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -92,6 +108,28 @@ pub enum Reply {
 #[async_trait]
 pub(crate) trait Gateway: Send + Sync {
     async fn request(&self, operation: Operation) -> Result<Reply, String>;
+}
+
+async fn internal(operation: Operation) -> Option<Value> {
+    let gateway = ACTIVE
+        .try_with(|runtime| runtime.as_ref().map(|runtime| runtime.gateway.clone()))
+        .ok()
+        .flatten()?;
+    match gateway.request(operation).await {
+        Ok(Reply::Data { value }) => Some(value),
+        _ => None,
+    }
+}
+
+/// The active window, or an empty name when there is none. `None` without a desktop.
+pub(crate) async fn active_window() -> Option<String> {
+    let value = internal(Operation::Active).await?;
+    Some(value["window"].as_str().unwrap_or_default().to_owned())
+}
+
+/// Shows the user which window a tool outside this one just opened or changed.
+pub(crate) async fn reveal(after: Option<String>) {
+    let _ = internal(Operation::Reveal { after }).await;
 }
 
 struct Runtime {
@@ -189,7 +227,8 @@ impl Tool for DesktopVision {
     fn description(&self) -> &str {
         "Operate any desktop GUI window natively (must be the ONLY tool call in its turn). \
          `list` returns window IDs (`<epoch>:<id>`) and active state; `focus` activates a listed \
-         window; `snapshot` reads the accessibility tree (`@eN` refs); `get`/`act` inspect or \
+         window; `close` closes one; `move` sends one to a workspace; `workspace` switches to a \
+         workspace; `snapshot` reads the accessibility tree (`@eN` refs); `get`/`act` inspect or \
          interact with refs; `observe` captures the ENTIRE clickable window at once when `region` \
          is omitted (prefer omitting `region` so you see header, sidebar, and bottom input together; \
          use `region` only to zoom into tiny text); `click` clicks zero-based `(x, y)` in the \
@@ -202,12 +241,13 @@ impl Tool for DesktopVision {
 
     fn input_schema(&self) -> Value {
         json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{
-            "action":{"enum":["list","focus","snapshot","get","act","type","press","observe","click"]},
+            "action":{"enum":["list","focus","close","move","workspace","snapshot","get","act","type","press","observe","click"]},
             "ref":{"type":"string","description":"Element ref such as @e3 from the latest snapshot."},
             "operation":{"enum":["click","focus","set_text","append_text","set_value","scroll_to","toggle","expand","collapse"]},
             "text":{"type":"string","maxLength":4000,"description":"Text for type, or set_text/append_text, or a number for set_value."},
             "keys":{"type":"string","maxLength":63,"description":"Key chord: up to four modifiers (ctrl, shift, alt, super) and one key name joined by +."},
             "window":{"type":"string","description":"Window identifier (<epoch>:<id>) from list. Omit to keep working in the same window, or start with the active one."},
+            "workspace":{"type":"string","maxLength":79,"description":"Workspace number or name:<name>, for move and workspace."},
             "region":{"type":"object","additionalProperties":false,"required":["x","y","width","height"],"properties":{
                 "x":{"type":"integer","minimum":0,"maximum":4095},"y":{"type":"integer","minimum":0,"maximum":4095},
                 "width":{"type":"integer","minimum":1,"maximum":640},"height":{"type":"integer","minimum":1,"maximum":640}

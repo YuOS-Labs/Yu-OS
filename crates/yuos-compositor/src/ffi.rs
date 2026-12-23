@@ -9,7 +9,7 @@ use std::ptr;
 use std::sync::Arc;
 use std::thread::ThreadId;
 
-use yuos_display_control::desktop::{self, Command as DesktopCommand};
+use yuos_display_control::desktop::{self, Command as DesktopCommand, PointerTarget};
 use yuos_display_control::selection::Payload;
 use yuos_display_control::Error;
 
@@ -277,11 +277,17 @@ unsafe extern "C" fn yuos_compositor_take_desktop(
                 DesktopCommand::VisualPoint { identifier, target } => {
                     output.kind = 14;
                     output.identifier = identifier;
-                    if let Some(target) = target {
-                        output.x = target.x;
-                        output.y = target.y;
-                        output.width = target.width;
-                        output.height = target.height;
+                    match target {
+                        PointerTarget::Claim => {}
+                        PointerTarget::Caret => output.x = 1,
+                        PointerTarget::Title => output.x = 2,
+                        PointerTarget::Close => output.x = 3,
+                        PointerTarget::Box(target) => {
+                            output.x = target.x;
+                            output.y = target.y;
+                            output.width = target.width;
+                            output.height = target.height;
+                        }
                     }
                 }
             }

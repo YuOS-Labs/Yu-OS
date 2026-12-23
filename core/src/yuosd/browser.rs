@@ -11,6 +11,7 @@ use tokio::net::UnixStream;
 use crate::caps::{Cap, Scope, Verb};
 
 use super::authority::Decision;
+use super::client_identity::ClientIdentity;
 use super::protocol::BrokerError;
 use super::wire::requests::BrowserControl;
 
@@ -79,10 +80,14 @@ struct BridgeResponse {
     error: Option<String>,
 }
 
-pub async fn control(params: Value, authority: &Decision) -> Result<Value, BrokerError> {
+pub async fn control(
+    params: Value,
+    client: &ClientIdentity,
+    authority: &Decision,
+) -> Result<Value, BrokerError> {
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (params, authority);
+        let _ = (params, client, authority);
         return Err(BrokerError::unavailable(
             "attached browser control requires Linux",
         ));
@@ -102,7 +107,34 @@ pub async fn control(params: Value, authority: &Decision) -> Result<Value, Broke
         let _authorized = authority
             .require(prepared.capability)
             .map_err(BrokerError::authorization)?;
+        if authority.task_id().is_some()
+            && matches!(prepared.verb, "dom.click" | "dom.fill" | "dom.press" | "nav.follow")
+        {
+            show_mouse(client, authority.owner_uid(), &prepared.args)
+                .await
+                .map_err(BrokerError::execution)?;
+        }
         bridge_call(authority.owner_uid(), prepared.verb, &prepared.args).await
+    }
+}
+
+/// Moves the Agent's mouse onto the page element before the action. A page that is not on
+/// screen has nothing to show; only a user takeover stops the action.
+#[cfg(target_os = "linux")]
+async fn show_mouse(client: &ClientIdentity, owner: u32, args: &Value) -> Result<(), String> {
+    let request = json!({
+        "id": args["id"], "ref": args["ref"], "expected_origin": args["expected_origin"],
+    });
+    let Ok(found) = bridge_call(owner, "dom.locate", &request).await else {
+        return Ok(());
+    };
+    let Ok(target) = serde_json::from_value(found["box"].clone()) else {
+        return Ok(());
+    };
+    let title = found["title"].as_str().unwrap_or_default();
+    match super::desktop::point_page(client, title, target).await {
+        Err(error) if error.contains("User took control") => Err(error),
+        _ => Ok(()),
     }
 }
 

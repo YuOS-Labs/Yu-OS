@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use yuos_display_control::{
-    desktop::{valid_workspace, Command},
+    desktop::{valid_workspace, Command, PixelRegion, PointerTarget},
     Epoch,
 };
 use serde::{Deserialize, Serialize};
@@ -245,6 +245,77 @@ pub(crate) async fn list(control: &GuiControl, observe: bool) -> Result<Value, S
         "outputs": state.outputs,
         "keyboard": state.keyboard,
     }))
+}
+
+/// Moves the Agent's mouse to where the Agent is about to act and returns once it is there,
+/// so the user sees every step. Fails when the user took this window over.
+pub(crate) async fn point(
+    control: &GuiControl,
+    window: u64,
+    target: PointerTarget,
+) -> Result<(), String> {
+    let command = Command::VisualPoint {
+        identifier: window,
+        target,
+    };
+    let display = control.clone();
+    let moved = tokio::task::spawn_blocking(move || {
+        display.desktop(command, Instant::now() + CALL_TIMEOUT)
+    })
+    .await
+    .map_err(|error| format!("native desktop exchange task: {error}"))?
+    .map_err(|error| format!("native desktop exchange: {error}"))?;
+    if moved["ok"] != true {
+        return Err(moved["error"]
+            .as_str()
+            .unwrap_or("Native desktop pointer was refused")
+            .into());
+    }
+    if let Some(way) = moved["glide_ms"].as_u64().filter(|way| *way > 0) {
+        tokio::time::sleep(Duration::from_millis(way.min(1000) + 30)).await;
+    }
+    Ok(())
+}
+
+/// `point` for a listed window. A hidden window, or a compositor from before an update
+/// that has not been signed out of yet, is left alone.
+pub(crate) async fn point_window(
+    control: &GuiControl,
+    identifier: &str,
+    target: PointerTarget,
+) -> Result<(), String> {
+    let id = bound_identifier(identifier, control.epoch)?;
+    let state = snapshot(control, Command::List).await?;
+    let shown = state
+        .windows
+        .iter()
+        .any(|window| window.id == id && window.states.iter().any(|state| state == "visual-point"));
+    if shown {
+        point(control, id, target).await?;
+    }
+    Ok(())
+}
+
+/// Moves the Agent's mouse onto a box in the visible page of the attached browser.
+pub(super) async fn point_page(
+    control: &GuiControl,
+    title: &str,
+    target: PixelRegion,
+) -> Result<(), String> {
+    let state = snapshot(control, Command::List).await?;
+    let browsers = || {
+        state.windows.iter().filter(|window| {
+            window.app_id.to_ascii_lowercase().contains("helium")
+                || window.app_id == "com.yuos.Browser"
+        })
+    };
+    let window = browsers()
+        .find(|window| !title.is_empty() && window.title.starts_with(title))
+        .or_else(|| browsers().find(|window| window.active()))
+        .or_else(|| browsers().next())
+        .ok_or("The attached browser has no window")?;
+    let identifier = format!("{}:{}", control.epoch.label(), window.id);
+    point_window(control, &identifier, PointerTarget::Box(target)).await
 }
 
 pub(super) async fn request(

@@ -14,67 +14,34 @@ Scope {
 
     // Same outline as the user's Bibata pointer, so it reads as a second mouse; the colour says whose.
     readonly property string arrow: "M 3.83 2.33 A 2.46 2.46 0 0 0 -0.22 4.20 L -0.22 16.79 A 2.91 2.91 0 0 0 4.78 18.82 L 5.73 17.83 A 5.60 5.60 0 0 1 9.22 16.16 L 12.16 15.88 A 2.91 2.91 0 0 0 13.78 10.76 Z"
-    readonly property int glide: 180
-    readonly property int idleMs: 12000
 
     property bool working: false
     property bool takeoverFlash: false
     property string statusHint: ""
     property string hyprSock2Path: ""
-    readonly property bool active: working || takeoverFlash || pointers.count > 0
+    readonly property bool active: working || takeoverFlash || mice.count > 0
 
-    function indexOf(wid: string): int {
-        for (let i = 0; i < pointers.count; ++i) {
-            if (pointers.get(i).wid === wid)
+    function indexOf(id: string): int {
+        for (let i = 0; i < mice.count; ++i) {
+            if (mice.get(i).mouse === id)
                 return i;
         }
         return -1;
     }
 
-    function drop(wid: string): void {
-        const i = indexOf(wid);
-        if (i >= 0)
-            pointers.remove(i);
-    }
-
-    function place(wid: string, monitor: string, x: real, y: real, box: var, click: bool): void {
-        if (![x, y, ...box].every(isFinite))
-            return;
-        const i = indexOf(wid);
-        const last = i >= 0 ? pointers.get(i) : null;
-        const next = {
-            wid,
-            monitor,
-            px: x,
-            py: y,
-            boxX: box[0],
-            boxY: box[1],
-            boxW: box[2],
-            boxH: box[3],
-            clicks: (last?.clicks ?? 0) + (click ? 1 : 0),
-            beats: (last?.beats ?? 0) + 1,
-            seen: Date.now()
-        };
-        if (last)
-            pointers.set(i, next);
-        else
-            pointers.append(next);
-    }
-
-    // Events are `kind,window[,monitor,geometry…]`; each window the Agent works in has its own pointer.
+    // The compositor moves the Agent's mice for real; this only draws them where they are.
     function handleEvent(line: string): void {
         const prefix = "yuos-agent-cursor>>";
         if (!line.startsWith(prefix))
             return;
-        const [kind, wid, ...rest] = line.slice(prefix.length).trim().split(",");
-        if (!kind || !wid)
-            return;
+        const [kind, id, monitor, ...rest] = line.slice(prefix.length).trim().split(",");
+        const i = indexOf(id ?? "");
         if (kind === "gone") {
-            drop(wid);
+            if (i >= 0)
+                mice.remove(i);
             return;
         }
         if (kind === "takeover") {
-            drop(wid);
             working = false;
             statusHint = "";
             takeoverFlash = true;
@@ -85,25 +52,22 @@ Scope {
         takeoverFlash = false;
         working = true;
         idleTimer.restart();
-        statusHint = kind === "key" ? rest.join(",") : "";
-        const [monitor, ...numbers] = rest;
-        const [x, y, w, h] = numbers.map(Number);
-        if (kind === "move" || kind === "click") {
-            place(wid, monitor, x, y, [0, 0, 0, 0], kind === "click");
-        } else if (kind === "point") {
-            // Rest on the lower right of the control so its text stays readable.
-            place(wid, monitor, x + w * 0.74, y + h * (w > 200 ? 0.6 : 0.7), [x, y, w, h], true);
-        } else {
-            const i = indexOf(wid);
-            if (i >= 0) {
-                pointers.setProperty(i, "beats", pointers.get(i).beats + 1);
-                pointers.setProperty(i, "seen", Date.now());
-            }
+        const [x, y, w, h] = rest.map(Number);
+        if (kind === "at") {
+            if (i < 0)
+                mice.append({ mouse: id, monitor, px: x, py: y, presses: 0, boxX: 0, boxY: 0, boxW: 0, boxH: 0 });
+            else
+                mice.set(i, { monitor, px: x, py: y, boxW: 0 });
+        } else if (kind === "box" && i >= 0) {
+            mice.set(i, { boxX: x, boxY: y, boxW: w, boxH: h });
+        } else if (kind === "press" && i >= 0) {
+            mice.setProperty(i, "presses", mice.get(i).presses + 1);
         }
+        statusHint = kind === "key" ? id : kind === "active" ? "" : statusHint;
     }
 
     ListModel {
-        id: pointers
+        id: mice
     }
 
     Component.onCompleted: {
@@ -152,22 +116,10 @@ Scope {
 
     Timer {
         id: idleTimer
-        interval: root.idleMs
+        interval: 12000
         onTriggered: {
             root.working = false;
             root.statusHint = "";
-        }
-    }
-
-    Timer {
-        interval: 1000
-        running: pointers.count > 0
-        repeat: true
-        onTriggered: {
-            for (let i = pointers.count - 1; i >= 0; --i) {
-                if (Date.now() - pointers.get(i).seen > root.idleMs)
-                    pointers.remove(i);
-            }
         }
     }
 
@@ -204,7 +156,7 @@ Scope {
             mask: Region {}
 
             Repeater {
-                model: pointers
+                model: mice
 
                 Item {
                     id: pointer
@@ -216,22 +168,21 @@ Scope {
                     required property real boxY
                     required property real boxW
                     required property real boxH
-                    required property int clicks
-                    required property int beats
-                    property bool placed: false
+                    required property int presses
                     property bool thinking: false
 
-                    anchors.fill: parent
-                    visible: monitor === overlay.modelData.name
-                    onBeatsChanged: {
+                    function stir(): void {
                         thinking = false;
                         quiet.restart();
                     }
-                    onClicksChanged: press.restart()
-                    Component.onCompleted: {
-                        placed = true;
-                        if (clicks > 0)
-                            press.restart();
+
+                    anchors.fill: parent
+                    visible: monitor === overlay.modelData.name
+                    onPxChanged: stir()
+                    onPyChanged: stir()
+                    onPressesChanged: {
+                        stir();
+                        press.restart();
                     }
 
                     Timer {
@@ -254,7 +205,7 @@ Scope {
 
                         Behavior on opacity {
                             NumberAnimation {
-                                duration: 180
+                                duration: 140
                             }
                         }
                     }
@@ -262,22 +213,6 @@ Scope {
                     Item {
                         x: pointer.px
                         y: pointer.py
-
-                        Behavior on x {
-                            enabled: pointer.placed
-                            NumberAnimation {
-                                duration: root.glide
-                                easing.type: Easing.InOutCubic
-                            }
-                        }
-
-                        Behavior on y {
-                            enabled: pointer.placed
-                            NumberAnimation {
-                                duration: root.glide
-                                easing.type: Easing.InOutCubic
-                            }
-                        }
 
                         Shape {
                             id: halo
@@ -376,34 +311,29 @@ Scope {
                             }
                         }
 
-                        SequentialAnimation {
+                        ParallelAnimation {
                             id: press
 
-                            PauseAnimation {
-                                duration: root.glide
+                            NumberAnimation {
+                                target: ripple
+                                property: "progress"
+                                from: 0
+                                to: 1
+                                duration: 480
+                                easing.type: Easing.OutCubic
                             }
-                            ParallelAnimation {
+                            SequentialAnimation {
                                 NumberAnimation {
-                                    target: ripple
-                                    property: "progress"
-                                    from: 0
-                                    to: 1
-                                    duration: 480
-                                    easing.type: Easing.OutCubic
+                                    target: arrowShape
+                                    property: "scale"
+                                    to: 0.85
+                                    duration: 60
                                 }
-                                SequentialAnimation {
-                                    NumberAnimation {
-                                        target: arrowShape
-                                        property: "scale"
-                                        to: 0.85
-                                        duration: 80
-                                    }
-                                    NumberAnimation {
-                                        target: arrowShape
-                                        property: "scale"
-                                        to: 1
-                                        duration: 140
-                                    }
+                                NumberAnimation {
+                                    target: arrowShape
+                                    property: "scale"
+                                    to: 1
+                                    duration: 140
                                 }
                             }
                         }

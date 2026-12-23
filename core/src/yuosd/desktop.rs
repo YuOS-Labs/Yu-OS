@@ -18,7 +18,19 @@ mod settings;
 mod helper;
 mod windows;
 #[cfg(target_os = "linux")]
-pub(crate) use windows::{list as window_snapshot, parse_identifier as parse_window_identifier};
+pub(crate) use windows::{
+    list as window_snapshot, parse_identifier as parse_window_identifier, point, point_window,
+};
+
+/// Brings the Agent's mouse to a page element before the browser extension acts on it.
+pub(super) async fn point_page(
+    client: &ClientIdentity,
+    title: &str,
+    target: yuos_display_control::desktop::PixelRegion,
+) -> Result<(), String> {
+    let pid = client.pid.ok_or("desktop caller pid is unavailable")?;
+    windows::point_page(&windows::target(client.require_uid()?, pid)?, title, target).await
+}
 
 pub(super) async fn output_state(client: &ClientIdentity) -> Result<Value, String> {
     let uid = client.require_uid()?;

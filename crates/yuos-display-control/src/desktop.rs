@@ -87,11 +87,36 @@ pub enum Command {
         identifier: u64,
         keys: String,
     },
-    /// Shows the Agent pointer on a box in window coordinates; without one it only claims the window.
+    /// Moves the Agent pointer to where the Agent is about to act. It sends no input.
     VisualPoint {
         identifier: u64,
-        target: Option<PixelRegion>,
+        target: PointerTarget,
     },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PointerTarget {
+    /// Only marks the window as in use by the Agent.
+    Claim,
+    /// The text caret, else the last place the Agent used in this window.
+    Caret,
+    Title,
+    Close,
+    /// A control in window coordinates.
+    Box(PixelRegion),
+}
+
+impl PointerTarget {
+    fn valid(self) -> bool {
+        let Self::Box(target) = self else {
+            return true;
+        };
+        (1..=MAX_WINDOW_EDGE).contains(&target.width)
+            && (1..=MAX_WINDOW_EDGE).contains(&target.height)
+            && target.x < MAX_WINDOW_EDGE
+            && target.y < MAX_WINDOW_EDGE
+    }
 }
 
 /// One XKB key chord such as `ctrl+shift+Tab`: up to four modifiers and one key name.
@@ -146,16 +171,7 @@ impl Command {
                 *identifier
             }
             Self::VisualKey { identifier, keys } if valid_keys(keys) => *identifier,
-            Self::VisualPoint { identifier, target }
-                if target.is_none_or(|target| {
-                    (1..=MAX_WINDOW_EDGE).contains(&target.width)
-                        && (1..=MAX_WINDOW_EDGE).contains(&target.height)
-                        && target.x < MAX_WINDOW_EDGE
-                        && target.y < MAX_WINDOW_EDGE
-                }) =>
-            {
-                *identifier
-            }
+            Self::VisualPoint { identifier, target } if target.valid() => *identifier,
             Self::VisualCapture { .. }
             | Self::VisualClick { .. }
             | Self::VisualKey { .. }

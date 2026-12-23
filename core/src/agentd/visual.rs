@@ -55,8 +55,8 @@ impl State {
 mod linux {
     use base64::{engine::general_purpose::STANDARD, Engine};
     use yuos_display_control::desktop::{
-        valid_keys, valid_observation, Command, PixelRegion, MAX_RESPONSE_BYTES, MAX_VISUAL_EDGE,
-        MAX_WINDOW_EDGE, VISUAL_FRAME_TTL_MS,
+        valid_keys, valid_observation, Command, PixelRegion, PointerTarget, MAX_RESPONSE_BYTES,
+        MAX_VISUAL_EDGE, MAX_WINDOW_EDGE, VISUAL_FRAME_TTL_MS,
     };
     use serde::Deserialize;
     use serde_json::{json, Value};
@@ -66,11 +66,11 @@ mod linux {
     use crate::agent::tools::desktop_vision::{Image, REQUEST_LIMIT};
     use crate::caps::{Cap, Scope, Verb};
     use crate::yuosd::a11y_tree::{self, Element, Node};
-    use crate::yuosd::desktop::{parse_window_identifier, window_snapshot};
+    use crate::yuosd::desktop::{parse_window_identifier, point, point_window, window_snapshot};
     use yuos_display_registry::registry::GuiControl;
 
     const NATIVE_TIMEOUT: Duration = Duration::from_secs(2);
-    const CURSOR_GLIDE_MS: u64 = 160;
+    const REVEAL_TIMEOUT: Duration = Duration::from_millis(1500);
     const USER_TAKEOVER_MSG: &str =
         "User took control of the desktop; stop visual automation and ask the user how to proceed";
 
@@ -80,7 +80,7 @@ mod linux {
         access: Option<u64>,
         /// The bound window held keyboard focus, so losing it means the user moved elsewhere.
         focused: bool,
-        /// The running compositor can show the Agent pointer for accessibility actions.
+        /// The running compositor has the Agent's own mouse.
         points: bool,
         observed: Option<Observation>,
         tree: Option<Tree>,
@@ -102,6 +102,7 @@ mod linux {
         window_height: u32,
         origin_x: u32,
         origin_y: u32,
+        scale: f64,
         native_clickable: bool,
         expires: Instant,
     }
@@ -138,7 +139,9 @@ mod linux {
             job: &Job,
             operation: Operation,
         ) -> Result<Reply, String> {
-            self.request_count += 1;
+            if !matches!(operation, Operation::Active | Operation::Reveal { .. }) {
+                self.request_count += 1;
+            }
             live(store, job)?;
             if self.taken_over {
                 return Err(USER_TAKEOVER_MSG.into());
@@ -221,15 +224,91 @@ mod linux {
                     self.type_text(store, job, window.as_deref(), text).await?
                 }
                 Operation::Focus { window } => {
-                    let (epoch, native) = parse_window_identifier(&window)?;
-                    if epoch != self.display.epoch {
-                        return Err("The desktop window belongs to another login".into());
-                    }
+                    let native = self.native(&window)?;
                     exchange(&self.display, Command::Focus { identifier: native }).await?;
+                    point_window(&self.display, &window, PointerTarget::Title).await?;
                     Reply::Data {
                         value: json!({"focused": window}),
                     }
                 }
+                Operation::Close { window } => {
+                    let native = self.native(&window)?;
+                    self.manage(store, job, &window, PointerTarget::Close, Command::Close {
+                        identifier: native,
+                    })
+                    .await?
+                }
+                Operation::Move { window, workspace } => {
+                    let native = self.native(&window)?;
+                    self.manage(store, job, &window, PointerTarget::Title, Command::MoveWindow {
+                        identifier: native,
+                        workspace,
+                    })
+                    .await?
+                }
+                Operation::Workspace { workspace } => {
+                    exchange(&self.display, Command::FocusWorkspace { workspace }).await?;
+                    self.reveal(None).await?
+                }
+                Operation::Active => Reply::Data {
+                    value: json!({"window": self.active_window().await?}),
+                },
+                Operation::Reveal { after } => self.reveal(after).await?,
+            })
+        }
+
+        fn native(&self, window: &str) -> Result<u64, String> {
+            let (epoch, native) = parse_window_identifier(window)?;
+            if epoch != self.display.epoch {
+                return Err("The desktop window belongs to another login".into());
+            }
+            Ok(native)
+        }
+
+        async fn active_window(&self) -> Result<Option<String>, String> {
+            let snapshot = window_snapshot(&self.display, false).await?;
+            Ok(snapshot["windows"]
+                .as_array()
+                .and_then(|windows| windows.iter().find(|window| active(window)))
+                .and_then(|window| window["identifier"].as_str())
+                .map(str::to_owned))
+        }
+
+        /// Closes or moves a window after the pointer reached its title bar.
+        async fn manage(
+            &mut self,
+            store: &Store,
+            job: &Job,
+            window: &str,
+            target: PointerTarget,
+            command: Command,
+        ) -> Result<Reply, String> {
+            crate::workspaces::boundary::task_capability(job, &capability(window))?;
+            record(store, job, json!({"action": "window_requested", "window": window}))?;
+            point_window(&self.display, window, target).await?;
+            live(store, job)?;
+            exchange(&self.display, command).await?;
+            Ok(Reply::Data {
+                value: json!({"requested": true, "verified_effect": false, "next": "list"}),
+            })
+        }
+
+        /// Brings the pointer to the window an earlier step opened or raised. `after` is the
+        /// window that was active before that step; a slow App is not waited for any longer.
+        async fn reveal(&mut self, after: Option<String>) -> Result<Reply, String> {
+            let deadline = Instant::now() + REVEAL_TIMEOUT;
+            let mut window = self.active_window().await?;
+            while after.is_some() && window.as_deref().unwrap_or_default() == after.as_deref().unwrap_or_default()
+                && Instant::now() < deadline
+            {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                window = self.active_window().await?;
+            }
+            if let Some(window) = &window {
+                point_window(&self.display, window, PointerTarget::Title).await?;
+            }
+            Ok(Reply::Data {
+                value: json!({"window": window}),
             })
         }
 
@@ -240,7 +319,7 @@ mod linux {
             selected: Option<&str>,
             region: Option<PixelRegion>,
         ) -> Result<Reply, String> {
-            let (window, native, _) = self.ensure_access(store, job, selected, false).await?;
+            let (window, native, target) = self.ensure_access(store, job, selected, false).await?;
             let window = window.as_str();
             self.observed = None;
             let observation = uuid::Uuid::new_v4().simple().to_string();
@@ -287,6 +366,10 @@ mod linux {
                 window_height: frame.window_height,
                 origin_x: frame.origin_x,
                 origin_y: frame.origin_y,
+                scale: target["geometry"][0]["width"]
+                    .as_f64()
+                    .filter(|width| *width > 0.0)
+                    .map_or(1.0, |width| f64::from(frame.window_width) / width),
                 native_clickable: frame.clickable,
                 expires,
             });
@@ -395,8 +478,21 @@ mod linux {
                 }),
             )?;
             live(store, job)?;
-            self.point(window, None).await?;
-            let result = a11y_tree::run(
+            let bounds = a11y_tree::run(
+                self.display.owner_uid,
+                &a11y_tree::Request::Bounds {
+                    pid,
+                    element: element.clone(),
+                },
+            )
+            .await;
+            let target = bounds
+                .ok()
+                .and_then(|value| pointer_target(&value["bounds"]))
+                .map_or(PointerTarget::Caret, PointerTarget::Box);
+            self.show(window, target).await?;
+            live(store, job)?;
+            a11y_tree::run(
                 self.display.owner_uid,
                 &a11y_tree::Request::Act {
                     pid,
@@ -406,10 +502,6 @@ mod linux {
                 },
             )
             .await?;
-            // The action already happened; the pointer only tells the user where.
-            if let Some(target) = pointer_target(&result["bounds"]) {
-                let _ = self.point(window, Some(target)).await;
-            }
             record(
                 store,
                 job,
@@ -420,17 +512,10 @@ mod linux {
             })
         }
 
-        /// Shows the Agent pointer over an element, or without one only checks for a user takeover.
-        async fn point(&self, window: u64, target: Option<PixelRegion>) -> Result<(), String> {
+        /// Moves the mouse inside the bound window. Fails when the user took over.
+        async fn show(&self, window: u64, target: PointerTarget) -> Result<(), String> {
             if self.points {
-                exchange(
-                    &self.display,
-                    Command::VisualPoint {
-                        identifier: window,
-                        target,
-                    },
-                )
-                .await?;
+                point(&self.display, window, target).await?;
             }
             Ok(())
         }
@@ -451,6 +536,7 @@ mod linux {
                 job,
                 json!({"action": "key_requested", "window": window, "keys": keys}),
             )?;
+            self.show(native, PointerTarget::Caret).await?;
             live(store, job)?;
             let result = exchange(
                 &self.display,
@@ -491,6 +577,7 @@ mod linux {
                 job,
                 json!({"action": "type_requested", "window": window, "bytes": text.len()}),
             )?;
+            self.show(native, PointerTarget::Caret).await?;
             live(store, job)?;
             set_owner_clipboard(&self.display, &text).await?;
             tokio::time::sleep(Duration::from_millis(30)).await;
@@ -616,6 +703,18 @@ mod linux {
                     py.min(observed.window_height.saturating_sub(1)),
                 )
             };
+            let logical = |pixel: u32| ((f64::from(pixel) + 0.5) / observed.scale) as u32;
+            self.show(
+                observed.window,
+                PointerTarget::Box(PixelRegion {
+                    x: logical(phys_x),
+                    y: logical(phys_y),
+                    width: 1,
+                    height: 1,
+                }),
+            )
+            .await?;
+            live(store, job)?;
             let direct = if observed.native_clickable {
                 exchange(
                     &self.display,
@@ -660,10 +759,6 @@ mod linux {
                         },
                     )
                     .await?;
-                    // Brief glide window so the visible cursor reaches the target and the
-                    // user can move the physical mouse to cancel before the click lands.
-                    tokio::time::sleep(Duration::from_millis(CURSOR_GLIDE_MS)).await;
-                    live(store, job)?;
                     exchange(
                         &self.display,
                         Command::VisualClick {

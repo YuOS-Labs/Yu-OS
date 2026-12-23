@@ -73,7 +73,7 @@ CInputManager::CInputManager() {
             return;
 
         const auto client = wl_resource_get_client(event.pMgr->resource());
-        if (client != g_pSeatManager->m_state.pointerFocusResource->client() || g_pSeatManager->agentPointerIn(client))
+        if (client != g_pSeatManager->m_state.pointerFocusResource->client() || g_pSeatManager->agentPointerBusyIn(client))
             return;
 
         LOG(Log::DEBUG, "cursorImage request: shape {} -> {}", sc<uint32_t>(event.shape), event.shapeName);
@@ -2045,38 +2045,44 @@ bool CInputManager::hasHeldButtons() {
     return !m_currentlyHeldButtons.empty();
 }
 
-bool CInputManager::clickVisualWindow(const PHLWINDOW& window, const Vector2D& point) {
+CInputManager::SVisualHit CInputManager::visualHitAt(const Vector2D& point) {
+    SVisualHit hit;
+    // A grab or the lock screen redirects the physical pointer, so there is nothing to hover.
+    if (!g_pSeatManager->m_seatGrab && !g_pSessionLockManager->isSessionLocked() && !isLocked())
+        mouseMoveUnified(Time::millis(Time::steadyNow()), false, false, point, true, &hit);
+    return hit;
+}
+
+std::optional<CInputManager::SVisualHit> CInputManager::visualClickTarget(const PHLWINDOW& window, const Vector2D& point) {
     if (g_pSessionLockManager->isSessionLocked() || m_forcedFocus || Desktop::viewState()->query().forceFocus().runWindow() ||
         g_pSeatManager->m_seatGrab || PROTO::data->dndActive() || PROTO::inputCapture->isCaptured() ||
         g_layoutManager->dragController()->target() || isConstrained() || isLocked())
-        return false;
+        return std::nullopt;
 
     // Buttons and keys the user holds only matter to the client that is receiving them.
     const auto  client = window->wlSurface()->resource()->client();
     const auto& seat   = g_pSeatManager->m_state;
     if ((hasHeldButtons() && seat.pointerFocusResource && seat.pointerFocusResource->client() == client) ||
         (!getKeysFromAllKBs().empty() && seat.keyboardFocusResource && seat.keyboardFocusResource->client() == client))
-        return false;
+        return std::nullopt;
 
     const auto monitor = State::monitorState()->query().vec(point).run();
     if (!monitor || !monitor->logicalBox().containsPoint(point))
-        return false;
+        return std::nullopt;
     Vector2D layerCoords;
     PHLLS    layerFound;
     if (Desktop::viewState()->hitTest().layerPopupSurfaceAt(point, monitor, &layerCoords, &layerFound) ||
         Desktop::viewState()->hitTest().layerSurfaceAt(point, &monitor->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY], &layerCoords, &layerFound) ||
         Desktop::viewState()->hitTest().layerSurfaceAt(point, &monitor->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_TOP], &layerCoords, &layerFound))
-        return false;
+        return std::nullopt;
 
-    const auto time = Time::millis(Time::steadyNow());
-    SVisualHit hit;
-    mouseMoveUnified(time, false, false, point, true, &hit);
+    const auto hit = visualHitAt(point);
     if (hit.window != window || !hit.surface || !hit.surface->m_mapped || hit.surface->client() != client ||
         !CBox{{}, hit.surface->m_current.size}.containsPoint(hit.local) ||
         (!hit.surface->m_current.inputIsInfinite && !hit.surface->m_current.input.containsPoint(hit.local)))
-        return false;
+        return std::nullopt;
 
-    return g_pSeatManager->agentClick(hit.surface, hit.local, time);
+    return hit;
 }
 
 void CInputManager::updateCapabilities() {

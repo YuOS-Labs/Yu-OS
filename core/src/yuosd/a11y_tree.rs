@@ -64,6 +64,10 @@ pub enum Request {
         pid: i64,
         element: Element,
     },
+    Bounds {
+        pid: i64,
+        element: Element,
+    },
     Act {
         pid: i64,
         element: Element,
@@ -116,6 +120,7 @@ pub fn helper(args: &[String]) -> Result<Value, String> {
     match request {
         Request::Snapshot { pid, title } => snapshot(&bus, pid, &title),
         Request::Get { pid, element } => get(&bus, pid, &element),
+        Request::Bounds { pid, element } => bounds(&bus, pid, &element),
         Request::Act {
             pid,
             element,
@@ -224,8 +229,11 @@ fn window_root(bus: &Connection, pid: i64, title: &str) -> Result<Element, Strin
 }
 
 /// Element box in window coordinates, only for showing the Agent pointer.
-fn bounds(bus: &Connection, element: &Element) -> Option<(i32, i32, i32, i32)> {
-    call(bus, element, "org.a11y.atspi.Component", "GetExtents", &(1_u32,)).ok()
+fn bounds(bus: &Connection, pid: i64, element: &Element) -> Result<Value, String> {
+    verify(bus, pid, element)?;
+    let extents: (i32, i32, i32, i32) =
+        call(bus, element, "org.a11y.atspi.Component", "GetExtents", &(1_u32,))?;
+    Ok(json!({ "bounds": extents }))
 }
 
 fn snapshot(bus: &Connection, pid: i64, title: &str) -> Result<Value, String> {
@@ -335,7 +343,6 @@ fn act(
     text: Option<&str>,
 ) -> Result<Value, String> {
     verify(bus, pid, element)?;
-    let bounds = bounds(bus, element);
     let done = match action {
         "click" | "toggle" | "expand" | "collapse" => {
             let names = action_names(bus, element)?;
@@ -388,7 +395,7 @@ fn act(
     if !done {
         return Err("The application refused the action".into());
     }
-    Ok(json!({ "done": true, "bounds": bounds }))
+    Ok(json!({ "done": true }))
 }
 
 fn clip(value: &str, limit: usize) -> String {

@@ -37,6 +37,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
+use super::desktop_vision;
 use super::exposure::ToolExposure;
 use super::registry::ToolRegistry;
 use super::{Tool, ToolResult};
@@ -213,11 +214,30 @@ impl Tool for YuPrimitiveTool {
             }
         };
 
-        // yu primitives are sync and may do file IO / spawn processes.
-        // A yuosd-routed job carries Tokio task-local user/config overrides;
-        // spawn_blocking does not inherit those. Keep routed calls on the
-        // current task so credential, memory and config lookups cannot fall
-        // back to root. Unrouted CLI calls still use the blocking pool.
+        let changes_windows = args.iter().any(|arg| arg.contains("hyprctl dispatch"));
+        let result = self.dispatch(command, args).await;
+        if changes_windows && !result.is_error {
+            desktop_vision::reveal(None).await;
+        }
+        result
+    }
+
+    fn parallel_safe(&self) -> bool {
+        self.parallel_safe
+    }
+
+    fn approval_boundary(&self) -> ApprovalBoundary {
+        self.approval_boundary
+    }
+}
+
+impl YuPrimitiveTool {
+    // yu primitives are sync and may do file IO / spawn processes.
+    // A yuosd-routed job carries Tokio task-local user/config overrides;
+    // spawn_blocking does not inherit those. Keep routed calls on the
+    // current task so credential, memory and config lookups cannot fall
+    // back to root. Unrouted CLI calls still use the blocking pool.
+    async fn dispatch(&self, command: String, args: Vec<String>) -> ToolResult {
         let primitive = self.primitive;
         if crate::paths::is_routed_job()
             || crate::paths::current_owner_uid_override().is_some()
@@ -241,14 +261,6 @@ impl Tool for YuPrimitiveTool {
             Ok(Err(message)) => ToolResult::err(message),
             Err(join_err) => ToolResult::err(format!("primitive panicked: {join_err}")),
         }
-    }
-
-    fn parallel_safe(&self) -> bool {
-        self.parallel_safe
-    }
-
-    fn approval_boundary(&self) -> ApprovalBoundary {
-        self.approval_boundary
     }
 }
 
@@ -276,8 +288,10 @@ const PRIMITIVES: &[PrimitiveSpec] = &[
                       for system administration like `apt` or `systemctl`, never for `npm`, `pip`, \
                       or `cargo`). Open desktop apps only with `yu_open_app`, never from a command. \
                       Prefer `rg` or exclude `target/`, `node_modules/`, and `.git/` \
-                      when searching. For Hyprland window commands, Yu OS uses Hyprland-Lua \
-                      (`hyprctl dispatch \"hl.dsp.focus({ window = 'address:<addr>' })\"`).",
+                      when searching. Focus, close and move windows with `yu_desktop_vision`, so the \
+                      user sees it; for other window commands Yu OS uses Hyprland-Lua \
+                      (`hyprctl dispatch \"hl.dsp.focus({ window = 'address:<addr>' })\"`). Never use \
+                      `ydotool` or `wtype`: they take over the user's own mouse and keyboard.",
         primitive: crate::sandbox::run_shell,
         commands: &["exec"],
         parallel_safe: false,
@@ -647,6 +661,8 @@ impl Tool for YuOpenAppTool {
                 }
             }
         }
+        let opens = command == "open";
+        let before = if opens { desktop_vision::active_window().await } else { None };
         let res = if crate::paths::is_routed_job()
             || crate::paths::current_owner_uid_override().is_some()
             || crate::paths::current_home_override().is_some()
@@ -660,6 +676,10 @@ impl Tool for YuOpenAppTool {
             .map_err(|e| format!("yu_open_app task panicked: {e}"))
             .and_then(|r| r)
         };
+        if let (true, Ok(value)) = (opens, &res) {
+            // Only a new process still has to bring its window up.
+            desktop_vision::reveal(before.filter(|_| value["status"] == "launched")).await;
+        }
         match res {
             Ok(val) => ToolResult::ok(
                 serde_json::to_string(&val).unwrap_or_else(|_| val.to_string()),

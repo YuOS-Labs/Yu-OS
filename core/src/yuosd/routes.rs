@@ -2470,7 +2470,7 @@ routes! {
         ],
         run: |c| {
             let authority = c.authority()?;
-            browser::control(c.params, authority).await
+            browser::control(c.params, c.client, authority).await
         },
     }
     SystemBrowserRender {
