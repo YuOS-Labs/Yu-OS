@@ -219,6 +219,8 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
         "$stage/usr/share/polkit-1/rules.d/20-yuos-switch-user.rules"
     install -Dm0644 "$session/49-yuos-desktop.rules" \
         "$stage/usr/share/polkit-1/rules.d/49-yuos-desktop.rules"
+    install -Dm0644 "$session/org.yuos.desktop.locale.conf" \
+        "$stage/usr/share/dbus-1/system.d/org.yuos.desktop.locale.conf"
     install -Dm0644 "$session/yuos-setup-update.rules" \
         "$stage/usr/share/polkit-1/rules.d/yuos-setup-update.rules"
     install -Dm0755 "$session/70-yuos-driver-setup" "$stage/usr/lib/NetworkManager/dispatcher.d/70-yuos-driver-setup"
@@ -358,6 +360,8 @@ install -Dm0644 "$session/20-yuos-switch-user.rules" \
     "$stage/usr/share/polkit-1/rules.d/20-yuos-switch-user.rules"
 install -Dm0644 "$session/49-yuos-desktop.rules" \
     "$stage/usr/share/polkit-1/rules.d/49-yuos-desktop.rules"
+install -Dm0644 "$session/org.yuos.desktop.locale.conf" \
+    "$stage/usr/share/dbus-1/system.d/org.yuos.desktop.locale.conf"
 install -Dm0644 "$session/yuos-setup-update.rules" \
     "$stage/usr/share/polkit-1/rules.d/yuos-setup-update.rules"
 units="$stage/usr/lib/systemd/system"
