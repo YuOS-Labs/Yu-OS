@@ -64,13 +64,15 @@ impl LocaleEnvironment {
 }
 
 /// The system language, such as `zh_CN.UTF-8`: `LANG` in `/etc/locale.conf`.
+/// `None` for `C` and `POSIX`, which name no language.
 pub fn system_language() -> Option<String> {
     std::fs::read_to_string("/etc/locale.conf")
         .ok()?
         .lines()
         .filter_map(|line| line.trim().strip_prefix("LANG="))
         .map(|value| value.trim_matches(['"', '\'']).to_string())
-        .rfind(|value| !value.is_empty())
+        .next_back()
+        .filter(|value| !matches!(value.split('.').next(), Some("" | "C" | "POSIX")))
 }
 
 /// `LANGUAGE` for an App that starts now: the owner's choice for this App in
