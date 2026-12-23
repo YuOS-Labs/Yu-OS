@@ -428,7 +428,7 @@ pub(crate) fn help_doc() -> Value {
             "all":       "Walk every modality in order, prompting before each.",
         },
         "subcommands": {
-            "apply":       "Non-interactive write. Required flags: --provider X --model Y. Credential: one of --api-key K | --api-key-stdin | --api-key-env ENV. `--provider none` clears the modality.",
+            "apply":       "Non-interactive write. Required flags: --provider X --model Y. Credential: one of --api-key K | --api-key-stdin | --api-key-env ENV; omit it to keep the key already saved for the same provider and endpoint. `--provider none` clears the modality.",
             "test":        "Alias for --verify-only: probe the currently configured provider for this modality.",
             "providers":   "Emit JSON catalogue of providers + sample models for the picked modality (or `all`). Used by the yuos-settings agent page.",
             "oauth-start": "Begin a device-authorization flow for a provider whose `auth_kind` is `oauth_device` (currently only `copilot`). Requires --provider X. Emits the user code + verification URL the UI should display, plus the device_code the UI passes to `oauth-poll`.",
@@ -1658,15 +1658,6 @@ fn apply_llm(args: ApplyArgs) -> Result<Value, String> {
         host_memory::local_llm_allowed()?;
     }
 
-    let needs_cred = provider_needs_credential(&provider);
-    let credential_hint = format!("{provider}_api_key");
-    let (credential_name, credential_env) =
-        if copilot::auth_kind_for(&provider) == Some("oauth_device") {
-            resolve_oauth_credential(&args, &provider)?
-        } else {
-            resolve_key_args(&args, &provider, &credential_hint, needs_cred)?
-        };
-
     let path = config_path();
     let mut cfg = read_config_or_empty(&path)?;
     if !cfg.is_object() {
@@ -1678,6 +1669,23 @@ fn apply_llm(args: ApplyArgs) -> Result<Value, String> {
         *agent = json!({});
     }
     let agent = agent.as_object_mut().expect("ensured object above");
+
+    let needs_cred = provider_needs_credential(&provider);
+    let credential_hint = format!("{provider}_api_key");
+    let (credential_name, credential_env) =
+        if copilot::auth_kind_for(&provider) == Some("oauth_device") {
+            resolve_oauth_credential(&args, &provider)?
+        } else {
+            resolve_key_args(
+                &args,
+                &provider,
+                &credential_hint,
+                needs_cred,
+                agent,
+                resolved_base_url.as_deref(),
+            )?
+        };
+
     agent.insert("provider".into(), json!(provider));
     agent.insert("model".into(), json!(model));
     apply_credential_to_block(agent, credential_name.as_deref(), credential_env.as_deref());
@@ -1773,14 +1781,6 @@ fn apply_media(spec: &'static media::ModalitySpec, args: ApplyArgs) -> Result<Va
         )?
     };
 
-    let credential_hint = format!("{}_{}_api_key", spec.name, provider.name);
-    let (credential_name, credential_env) = resolve_key_args(
-        &args,
-        provider.name,
-        &credential_hint,
-        provider.needs_credential,
-    )?;
-
     let path = config_path();
     let mut cfg = read_config_or_empty(&path)?;
     if !cfg.is_object() {
@@ -1794,6 +1794,17 @@ fn apply_media(spec: &'static media::ModalitySpec, args: ApplyArgs) -> Result<Va
         *block = json!({});
     }
     let block = block.as_object_mut().expect("ensured object above");
+
+    let credential_hint = format!("{}_{}_api_key", spec.name, provider.name);
+    let (credential_name, credential_env) = resolve_key_args(
+        &args,
+        provider.name,
+        &credential_hint,
+        provider.needs_credential,
+        block,
+        resolved_base_url.as_deref(),
+    )?;
+
     block.insert("provider".into(), json!(provider.name));
     block.insert("model".into(), json!(model));
     if let Some(speed) = args.speed {
@@ -1824,11 +1835,14 @@ fn apply_media(spec: &'static media::ModalitySpec, args: ApplyArgs) -> Result<Va
 /// Resolve the three mutually-exclusive credential flags into a
 /// `(credential_name, env_name)` pair matching the wizard's persistence
 /// shape. Returns `(None, None)` when the provider does not need a key.
+/// Without a flag, the key already saved in `block` is kept.
 fn resolve_key_args(
     args: &ApplyArgs,
     provider_name: &str,
     credential_hint: &str,
     needs_credential: bool,
+    block: &serde_json::Map<String, Value>,
+    base_url: Option<&str>,
 ) -> Result<(Option<String>, Option<String>), String> {
     let supplied = [
         args.api_key.is_some(),
@@ -1847,9 +1861,12 @@ fn resolve_key_args(
         }
         return Ok((None, None));
     }
-    // Ollama can run without authentication; explicit credentials still use the normal store.
-    if provider_name == "ollama" && count == 0 {
-        return Ok((None, None));
+    if count == 0 {
+        let saved = saved_key(block, provider_name, base_url)?;
+        // Ollama can run without authentication; explicit credentials still use the normal store.
+        if saved != (None, None) || provider_name == "ollama" {
+            return Ok(saved);
+        }
     }
     if let Some(env) = args.api_key_env.as_deref() {
         let env = env.trim();
@@ -1868,7 +1885,7 @@ fn resolve_key_args(
         k.trim().to_string()
     } else {
         return Err(format!(
-            "provider `{provider_name}` needs a credential; pass --api-key VALUE, --api-key-stdin, or --api-key-env ENV_NAME"
+            "provider `{provider_name}` needs a credential; pass --api-key VALUE, --api-key-stdin, or --api-key-env ENV_NAME (a saved key is kept only for the same provider and endpoint)"
         ));
     };
     if key.is_empty() {
@@ -1880,6 +1897,33 @@ fn resolve_key_args(
         )
     })?;
     Ok((Some(credential_hint.to_string()), None))
+}
+
+/// The `(credential_name, env_name)` pair `block` already uses for this
+/// provider. A key never follows a changed endpoint: the Agent can also reach
+/// `apply`, and must not be able to redirect a key the user entered.
+fn saved_key(
+    block: &serde_json::Map<String, Value>,
+    provider_name: &str,
+    base_url: Option<&str>,
+) -> Result<(Option<String>, Option<String>), String> {
+    let saved = |key: &str| {
+        block
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|value| !value.trim().is_empty())
+    };
+    let endpoint = |url| split_base_url_and_api_version(url).0;
+    if saved("provider") != Some(provider_name) || endpoint(saved("base_url")) != endpoint(base_url)
+    {
+        return Ok((None, None));
+    }
+    if let Some(name) = saved("api_key_credential") {
+        if crate::credential::is_configured(name, "agent")? {
+            return Ok((Some(name.to_string()), None));
+        }
+    }
+    Ok((None, saved("api_key_env").map(str::to_string)))
 }
 
 /// Resolver for OAuth-device providers (currently only `copilot`).

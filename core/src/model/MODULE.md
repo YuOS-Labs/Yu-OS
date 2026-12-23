@@ -113,7 +113,9 @@ yu model transcribe audio.wav
 ```
 
 For private credential storage, replace `--api-key-env AZURE_OPENAI_API_KEY`
-with `--api-key-stdin` and supply the key over stdin. `--api-version` is
+with `--api-key-stdin` and supply the key over stdin. Applying again without a
+key option keeps the saved key while the endpoint is unchanged; a different
+resource needs its own key. `--api-version` is
 optional and defaults to `2024-10-21`. Override it if your deployment needs
 a different deployment-scoped audio API version. The setup status validates
 configuration and key availability without uploading audio or probing Azure.
