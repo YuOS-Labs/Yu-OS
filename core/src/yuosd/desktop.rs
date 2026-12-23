@@ -776,9 +776,9 @@ fn valid_app_id(value: Option<&str>) -> bool {
             .first()
             .is_some_and(u8::is_ascii_alphanumeric)
             && value.len() <= 255
-            && value
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+            && value.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b' ' | b'.' | b'_' | b'-')
+            })
     })
 }
 
