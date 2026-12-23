@@ -78,10 +78,19 @@ hover fill, red close hover, restore glyph while maximized).
 `Desktop.cpp` handles the closed Root list/observe/focus/close operations
 against native stable window IDs. On native window, workspace and output
 events it marks the view as changed, without opening a second socket.
-`DesktopVision.cpp` uses that same channel to capture the exact foreground
+`DesktopVision.cpp` uses that same channel to capture an exact visible
 window in an isolated GL framebuffer. On click it re-renders the crop,
 checks the window and frame, then uses the compositor's normal hit test
-before delivering one button pair to the target surface. A key chord is sent
+before delivering one button pair to the target surface.
+`CSeatManager::agentClick` sends that pair through the target client's own
+`wl_pointer`, so the physical pointer, its focus and the keyboard focus do not
+move. The Agent pointer stays in that client for 150 ms because iced resolves
+clicks against the last position of an event batch; physical motion is held
+back from that client meanwhile. A popup opened by an Agent click gets no seat
+grab. Frames, activity and user takeover are per window, and `yuos-agent-cursor`
+events on the Hyprland event socket (`move`, `click`, `point`, `key`, `active`,
+`gone`, `takeover`, then the window ID) drive the pointers in the Desktop
+Shell's `modules/agentcursor/AgentCursor.qml`. A key chord is sent
 only when the approved window already holds keyboard focus, no physical key
 or seat grab is active and the session is unlocked; the previous modifier
 state is restored afterwards. No temporary

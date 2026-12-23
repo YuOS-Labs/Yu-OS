@@ -58,6 +58,7 @@ pub struct Node {
 pub enum Request {
     Snapshot {
         pid: i64,
+        title: String,
     },
     Get {
         pid: i64,
@@ -113,7 +114,7 @@ pub fn helper(args: &[String]) -> Result<Value, String> {
         .map_err(|_| "Invalid accessibility request")?;
     let bus = a11y_bus()?;
     match request {
-        Request::Snapshot { pid } => snapshot(&bus, pid),
+        Request::Snapshot { pid, title } => snapshot(&bus, pid, &title),
         Request::Get { pid, element } => get(&bus, pid, &element),
         Request::Act {
             pid,
@@ -193,7 +194,7 @@ fn pid_of(bus: &Connection, name: &str) -> Result<i64, String> {
     Ok(pid.into())
 }
 
-fn window_root(bus: &Connection, pid: i64) -> Result<Element, String> {
+fn window_root(bus: &Connection, pid: i64, title: &str) -> Result<Element, String> {
     let registry = Element {
         bus: REGISTRY.into(),
         path: ROOT.into(),
@@ -204,18 +205,31 @@ fn window_root(bus: &Connection, pid: i64) -> Result<Element, String> {
         .into_iter()
         .find(|app| pid_of(bus, &app.bus).is_ok_and(|owner| owner == pid))
         .ok_or("This window does not expose an accessibility tree")?;
-    let frames = children(bus, &app)?;
-    let active = frames
+    let frames = children(bus, &app)?
+        .into_iter()
+        .map(|frame| describe(bus, frame))
+        .collect::<Result<Vec<_>, _>>()?;
+    // The window may be in the background, so its title identifies it before the active state does.
+    frames
         .iter()
-        .find(|frame| state(bus, frame).is_ok_and(|bits| bits & (1 << 1) != 0))
+        .find(|frame| !title.is_empty() && frame.name == clip(title, NAME_LIMIT))
+        .or_else(|| {
+            frames
+                .iter()
+                .find(|frame| state(bus, frame).is_ok_and(|bits| bits & (1 << 1) != 0))
+        })
         .or(frames.first())
         .cloned()
-        .ok_or("This window has no accessible content")?;
-    describe(bus, active)
+        .ok_or_else(|| "This window has no accessible content".into())
 }
 
-fn snapshot(bus: &Connection, pid: i64) -> Result<Value, String> {
-    let root = window_root(bus, pid)?;
+/// Element box in window coordinates, only for showing the Agent pointer.
+fn bounds(bus: &Connection, element: &Element) -> Option<(i32, i32, i32, i32)> {
+    call(bus, element, "org.a11y.atspi.Component", "GetExtents", &(1_u32,)).ok()
+}
+
+fn snapshot(bus: &Connection, pid: i64, title: &str) -> Result<Value, String> {
+    let root = window_root(bus, pid, title)?;
     let mut nodes = Vec::new();
     let mut stack = vec![(0, root)];
     while let Some((depth, element)) = stack.pop() {
@@ -321,6 +335,7 @@ fn act(
     text: Option<&str>,
 ) -> Result<Value, String> {
     verify(bus, pid, element)?;
+    let bounds = bounds(bus, element);
     let done = match action {
         "click" | "toggle" | "expand" | "collapse" => {
             let names = action_names(bus, element)?;
@@ -373,7 +388,7 @@ fn act(
     if !done {
         return Err("The application refused the action".into());
     }
-    Ok(json!({ "done": true }))
+    Ok(json!({ "done": true, "bounds": bounds }))
 }
 
 fn clip(value: &str, limit: usize) -> String {

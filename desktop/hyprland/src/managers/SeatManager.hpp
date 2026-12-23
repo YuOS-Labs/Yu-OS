@@ -8,6 +8,8 @@
 #include "../devices/IKeyboard.hpp"
 #include <vector>
 
+class CEventLoopTimer;
+
 constexpr size_t MAX_SERIAL_STORE_LEN = 100;
 
 class CWLSurfaceResource;
@@ -91,6 +93,12 @@ class CSeatManager {
     void                       sendPointerButton(uint32_t timeMs, uint32_t key, wl_pointer_button_state state);
     void                       sendPointerFrame();
     void                       sendPointerFrame(WP<CWLSeatResource> pResource);
+
+    // One Agent click through the target client's own wl_pointer. The physical pointer, its focus and the keyboard focus stay where they are.
+    bool                       agentClick(SP<CWLSurfaceResource> surf, const Vector2D& local, uint32_t timeMs);
+    // The Agent pointer is still inside this client, so physical motion is held back from it.
+    bool                       agentPointerIn(wl_client* client) const;
+    bool                       isAgentSerial(uint32_t serial) const;
     void                       sendPointerAxis(uint32_t timeMs, wl_pointer_axis axis, double value, int32_t discrete, int32_t value120, wl_pointer_axis_source source,
                                                wl_pointer_axis_relative_direction relative);
 
@@ -185,6 +193,13 @@ class CSeatManager {
     SP<SSeatResourceContainer>              containerForResource(SP<CWLSeatResource> seatResource);
 
     void                                    refocusGrab();
+    void                                    releaseAgentPointer();
+
+    struct {
+        wl_client*            client = nullptr;
+        SP<CEventLoopTimer>   release;
+        std::vector<uint32_t> serials;
+    } m_agentPointer;
 
     struct {
         CHyprSignalListener newSeatResource;

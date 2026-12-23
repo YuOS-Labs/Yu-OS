@@ -87,6 +87,11 @@ pub enum Command {
         identifier: u64,
         keys: String,
     },
+    /// Shows the Agent pointer on a box in window coordinates; without one it only claims the window.
+    VisualPoint {
+        identifier: u64,
+        target: Option<PixelRegion>,
+    },
 }
 
 /// One XKB key chord such as `ctrl+shift+Tab`: up to four modifiers and one key name.
@@ -141,7 +146,20 @@ impl Command {
                 *identifier
             }
             Self::VisualKey { identifier, keys } if valid_keys(keys) => *identifier,
-            Self::VisualCapture { .. } | Self::VisualClick { .. } | Self::VisualKey { .. } => {
+            Self::VisualPoint { identifier, target }
+                if target.is_none_or(|target| {
+                    (1..=MAX_WINDOW_EDGE).contains(&target.width)
+                        && (1..=MAX_WINDOW_EDGE).contains(&target.height)
+                        && target.x < MAX_WINDOW_EDGE
+                        && target.y < MAX_WINDOW_EDGE
+                }) =>
+            {
+                *identifier
+            }
+            Self::VisualCapture { .. }
+            | Self::VisualClick { .. }
+            | Self::VisualKey { .. }
+            | Self::VisualPoint { .. } => {
                 return Err(Error::Protocol("invalid desktop visual request"));
             }
             Self::FocusWorkspace { workspace } if valid_workspace(workspace) => return Ok(()),

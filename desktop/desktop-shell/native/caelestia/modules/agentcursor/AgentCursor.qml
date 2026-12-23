@@ -11,84 +11,103 @@ import qs.services
 Scope {
     id: root
 
-    property bool active: false
+    // Same outline as the user's Bibata pointer, so it reads as a second mouse; the colour says whose.
+    readonly property string arrow: "M 3.83 2.33 A 2.46 2.46 0 0 0 -0.22 4.20 L -0.22 16.79 A 2.91 2.91 0 0 0 4.78 18.82 L 5.73 17.83 A 5.60 5.60 0 0 1 9.22 16.16 L 12.16 15.88 A 2.91 2.91 0 0 0 13.78 10.76 Z"
+    readonly property int glide: 180
+    readonly property int idleMs: 12000
+
+    property bool working: false
     property bool takeoverFlash: false
     property string statusHint: ""
-    property string targetMonitor: ""
-    property real cursorX: -100
-    property real cursorY: -100
-    property bool hasCursor: false
-    property real rippleX: -100
-    property real rippleY: -100
-    property real rippleProgress: 1.0
-    property var trailPoints: []
     property string hyprSock2Path: ""
+    readonly property bool active: working || takeoverFlash || pointers.count > 0
 
     readonly property bool isZh: {
         const loc = `${Qt.locale().name || Quickshell.env("LANG") || ""}`.toLowerCase();
         return loc.startsWith("zh");
     }
 
-    function appendTrail(x: real, y: real): void {
-        const next = trailPoints.slice(-18);
-        next.push({ x, y });
-        trailPoints = next;
+    function indexOf(wid: string): int {
+        for (let i = 0; i < pointers.count; ++i) {
+            if (pointers.get(i).wid === wid)
+                return i;
+        }
+        return -1;
     }
 
+    function drop(wid: string): void {
+        const i = indexOf(wid);
+        if (i >= 0)
+            pointers.remove(i);
+    }
+
+    function place(wid: string, monitor: string, x: real, y: real, box: var, click: bool): void {
+        if (![x, y, ...box].every(isFinite))
+            return;
+        const i = indexOf(wid);
+        const last = i >= 0 ? pointers.get(i) : null;
+        const next = {
+            wid,
+            monitor,
+            px: x,
+            py: y,
+            boxX: box[0],
+            boxY: box[1],
+            boxW: box[2],
+            boxH: box[3],
+            clicks: (last?.clicks ?? 0) + (click ? 1 : 0),
+            beats: (last?.beats ?? 0) + 1,
+            seen: Date.now()
+        };
+        if (last)
+            pointers.set(i, next);
+        else
+            pointers.append(next);
+    }
+
+    // Events are `kind,window[,monitor,geometry…]`; each window the Agent works in has its own pointer.
     function handleEvent(line: string): void {
         const prefix = "yuos-agent-cursor>>";
         if (!line.startsWith(prefix))
             return;
-        const payload = line.slice(prefix.length).trim();
-        if (!payload)
+        const [kind, wid, ...rest] = line.slice(prefix.length).trim().split(",");
+        if (!kind || !wid)
             return;
-        const parts = payload.split(",");
-        const kind = parts[0];
-
-        if (kind === "active") {
-            takeoverFlash = false;
-            statusHint = "";
-            active = true;
-            idleTimer.restart();
-        } else if (kind === "move" || kind === "click") {
-            const mon = parts[1] || "";
-            const tx = Number(parts[2]);
-            const ty = Number(parts[3]);
-            if (!isFinite(tx) || !isFinite(ty))
-                return;
-            takeoverFlash = false;
-            statusHint = "";
-            active = true;
-            targetMonitor = mon;
-            if (!hasCursor) {
-                cursorX = tx;
-                cursorY = ty;
-                hasCursor = true;
-                trailPoints = [{ x: tx, y: ty }];
-            } else {
-                cursorX = tx;
-                cursorY = ty;
-            }
-            if (kind === "click") {
-                rippleX = tx;
-                rippleY = ty;
-                rippleAnim.restart();
-            }
-            idleTimer.restart();
-        } else if (kind === "key") {
-            takeoverFlash = false;
-            statusHint = parts.slice(1).join(",");
-            active = true;
-            idleTimer.restart();
-        } else if (kind === "takeover") {
-            idleTimer.stop();
-            hasCursor = false;
-            trailPoints = [];
+        if (kind === "gone") {
+            drop(wid);
+            return;
+        }
+        if (kind === "takeover") {
+            drop(wid);
+            working = false;
             statusHint = "";
             takeoverFlash = true;
-            active = true;
             takeoverHideTimer.restart();
+            return;
         }
+
+        takeoverFlash = false;
+        working = true;
+        idleTimer.restart();
+        statusHint = kind === "key" ? rest.join(",") : "";
+        const [monitor, ...numbers] = rest;
+        const [x, y, w, h] = numbers.map(Number);
+        if (kind === "move" || kind === "click") {
+            place(wid, monitor, x, y, [0, 0, 0, 0], kind === "click");
+        } else if (kind === "point") {
+            // Rest on the lower right of the control so its text stays readable.
+            place(wid, monitor, x + w * 0.74, y + h * (w > 200 ? 0.6 : 0.7), [x, y, w, h], true);
+        } else {
+            const i = indexOf(wid);
+            if (i >= 0) {
+                pointers.setProperty(i, "beats", pointers.get(i).beats + 1);
+                pointers.setProperty(i, "seen", Date.now());
+            }
+        }
+    }
+
+    ListModel {
+        id: pointers
     }
 
     Component.onCompleted: {
@@ -137,73 +156,29 @@ Scope {
 
     Timer {
         id: idleTimer
-        interval: 12000
-        repeat: false
+        interval: root.idleMs
         onTriggered: {
-            root.active = false;
-            root.hasCursor = false;
-            root.trailPoints = [];
+            root.working = false;
             root.statusHint = "";
+        }
+    }
+
+    Timer {
+        interval: 1000
+        running: pointers.count > 0
+        repeat: true
+        onTriggered: {
+            for (let i = pointers.count - 1; i >= 0; --i) {
+                if (Date.now() - pointers.get(i).seen > root.idleMs)
+                    pointers.remove(i);
+            }
         }
     }
 
     Timer {
         id: takeoverHideTimer
         interval: 1600
-        repeat: false
-        onTriggered: {
-            root.takeoverFlash = false;
-            root.active = false;
-        }
-    }
-
-    Timer {
-        id: trailSampleTimer
-        interval: 20
-        running: root.active && root.hasCursor
-        repeat: true
-        onTriggered: {
-            if (root.trailPoints.length > 0) {
-                const last = root.trailPoints[root.trailPoints.length - 1];
-                if (Math.hypot(animatedCursor.x - last.x, animatedCursor.y - last.y) > 2.5) {
-                    root.appendTrail(animatedCursor.x, animatedCursor.y);
-                } else if (root.trailPoints.length > 1) {
-                    root.trailPoints = root.trailPoints.slice(1);
-                }
-            }
-        }
-    }
-
-    Item {
-        id: animatedCursor
-        x: root.cursorX
-        y: root.cursorY
-
-        Behavior on x {
-            enabled: root.hasCursor
-            NumberAnimation {
-                duration: 155
-                easing.type: Easing.OutCubic
-            }
-        }
-
-        Behavior on y {
-            enabled: root.hasCursor
-            NumberAnimation {
-                duration: 155
-                easing.type: Easing.OutCubic
-            }
-        }
-    }
-
-    NumberAnimation {
-        id: rippleAnim
-        target: root
-        property: "rippleProgress"
-        from: 0.0
-        to: 1.0
-        duration: 420
-        easing.type: Easing.OutCubic
+        onTriggered: root.takeoverFlash = false
     }
 
     Variants {
@@ -214,7 +189,6 @@ Scope {
 
             required property ShellScreen modelData
 
-            readonly property bool isTargetScreen: root.targetMonitor === "" || modelData.name === root.targetMonitor
             readonly property bool isFocusedScreen: Boolean(Hypr.monitorFor(modelData)?.focused)
 
             screen: modelData
@@ -233,85 +207,216 @@ Scope {
             // Empty input mask: fully click-through so it never blocks physical input or visual clicks.
             mask: Region {}
 
-            Canvas {
-                id: trailCanvas
-                anchors.fill: parent
-                visible: overlay.isTargetScreen && root.hasCursor
+            Repeater {
+                model: pointers
 
-                readonly property var points: root.trailPoints
-                onPointsChanged: requestPaint()
+                Item {
+                    id: pointer
 
-                onPaint: {
-                    const ctx = getContext("2d");
-                    ctx.clearRect(0, 0, width, height);
-                    const pts = root.trailPoints;
-                    if (!pts || pts.length < 2)
-                        return;
-                    ctx.lineCap = "round";
-                    ctx.lineJoin = "round";
-                    for (let i = 1; i < pts.length; ++i) {
-                        const t = i / pts.length;
-                        ctx.beginPath();
-                        ctx.moveTo(pts[i - 1].x, pts[i - 1].y);
-                        ctx.lineTo(pts[i].x, pts[i].y);
-                        ctx.strokeStyle = `rgba(10, 132, 255, ${(t * 0.62).toFixed(3)})`;
-                        ctx.lineWidth = 1.5 + t * 4.5;
-                        ctx.stroke();
+                    required property string monitor
+                    required property real px
+                    required property real py
+                    required property real boxX
+                    required property real boxY
+                    required property real boxW
+                    required property real boxH
+                    required property int clicks
+                    required property int beats
+                    property bool placed: false
+                    property bool thinking: false
+
+                    anchors.fill: parent
+                    visible: monitor === overlay.modelData.name
+                    onBeatsChanged: {
+                        thinking = false;
+                        quiet.restart();
+                    }
+                    onClicksChanged: press.restart()
+                    Component.onCompleted: {
+                        placed = true;
+                        if (clicks > 0)
+                            press.restart();
+                    }
+
+                    Timer {
+                        id: quiet
+                        interval: 900
+                        running: true
+                        onTriggered: pointer.thinking = true
+                    }
+
+                    Rectangle {
+                        x: pointer.boxX - 2
+                        y: pointer.boxY - 2
+                        width: pointer.boxW + 4
+                        height: pointer.boxH + 4
+                        radius: 8
+                        color: "transparent"
+                        border.width: 2
+                        border.color: Quiet.accent
+                        opacity: pointer.boxW > 0 && !pointer.thinking ? 1 : 0
+
+                        Behavior on opacity {
+                            NumberAnimation {
+                                duration: 180
+                            }
+                        }
+                    }
+
+                    Item {
+                        x: pointer.px
+                        y: pointer.py
+
+                        Behavior on x {
+                            enabled: pointer.placed
+                            NumberAnimation {
+                                duration: root.glide
+                                easing.type: Easing.InOutCubic
+                            }
+                        }
+
+                        Behavior on y {
+                            enabled: pointer.placed
+                            NumberAnimation {
+                                duration: root.glide
+                                easing.type: Easing.InOutCubic
+                            }
+                        }
+
+                        Shape {
+                            id: halo
+
+                            x: 7 - 26
+                            y: 10 - 26
+                            opacity: 0
+                            preferredRendererType: Shape.CurveRenderer
+
+                            ShapePath {
+                                strokeWidth: -1
+                                fillGradient: RadialGradient {
+                                    centerX: 26
+                                    centerY: 26
+                                    centerRadius: 26
+                                    focalX: 26
+                                    focalY: 26
+
+                                    GradientStop {
+                                        position: 0
+                                        color: Quiet.accent
+                                    }
+                                    GradientStop {
+                                        position: 1
+                                        color: Qt.alpha(Quiet.accent, 0)
+                                    }
+                                }
+
+                                PathAngleArc {
+                                    centerX: 26
+                                    centerY: 26
+                                    radiusX: 26
+                                    radiusY: 26
+                                    sweepAngle: 360
+                                }
+                            }
+
+                            SequentialAnimation on opacity {
+                                running: pointer.visible && pointer.thinking
+                                loops: Animation.Infinite
+                                onStopped: halo.opacity = 0
+
+                                NumberAnimation {
+                                    to: 0.55
+                                    duration: 700
+                                    easing.type: Easing.InOutSine
+                                }
+                                NumberAnimation {
+                                    to: 0.12
+                                    duration: 700
+                                    easing.type: Easing.InOutSine
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            id: ripple
+
+                            property real progress: 1
+
+                            x: -width / 2
+                            y: -height / 2
+                            width: 8 + 44 * progress
+                            height: width
+                            radius: width / 2
+                            color: "transparent"
+                            border.width: 2.2
+                            border.color: Quiet.accent
+                            opacity: 0.8 * (1 - progress)
+                        }
+
+                        Shape {
+                            id: arrowShape
+
+                            transformOrigin: Item.TopLeft
+                            preferredRendererType: Shape.CurveRenderer
+
+                            ShapePath {
+                                fillColor: "#ffffff"
+                                strokeColor: "#ffffff"
+                                strokeWidth: 3.6
+                                joinStyle: ShapePath.RoundJoin
+
+                                PathSvg {
+                                    path: root.arrow
+                                }
+                            }
+
+                            ShapePath {
+                                fillColor: Quiet.accent
+                                strokeWidth: -1
+
+                                PathSvg {
+                                    path: root.arrow
+                                }
+                            }
+                        }
+
+                        SequentialAnimation {
+                            id: press
+
+                            PauseAnimation {
+                                duration: root.glide
+                            }
+                            ParallelAnimation {
+                                NumberAnimation {
+                                    target: ripple
+                                    property: "progress"
+                                    from: 0
+                                    to: 1
+                                    duration: 480
+                                    easing.type: Easing.OutCubic
+                                }
+                                SequentialAnimation {
+                                    NumberAnimation {
+                                        target: arrowShape
+                                        property: "scale"
+                                        to: 0.85
+                                        duration: 80
+                                    }
+                                    NumberAnimation {
+                                        target: arrowShape
+                                        property: "scale"
+                                        to: 1
+                                        duration: 140
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
 
             Rectangle {
-                visible: overlay.isTargetScreen && root.rippleProgress < 0.99
-                x: root.rippleX - width * 0.5
-                y: root.rippleY - height * 0.5
-                width: 14 + root.rippleProgress * 42
-                height: width
-                radius: width * 0.5
-                color: Qt.rgba(0.04, 0.52, 1.0, (1.0 - root.rippleProgress) * 0.22)
-                border.width: 2.2
-                border.color: Qt.rgba(0.04, 0.52, 1.0, (1.0 - root.rippleProgress) * 0.85)
-            }
-
-            Item {
-                visible: overlay.isTargetScreen && root.hasCursor
-                x: animatedCursor.x
-                y: animatedCursor.y
-
-                Rectangle {
-                    x: -10
-                    y: -10
-                    width: 20
-                    height: 20
-                    radius: 10
-                    color: Qt.rgba(0.04, 0.52, 1.0, 0.28)
-                }
-
-                Shape {
-                    width: 22
-                    height: 24
-                    preferredRendererType: Shape.CurveRenderer
-
-                    ShapePath {
-                        fillColor: "#0a84ff"
-                        strokeColor: "#ffffff"
-                        strokeWidth: 1.8
-                        joinStyle: ShapePath.RoundJoin
-                        startX: 1
-                        startY: 1
-                        PathLine { x: 1; y: 19 }
-                        PathLine { x: 6.2; y: 14.5 }
-                        PathLine { x: 10.5; y: 21.5 }
-                        PathLine { x: 13.4; y: 20 }
-                        PathLine { x: 9.2; y: 13 }
-                        PathLine { x: 16; y: 12.6 }
-                        PathLine { x: 1; y: 1 }
-                    }
-                }
-            }
-
-            Rectangle {
-                visible: overlay.isFocusedScreen || overlay.isTargetScreen
+                visible: overlay.isFocusedScreen
                 anchors.top: parent.top
                 anchors.topMargin: 58
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -322,7 +427,7 @@ Scope {
                 border.width: 1
                 border.color: root.takeoverFlash
                     ? Qt.rgba(0.19, 0.82, 0.35, 0.7)
-                    : Qt.rgba(0.04, 0.52, 1.0, 0.55)
+                    : Qt.alpha(Quiet.accent, 0.55)
 
                 Row {
                     id: pillRow
@@ -334,7 +439,7 @@ Scope {
                         height: 8
                         radius: 4
                         anchors.verticalCenter: parent.verticalCenter
-                        color: root.takeoverFlash ? "#30d158" : "#0a84ff"
+                        color: root.takeoverFlash ? "#30d158" : Quiet.accent
                     }
 
                     Text {
@@ -347,8 +452,8 @@ Scope {
                             if (root.takeoverFlash)
                                 return root.isZh ? "已交还控制" : "Control returned";
                             const base = root.isZh
-                                ? "Agent 正在操作 · 动鼠标或双击 Esc 接管"
-                                : "Agent active · Move mouse or press Esc twice to take over";
+                                ? "AI 正在操作 · 点它的窗口或双击 Esc 接管"
+                                : "AI is working · Click its window or press Esc twice to take over";
                             return root.statusHint ? `${base}  [${root.statusHint}]` : base;
                         }
                     }

@@ -78,6 +78,10 @@ mod linux {
         display: GuiControl,
         request_count: u32,
         access: Option<u64>,
+        /// The bound window held keyboard focus, so losing it means the user moved elsewhere.
+        focused: bool,
+        /// The running compositor can show the Agent pointer for accessibility actions.
+        points: bool,
         observed: Option<Observation>,
         tree: Option<Tree>,
         taken_over: bool,
@@ -120,6 +124,8 @@ mod linux {
                 display,
                 request_count: 0,
                 access: None,
+                focused: false,
+                points: false,
                 observed: None,
                 tree: None,
                 taken_over: false,
@@ -234,7 +240,7 @@ mod linux {
             selected: Option<&str>,
             region: Option<PixelRegion>,
         ) -> Result<Reply, String> {
-            let (window, native, _) = self.ensure_access(store, job, selected).await?;
+            let (window, native, _) = self.ensure_access(store, job, selected, false).await?;
             let window = window.as_str();
             self.observed = None;
             let observation = uuid::Uuid::new_v4().simple().to_string();
@@ -296,7 +302,7 @@ mod linux {
             job: &Job,
             selected: Option<&str>,
         ) -> Result<Reply, String> {
-            let (window, native, target) = self.ensure_access(store, job, selected).await?;
+            let (window, native, target) = self.ensure_access(store, job, selected, false).await?;
             let pid = target["pid"]
                 .as_i64()
                 .filter(|pid| *pid > 0)
@@ -304,9 +310,12 @@ mod linux {
             self.tree = None;
             record(store, job, json!({"action": "snapshot", "window": window}))?;
             live(store, job)?;
-            let result =
-                a11y_tree::run(self.display.owner_uid, &a11y_tree::Request::Snapshot { pid })
-                    .await?;
+            let title = target["title"].as_str().unwrap_or_default().to_owned();
+            let result = a11y_tree::run(
+                self.display.owner_uid,
+                &a11y_tree::Request::Snapshot { pid, title },
+            )
+            .await?;
             self.authorized(job, native)?;
             let nodes: Vec<Node> = serde_json::from_value(result["nodes"].clone())
                 .map_err(|_| "The accessibility helper returned an invalid tree")?;
@@ -386,7 +395,8 @@ mod linux {
                 }),
             )?;
             live(store, job)?;
-            a11y_tree::run(
+            self.point(window, None).await?;
+            let result = a11y_tree::run(
                 self.display.owner_uid,
                 &a11y_tree::Request::Act {
                     pid,
@@ -396,6 +406,10 @@ mod linux {
                 },
             )
             .await?;
+            // The action already happened; the pointer only tells the user where.
+            if let Some(target) = pointer_target(&result["bounds"]) {
+                let _ = self.point(window, Some(target)).await;
+            }
             record(
                 store,
                 job,
@@ -404,6 +418,21 @@ mod linux {
             Ok(Reply::Data {
                 value: json!({"done": true, "verified_effect": false, "next": "snapshot"}),
             })
+        }
+
+        /// Shows the Agent pointer over an element, or without one only checks for a user takeover.
+        async fn point(&self, window: u64, target: Option<PixelRegion>) -> Result<(), String> {
+            if self.points {
+                exchange(
+                    &self.display,
+                    Command::VisualPoint {
+                        identifier: window,
+                        target,
+                    },
+                )
+                .await?;
+            }
+            Ok(())
         }
 
         async fn press(
@@ -416,7 +445,7 @@ mod linux {
             if !valid_keys(&keys) {
                 return Err("Use a key chord such as Return, ctrl+s or shift+Tab".into());
             }
-            let (window, native, _) = self.ensure_access(store, job, selected).await?;
+            let (window, native, _) = self.ensure_access(store, job, selected, true).await?;
             record(
                 store,
                 job,
@@ -456,7 +485,7 @@ mod linux {
             if text.is_empty() || text.len() > 4000 {
                 return Err("Text must be 1 to 4000 bytes".into());
             }
-            let (window, native, _) = self.ensure_access(store, job, selected).await?;
+            let (window, native, _) = self.ensure_access(store, job, selected, true).await?;
             record(
                 store,
                 job,
@@ -486,46 +515,56 @@ mod linux {
             })
         }
 
-        /// Resolves the foreground window and binds the session to it.
-        /// If `selected` names a listed window that is not yet active, focuses it first.
+        /// Resolves the target window and binds the session to it. Without `selected` this is
+        /// the bound window, or the active one for a new session; the user may be elsewhere.
+        /// Only `keyboard` input needs focus, and it never takes focus back from the user.
         async fn ensure_access(
             &mut self,
             store: &Store,
             job: &Job,
             selected: Option<&str>,
+            keyboard: bool,
         ) -> Result<(String, u64, Value), String> {
-            let mut snapshot = window_snapshot(&self.display, false).await?;
-            let already_active = snapshot["windows"].as_array().is_some_and(|windows| {
-                windows.iter().any(|window| {
-                    active(window) && selected.is_none_or(|id| window["identifier"] == id)
+            let bound = self
+                .access
+                .map(|native| format!("{}:{native}", self.display.epoch.label()));
+            let wanted = selected.map(str::to_owned).or_else(|| bound.clone());
+            let find = |snapshot: &Value| {
+                snapshot["windows"].as_array().and_then(|windows| {
+                    windows
+                        .iter()
+                        .find(|window| match &wanted {
+                            Some(id) => window["identifier"] == id.as_str(),
+                            None => active(window),
+                        })
+                        .cloned()
                 })
-            });
-            if !already_active {
-                if let Some(id) = selected {
-                    if let Ok((epoch, native)) = parse_window_identifier(id) {
-                        if epoch == self.display.epoch {
-                            let _ = exchange(&self.display, Command::Focus { identifier: native }).await;
-                            tokio::time::sleep(Duration::from_millis(120)).await;
-                            snapshot = window_snapshot(&self.display, false).await?;
-                        }
-                    }
+            };
+            let usable =
+                |window: &Value| has_state(window, "visual-ready") && (!keyboard || active(window));
+            let mut target = find(&window_snapshot(&self.display, false).await?)
+                .ok_or("The window is unavailable; list windows and choose one")?;
+            if !usable(&target) {
+                if keyboard && self.focused && bound == wanted {
+                    return Err("The user moved to another window, so no keys were sent; fill fields with act set_text, or ask the user".into());
+                }
+                let (epoch, native) =
+                    parse_window_identifier(target["identifier"].as_str().unwrap_or_default())?;
+                if epoch == self.display.epoch {
+                    let _ = exchange(&self.display, Command::Focus { identifier: native }).await;
+                    tokio::time::sleep(Duration::from_millis(120)).await;
+                    target = find(&window_snapshot(&self.display, false).await?)
+                        .ok_or("The window is unavailable; list windows and choose one")?;
                 }
             }
-            let target = snapshot["windows"]
-                .as_array()
-                .and_then(|windows| {
-                    windows.iter().find(|window| {
-                        active(window) && selected.is_none_or(|id| window["identifier"] == id)
-                    })
-                })
-                .ok_or("Bring the intended window to the foreground first")?;
             // Older compositors must never receive an unrecognized control command.
-            if !has_state(target, "visual-ready") {
-                return Err("The foreground window is protected or the installed compositor does not support desktop vision".into());
+            if !usable(&target) {
+                return Err("The window is protected, hidden or the installed compositor does not support desktop vision".into());
             }
+            self.points = has_state(&target, "visual-point");
             let window = target["identifier"]
                 .as_str()
-                .ok_or("Invalid foreground window")?;
+                .ok_or("Invalid desktop window")?;
             let (epoch, native) = parse_window_identifier(window)?;
             if epoch != self.display.epoch {
                 return Err("The desktop window belongs to another login".into());
@@ -534,10 +573,12 @@ mod linux {
             if self.access != Some(native) {
                 self.observed = None;
                 self.tree = None;
-                let app = display_app(target)?;
+                self.focused = false;
+                let app = display_app(&target)?;
                 record(store, job, json!({"action": "window_bound", "window": window, "app": app}))?;
                 self.access = Some(native);
             }
+            self.focused |= active(&target);
             Ok((window.to_string(), native, target.clone()))
         }
 
@@ -718,8 +759,26 @@ mod linux {
             .filter(|name| {
                 !name.is_empty() && name.len() <= 255 && !name.chars().any(char::is_control)
             })
-            .ok_or("The foreground window has no stable application identity")?;
+            .ok_or("The window has no stable application identity")?;
         Ok(name.into())
+    }
+
+    /// Clips an AT-SPI box to the window's top-left edge; an element without a size has no pointer.
+    fn pointer_target(bounds: &Value) -> Option<PixelRegion> {
+        let [x, y, width, height]: [i64; 4] = serde_json::from_value(bounds.clone()).ok()?;
+        let edge = |start: i64, size: i64| {
+            let end = (start + size).min(MAX_WINDOW_EDGE.into());
+            let start = start.max(0);
+            (end > start).then_some((start as u32, (end - start) as u32))
+        };
+        let (x, width) = edge(x, width)?;
+        let (y, height) = edge(y, height)?;
+        Some(PixelRegion {
+            x,
+            y,
+            width,
+            height,
+        })
     }
 
     fn capability(window: &str) -> Cap {

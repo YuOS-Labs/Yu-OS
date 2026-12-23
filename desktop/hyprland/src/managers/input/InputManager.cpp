@@ -72,7 +72,8 @@ CInputManager::CInputManager() {
         if (!g_pSeatManager->m_state.pointerFocusResource)
             return;
 
-        if (wl_resource_get_client(event.pMgr->resource()) != g_pSeatManager->m_state.pointerFocusResource->client())
+        const auto client = wl_resource_get_client(event.pMgr->resource());
+        if (client != g_pSeatManager->m_state.pointerFocusResource->client() || g_pSeatManager->agentPointerIn(client))
             return;
 
         LOG(Log::DEBUG, "cursorImage request: shape {} -> {}", sc<uint32_t>(event.shape), event.shapeName);
@@ -2045,10 +2046,16 @@ bool CInputManager::hasHeldButtons() {
 }
 
 bool CInputManager::clickVisualWindow(const PHLWINDOW& window, const Vector2D& point) {
-    if (g_pSessionLockManager->isSessionLocked() || Desktop::focusState()->window() != window || m_forcedFocus ||
-        Desktop::viewState()->query().forceFocus().runWindow() || hasHeldButtons() || !getKeysFromAllKBs().empty() ||
+    if (g_pSessionLockManager->isSessionLocked() || m_forcedFocus || Desktop::viewState()->query().forceFocus().runWindow() ||
         g_pSeatManager->m_seatGrab || PROTO::data->dndActive() || PROTO::inputCapture->isCaptured() ||
-        g_layoutManager->dragController()->target() || isConstrained() || isLocked() || Pointer::mgr()->hasTransformers())
+        g_layoutManager->dragController()->target() || isConstrained() || isLocked())
+        return false;
+
+    // Buttons and keys the user holds only matter to the client that is receiving them.
+    const auto  client = window->wlSurface()->resource()->client();
+    const auto& seat   = g_pSeatManager->m_state;
+    if ((hasHeldButtons() && seat.pointerFocusResource && seat.pointerFocusResource->client() == client) ||
+        (!getKeysFromAllKBs().empty() && seat.keyboardFocusResource && seat.keyboardFocusResource->client() == client))
         return false;
 
     const auto monitor = State::monitorState()->query().vec(point).run();
@@ -2064,23 +2071,12 @@ bool CInputManager::clickVisualWindow(const PHLWINDOW& window, const Vector2D& p
     const auto time = Time::millis(Time::steadyNow());
     SVisualHit hit;
     mouseMoveUnified(time, false, false, point, true, &hit);
-    if (hit.window != window || !hit.surface || !hit.surface->m_mapped ||
-        hit.surface->client() != window->wlSurface()->resource()->client() ||
+    if (hit.window != window || !hit.surface || !hit.surface->m_mapped || hit.surface->client() != client ||
         !CBox{{}, hit.surface->m_current.size}.containsPoint(hit.local) ||
         (!hit.surface->m_current.inputIsInfinite && !hit.surface->m_current.input.containsPoint(hit.local)))
         return false;
 
-    Pointer::mgr()->warpTo(point);
-    if (Pointer::mgr()->untransformedPosition() != point)
-        return false;
-    g_pSeatManager->setPointerFocus(hit.surface, hit.local);
-    if (g_pSeatManager->m_state.pointerFocus != hit.surface || !g_pSeatManager->m_state.pointerFocusResource)
-        return false;
-    g_pSeatManager->sendPointerMotion(time, hit.local);
-    g_pSeatManager->sendPointerButton(time, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED);
-    g_pSeatManager->sendPointerButton(time, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED);
-    g_pSeatManager->sendPointerFrame();
-    return true;
+    return g_pSeatManager->agentClick(hit.surface, hit.local, time);
 }
 
 void CInputManager::updateCapabilities() {

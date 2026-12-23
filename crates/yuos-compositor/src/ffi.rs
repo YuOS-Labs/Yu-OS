@@ -274,6 +274,16 @@ unsafe extern "C" fn yuos_compositor_take_desktop(
                     output.identifier = identifier;
                     output.keys[..keys.len()].copy_from_slice(keys.as_bytes());
                 }
+                DesktopCommand::VisualPoint { identifier, target } => {
+                    output.kind = 14;
+                    output.identifier = identifier;
+                    if let Some(target) = target {
+                        output.x = target.x;
+                        output.y = target.y;
+                        output.width = target.width;
+                        output.height = target.height;
+                    }
+                }
             }
             Ok(())
         })?;

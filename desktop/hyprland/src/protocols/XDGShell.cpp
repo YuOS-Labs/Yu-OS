@@ -82,6 +82,9 @@ CXDGPopupResource::CXDGPopupResource(SP<CXdgPopup> resource_, SP<CXDGSurfaceReso
 
     m_resource->setGrab([this](CXdgPopup* r, wl_resource* seat, uint32_t serial) {
         LOG(Log::DEBUG, "xdg_popup {:x} requests grab", (uintptr_t)this);
+        // A menu the Agent opened must not take the user's pointer and keyboard.
+        if (g_pSeatManager->isAgentSerial(serial))
+            return;
         PROTO::xdgShell->addOrStartGrab(m_self.lock());
     });
 

@@ -13,14 +13,20 @@
 #include "../desktop/view/LayerSurface.hpp"
 #include "../managers/input/InputManager.hpp"
 #include "../state/MonitorState.hpp"
+#include "eventLoop/EventLoopManager.hpp"
+#include "eventLoop/EventLoopTimer.hpp"
 #include "devices/IHID.hpp"
 #include "managers/SessionLockManager.hpp"
 #include "wlr-layer-shell-unstable-v1.hpp"
 #include <algorithm>
 #include <hyprutils/utils/ScopeGuard.hpp>
+#include <linux/input-event-codes.h>
 #include <ranges>
+#include <utility>
 
 using namespace Hyprutils::Utils;
+
+static constexpr auto AGENT_POINTER_HOLD = std::chrono::milliseconds(150);
 
 static bool surfaceInTree(SP<CWLSurfaceResource> root, SP<CWLSurfaceResource> surface) {
     if (!root || !surface)
@@ -372,7 +378,7 @@ void CSeatManager::setPointerFocus(SP<CWLSurfaceResource> surf, const Vector2D& 
     g_pInputManager->pointerConstraints().release();
 
     for (auto const& p : PROTO::seat->m_pointers) {
-        if (!p)
+        if (!p || (p->m_owner && agentPointerIn(p->m_owner->client())))
             continue;
 
         p->sendLeave();
@@ -398,6 +404,11 @@ void CSeatManager::setPointerFocus(SP<CWLSurfaceResource> surf, const Vector2D& 
             continue;
 
         m_state.pointerFocusResource = r->resource;
+        if (agentPointerIn(client)) {
+            m_lastLocalCoords = local;
+            continue;
+        }
+
         for (auto const& p : r->resource->m_pointers) {
             if (!p)
                 continue;
@@ -421,6 +432,11 @@ void CSeatManager::sendPointerMotion(uint32_t timeMs, const Vector2D& local) {
     if (!m_state.pointerFocusResource || g_pInputManager->pointerConstraints().blocksAbsoluteMotion())
         return;
 
+    if (agentPointerIn(m_state.pointerFocusResource->client())) {
+        m_lastLocalCoords = local;
+        return;
+    }
+
     for (auto const& s : m_seatResources) {
         if (s->resource->client() != m_state.pointerFocusResource->client())
             continue;
@@ -439,6 +455,9 @@ void CSeatManager::sendPointerMotion(uint32_t timeMs, const Vector2D& local) {
 void CSeatManager::sendPointerButton(uint32_t timeMs, uint32_t key, wl_pointer_button_state state_) {
     if (!m_state.pointerFocusResource || (PROTO::data && PROTO::data->dndActive()))
         return;
+
+    if (agentPointerIn(m_state.pointerFocusResource->client()))
+        releaseAgentPointer();
 
     for (auto const& s : m_seatResources) {
         if (s->resource->client() != m_state.pointerFocusResource->client())
@@ -482,6 +501,9 @@ void CSeatManager::sendPointerAxis(uint32_t timeMs, wl_pointer_axis axis, double
     if (!m_state.pointerFocusResource)
         return;
 
+    if (agentPointerIn(m_state.pointerFocusResource->client()))
+        releaseAgentPointer();
+
     for (auto const& s : m_seatResources) {
         if (s->resource->client() != m_state.pointerFocusResource->client())
             continue;
@@ -501,6 +523,82 @@ void CSeatManager::sendPointerAxis(uint32_t timeMs, wl_pointer_axis axis, double
                     p->sendAxisDiscrete(axis, discrete);
             } else if (value == 0)
                 p->sendAxisStop(timeMs, axis);
+        }
+    }
+}
+
+bool CSeatManager::agentPointerIn(wl_client* client) const {
+    return client && m_agentPointer.client == client;
+}
+
+bool CSeatManager::isAgentSerial(uint32_t serial) const {
+    return std::ranges::contains(m_agentPointer.serials, serial);
+}
+
+bool CSeatManager::agentClick(SP<CWLSurfaceResource> surf, const Vector2D& local, uint32_t timeMs) {
+    releaseAgentPointer();
+
+    const auto CLIENT  = surf->client();
+    bool       clicked = false;
+    for (auto const& s : m_seatResources) {
+        if (s->resource->client() != CLIENT)
+            continue;
+
+        for (auto const& p : s->resource->m_pointers) {
+            if (!p)
+                continue;
+
+            p->sendLeave();
+            p->sendEnter(surf, local);
+            p->sendMotion(timeMs, local);
+            p->sendFrame();
+            for (const auto STATE : {WL_POINTER_BUTTON_STATE_PRESSED, WL_POINTER_BUTTON_STATE_RELEASED}) {
+                p->sendButton(timeMs, BTN_LEFT, STATE);
+                if (!s->serials.empty())
+                    m_agentPointer.serials.emplace_back(s->serials.back());
+                p->sendFrame();
+            }
+            clicked = true;
+        }
+    }
+
+    if (!clicked)
+        return false;
+
+    if (m_agentPointer.serials.size() > MAX_SERIAL_STORE_LEN)
+        m_agentPointer.serials.erase(m_agentPointer.serials.begin(), m_agentPointer.serials.end() - MAX_SERIAL_STORE_LEN);
+
+    // Toolkits such as iced resolve a click against the last pointer position of the
+    // event batch, so the pointer has to stay on the target until the client handled it.
+    m_agentPointer.client = CLIENT;
+    if (!m_agentPointer.release) {
+        m_agentPointer.release = makeShared<CEventLoopTimer>(std::nullopt, [this](SP<CEventLoopTimer>, void*) { releaseAgentPointer(); }, nullptr);
+        g_pEventLoopManager->addTimer(m_agentPointer.release);
+    }
+    m_agentPointer.release->updateTimeout(AGENT_POINTER_HOLD);
+
+    return true;
+}
+
+void CSeatManager::releaseAgentPointer() {
+    const auto CLIENT = std::exchange(m_agentPointer.client, nullptr);
+    if (!CLIENT)
+        return;
+
+    const auto FOCUS    = m_state.pointerFocus.lock();
+    const auto PHYSICAL = FOCUS && FOCUS->client() == CLIENT ? FOCUS : nullptr;
+    for (auto const& s : m_seatResources) {
+        if (s->resource->client() != CLIENT)
+            continue;
+
+        for (auto const& p : s->resource->m_pointers) {
+            if (!p)
+                continue;
+
+            p->sendLeave();
+            if (PHYSICAL)
+                p->sendEnter(PHYSICAL, m_lastLocalCoords);
+            p->sendFrame();
         }
     }
 }
@@ -677,7 +775,7 @@ void CSeatManager::refocusGrab() {
 }
 
 void CSeatManager::onSetCursor(SP<CWLSeatResource> seatResource, uint32_t serial, SP<CWLSurfaceResource> surf, const Vector2D& hotspot) {
-    if (!m_state.pointerFocusResource || !seatResource || seatResource->client() != m_state.pointerFocusResource->client()) {
+    if (!m_state.pointerFocusResource || !seatResource || seatResource->client() != m_state.pointerFocusResource->client() || agentPointerIn(seatResource->client())) {
         LOG(Log::DEBUG, "[seatmgr] Rejecting a setCursor because the client ain't in focus");
         return;
     }

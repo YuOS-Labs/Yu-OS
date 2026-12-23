@@ -2,6 +2,7 @@
 
 #include "Hyprland.hpp"
 #include "../hyprland/src/desktop/state/FocusState.hpp"
+#include "../hyprland/src/desktop/state/ViewState.hpp"
 #include "../hyprland/src/desktop/view/window/Window.hpp"
 #include "../hyprland/src/desktop/view/window/WindowMetadata.hpp"
 #include "../hyprland/src/devices/IKeyboard.hpp"
@@ -38,7 +39,6 @@ namespace YuOs {
         constexpr uint64_t ACTIVE_WINDOW_MS     = 12'000;
         constexpr uint64_t TAKEOVER_COOLDOWN_MS = 3'000;
         constexpr uint64_t DOUBLE_ESC_MS        = 500;
-        constexpr double   TAKEOVER_DIST_PX     = 14.0;
         constexpr uint32_t LINUX_KEY_ESC        = 1;
 
         struct Region {
@@ -73,79 +73,97 @@ namespace YuOs {
             bool        pressed       = false;
         };
 
-        std::optional<Frame>    current;
-        uint64_t                visualActiveUntilMs = 0;
-        uint64_t                takeoverUntilMs     = 0;
-        std::string             takeoverReason;
-        std::optional<Vector2D> mouseAnchor;
-        uint64_t                mouseLastMs = 0;
-        double                  mouseTravel = 0.0;
-        uint64_t                lastEscMs   = 0;
+        // The Agent works in several windows at once, so frames, activity and takeover are all per window.
+        struct Activity {
+            PHLWINDOWREF window;
+            uint64_t     activeUntil = 0;
+            uint64_t     takenUntil  = 0;
+            std::string  reason;
+        };
 
-        uint64_t                nowMs();
+        std::vector<Frame>    frames;
+        std::vector<Activity> activities;
+        uint64_t              lastEscMs = 0;
 
-        void                    emitCursorEvent(const std::string& payload) {
+        uint64_t              nowMs();
+
+        void                  emitCursorEvent(const PHLWINDOW& window, const std::string& kind, const std::string& detail = {}) {
             if (auto& s2 = IPC::Socket2::sock())
-                s2->postEvent({.event = "yuos-agent-cursor", .data = payload});
+                s2->postEvent({.event = "yuos-agent-cursor", .data = std::format("{},{}{}{}", kind, window->metadata().stableID(), detail.empty() ? "" : ",", detail)});
         }
 
-        void triggerTakeover(const char* kind) {
-            const auto now = nowMs();
-            current.reset();
-            visualActiveUntilMs = 0;
-            mouseAnchor.reset();
-            mouseTravel     = 0.0;
-            takeoverUntilMs = now + TAKEOVER_COOLDOWN_MS;
-            takeoverReason  = std::string("User took control of the desktop (") + kind +
-                "); stop visual automation and ask the user how to proceed";
-            emitCursorEvent(std::string("takeover,") + kind);
+        Activity& activityOf(const PHLWINDOW& window) {
+            std::erase_if(activities, [](const auto& entry) { return entry.window.expired(); });
+            const auto found = std::ranges::find_if(activities, [&](const auto& entry) { return entry.window == window; });
+            return found != activities.end() ? *found : activities.emplace_back(Activity{.window = window});
         }
 
-        void markVisualActive() {
-            visualActiveUntilMs = nowMs() + ACTIVE_WINDOW_MS;
-            mouseAnchor.reset();
-            mouseTravel = 0.0;
+        void dropFrame(const PHLWINDOW& window) {
+            std::erase_if(frames, [&](const auto& frame) { return frame.window.expired() || frame.window == window; });
         }
 
-        void watchFocus() {
-            const auto                               changed = [] { current.reset(); };
-            auto&                                    events  = Event::bus()->m_events;
-            [[maybe_unused]] static const std::array windowListeners{
-                events.window.active.listen(changed),
-                events.workspace.active.listen(changed),
-                events.monitor.layoutChanged.listen(changed),
-            };
-            [[maybe_unused]] static const auto mouseMoveListener = events.input.mouse.move.listen([](Vector2D pos, Event::SCallbackInfo&) {
-                const auto now = nowMs();
-                if (now >= visualActiveUntilMs)
-                    return;
-                if (!mouseAnchor || now - mouseLastMs > 400) {
-                    mouseAnchor = pos;
-                    mouseTravel = 0.0;
-                    mouseLastMs = now;
-                    return;
-                }
-                mouseTravel += pos.distance(*mouseAnchor);
-                mouseAnchor = pos;
-                mouseLastMs = now;
-                if (mouseTravel >= TAKEOVER_DIST_PX)
-                    triggerTakeover("mouse");
+        void triggerTakeover(Activity& activity, const char* kind) {
+            const auto window    = activity.window.lock();
+            activity.activeUntil = 0;
+            activity.takenUntil  = nowMs() + TAKEOVER_COOLDOWN_MS;
+            activity.reason      = std::string("User took control of the desktop (") + kind + "); stop visual automation and ask the user how to proceed";
+            if (!window)
+                return;
+            dropFrame(window);
+            emitCursorEvent(window, "takeover", kind);
+        }
+
+        void markVisualActive(const PHLWINDOW& window) {
+            activityOf(window).activeUntil = nowMs() + ACTIVE_WINDOW_MS;
+        }
+
+        // The window the physical pointer would click; null over the bar, dock or another layer.
+        PHLWINDOW windowUnderPointer() {
+            const auto window = Desktop::viewState()->hitTest().windowAt(g_pInputManager->getMouseCoordsInternal(),
+                                                                         Desktop::View::RESERVED_EXTENTS | Desktop::View::INPUT_EXTENTS | Desktop::View::ALLOW_FLOATING);
+            const auto focus  = g_pSeatManager->m_state.pointerFocus.lock();
+            if (!window || (focus && window->wlSurface() && window->wlSurface()->resource() && focus->client() != window->wlSurface()->resource()->client()))
+                return nullptr;
+            return window;
+        }
+
+        void watchInput() {
+            auto&                              events = Event::bus()->m_events;
+            [[maybe_unused]] static const auto layoutListener = events.monitor.layoutChanged.listen([] { frames.clear(); });
+            [[maybe_unused]] static const auto closeListener  = events.window.close.listen([](PHLWINDOW window) {
+                dropFrame(window);
+                if (std::erase_if(activities, [&](const auto& entry) { return entry.window == window; }))
+                    emitCursorEvent(window, "gone");
             });
-            [[maybe_unused]] static const auto mouseButtonListener = events.input.mouse.button.listen([](IPointer::SButtonEvent ev, Event::SCallbackInfo&) {
-                if (ev.state == WL_POINTER_BUTTON_STATE_PRESSED && nowMs() < visualActiveUntilMs)
-                    triggerTakeover("mouse");
+            // The pointer is for whoever is looking; it leaves the screen together with its window.
+            [[maybe_unused]] static const auto workspaceListener = events.workspace.active.listen([] {
+                for (const auto& entry : activities) {
+                    if (const auto window = entry.window.lock(); window && (!window->m_workspace || !window->m_workspace->visible()))
+                        emitCursorEvent(window, "gone");
+                }
+            });
+            [[maybe_unused]] static const auto minimizeListener = events.window.minimize.listen([](PHLWINDOW window, bool minimized) {
+                if (minimized)
+                    emitCursorEvent(window, "gone");
+            });
+            [[maybe_unused]] static const auto buttonListener = events.input.mouse.button.listen([](IPointer::SButtonEvent ev, Event::SCallbackInfo&) {
+                if (ev.state != WL_POINTER_BUTTON_STATE_PRESSED || activities.empty())
+                    return;
+                const auto window = windowUnderPointer();
+                for (auto& entry : activities) {
+                    if (window && entry.window == window && nowMs() < entry.activeUntil)
+                        triggerTakeover(entry, "mouse");
+                }
             });
             [[maybe_unused]] static const auto keyListener = events.input.keyboard.key.listen([](IKeyboard::SKeyEvent ev, Event::SCallbackInfo&) {
                 if (ev.state != WL_KEYBOARD_KEY_STATE_PRESSED || ev.keycode != LINUX_KEY_ESC)
                     return;
                 const auto now = nowMs();
-                if (now >= visualActiveUntilMs)
+                if (now - std::exchange(lastEscMs, now) > DOUBLE_ESC_MS)
                     return;
-                if (lastEscMs != 0 && now - lastEscMs <= DOUBLE_ESC_MS) {
-                    lastEscMs = 0;
-                    triggerTakeover("esc");
-                } else {
-                    lastEscMs = now;
+                for (auto& entry : activities) {
+                    if (now < entry.activeUntil)
+                        triggerTakeover(entry, "esc");
                 }
             });
         }
@@ -168,8 +186,7 @@ namespace YuOs {
                 return false;
             const auto& app = window->metadata().appID();
             return app != "yuos-desktop-reviews" && app != "polkit-mate-authentication-agent-1" && window->mapped() && !window->isHidden() && window->m_ruleApplicator &&
-                !window->m_ruleApplicator->noScreenShare().valueOrDefault() && !g_pSessionLockManager->isSessionLocked() && Desktop::focusState()->window() == window &&
-                g_pHyprRenderer->shouldRenderWindow(window);
+                !window->m_ruleApplicator->noScreenShare().valueOrDefault() && !g_pSessionLockManager->isSessionLocked() && g_pHyprRenderer->shouldRenderWindow(window);
         }
 
         std::vector<uint8_t> readPixels(const PHLWINDOW& window, const PHLMONITOR& monitor, const Vector2D& nativePixels, Region region, const Vector2D& size) {
@@ -243,6 +260,8 @@ namespace YuOs {
         std::optional<std::string> pressKeys(const PHLWINDOW& window, const std::string& chord) {
             if (g_pSessionLockManager->isSessionLocked())
                 return "Session is locked; no key was sent";
+            if (Desktop::focusState()->window() != window)
+                return "The window does not hold keyboard focus; no key was sent";
             if (g_pInputManager->m_forcedFocus || !g_pInputManager->getKeysFromAllKBs().empty() || g_pSeatManager->m_seatGrab)
                 return "Input is busy or grabbed; no key was sent";
             auto       focus         = g_pSeatManager->m_state.keyboardFocus.lock();
@@ -335,6 +354,20 @@ namespace YuOs {
             g_pSeatManager->sendKeyboardMods(previous.depressed, previous.latched, previous.locked, previous.group);
             return std::nullopt;
         }
+
+        // Shows where an accessibility action lands. It sends no input; without a box it only claims the window.
+        void pointAt(const YuOsDesktopRequest& request, const PHLWINDOW& window) {
+            markVisualActive(window);
+            const auto monitor = window->m_monitor.lock();
+            if (!request.width || !monitor)
+                return;
+            const auto geometry = window->getWindowMainSurfaceBox();
+            const auto box = CBox{geometry.x + request.x, geometry.y + request.y, static_cast<double>(request.width), static_cast<double>(request.height)}.intersection(geometry);
+            if (box.empty())
+                return;
+            emitCursorEvent(window, "point",
+                            std::format("{},{:.1f},{:.1f},{:.1f},{:.1f}", monitor->m_name, box.x - monitor->m_position.x, box.y - monitor->m_position.y, box.w, box.h));
+        }
     }
 
     bool visualReady(const PHLWINDOW& window) {
@@ -342,17 +375,25 @@ namespace YuOs {
     }
 
     std::string desktopVisual(const YuOsDesktopRequest& request, const PHLWINDOW& window) {
-        watchFocus();
-        if (nowMs() < takeoverUntilMs)
-            return reply({.error = takeoverReason});
-        if (!visualReady(window))
-            return reply({.error = "The selected window is not active or permits no visual access"});
+        watchInput();
+        if (window) {
+            if (const auto& activity = activityOf(window); nowMs() < activity.takenUntil)
+                return reply({.error = activity.reason});
+        }
+        const bool ready = visualReady(window);
+        if (request.kind == YUOS_DESKTOP_VISUAL_POINT) {
+            if (ready)
+                pointAt(request, window);
+            return reply({.ok = true});
+        }
+        if (!ready)
+            return reply({.error = "The selected window is not visible or permits no visual access"});
         if (request.kind == YUOS_DESKTOP_VISUAL_KEY) {
             const std::string keys(reinterpret_cast<const char*>(request.keys), strnlen(reinterpret_cast<const char*>(request.keys), sizeof(request.keys)));
             if (nowMs() >= request.expires_ms)
                 return reply({.error = "Key request expired before dispatch; no key was sent"});
-            markVisualActive();
-            emitCursorEvent(std::format("key,{}", keys));
+            markVisualActive(window);
+            emitCursorEvent(window, "key", keys);
             if (const auto err = pressKeys(window, keys))
                 return reply({.error = *err});
             return reply({.ok = true, .pressed = true});
@@ -370,9 +411,11 @@ namespace YuOs {
         const auto observation = std::string(reinterpret_cast<const char*>(request.observation));
 
         if (request.kind == YUOS_DESKTOP_VISUAL_CLICK) {
-            if (!current || current->observation != observation)
+            const auto found = std::ranges::find_if(frames, [&](const auto& frame) { return frame.window == window && frame.observation == observation; });
+            if (found == frames.end())
                 return reply({.error = "The observation was replaced or already used; observe the window again"});
-            auto       snapshot = std::exchange(current, std::nullopt);
+            const auto snapshot = std::make_optional(std::move(*found));
+            frames.erase(found);
             const auto region   = snapshot->region;
             if (nowMs() >= snapshot->expires || snapshot->window != window || snapshot->geometry != geometry || snapshot->monitor != monitor->m_id ||
                 snapshot->transform != monitor->m_transform || snapshot->scale != monitor->m_scale || snapshot->nativePixels != nativePixels || request.x >= region.width ||
@@ -401,27 +444,27 @@ namespace YuOs {
             if (nowMs() >= request.expires_ms || !available(window) || !geometry.containsPoint(point) || !monitor->logicalBox().containsPoint(point) ||
                 !g_pInputManager->clickVisualWindow(window, point))
                 return reply({.error = "The point is not an unobstructed input target in the observed window; no click was sent"});
-            markVisualActive();
-            emitCursorEvent(std::format("click,{},{:.1f},{:.1f}", monitor->m_name, point.x - monitor->m_position.x, point.y - monitor->m_position.y));
+            markVisualActive(window);
+            emitCursorEvent(window, "click", std::format("{},{:.1f},{:.1f}", monitor->m_name, point.x - monitor->m_position.x, point.y - monitor->m_position.y));
             return reply({.ok = true, .clicked = true});
         }
 
-        current.reset();
+        dropFrame(window);
         const auto   width  = static_cast<uint32_t>(nativePixels.x);
         const auto   height = static_cast<uint32_t>(nativePixels.y);
         const Region region = request.width ? Region{request.x, request.y, request.width, request.height} : Region{0, 0, width, height};
         if (!region.width || !region.height || region.width > width || region.height > height || region.x > width - region.width || region.y > height - region.height)
             return reply({.error = "The requested crop lies outside the window"});
 
-        markVisualActive();
+        markVisualActive(window);
         if (request.width > 0 && region.width <= 32 && region.height <= 32) {
             const Vector2D previewPoint{
                 geometry.x + (region.x + region.width * 0.5) / monitor->m_scale,
                 geometry.y + (region.y + region.height * 0.5) / monitor->m_scale,
             };
-            emitCursorEvent(std::format("move,{},{:.1f},{:.1f}", monitor->m_name, previewPoint.x - monitor->m_position.x, previewPoint.y - monitor->m_position.y));
+            emitCursorEvent(window, "move", std::format("{},{:.1f},{:.1f}", monitor->m_name, previewPoint.x - monitor->m_position.x, previewPoint.y - monitor->m_position.y));
         } else {
-            emitCursorEvent("active");
+            emitCursorEvent(window, "active");
         }
 
         const auto     longest = std::max(region.width, region.height);
@@ -435,7 +478,7 @@ namespace YuOs {
             return reply({.error = "The window image did not fit the capture budget"});
         const bool clickable = longest <= MAX_PICTURE;
         if (clickable)
-            current = Frame{window, monitor->m_id, monitor->m_transform, monitor->m_scale, geometry, nativePixels, region, observation, nowMs() + FRAME_TTL, std::move(pixels)};
+            frames.emplace_back(Frame{window, monitor->m_id, monitor->m_transform, monitor->m_scale, geometry, nativePixels, region, observation, nowMs() + FRAME_TTL, std::move(pixels)});
         return reply({.ok            = true,
                       .image         = std::move(image),
                       .width         = static_cast<uint32_t>(size.x),
