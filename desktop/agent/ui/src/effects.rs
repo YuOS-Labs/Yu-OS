@@ -115,12 +115,31 @@ pub(crate) fn workspace_list_task(endpoint: BridgeEndpoint) -> Task<Message> {
     )
 }
 
+/// Asks the Notes App for its titles; without them the notes are still listed.
+async fn note_titles() -> crate::workspaces::NoteTitles {
+    let output = tokio::process::Command::new("/usr/local/bin/yu")
+        .args(["app", crate::workspaces::NOTES_APP, "list"])
+        .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    let Ok(Ok(output)) = tokio::time::timeout(Duration::from_secs(5), output).await else {
+        return Default::default();
+    };
+    let library: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+    library["notes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|note| Some((note["id"].as_str()?.to_owned(), note["title"].as_str()?.to_owned())))
+        .collect()
+}
+
 pub(crate) fn workspace_task(
     endpoint: BridgeEndpoint,
     request: crate::workspaces::Request,
 ) -> Task<Message> {
     use crate::bridge::{memory_request, workspaces};
-    use crate::workspaces::{Action, Response, learned_note};
+    use crate::workspaces::{Action, NOTES_APP, NoteTitles, Response, learned_note};
     use yuos_agent_protocol::{MemoryReadRequest, MemoryReference};
 
     let generation = request.generation;
@@ -136,9 +155,17 @@ pub(crate) fn workspace_task(
                         memory_request(endpoint.clone(), "read", MemoryReadRequest { reference })
                             .await
                             .ok();
-                    workspaces::get(endpoint, &id)
-                        .await
-                        .map(|view| Response::Opened(view, learned))
+                    match workspaces::get(endpoint, &id).await {
+                        Ok(view) => {
+                            let titles = if view.objects.iter().any(|member| member.object.app_id == NOTES_APP) {
+                                note_titles().await
+                            } else {
+                                NoteTitles::new()
+                            };
+                            Ok(Response::Opened(view, learned, titles))
+                        }
+                        Err(error) => Err(error),
+                    }
                 }
                 Action::Control(action) => {
                     workspaces::control(endpoint, action).await.map(Response::View)

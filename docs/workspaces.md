@@ -188,7 +188,8 @@ same-account programs, unmanaged App internals or manual terminal edits.
 - **Agent Web and native Agent:** the sidebar lists Workspaces as folders of
   conversations above Chats, the conversations without a Workspace. Opening a
   Workspace shows its chats, files, memory and instructions; a new chat picks
-  its Workspace in the composer until the first message is sent. Delete archives
+  its Workspace in the composer until the first message is sent. Files lists
+  shared paths and App objects; notes appear by title. Delete archives
   the Workspace and its chats. Web sends revisions as decimal strings and never
   retries a mutation; the native app uses the shared DTOs through the
   authenticated bridge.

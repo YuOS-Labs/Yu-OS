@@ -1,5 +1,7 @@
 //! Workspaces: the sidebar folders' records, the Workspace page and its dialogs.
 
+use std::collections::HashMap;
+
 use crate::icons::{self, lucide};
 use crate::pages::{hrule, md_button, text_field};
 use crate::styles::{self, Btn};
@@ -80,10 +82,15 @@ pub(crate) struct Request {
     pub action: Action,
 }
 
+/// Titles of the owner's notes by id; a Workspace itself only holds their ids.
+pub(crate) type NoteTitles = HashMap<String, String>;
+
+pub(crate) const NOTES_APP: &str = "yuos-notes";
+
 #[derive(Debug, Clone)]
 pub enum Response {
     /// A Workspace with the note of what the Agent learned in its chats.
-    Opened(WorkspaceView, Option<MemoryEntry>),
+    Opened(WorkspaceView, Option<MemoryEntry>, NoteTitles),
     View(WorkspaceView),
     Learned(MemoryEntry),
 }
@@ -139,6 +146,7 @@ pub(crate) struct Workspaces {
     tagging_offered: bool,
     note: String,
     learned: Option<MemoryEntry>,
+    note_titles: NoteTitles,
     instructions: text_editor::Content,
     dirty: bool,
 }
@@ -349,12 +357,13 @@ impl Workspaces {
                 let tagged = std::mem::take(&mut self.tagging_offered);
                 match result {
                     Ok(response) => match *response {
-                        Response::Opened(view, learned) => {
+                        Response::Opened(view, learned, note_titles) => {
                             if !self.dirty {
                                 self.instructions =
                                     text_editor::Content::with_text(&view.workspace.context);
                             }
                             self.learned = learned;
+                            self.note_titles = note_titles;
                             self.store(view);
                         }
                         Response::Learned(entry) => self.learned = Some(entry),
@@ -701,12 +710,13 @@ impl Workspaces {
         });
         let objects = view.objects.iter().map(|member| {
             let remove = self.send(Message::RemoveObject(member.id.clone()));
-            file_row(
-                icons::FILE_TEXT,
-                &member.object.object_id,
-                &member.object.app_id,
-                remove,
-            )
+            let (name, detail) = if member.object.app_id == NOTES_APP {
+                let title = self.note_titles.get(&member.object.object_id);
+                (title.map_or("Note", String::as_str), "Notes")
+            } else {
+                (member.object.object_id.as_str(), member.object.app_id.as_str())
+            };
+            file_row(icons::FILE_TEXT, name, detail, remove)
         });
         for (index, row) in files.chain(objects).enumerate() {
             if index > 0 {

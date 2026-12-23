@@ -1,6 +1,6 @@
 /** A Workspace's chats, files, memory and instructions. */
 
-import { FileText, Folder, X } from "lucide-react";
+import { FileText, Folder, StickyNote, X } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,8 @@ import { sessionTime, sessionTitle, useSpaces } from "@/lib/spaces";
 import {
   learnedFacts,
   learnedNote,
+  NOTES_APP,
+  noteTitles,
   workspaceApi,
   type Workspace,
   type WorkspaceAction,
@@ -33,6 +35,7 @@ export function WorkspaceDetails({ workspace }: { workspace: Workspace }) {
   const { save } = useSpaces();
   const [view, setView] = useState<WorkspaceView | null>(null);
   const [learned, setLearned] = useState<MemoryEntry | null>(null);
+  const [notes, setNotes] = useState(new Map<string, string>());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,6 +54,11 @@ export function WorkspaceDetails({ workspace }: { workspace: Workspace }) {
       cancelled = true;
     };
   }, [id, workspace.revision]);
+
+  const hasNotes = !!view?.objects.some((member) => member.object.app_id === NOTES_APP);
+  useEffect(() => {
+    if (hasNotes) noteTitles().then(setNotes, () => {});
+  }, [id, hasNotes]);
 
   const run = useCallback(async (work: () => Promise<void>) => {
     setBusy(true);
@@ -117,16 +125,19 @@ export function WorkspaceDetails({ workspace }: { workspace: Workspace }) {
             busy={busy}
           />
         ))}
-        {view.objects.map((member) => (
-          <Row
-            key={member.id}
-            icon={<FileText className="h-4 w-4" />}
-            title={member.object.object_id}
-            detail={member.object.app_id}
-            remove={() => change({ action: "detach_object", member_id: member.id })}
-            busy={busy}
-          />
-        ))}
+        {view.objects.map((member) => {
+          const isNote = member.object.app_id === NOTES_APP;
+          return (
+            <Row
+              key={member.id}
+              icon={isNote ? <StickyNote className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
+              title={isNote ? notes.get(member.object.object_id) || "Note" : member.object.object_id}
+              detail={isNote ? "Notes" : member.object.app_id}
+              remove={() => change({ action: "detach_object", member_id: member.id })}
+              busy={busy}
+            />
+          );
+        })}
       </TabsContent>
       <TabsContent value="Memory">
         <AddLine

@@ -1,5 +1,6 @@
 import { api } from "@/lib/api";
 import { record } from "@/lib/api-shapes";
+import { readAppView } from "@/lib/apps";
 
 export type WorkspaceState = "active" | "archived" | "deleted";
 export type Draft = { name: string; description: string; context: string };
@@ -135,6 +136,24 @@ export function readWorkspaceView(value: unknown): WorkspaceView {
 export function readWorkspaceList(value: unknown): Workspace[] {
   const row = obj(value, ["schema", "workspaces"]); if (row.schema !== 1) invalid();
   return unique(list(row.workspaces, 64, readWorkspace));
+}
+
+export const NOTES_APP = "yuos-notes";
+
+/** Titles of the owner's notes by id, from the Notes App; a Workspace itself only holds their ids. */
+export async function noteTitles(): Promise<Map<string, string>> {
+  const view = readAppView(await api.post<unknown>(`/api/apps/${NOTES_APP}/open`), NOTES_APP);
+  try {
+    const { result } = await api.post<{ result: { structuredContent?: { notes?: unknown } } }>(
+      `/api/apps/${NOTES_APP}/call`,
+      { view_id: view.view_id, tool: `${NOTES_APP}.list`, arguments: {} },
+    );
+    const notes = result.structuredContent?.notes;
+    if (!Array.isArray(notes)) invalid();
+    return new Map(notes.map(({ id, title }) => [text(id, 128, false), text(title, 1024)]));
+  } finally {
+    void api.post(`/api/app-views/${view.view_id}/close`).catch(() => {});
+  }
 }
 
 export const workspaceApi = {
