@@ -636,7 +636,7 @@ fn dpkg_status_snapshot(limit: usize) -> Value {
 fn path_info(path: PathBuf) -> Value {
     let metadata = std::fs::metadata(&path).ok();
     json!({
-        "path": path,
+        "path": path.to_string_lossy(),
         "exists": metadata.is_some(),
         "bytes": metadata.map(|metadata| metadata.len()),
     })
@@ -781,7 +781,7 @@ fn terminal_process_snapshot(limit: usize) -> Vec<Value> {
                 "state": process.state,
                 "uid": process.uid,
                 "tty_nr": process.tty_nr,
-                "cwd": process.cwd,
+                "cwd": process.cwd.as_deref().map(Path::to_string_lossy),
                 "workspace": process.workspace.map(git_workspace_value),
             })
         })
@@ -880,8 +880,8 @@ fn active_git_workspaces_snapshot(limit: usize) -> Vec<Value> {
 
 fn git_workspace_value(workspace: GitWorkspace) -> Value {
     json!({
-        "root": workspace.root,
-        "git_dir": workspace.git_dir,
+        "root": workspace.root.to_string_lossy(),
+        "git_dir": workspace.git_dir.to_string_lossy(),
         "branch": workspace.branch,
         "head": workspace.head,
     })
@@ -1009,7 +1009,7 @@ fn recent_files_snapshot(
         .map(|root| {
             json!({
                 "label": root.label,
-                "path": root.path,
+                "path": root.path.to_string_lossy(),
             })
         })
         .collect::<Vec<_>>();
@@ -1100,7 +1100,8 @@ fn scan_recent_dir(
             modified_epoch_ms,
             payload: json!({
                 "root": root.label,
-                "path": path,
+                // A file name need not be UTF-8, and `json!` panics on such a path.
+                "path": path.to_string_lossy(),
                 "kind": if file_type.is_symlink() { "symlink" } else { "file" },
                 "bytes": metadata.len(),
                 "modified_at": modified.and_then(system_time_rfc3339),
@@ -1299,7 +1300,9 @@ fn system_time_epoch_ms(time: SystemTime) -> Option<u64> {
 }
 
 fn system_time_rfc3339(time: SystemTime) -> Option<String> {
-    let datetime: DateTime<Utc> = time.into();
+    let elapsed = time.duration_since(UNIX_EPOCH).ok()?;
+    let seconds = i64::try_from(elapsed.as_secs()).ok()?;
+    let datetime = DateTime::<Utc>::from_timestamp(seconds, elapsed.subsec_nanos())?;
     Some(datetime.to_rfc3339())
 }
 
