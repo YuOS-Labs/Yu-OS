@@ -89,7 +89,12 @@ below it real enter, motion and leave events through that client's own
 and the keyboard focus do not move. While the Agent's mouse travels or presses,
 the target client gets no physical motion; at rest it makes way for the physical
 mouse. Other clients that the physical mouse is in are skipped on the way. A
-popup opened by an Agent click gets no seat grab. Frames, activity and user
+popup or panel opened by an Agent click gets no seat grab and closes when the
+Agent presses elsewhere. Drag and drop, and moving or resizing a window, follow
+the mouse that pressed: `CWLDataDeviceProtocol::agentDndMotion` and the
+`agentWindowDrag` event never involve the physical pointer. A request without a
+window is about a whole output, drawn by `renderVisualMonitor`; what
+`hiddenFromAgent` names is left out there and refuses presses and keys. Frames, activity and user
 takeover are per window. `yuos-agent-cursor` events on the Hyprland event socket
 (`at`, `press`, `box`, `gone` with a mouse ID, and `key`, `active`, `takeover`)
 let the Desktop Shell's `modules/agentcursor/AgentCursor.qml` draw it where it is. A key chord is sent

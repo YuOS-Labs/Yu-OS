@@ -107,35 +107,77 @@ pub async fn control(
         let _authorized = authority
             .require(prepared.capability)
             .map_err(BrokerError::authorization)?;
+        let act = prepared.verb;
         if authority.task_id().is_some()
-            && matches!(prepared.verb, "dom.click" | "dom.fill" | "dom.press" | "nav.follow")
+            && matches!(act, "dom.click" | "dom.fill" | "dom.press" | "nav.follow")
         {
-            show_mouse(client, authority.owner_uid(), &prepared.args)
+            let pressed = use_mouse(client, authority.owner_uid(), act, &prepared.args)
                 .await
                 .map_err(BrokerError::execution)?;
+            if pressed && act == "dom.click" {
+                return Ok(json!({"ref": prepared.args["ref"], "clicked": true}));
+            }
         }
         bridge_call(authority.owner_uid(), prepared.verb, &prepared.args).await
     }
 }
 
-/// Moves the Agent's mouse onto the page element before the action. A page that is not on
-/// screen has nothing to show; only a user takeover stops the action.
+/// Brings the Agent's mouse onto the page element, and presses it there for a click or before
+/// filling. Returns whether the page got that press; the extension covers what is not on
+/// screen or out of reach. Only a user takeover stops the action.
 #[cfg(target_os = "linux")]
-async fn show_mouse(client: &ClientIdentity, owner: u32, args: &Value) -> Result<(), String> {
+async fn use_mouse(
+    client: &ClientIdentity,
+    owner: u32,
+    act: &str,
+    args: &Value,
+) -> Result<bool, String> {
+    #[derive(Deserialize)]
+    struct Place {
+        title: String,
+        #[serde(rename = "box")]
+        area: yuos_display_control::desktop::PixelRegion,
+        point: (u32, u32),
+        exact: bool,
+        reachable: bool,
+    }
+    let stop = |error: String| {
+        if error.contains("User took control") {
+            Err(error)
+        } else {
+            Ok(false)
+        }
+    };
     let request = json!({
         "id": args["id"], "ref": args["ref"], "expected_origin": args["expected_origin"],
+        "act": act,
     });
-    let Ok(found) = bridge_call(owner, "dom.locate", &request).await else {
-        return Ok(());
-    };
-    let Ok(target) = serde_json::from_value(found["box"].clone()) else {
-        return Ok(());
-    };
-    let title = found["title"].as_str().unwrap_or_default();
-    match super::desktop::point_page(client, title, target).await {
-        Err(error) if error.contains("User took control") => Err(error),
-        _ => Ok(()),
+    let mut last: Option<((u32, u32), super::desktop::PageMouse)> = None;
+    // The page learns its exact place in the window from real mouse motion over it, so the
+    // press waits until the page confirms that the mouse is where the element is.
+    for _ in 0..3 {
+        let Ok(found) = bridge_call(owner, "dom.locate", &request).await else {
+            return Ok(false);
+        };
+        let Ok(place) = serde_json::from_value::<Place>(found) else {
+            return Ok(false);
+        };
+        if let Some((point, mouse)) = &last {
+            if !place.reachable || !matches!(act, "dom.click" | "dom.fill") {
+                return Ok(false);
+            }
+            if place.exact && *point == place.point {
+                return mouse.click().await.map(|()| true).or_else(stop);
+            }
+        }
+        let point = Some(place.point);
+        match super::desktop::PageMouse::point(client, &place.title, place.area, point).await {
+            Ok(Some(mouse)) => last = Some((place.point, mouse)),
+            Ok(None) => return Ok(false),
+            Err(error) => return stop(error),
+        }
     }
+    Ok(false)
 }
 
 fn prepare_action(request: &BrowserControl) -> Result<PreparedAction, String> {

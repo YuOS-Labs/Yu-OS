@@ -90,6 +90,7 @@ namespace YuOs {
         std::vector<SWorkspace>  workspaces;
         std::vector<SOutput>     outputs;
         std::optional<SKeyboard> keyboard;
+        bool                     agent_mouse = true;
     };
 
     static std::string selector(const PHLWORKSPACE& workspace) {
@@ -178,10 +179,8 @@ namespace YuOs {
         };
         if (Desktop::focusState()->isWindowActive(window))
             result.states.emplace_back("activated");
-        if (visualReady(window)) {
+        if (visualReady(window))
             result.states.emplace_back("visual-ready");
-            result.states.emplace_back("visual-point");
-        }
         if (Fullscreen::controller()->isFullscreen(window)) {
             result.states.emplace_back(Fullscreen::controller()->getFullscreenModes(window).internal == Fullscreen::FSMODE_FULLSCREEN ? "fullscreen" : "maximized");
         }
@@ -224,7 +223,7 @@ namespace YuOs {
             applied(Action::toggleSpecial(special == workspaces.end() ? nullptr : *special));
         } else {
             const auto selected = std::ranges::find_if(windows, [&](const auto& window) { return managed(window) && window->metadata().stableID() == request.identifier; });
-            if (request.kind == YUOS_DESKTOP_VISUAL_CAPTURE || request.kind == YUOS_DESKTOP_VISUAL_CLICK || request.kind == YUOS_DESKTOP_VISUAL_KEY ||
+            if (request.kind == YUOS_DESKTOP_VISUAL_CAPTURE || request.kind == YUOS_DESKTOP_VISUAL_MOUSE || request.kind == YUOS_DESKTOP_VISUAL_KEY ||
                 request.kind == YUOS_DESKTOP_VISUAL_POINT)
                 return desktopVisual(request, selected == windows.end() ? nullptr : *selected);
             if (selected == windows.end()) {

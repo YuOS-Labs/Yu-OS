@@ -163,6 +163,11 @@ class CWLDataDeviceProtocol : public IWaylandProtocol {
     // called on an escape key pressed, for moments where it gets stuck
     void abortDndIfPresent();
 
+    // The Agent drags with its own mouse. dndActive() stays about the physical one.
+    bool agentDndActive();
+    void agentDndMotion(SP<CWLSurfaceResource> surface, const Vector2D& local, const Vector2D& global);
+    void agentDndEnd(bool drop);
+
   private:
     void destroyResource(CWLDataDeviceManagerResource* resource);
     void destroyResource(CWLDataDeviceResource* resource);
@@ -192,6 +197,8 @@ class CWLDataDeviceProtocol : public IWaylandProtocol {
         WP<CWLSurfaceResource>   originSurface;
         std::optional<Vector2D>  touchPos;
         bool                     overriddenCursor = false;
+        bool                     agent            = false; // follows the Agent's mouse, not the physical one
+        WP<CWLSurfaceResource>   agentFocus;
         CHyprSignalListener      dndSurfaceDestroy;
         CHyprSignalListener      dndSurfaceCommit;
 
@@ -204,7 +211,7 @@ class CWLDataDeviceProtocol : public IWaylandProtocol {
     } m_dnd;
 
     void abortDrag();
-    void initiateDrag(WP<CWLDataSourceResource> currentSource, SP<CWLSurfaceResource> dragSurface, SP<CWLSurfaceResource> origin);
+    void initiateDrag(WP<CWLDataSourceResource> currentSource, SP<CWLSurfaceResource> dragSurface, SP<CWLSurfaceResource> origin, bool agent = false);
     void updateDrag();
     void dropDrag();
     void cleanupDndState();

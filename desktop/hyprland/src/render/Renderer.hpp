@@ -120,6 +120,8 @@ namespace Render {
         void                            addWindowToRenderUnfocused(PHLWINDOW window);
         SP<IFramebuffer>                makeSnapshotFB(PHLWINDOW);
         SP<IFramebuffer>                renderVisualWindow(PHLWINDOW, PHLMONITOR, const Vector2D& pixels);
+        // The whole output as the user sees it, without what is hidden from the Agent.
+        SP<IFramebuffer>                renderVisualMonitor(PHLMONITOR);
         SP<IFramebuffer>                renderWindowThumbnail(PHLWINDOW, PHLMONITOR);
         SP<IFramebuffer>                makeSnapshotFB(PHLWINDOW, eSceneMode mode);
         SP<IFramebuffer>                makeSnapshotFB(PHLLS);

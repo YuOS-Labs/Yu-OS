@@ -4,6 +4,7 @@
 #include <wayland-server-protocol.h>
 #include "../helpers/signal/Signal.hpp"
 #include "../helpers/math/Math.hpp"
+#include "../helpers/time/Time.hpp"
 #include "../protocols/types/DataDevice.hpp"
 #include "../devices/IKeyboard.hpp"
 #include <vector>
@@ -95,12 +96,15 @@ class CSeatManager {
     // The Agent's own mice. Each drives the wl_pointer of the client below it with the same events as the
     // physical mouse, whose position, focus and keyboard focus stay untouched. A null surface leaves the client.
     void                       agentPointerMotion(uint32_t id, SP<CWLSurfaceResource> surf, const Vector2D& local, uint32_t timeMs);
-    bool                       agentPointerButton(uint32_t id, uint32_t timeMs, wl_pointer_button_state state);
+    bool                       agentPointerButton(uint32_t id, uint32_t timeMs, uint32_t button, wl_pointer_button_state state);
+    bool                       agentPointerAxis(uint32_t id, uint32_t timeMs, wl_pointer_axis axis, double value, int32_t value120);
     // While busy, a mouse keeps its client to itself. At rest it makes way for the physical one.
     void                       setAgentPointerBusy(uint32_t id, bool busy);
     void                       removeAgentPointer(uint32_t id);
     bool                       agentPointerBusyIn(wl_client* client) const;
     bool                       isAgentSerial(uint32_t serial) const;
+    // The Agent just pressed in this client, so what the client opens now belongs to the Agent.
+    bool                       agentPressedIn(wl_client* client) const;
     void                       sendPointerAxis(uint32_t timeMs, wl_pointer_axis axis, double value, int32_t discrete, int32_t value120, wl_pointer_axis_source source,
                                                wl_pointer_axis_relative_direction relative);
 
@@ -138,6 +142,12 @@ class CSeatManager {
         WP<CWLSurfaceResource> dndPointerFocus;
     } m_state;
 
+    // A client asked to move (no edges) or resize its window with the Agent's mouse.
+    struct SAgentWindowDrag {
+        WP<CWLSurfaceResource> surface;
+        uint32_t               edges = 0;
+    };
+
     struct SSetCursorEvent {
         SP<CWLSurfaceResource> surf = nullptr;
         Vector2D               hotspot;
@@ -149,6 +159,7 @@ class CSeatManager {
         CSignalT<>                dndPointerFocusChange;
         CSignalT<>                touchFocusChange;
         CSignalT<SSetCursorEvent> setCursor;
+        CSignalT<SAgentWindowDrag> agentWindowDrag;
         CSignalT<>                setSelection;
         CSignalT<>                setPrimarySelection;
     } m_events;
@@ -205,6 +216,8 @@ class CSeatManager {
 
     std::vector<SAgentPointer> m_agentPointers;
     std::vector<uint32_t>      m_agentSerials;
+    wl_client*                 m_agentPressClient = nullptr;
+    Time::steady_tp            m_agentPressTime;
 
     SAgentPointer&             agentPointer(uint32_t id);
     // Leaves the client and gives it back to the physical pointer when that one is there.

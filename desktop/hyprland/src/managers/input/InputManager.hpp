@@ -138,13 +138,12 @@ class CInputManager {
     bool               hasHeldButtons();
     struct SVisualHit {
         PHLWINDOW               window;
+        PHLLS                   layer;
         SP<CWLSurfaceResource>  surface;
         Vector2D                local;
     };
     // What a mouse at this point would be over, without moving the physical one.
     SVisualHit         visualHitAt(const Vector2D& point);
-    // The same when a click there is allowed and lands in this window.
-    std::optional<SVisualHit> visualClickTarget(const PHLWINDOW& window, const Vector2D& point);
 
     bool               anyHidHasCap(eHIDCapabilityType type);
 

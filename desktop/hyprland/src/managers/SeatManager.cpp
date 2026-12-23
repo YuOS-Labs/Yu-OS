@@ -455,6 +455,8 @@ void CSeatManager::sendPointerButton(uint32_t timeMs, uint32_t key, wl_pointer_b
     if (!m_state.pointerFocusResource || (PROTO::data && PROTO::data->dndActive()))
         return;
 
+    if (m_agentPressClient == m_state.pointerFocusResource->client())
+        m_agentPressClient = nullptr;
     leaveAgentClients(m_state.pointerFocusResource->client());
 
     for (auto const& s : m_seatResources) {
@@ -566,9 +568,13 @@ void CSeatManager::agentPointerMotion(uint32_t id, SP<CWLSurfaceResource> surf, 
     }
 }
 
-bool CSeatManager::agentPointerButton(uint32_t id, uint32_t timeMs, wl_pointer_button_state state) {
+bool CSeatManager::agentPointerButton(uint32_t id, uint32_t timeMs, uint32_t button, wl_pointer_button_state state) {
     const auto CLIENT = agentPointer(id).client;
     bool       sent   = false;
+    if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
+        m_agentPressClient = CLIENT;
+        m_agentPressTime   = Time::steadyNow();
+    }
     for (auto const& s : m_seatResources) {
         if (!CLIENT || s->resource->client() != CLIENT)
             continue;
@@ -577,7 +583,7 @@ bool CSeatManager::agentPointerButton(uint32_t id, uint32_t timeMs, wl_pointer_b
             if (!p)
                 continue;
 
-            p->sendButton(timeMs, BTN_LEFT, state);
+            p->sendButton(timeMs, button, state);
             if (!s->serials.empty())
                 m_agentSerials.emplace_back(s->serials.back());
             p->sendFrame();
@@ -589,6 +595,33 @@ bool CSeatManager::agentPointerButton(uint32_t id, uint32_t timeMs, wl_pointer_b
         m_agentSerials.erase(m_agentSerials.begin(), m_agentSerials.end() - MAX_SERIAL_STORE_LEN);
 
     return sent;
+}
+
+bool CSeatManager::agentPointerAxis(uint32_t id, uint32_t timeMs, wl_pointer_axis axis, double value, int32_t value120) {
+    const auto CLIENT = agentPointer(id).client;
+    bool       sent   = false;
+    for (auto const& s : m_seatResources) {
+        if (!CLIENT || s->resource->client() != CLIENT)
+            continue;
+
+        for (auto const& p : s->resource->m_pointers) {
+            if (!p)
+                continue;
+
+            p->sendAxisSource(WL_POINTER_AXIS_SOURCE_WHEEL);
+            p->sendAxisDiscrete(axis, value120 / 120);
+            p->sendAxisValue120(axis, value120);
+            p->sendAxis(timeMs, axis, value);
+            p->sendFrame();
+            sent = true;
+        }
+    }
+
+    return sent;
+}
+
+bool CSeatManager::agentPressedIn(wl_client* client) const {
+    return client && m_agentPressClient == client && Time::steadyNow() - m_agentPressTime < std::chrono::milliseconds(700);
 }
 
 void CSeatManager::setAgentPointerBusy(uint32_t id, bool busy) {

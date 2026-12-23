@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use yuos_display_control::{
-    desktop::{valid_workspace, Command, PixelRegion, PointerTarget},
+    desktop::{valid_workspace, Command, MouseAct, PixelRegion, PointerTarget},
     Epoch,
 };
 use serde::{Deserialize, Serialize};
@@ -120,6 +120,9 @@ struct Snapshot {
     workspaces: Vec<Workspace>,
     outputs: Vec<Output>,
     keyboard: Option<Keyboard>,
+    /// Absent from a compositor that started before an update.
+    #[serde(default)]
+    agent_mouse: bool,
 }
 
 pub(crate) fn target(owner: u32, pid: u32) -> Result<GuiControl, String> {
@@ -244,64 +247,105 @@ pub(crate) async fn list(control: &GuiControl, observe: bool) -> Result<Value, S
         "workspaces": state.workspaces,
         "outputs": state.outputs,
         "keyboard": state.keyboard,
+        "agent_mouse": state.agent_mouse,
     }))
 }
 
-/// Moves the Agent's mouse to where the Agent is about to act and returns once it is there,
-/// so the user sees every step. Fails when the user took this window over.
-pub(crate) async fn point(
-    control: &GuiControl,
-    window: u64,
-    target: PointerTarget,
-) -> Result<(), String> {
-    let command = Command::VisualPoint {
-        identifier: window,
-        target,
-    };
+/// Runs one command of the Agent's mouse and returns when the mouse is done, so the user
+/// sees every step. Fails when the user took over or the place cannot be used.
+async fn mouse(control: &GuiControl, command: Command) -> Result<(), String> {
     let display = control.clone();
-    let moved = tokio::task::spawn_blocking(move || {
+    let done = tokio::task::spawn_blocking(move || {
         display.desktop(command, Instant::now() + CALL_TIMEOUT)
     })
     .await
     .map_err(|error| format!("native desktop exchange task: {error}"))?
     .map_err(|error| format!("native desktop exchange: {error}"))?;
-    if moved["ok"] != true {
-        return Err(moved["error"]
+    if done["ok"] != true {
+        return Err(done["error"]
             .as_str()
-            .unwrap_or("Native desktop pointer was refused")
+            .unwrap_or("The desktop refused the mouse")
             .into());
     }
-    if let Some(way) = moved["glide_ms"].as_u64().filter(|way| *way > 0) {
-        tokio::time::sleep(Duration::from_millis(way.min(1000) + 30)).await;
+    let duration = done["duration_ms"].as_u64().unwrap_or_default().min(10_000);
+    if duration > 0 {
+        tokio::time::sleep(Duration::from_millis(duration + 30)).await;
     }
     Ok(())
 }
 
-/// `point` for a listed window. A hidden window, or a compositor from before an update
-/// that has not been signed out of yet, is left alone.
+/// Moves the mouse to a place in a window and returns the step to use it there.
+pub(crate) async fn point(
+    control: &GuiControl,
+    window: u64,
+    target: PointerTarget,
+) -> Result<String, String> {
+    let step = uuid::Uuid::new_v4().simple().to_string();
+    let command = Command::VisualPoint {
+        identifier: window,
+        step: step.clone(),
+        target,
+    };
+    mouse(control, command).await?;
+    Ok(step)
+}
+
+/// Moves the mouse to a pixel of an observed picture; the observation is the step.
+pub(crate) async fn point_pixel(
+    control: &GuiControl,
+    window: u64,
+    observation: &str,
+    (x, y): (u32, u32),
+) -> Result<(), String> {
+    let command = Command::VisualPoint {
+        identifier: window,
+        step: observation.into(),
+        target: PointerTarget::Pixel { x, y },
+    };
+    mouse(control, command).await
+}
+
+/// Clicks, drags or scrolls where the mouse just arrived.
+pub(crate) async fn use_mouse(
+    control: &GuiControl,
+    window: u64,
+    step: &str,
+    act: MouseAct,
+) -> Result<(), String> {
+    let command = Command::VisualMouse {
+        identifier: window,
+        step: step.into(),
+        act,
+    };
+    mouse(control, command).await
+}
+
+/// `point` for a listed window. A hidden window has nothing to show, and neither does a
+/// compositor that started before an update.
 pub(crate) async fn point_window(
     control: &GuiControl,
     identifier: &str,
     target: PointerTarget,
-) -> Result<(), String> {
+) -> Result<Option<(u64, String)>, String> {
     let id = bound_identifier(identifier, control.epoch)?;
     let state = snapshot(control, Command::List).await?;
-    let shown = state
-        .windows
-        .iter()
-        .any(|window| window.id == id && window.states.iter().any(|state| state == "visual-point"));
-    if shown {
-        point(control, id, target).await?;
+    let shown = state.agent_mouse
+        && state.windows.iter().any(|window| {
+            window.id == id && window.states.iter().any(|state| state == "visual-ready")
+        });
+    if !shown {
+        return Ok(None);
     }
-    Ok(())
+    Ok(Some((id, point(control, id, target).await?)))
 }
 
-/// Moves the Agent's mouse onto a box in the visible page of the attached browser.
+/// Moves the mouse onto a box in the visible page of the attached browser.
 pub(super) async fn point_page(
     control: &GuiControl,
     title: &str,
-    target: PixelRegion,
-) -> Result<(), String> {
+    area: PixelRegion,
+    at: Option<(u32, u32)>,
+) -> Result<Option<(u64, String)>, String> {
     let state = snapshot(control, Command::List).await?;
     let browsers = || {
         state.windows.iter().filter(|window| {
@@ -315,7 +359,7 @@ pub(super) async fn point_page(
         .or_else(|| browsers().next())
         .ok_or("The attached browser has no window")?;
     let identifier = format!("{}:{}", control.epoch.label(), window.id);
-    point_window(control, &identifier, PointerTarget::Box(target)).await
+    point_window(control, &identifier, PointerTarget::Box { area, point: at }).await
 }
 
 pub(super) async fn request(

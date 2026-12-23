@@ -55,21 +55,26 @@ impl State {
 mod linux {
     use base64::{engine::general_purpose::STANDARD, Engine};
     use yuos_display_control::desktop::{
-        valid_keys, valid_observation, Command, PixelRegion, PointerTarget, MAX_RESPONSE_BYTES,
-        MAX_VISUAL_EDGE, MAX_WINDOW_EDGE, VISUAL_FRAME_TTL_MS,
+        valid_keys, valid_observation, Command, MouseAct, MouseButton, PixelRegion, PointerTarget,
+        MAX_CLICKS, MAX_NOTCHES, MAX_RESPONSE_BYTES, MAX_VISUAL_EDGE, MAX_WINDOW_EDGE,
+        VISUAL_FRAME_TTL_MS,
     };
     use serde::Deserialize;
     use serde_json::{json, Value};
     use std::time::{Duration, Instant};
 
     use super::{Job, Operation, Reply, Store};
-    use crate::agent::tools::desktop_vision::{Image, REQUEST_LIMIT};
+    use crate::agent::tools::desktop_vision::{Button, Image, REQUEST_LIMIT};
     use crate::caps::{Cap, Scope, Verb};
     use crate::yuosd::a11y_tree::{self, Element, Node};
-    use crate::yuosd::desktop::{parse_window_identifier, point, point_window, window_snapshot};
+    use crate::yuosd::desktop::{
+        parse_window_identifier, point, point_pixel, point_window, use_mouse, window_snapshot,
+    };
     use yuos_display_registry::registry::GuiControl;
 
     const NATIVE_TIMEOUT: Duration = Duration::from_secs(2);
+    /// Stands for the whole screen where a window ID is expected.
+    const SCREEN: u64 = 0;
     const REVEAL_TIMEOUT: Duration = Duration::from_millis(1500);
     const USER_TAKEOVER_MSG: &str =
         "User took control of the desktop; stop visual automation and ask the user how to proceed";
@@ -80,8 +85,6 @@ mod linux {
         access: Option<u64>,
         /// The bound window held keyboard focus, so losing it means the user moved elsewhere.
         focused: bool,
-        /// The running compositor has the Agent's own mouse.
-        points: bool,
         observed: Option<Observation>,
         tree: Option<Tree>,
         taken_over: bool,
@@ -90,6 +93,7 @@ mod linux {
     struct Tree {
         window: u64,
         pid: i64,
+        root: Element,
         elements: Vec<Element>,
     }
 
@@ -98,12 +102,6 @@ mod linux {
         window: u64,
         width: u32,
         height: u32,
-        window_width: u32,
-        window_height: u32,
-        origin_x: u32,
-        origin_y: u32,
-        scale: f64,
-        native_clickable: bool,
         expires: Instant,
     }
 
@@ -116,7 +114,6 @@ mod linux {
         window_height: u32,
         origin_x: u32,
         origin_y: u32,
-        clickable: bool,
     }
 
     impl WindowSession {
@@ -126,7 +123,6 @@ mod linux {
                 request_count: 0,
                 access: None,
                 focused: false,
-                points: false,
                 observed: None,
                 tree: None,
                 taken_over: false,
@@ -187,11 +183,21 @@ mod linux {
                             })
                         })
                         .collect::<Vec<_>>();
+                    let screens = snapshot["outputs"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|output| json!({"screen": output["name"], "active": output["focused"]}))
+                        .collect::<Vec<_>>();
                     Reply::Data {
-                        value: json!({"windows": available}),
+                        value: json!({"windows": available, "screens": screens}),
                     }
                 }
-                Operation::Observe { window, region } => {
+                Operation::Observe {
+                    window,
+                    screen,
+                    region,
+                } => {
                     let region = region.map(|region| PixelRegion {
                         x: region.x,
                         y: region.y,
@@ -199,15 +205,72 @@ mod linux {
                         height: region.height,
                     });
                     if region.is_some_and(|region| !region.valid()) {
-                        return Err("Use a bounded native-pixel crop of at most 640 by 640".into());
+                        return Err(format!(
+                            "Use a native-pixel crop of at most {MAX_VISUAL_EDGE} by {MAX_VISUAL_EDGE}"
+                        ));
                     }
-                    self.observe(store, job, window.as_deref(), region).await?
+                    self.observe(store, job, window.as_deref(), screen, region)
+                        .await?
                 }
                 Operation::Click {
                     observation_id,
                     x,
                     y,
-                } => self.click(store, job, observation_id.as_deref(), x, y).await?,
+                    button,
+                    count,
+                } => {
+                    let count = count.unwrap_or(1);
+                    if !(1..=MAX_CLICKS).contains(&count) {
+                        return Err(format!("Click once to {MAX_CLICKS} times"));
+                    }
+                    let act = MouseAct::Click {
+                        button: match button {
+                            Button::Left => MouseButton::Left,
+                            Button::Right => MouseButton::Right,
+                            Button::Middle => MouseButton::Middle,
+                        },
+                        count,
+                    };
+                    self.mouse(store, job, observation_id, (x, y), Some(act))
+                        .await?
+                }
+                Operation::Hover {
+                    observation_id,
+                    x,
+                    y,
+                } => {
+                    self.mouse(store, job, observation_id, (x, y), None)
+                        .await?
+                }
+                Operation::Drag {
+                    observation_id,
+                    x,
+                    y,
+                    to_x,
+                    to_y,
+                } => {
+                    let act = MouseAct::Drag { x: to_x, y: to_y };
+                    self.mouse(store, job, observation_id, (x, y), Some(act))
+                        .await?
+                }
+                Operation::Scroll {
+                    observation_id,
+                    x,
+                    y,
+                    right,
+                    down,
+                } => {
+                    let notches = |amount: Option<i32>| {
+                        amount.unwrap_or(0).clamp(-MAX_NOTCHES, MAX_NOTCHES)
+                    };
+                    let (right, down) = (notches(right), notches(down));
+                    if (right, down) == (0, 0) {
+                        return Err("Scroll needs `down` or `right` in wheel notches".into());
+                    }
+                    let act = MouseAct::Scroll { x: right, y: down };
+                    self.mouse(store, job, observation_id, (x, y), Some(act))
+                        .await?
+                }
                 Operation::Snapshot { window } => {
                     self.snapshot(store, job, window.as_deref()).await?
                 }
@@ -317,9 +380,16 @@ mod linux {
             store: &Store,
             job: &Job,
             selected: Option<&str>,
+            screen: Option<String>,
             region: Option<PixelRegion>,
         ) -> Result<Reply, String> {
-            let (window, native, target) = self.ensure_access(store, job, selected, false).await?;
+            let stays = selected.is_none() && self.access == Some(SCREEN);
+            let (window, native) = if screen.is_some() || stays {
+                (self.look_at_screen(store, job).await?, SCREEN)
+            } else {
+                let (window, native, _) = self.ensure_access(store, job, selected, false).await?;
+                (window, native)
+            };
             let window = window.as_str();
             self.observed = None;
             let observation = uuid::Uuid::new_v4().simple().to_string();
@@ -329,6 +399,9 @@ mod linux {
                     &self.display,
                     Command::VisualCapture {
                         identifier: native,
+                        output: screen
+                            .filter(|name| name != "active")
+                            .unwrap_or_default(),
                         observation: observation.clone(),
                         region,
                     },
@@ -346,14 +419,13 @@ mod linux {
                 "width": frame.width, "height": frame.height,
                 "window_width": frame.window_width, "window_height": frame.window_height,
                 "origin_x": frame.origin_x, "origin_y": frame.origin_y,
-                "clickable": true,
             });
             record(
                 store,
                 job,
                 json!({
                     "action": "observe", "window": window,
-                    "width": frame.width, "height": frame.height, "clickable": true,
+                    "width": frame.width, "height": frame.height,
                     "bytes": bytes, "sha256": sha256,
                 }),
             )?;
@@ -362,15 +434,6 @@ mod linux {
                 window: native,
                 width: frame.width,
                 height: frame.height,
-                window_width: frame.window_width,
-                window_height: frame.window_height,
-                origin_x: frame.origin_x,
-                origin_y: frame.origin_y,
-                scale: target["geometry"][0]["width"]
-                    .as_f64()
-                    .filter(|width| *width > 0.0)
-                    .map_or(1.0, |width| f64::from(frame.window_width) / width),
-                native_clickable: frame.clickable,
                 expires,
             });
             Ok(Reply::Frame {
@@ -424,6 +487,8 @@ mod linux {
             self.tree = Some(Tree {
                 window: native,
                 pid,
+                root: serde_json::from_value(result["root"].clone())
+                    .map_err(|_| "The accessibility helper returned an invalid tree")?,
                 elements: nodes.into_iter().map(|node| node.element).collect(),
             });
             Ok(Reply::Data {
@@ -478,30 +543,52 @@ mod linux {
                 }),
             )?;
             live(store, job)?;
-            let bounds = a11y_tree::run(
-                self.display.owner_uid,
-                &a11y_tree::Request::Bounds {
-                    pid,
-                    element: element.clone(),
-                },
-            )
-            .await;
-            let target = bounds
-                .ok()
-                .and_then(|value| pointer_target(&value["bounds"]))
-                .map_or(PointerTarget::Caret, PointerTarget::Box);
-            self.show(window, target).await?;
+            let left = MouseButton::Left;
+            let press = match action.as_str() {
+                "click" | "toggle" | "set_text" | "append_text" => Some((left, 1)),
+                "double_click" => Some((left, 2)),
+                "right_click" => Some((MouseButton::Right, 1)),
+                _ => None,
+            };
+            let writes = matches!(action.as_str(), "set_text" | "append_text");
+            let place = self.place(window, pid, &element).await;
+            let exact = place.is_some_and(|(_, exact)| exact);
+            // A press goes to the middle; in a field the mouse stays clear of the text.
+            let target = place.map_or(PointerTarget::Caret, |(area, _)| PointerTarget::Box {
+                area,
+                point: (press.is_some() && !writes)
+                    .then_some((area.x + area.width / 2, area.y + area.height / 2)),
+            });
+            let step = point(&self.display, window, target).await?;
             live(store, job)?;
-            a11y_tree::run(
-                self.display.owner_uid,
-                &a11y_tree::Request::Act {
-                    pid,
-                    element,
-                    action: action.clone(),
-                    text,
-                },
-            )
-            .await?;
+
+            let mut pressed = false;
+            if let Some((button, count)) = press.filter(|_| exact) {
+                let act = MouseAct::Click { button, count };
+                match use_mouse(&self.display, window, &step, act).await {
+                    Ok(()) => pressed = true,
+                    Err(error) if error.contains("User took control") => return Err(error),
+                    // Covered or out of reach for a mouse; the App's own action still works.
+                    Err(_) => {}
+                }
+            }
+            let mouse_only = matches!(action.as_str(), "double_click" | "right_click");
+            if mouse_only && !pressed {
+                return Err("The mouse cannot reach this control; observe and click it instead".into());
+            }
+            if !mouse_only && !(pressed && matches!(action.as_str(), "click" | "toggle")) {
+                live(store, job)?;
+                a11y_tree::run(
+                    self.display.owner_uid,
+                    &a11y_tree::Request::Act {
+                        pid,
+                        element,
+                        action: action.clone(),
+                        text,
+                    },
+                )
+                .await?;
+            }
             record(
                 store,
                 job,
@@ -512,12 +599,37 @@ mod linux {
             })
         }
 
-        /// Moves the mouse inside the bound window. Fails when the user took over.
-        async fn show(&self, window: u64, target: PointerTarget) -> Result<(), String> {
-            if self.points {
-                point(&self.display, window, target).await?;
-            }
-            Ok(())
+        /// Where an element is in its window, and whether that is exact enough for a real press:
+        /// Apps that count shadows or hidden title bars report another window size.
+        async fn place(
+            &self,
+            window: u64,
+            pid: i64,
+            element: &Element,
+        ) -> Option<(PixelRegion, bool)> {
+            let root = self.tree.as_ref()?.root.clone();
+            let request = a11y_tree::Request::Bounds {
+                pid,
+                root,
+                element: element.clone(),
+            };
+            let found = a11y_tree::run(self.display.owner_uid, &request).await.ok()?;
+            let area = pointer_target(&found["bounds"])?;
+            let [x, y, width, height]: [f64; 4] =
+                serde_json::from_value(found["window"].clone()).ok()?;
+            let snapshot = window_snapshot(&self.display, false).await.ok()?;
+            let identifier = format!("{}:{window}", self.display.epoch.label());
+            let shown = snapshot["windows"]
+                .as_array()?
+                .iter()
+                .find(|item| item["identifier"] == identifier.as_str())?;
+            let near = |side: &str, size: f64| {
+                shown["geometry"][0][side]
+                    .as_f64()
+                    .is_some_and(|real| (real - size).abs() <= 2.0)
+            };
+            let exact = x == 0.0 && y == 0.0 && near("width", width) && near("height", height);
+            Some((area, exact))
         }
 
         async fn press(
@@ -536,9 +648,11 @@ mod linux {
                 job,
                 json!({"action": "key_requested", "window": window, "keys": keys}),
             )?;
-            self.show(native, PointerTarget::Caret).await?;
+            if native != SCREEN {
+                point(&self.display, native, PointerTarget::Caret).await?;
+            }
             live(store, job)?;
-            let result = exchange(
+            exchange(
                 &self.display,
                 Command::VisualKey {
                     identifier: native,
@@ -546,11 +660,6 @@ mod linux {
                 },
             )
             .await?;
-            if result["pressed"] != true {
-                return Err(
-                    "The key press is unconfirmed; snapshot again and do not replay it".into(),
-                );
-            }
             record(
                 store,
                 job,
@@ -577,11 +686,13 @@ mod linux {
                 job,
                 json!({"action": "type_requested", "window": window, "bytes": text.len()}),
             )?;
-            self.show(native, PointerTarget::Caret).await?;
+            if native != SCREEN {
+                point(&self.display, native, PointerTarget::Caret).await?;
+            }
             live(store, job)?;
             set_owner_clipboard(&self.display, &text).await?;
             tokio::time::sleep(Duration::from_millis(30)).await;
-            let result = exchange(
+            exchange(
                 &self.display,
                 Command::VisualKey {
                     identifier: native,
@@ -589,9 +700,6 @@ mod linux {
                 },
             )
             .await?;
-            if result["pressed"] != true {
-                return Err("Could not paste typed text into the focused window".into());
-            }
             record(
                 store,
                 job,
@@ -612,8 +720,13 @@ mod linux {
             selected: Option<&str>,
             keyboard: bool,
         ) -> Result<(String, u64, Value), String> {
+            if keyboard && selected.is_none() && self.access == Some(SCREEN) {
+                self.authorized(job, SCREEN)?;
+                return Ok((self.label(SCREEN), SCREEN, Value::Null));
+            }
             let bound = self
                 .access
+                .filter(|window| *window != SCREEN)
                 .map(|native| format!("{}:{native}", self.display.epoch.label()));
             let wanted = selected.map(str::to_owned).or_else(|| bound.clone());
             let find = |snapshot: &Value| {
@@ -629,7 +742,9 @@ mod linux {
             };
             let usable =
                 |window: &Value| has_state(window, "visual-ready") && (!keyboard || active(window));
-            let mut target = find(&window_snapshot(&self.display, false).await?)
+            let snapshot = window_snapshot(&self.display, false).await?;
+            current(&snapshot)?;
+            let mut target = find(&snapshot)
                 .ok_or("The window is unavailable; list windows and choose one")?;
             if !usable(&target) {
                 if keyboard && self.focused && bound == wanted {
@@ -644,11 +759,9 @@ mod linux {
                         .ok_or("The window is unavailable; list windows and choose one")?;
                 }
             }
-            // Older compositors must never receive an unrecognized control command.
             if !usable(&target) {
-                return Err("The window is protected, hidden or the installed compositor does not support desktop vision".into());
+                return Err("The window is protected or hidden".into());
             }
-            self.points = has_state(&target, "visual-point");
             let window = target["identifier"]
                 .as_str()
                 .ok_or("Invalid desktop window")?;
@@ -669,125 +782,70 @@ mod linux {
             Ok((window.to_string(), native, target.clone()))
         }
 
-        async fn click(
+        /// Binds the session to the whole screen: every window, the bar, menus and the desktop.
+        async fn look_at_screen(&mut self, store: &Store, job: &Job) -> Result<String, String> {
+            current(&window_snapshot(&self.display, false).await?)?;
+            let screen = self.label(SCREEN);
+            crate::workspaces::boundary::task_capability(job, &capability(&screen))?;
+            if self.access != Some(SCREEN) {
+                self.tree = None;
+                self.focused = false;
+                record(store, job, json!({"action": "screen_bound", "window": screen}))?;
+                self.access = Some(SCREEN);
+            }
+            Ok(screen)
+        }
+
+        fn label(&self, window: u64) -> String {
+            if window == SCREEN {
+                "screen".into()
+            } else {
+                format!("{}:{window}", self.display.epoch.label())
+            }
+        }
+
+        /// Moves the mouse to a pixel of the last picture, then uses it there.
+        async fn mouse(
             &mut self,
             store: &Store,
             job: &Job,
-            id: Option<&str>,
-            x: u32,
-            y: u32,
+            id: Option<String>,
+            (x, y): (u32, u32),
+            act: Option<MouseAct>,
         ) -> Result<Reply, String> {
+            let id = id.as_deref();
             let observed = self.observed.take().filter(|frame| {
+                let inside = |x: u32, y: u32| x < frame.width && y < frame.height;
                 id.is_none_or(|wanted| valid_observation(wanted) && frame.id == wanted)
                     && frame.expires > Instant::now()
-                    && x < frame.width
-                    && y < frame.height
+                    && inside(x, y)
+                    && !matches!(act, Some(MouseAct::Drag { x, y }) if !inside(x, y))
             }).ok_or("No active observation, or coordinates are outside its image bounds; call observe first")?;
             self.authorized(job, observed.window)?;
-            let window = format!("{}:{}", self.display.epoch.label(), observed.window);
-            store.append_stream_progress(&job.id, json!({
-                "kind": "desktop_visual", "action": "click_requested", "window": window, "x": x, "y": y,
-            })).map_err(|_| "Could not record the desktop click request")?;
+            let window = self.label(observed.window);
+            record(
+                store,
+                job,
+                json!({"action": "mouse_requested", "window": window, "x": x, "y": y, "act": act}),
+            )?;
             live(store, job)?;
-            let (phys_x, phys_y) = if observed.native_clickable {
-                (observed.origin_x + x, observed.origin_y + y)
-            } else {
-                let px = (((x as f64 + 0.5) * observed.window_width as f64)
-                    / observed.width as f64)
-                    .floor() as u32;
-                let py = (((y as f64 + 0.5) * observed.window_height as f64)
-                    / observed.height as f64)
-                    .floor() as u32;
-                (
-                    px.min(observed.window_width.saturating_sub(1)),
-                    py.min(observed.window_height.saturating_sub(1)),
-                )
-            };
-            let logical = |pixel: u32| ((f64::from(pixel) + 0.5) / observed.scale) as u32;
-            self.show(
-                observed.window,
-                PointerTarget::Box(PixelRegion {
-                    x: logical(phys_x),
-                    y: logical(phys_y),
-                    width: 1,
-                    height: 1,
-                }),
-            )
-            .await?;
+            point_pixel(&self.display, observed.window, &observed.id, (x, y)).await?;
             live(store, job)?;
-            let direct = if observed.native_clickable {
-                exchange(
-                    &self.display,
-                    Command::VisualClick {
-                        identifier: observed.window,
-                        observation: observed.id,
-                        x,
-                        y,
-                    },
-                )
-                .await
-            } else {
-                Err("scaled_preview".into())
-            };
-            let result = match direct {
-                Ok(val) => val,
-                Err(err)
-                    if !observed.native_clickable
-                        || err.contains("The selected pixels changed") =>
-                {
-                    // Resolve full-window scaled preview (or recover from a blinking cursor
-                    // elsewhere in a wide crop) with a tight 16x16 native patch at the click point.
-                    let patch = 16_u32.min(observed.window_width).min(observed.window_height).max(1);
-                    let crop_x = phys_x
-                        .saturating_sub(patch / 2)
-                        .min(observed.window_width.saturating_sub(patch));
-                    let crop_y = phys_y
-                        .saturating_sub(patch / 2)
-                        .min(observed.window_height.saturating_sub(patch));
-                    let local_obs = uuid::Uuid::new_v4().simple().to_string();
-                    let _ = exchange(
-                        &self.display,
-                        Command::VisualCapture {
-                            identifier: observed.window,
-                            observation: local_obs.clone(),
-                            region: Some(PixelRegion {
-                                x: crop_x,
-                                y: crop_y,
-                                width: patch,
-                                height: patch,
-                            }),
-                        },
-                    )
-                    .await?;
-                    exchange(
-                        &self.display,
-                        Command::VisualClick {
-                            identifier: observed.window,
-                            observation: local_obs,
-                            x: phys_x - crop_x,
-                            y: phys_y - crop_y,
-                        },
-                    )
-                    .await?
-                }
-                Err(err) => return Err(err),
-            };
-            if result["clicked"] != true {
-                return Err(
-                    "The click outcome is unconfirmed; observe again and do not replay it".into(),
-                );
+            if let Some(act) = act {
+                use_mouse(&self.display, observed.window, &observed.id, act).await?;
             }
-            store.append_stream_progress(&job.id, json!({
-                "kind": "desktop_visual", "action": "click_sent", "window": window, "x": x, "y": y,
-            })).map_err(|_| "The click was sent, but its audit acknowledgement was lost; observe again")?;
+            record(
+                store,
+                job,
+                json!({"action": "mouse_sent", "window": window, "x": x, "y": y, "act": act}),
+            )?;
             Ok(Reply::Data {
-                value: json!({"clicked": true, "verified_effect": false, "next": "observe"}),
+                value: json!({"done": true, "verified_effect": false, "next": "observe"}),
             })
         }
 
         fn authorized(&self, job: &Job, window: u64) -> Result<(), String> {
-            let identifier = format!("{}:{window}", self.display.epoch.label());
-            crate::workspaces::boundary::task_capability(job, &capability(&identifier))?;
+            crate::workspaces::boundary::task_capability(job, &capability(&self.label(window)))?;
             if self.access != Some(window) {
                 return Err("The desktop window changed; observe again".into());
             }
@@ -804,11 +862,10 @@ mod linux {
                 || self.image.len() > MAX_RESPONSE_BYTES
                 || match region {
                     Some(crop) => {
-                        !self.clickable
-                            || self.origin_x != crop.x
+                        self.origin_x != crop.x
                             || self.origin_y != crop.y
-                            || self.width != crop.width
-                            || self.height != crop.height
+                            || self.width > crop.width
+                            || self.height > crop.height
                             || crop.x + crop.width > self.window_width
                             || crop.y + crop.height > self.window_height
                     }
@@ -817,9 +874,6 @@ mod linux {
                             || self.origin_y != 0
                             || self.width > self.window_width
                             || self.height > self.window_height
-                            || self.clickable
-                                != (self.width == self.window_width
-                                    && self.height == self.window_height)
                     }
                 }
             {
@@ -836,6 +890,14 @@ mod linux {
             }
             Ok((png.len(), crate::crypto::sha256_hex(&png)))
         }
+    }
+
+    /// The compositor keeps running through an update until the user signs out.
+    fn current(snapshot: &Value) -> Result<(), String> {
+        if snapshot["agent_mouse"] == true {
+            return Ok(());
+        }
+        Err("Desktop control needs a new sign-in to finish the last update; tell the user".into())
     }
 
     fn active(window: &Value) -> bool {

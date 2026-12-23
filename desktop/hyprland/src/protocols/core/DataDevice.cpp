@@ -339,7 +339,8 @@ CWLDataDeviceResource::CWLDataDeviceResource(SP<CWlDataDevice> resource_) : m_re
 
         source->m_dnd = true;
 
-        PROTO::data->initiateDrag(source, icon ? CWLSurfaceResource::fromResource(icon) : nullptr, CWLSurfaceResource::fromResource(origin));
+        PROTO::data->initiateDrag(source, icon ? CWLSurfaceResource::fromResource(icon) : nullptr, CWLSurfaceResource::fromResource(origin),
+                                  g_pSeatManager->isAgentSerial(serial));
     });
 }
 
@@ -611,23 +612,27 @@ void CWLDataDeviceProtocol::onKeyboardFocus() {
 }
 
 void CWLDataDeviceProtocol::onDndPointerFocus() {
-    updateDrag();
+    if (!m_dnd.agent)
+        updateDrag();
 }
 
-void CWLDataDeviceProtocol::initiateDrag(WP<CWLDataSourceResource> currentSource, SP<CWLSurfaceResource> dragSurface, SP<CWLSurfaceResource> origin) {
+void CWLDataDeviceProtocol::initiateDrag(WP<CWLDataSourceResource> currentSource, SP<CWLSurfaceResource> dragSurface, SP<CWLSurfaceResource> origin, bool agent) {
 
     if (m_dnd.currentSource) {
         LOG(Log::WARN, "New drag started while old drag still active??");
         abortDrag();
     }
 
-    Pointer::Cursor::overrideController->setOverride("grabbing", Pointer::Cursor::CURSOR_OVERRIDE_DND);
-    m_dnd.overriddenCursor = true;
+    m_dnd.agent = agent;
+    if (!agent) {
+        Pointer::Cursor::overrideController->setOverride("grabbing", Pointer::Cursor::CURSOR_OVERRIDE_DND);
+        m_dnd.overriddenCursor = true;
+    }
 
     // For touch-initiated drags, anchor the drag icon to the touch point
     // right away. Until the first touch motion arrives it would otherwise
     // be rendered at the (possibly far away) mouse cursor position.
-    if (g_pInputManager->m_lastInputTouch)
+    if (!agent && g_pInputManager->m_lastInputTouch)
         m_dnd.touchPos = g_pInputManager->m_touchData.lastTouchPos;
 
     LOG(Log::DEBUG, "initiateDrag: source {:x}, surface: {:x}, origin: {:x}", (uintptr_t)currentSource.get(), (uintptr_t)dragSurface.get(), (uintptr_t)origin.get());
@@ -652,6 +657,10 @@ void CWLDataDeviceProtocol::initiateDrag(WP<CWLDataSourceResource> currentSource
             }
         });
     }
+
+    // The Agent's mouse reports its own motion and release.
+    if (agent)
+        return;
 
     m_dnd.mouseButton = Event::bus()->m_events.input.mouse.button.listen([this](IPointer::SButtonEvent e, Event::SCallbackInfo&) {
         if (e.state == WL_POINTER_BUTTON_STATE_RELEASED) {
@@ -725,7 +734,7 @@ void CWLDataDeviceProtocol::initiateDrag(WP<CWLDataSourceResource> currentSource
 }
 
 void CWLDataDeviceProtocol::updateDrag() {
-    if (!dndActive())
+    if (!m_dnd.currentSource)
         return;
 
     if (m_dnd.focusedDevice)
@@ -739,7 +748,7 @@ void CWLDataDeviceProtocol::updateDrag() {
         m_dnd.currentOffer.reset();
     }
 
-    auto surface = g_pSeatManager->m_state.dndPointerFocus.lock();
+    auto surface = m_dnd.agent ? m_dnd.agentFocus.lock() : g_pSeatManager->m_state.dndPointerFocus.lock();
     if (!surface)
         return;
 
@@ -785,7 +794,10 @@ void CWLDataDeviceProtocol::cleanupDndState() {
     if (m_dnd.overriddenCursor)
         Pointer::Cursor::overrideController->unsetOverride(Pointer::Cursor::CURSOR_OVERRIDE_DND);
 
-    m_dnd = {};
+    const bool AGENT = m_dnd.agent;
+    m_dnd            = {};
+    if (AGENT)
+        return;
 
     g_pInputManager->simulateMouseMovement();
     g_pSeatManager->resendEnterEvents();
@@ -873,11 +885,38 @@ void CWLDataDeviceProtocol::renderDND(Render::CRenderContext& ctx, PHLMONITOR pM
 }
 
 bool CWLDataDeviceProtocol::dndActive() {
-    return !!m_dnd.currentSource;
+    return m_dnd.currentSource && !m_dnd.agent;
+}
+
+bool CWLDataDeviceProtocol::agentDndActive() {
+    return m_dnd.currentSource && m_dnd.agent;
+}
+
+void CWLDataDeviceProtocol::agentDndMotion(SP<CWLSurfaceResource> surface, const Vector2D& local, const Vector2D& global) {
+    if (!agentDndActive())
+        return;
+
+    m_dnd.touchPos = global;
+    if (m_dnd.agentFocus != surface) {
+        m_dnd.agentFocus = surface;
+        updateDrag();
+    }
+    if (surface && m_dnd.focusedDevice)
+        m_dnd.focusedDevice->sendMotion(Time::millis(Time::steadyNow()), local);
+}
+
+void CWLDataDeviceProtocol::agentDndEnd(bool drop) {
+    if (!agentDndActive())
+        return;
+
+    if (drop)
+        dropDrag();
+    else
+        abortDrag();
 }
 
 void CWLDataDeviceProtocol::abortDndIfPresent() {
-    if (!dndActive())
+    if (!m_dnd.currentSource)
         return;
     abortDrag();
 }

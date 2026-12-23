@@ -37,6 +37,7 @@ class IPointer : public IHID {
         uint32_t                button = 0;
         wl_pointer_button_state state  = WL_POINTER_BUTTON_STATE_PRESSED;
         bool                    mouse  = false;
+        bool                    agent  = false; // from the Agent's mouse: must not involve the physical one
     };
 
     struct SAxisEvent {

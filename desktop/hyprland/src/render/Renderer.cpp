@@ -1,4 +1,5 @@
 #include "Renderer.hpp"
+#include "../../../hyprland-yuos/Hyprland.hpp"
 #include "decorations/CHyprServerTitlebarDecoration.hpp"
 #include "SurfaceDamage.hpp"
 #include "../Compositor.hpp"
@@ -638,7 +639,7 @@ static bool shouldRenderPopup(WP<Desktop::View::CPopup> popup, bool workspaceSce
 
 void IHyprRenderer::renderWindow(CRenderContext& ctx, PHLWINDOW pWindow, PHLMONITOR pMonitor, const SWindowRenderPresentation& presentation, const Time::steady_tp& time,
                                  bool decorate, eRenderPassMode mode, bool ignorePosition, bool standalone) {
-    if (!ctx.shouldRenderContent(pWindow->m_ruleApplicator->noScreenShare().valueOrDefault()))
+    if (!ctx.shouldRenderContent(pWindow->m_ruleApplicator->noScreenShare().valueOrDefault()) || (ctx.m_agentCapture && YuOs::hiddenFromAgent(pWindow)))
         return;
 
     if (pWindow->isHidden() && !standalone)
@@ -1049,7 +1050,7 @@ void IHyprRenderer::renderLayer(CRenderContext& ctx, PHLLS pLayer, PHLMONITOR pM
     if (!pLayer)
         return;
 
-    if (!ctx.shouldRenderContent(pLayer->m_ruleApplicator->noScreenShare().valueOrDefault()))
+    if (!ctx.shouldRenderContent(pLayer->m_ruleApplicator->noScreenShare().valueOrDefault()) || (ctx.m_agentCapture && YuOs::hiddenFromAgent(pLayer)))
         return;
 
     if (!pLayer->mapped() || (!workspaceScene && !pLayer->acceptsInput()) || !pLayer->alphaNonZero())
@@ -3404,6 +3405,37 @@ SP<IFramebuffer> IHyprRenderer::renderVisualWindow(PHLWINDOW window, PHLMONITOR 
     draw(m_context, CClearPassElement::SClearData{{0, 0, 0, 1}}, damage);
     startRenderPass(m_context);
     renderWindow(m_context, window, monitor, presentation, Time::steadyNow(), false, RENDER_PASS_ALL, true, true);
+    endRender();
+    return frame;
+}
+
+SP<IFramebuffer> IHyprRenderer::renderVisualMonitor(PHLMONITOR monitor) {
+    if (m_context.active() || !monitor->m_activeWorkspace)
+        return nullptr;
+
+    const auto pixels = monitor->m_transformedSize;
+    const auto frame  = createFB("Yu OS visual screen");
+    if (!frame || !frame->alloc(pixels.x, pixels.y, DRM_FORMAT_ABGR8888))
+        return nullptr;
+    frame->setImageDescription(DEFAULT_SRGB_IMAGE_DESCRIPTION);
+
+    SRenderOptions options;
+    options.sceneResources = makeShared<CSceneResources>(
+        createFB("Yu OS visual isolation"), SSceneBufferDescription{.format = DRM_FORMAT_ABGR8888, .imageDescription = DEFAULT_SRGB_IMAGE_DESCRIPTION});
+    CRegion damage{CBox{{}, pixels}};
+    if (!beginRender(monitor, damage, RENDER_MODE_FULL_FAKE, nullptr, frame, false, options))
+        return nullptr;
+
+    m_context.m_data.blockScreenShader = true;
+    m_context.m_renderingCapture       = true;
+    m_context.m_agentCapture           = true;
+    m_context.m_blockSurfaceFeedback   = true;
+    const auto now                     = Time::steadyNow();
+    draw(m_context, CClearPassElement::SClearData{{0, 0, 0, 1}}, damage);
+    startRenderPass(m_context);
+    renderWorkspace(m_context, monitor->m_activeWorkspace, now, eSceneMode::WORKSPACE_WITH_SHELL);
+    if (monitor->m_activeSpecialWorkspace)
+        renderWorkspace(m_context, monitor->m_activeSpecialWorkspace, now, eSceneMode::WORKSPACE_WINDOWS);
     endRender();
     return frame;
 }

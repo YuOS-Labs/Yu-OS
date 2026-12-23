@@ -331,7 +331,7 @@ bool CHyprServerTitlebarDecoration::onButton(const Vector2D& coordinates, const 
         default: break;
     }
 
-    if (!Desktop::focusState()->isWindowActive(window))
+    if (!event.agent && !Desktop::focusState()->isWindowActive(window))
         Desktop::focusState()->rawWindowFocus(window, Desktop::FOCUS_REASON_CLICK_DOWN);
 
     const auto box = assignedBoxGlobal(window->presentation().renderPresentation());
@@ -348,7 +348,7 @@ bool CHyprServerTitlebarDecoration::onButton(const Vector2D& coordinates, const 
     m_lastClickTimeMs = event.timeMs;
     m_lastClickPosition = coordinates;
     m_hasLastClick = true;
-    m_pendingMove = !Fullscreen::controller()->isFullscreen(window);
+    m_pendingMove = !event.agent && !Fullscreen::controller()->isFullscreen(window);
     m_pendingMovePosition = coordinates;
 
     return true;

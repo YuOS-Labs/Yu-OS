@@ -288,6 +288,9 @@ class CXDGShellProtocol : public IWaylandProtocol {
 
     virtual void bindManager(wl_client* client, void* data, uint32_t ver, uint32_t id);
 
+    // Closes menus the Agent opened once a press lands in another client. Their own client handles its own presses.
+    void dismissAgentPopups(wl_client* pressed);
+
   private:
     void destroyResource(CXDGWMBase* resource);
     void destroyResource(CXDGPositionerResource* resource);
@@ -306,6 +309,7 @@ class CXDGShellProtocol : public IWaylandProtocol {
     WP<CXDGPopupResource>              m_grabOwner;
     SP<CSeatGrab>                      m_grab;
     std::vector<WP<CXDGPopupResource>> m_grabbed;
+    std::vector<WP<CXDGPopupResource>> m_agentPopups;
 
     void                               addOrStartGrab(SP<CXDGPopupResource> popup);
     void                               onPopupDestroy(WP<CXDGPopupResource> popup);

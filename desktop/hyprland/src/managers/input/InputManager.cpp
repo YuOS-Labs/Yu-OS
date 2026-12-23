@@ -571,7 +571,8 @@ void CInputManager::mouseMoveUnified(uint32_t time, bool refocus, bool mouse, st
 
     // FIXME: This will be disabled during DnD operations because we do not exactly follow the spec
     // xdg-popup grabs should be keyboard-only, while they are absolute in our case...
-    if (g_pSeatManager->m_seatGrab && !g_pSeatManager->m_seatGrab->accepts(foundSurface) && !PROTO::data->dndActive()) {
+    // A grab redirects the physical pointer only; the Agent's mouse has its own way.
+    if (!visualHit && g_pSeatManager->m_seatGrab && !g_pSeatManager->m_seatGrab->accepts(foundSurface) && !PROTO::data->dndActive()) {
         if (!pointerOnly && (m_hardInput || refocus)) {
             g_pSeatManager->setGrab(nullptr);
             return; // setGrab will refocus
@@ -623,7 +624,7 @@ void CInputManager::mouseMoveUnified(uint32_t time, bool refocus, bool mouse, st
 
     if (pointerOnly) {
         if (visualHit)
-            *visualHit = {pFoundWindow, foundSurface, surfaceLocal};
+            *visualHit = {pFoundWindow, pFoundLayerSurface, foundSurface, surfaceLocal};
         else
             g_pSeatManager->setPointerFocus(foundSurface, surfaceLocal);
         return;
@@ -2047,41 +2048,8 @@ bool CInputManager::hasHeldButtons() {
 
 CInputManager::SVisualHit CInputManager::visualHitAt(const Vector2D& point) {
     SVisualHit hit;
-    // A grab or the lock screen redirects the physical pointer, so there is nothing to hover.
-    if (!g_pSeatManager->m_seatGrab && !g_pSessionLockManager->isSessionLocked() && !isLocked())
+    if (!g_pSessionLockManager->isSessionLocked() && !isLocked())
         mouseMoveUnified(Time::millis(Time::steadyNow()), false, false, point, true, &hit);
-    return hit;
-}
-
-std::optional<CInputManager::SVisualHit> CInputManager::visualClickTarget(const PHLWINDOW& window, const Vector2D& point) {
-    if (g_pSessionLockManager->isSessionLocked() || m_forcedFocus || Desktop::viewState()->query().forceFocus().runWindow() ||
-        g_pSeatManager->m_seatGrab || PROTO::data->dndActive() || PROTO::inputCapture->isCaptured() ||
-        g_layoutManager->dragController()->target() || isConstrained() || isLocked())
-        return std::nullopt;
-
-    // Buttons and keys the user holds only matter to the client that is receiving them.
-    const auto  client = window->wlSurface()->resource()->client();
-    const auto& seat   = g_pSeatManager->m_state;
-    if ((hasHeldButtons() && seat.pointerFocusResource && seat.pointerFocusResource->client() == client) ||
-        (!getKeysFromAllKBs().empty() && seat.keyboardFocusResource && seat.keyboardFocusResource->client() == client))
-        return std::nullopt;
-
-    const auto monitor = State::monitorState()->query().vec(point).run();
-    if (!monitor || !monitor->logicalBox().containsPoint(point))
-        return std::nullopt;
-    Vector2D layerCoords;
-    PHLLS    layerFound;
-    if (Desktop::viewState()->hitTest().layerPopupSurfaceAt(point, monitor, &layerCoords, &layerFound) ||
-        Desktop::viewState()->hitTest().layerSurfaceAt(point, &monitor->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY], &layerCoords, &layerFound) ||
-        Desktop::viewState()->hitTest().layerSurfaceAt(point, &monitor->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_TOP], &layerCoords, &layerFound))
-        return std::nullopt;
-
-    const auto hit = visualHitAt(point);
-    if (hit.window != window || !hit.surface || !hit.surface->m_mapped || hit.surface->client() != client ||
-        !CBox{{}, hit.surface->m_current.size}.containsPoint(hit.local) ||
-        (!hit.surface->m_current.inputIsInfinite && !hit.surface->m_current.input.containsPoint(hit.local)))
-        return std::nullopt;
-
     return hit;
 }
 

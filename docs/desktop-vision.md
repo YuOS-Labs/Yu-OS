@@ -1,7 +1,8 @@
 # Agent desktop control
 
-On a signed-in Yu OS desktop, ask the Agent to read or operate an application
-window. The window has to be visible, but it does not need to be in front. Desktop control is a routine System
+On a signed-in Yu OS desktop, ask the Agent to read or operate anything on the
+screen: application windows, the top bar, menus, desktop icons and widgets. A
+window has to be visible, but it does not need to be in front. Desktop control is a routine System
 Agent capability: no per-window approval is needed, and the OS records each
 window the Agent binds to in the audit log. This is not Windows-host or
 remote-desktop control.
@@ -19,8 +20,10 @@ listed window, as in the window manager.
 
 The Agent has its own mouse and never moves yours. It has the shape of your
 mouse pointer in the accent colour. It works like yours: it travels across the
-screen, the windows it passes and reaches get the same hover, press and release
-events, and it stays where it last acted. Every action in the user interface
+screen, what it passes and reaches gets the same hover, press and release
+events, and it stays where it last acted. It clicks with the left, right or
+middle button, double-clicks, drags files, text, sliders, title bars and window
+edges, and scrolls. A click brings a window up but leaves the keyboard with you. Every action in the user interface
 goes through it: clicks, typing, key chords, controls, web pages in the attached
 browser, and focusing, closing, moving or opening windows. App tools, commands
 and APIs change nothing on screen, so they show nothing. A second mouse appears
@@ -39,16 +42,21 @@ The image is not written to a file, transcript, memory, or task stream.
 The OS records snapshots, control actions, key chords, observations and
 clicks as structured facts, not pixels.
 
-A large window first returns a preview. The Agent can observe a region in
-native window pixels to see small controls without downscaling. The click
-uses zero-based coordinates in that returned crop. The compositor maps the
-pixel center through the actual output scale and checks that the pixels still
-match and the normal pointer hit test still selects that window. An observation can be used at most once. A dispatched
-click is not proof that the intended action succeeded; the Agent observes
-again to verify the result.
+A picture shows one window or a whole screen, scaled to at most 1280 pixels, and
+the Agent can observe a region to read small text. It then names zero-based
+coordinates in that picture. The compositor maps them through the real output
+scale and checks that the picture around the target still matches before the
+mouse moves, and that the same window or panel is still below the mouse before
+it presses. A picture is good for one action. A dispatched action is not proof
+that it succeeded; the Agent observes again to verify the result.
 
-Each action targets the exact window last observed; if the window changes,
-the Agent observes again. Control never reaches the lock screen, global
-input, dragging or text typed through synthetic key streams. The OS refuses obscured targets,
+Controls found by ref and elements of web pages are pressed with the same mouse
+when their exact place is known. Text is then written into the field directly
+instead of key by key. When a control is covered, or an App reports positions
+that do not match its window, the App's own accessibility action is used.
+
+Permission, password and screen sharing dialogs, the Agent's own window with its
+approvals, and the lock screen are for the user only. They are left out of the
+pictures, and the compositor refuses presses and keys there. The OS also refuses
 protected capture surfaces, stale images and unsupported renderers rather
 than moving or clicking somewhere else.

@@ -51,17 +51,29 @@ enum YuOsDesktopKind {
     YUOS_DESKTOP_TOGGLE_PIN      = 9,
     YUOS_DESKTOP_OBSERVE         = 10,
     YUOS_DESKTOP_VISUAL_CAPTURE  = 11,
-    YUOS_DESKTOP_VISUAL_CLICK    = 12,
+    YUOS_DESKTOP_VISUAL_MOUSE    = 12,
     YUOS_DESKTOP_VISUAL_KEY      = 13,
     YUOS_DESKTOP_VISUAL_POINT    = 14,
 };
 
-/* `x` of a VISUAL_POINT request that has no box (`width` is zero). */
+/*
+ * A VISUAL request without an identifier is about a whole output, named by
+ * `workspace` or else the focused one. `x` of a VISUAL_POINT request that has no
+ * box (`width` is zero) is one of these; a box may name the exact point in
+ * `to_x` and `to_y`, then `count` is one.
+ */
 enum YuOsPointerTarget {
-    YUOS_POINTER_CLAIM = 0,
     YUOS_POINTER_CARET = 1,
     YUOS_POINTER_TITLE = 2,
     YUOS_POINTER_CLOSE = 3,
+    YUOS_POINTER_PIXEL = 4,
+};
+
+/* `x` of a VISUAL_MOUSE request. */
+enum YuOsMouseAct {
+    YUOS_MOUSE_CLICK  = 1,
+    YUOS_MOUSE_DRAG   = 2,
+    YUOS_MOUSE_SCROLL = 3,
 };
 
 typedef struct YuOsDesktopRequest {
@@ -76,6 +88,12 @@ typedef struct YuOsDesktopRequest {
     uint32_t width;
     uint32_t height;
     uint8_t  keys[64];
+    uint32_t button;
+    uint32_t count;
+    uint32_t to_x;
+    uint32_t to_y;
+    int32_t  scroll_x;
+    int32_t  scroll_y;
 } YuOsDesktopRequest;
 
 typedef struct YuOsCommand {

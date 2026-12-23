@@ -52,8 +52,13 @@ void CFocusGrab::start() {
     }
     if (!m_grabActive) {
         m_grabActive = true;
-        g_pSeatManager->setGrab(m_grab);
+        // A panel the Agent opened must not take the user's pointer and keyboard.
+        m_agent = g_pSeatManager->agentPressedIn(m_resource->client());
+        if (!m_agent)
+            g_pSeatManager->setGrab(m_grab);
     }
+    if (m_agent)
+        return;
 
     // Ensure new surfaces are focused if under the mouse when committed.
     g_pInputManager->simulateMouseMovement();
@@ -184,5 +189,12 @@ void CFocusGrabProtocol::onCreateGrab(CHyprlandFocusGrabManagerV1* pMgr, uint32_
     if UNLIKELY (!RESOURCE->good()) {
         pMgr->noMemory();
         m_grabs.pop_back();
+    }
+}
+
+void CFocusGrabProtocol::clearAgentGrabs(SP<CWLSurfaceResource> pressed) {
+    for (auto const& grab : m_grabs) {
+        if (grab->m_grabActive && grab->m_agent && !(pressed && grab->isSurfaceCommitted(pressed)))
+            grab->finish(true);
     }
 }

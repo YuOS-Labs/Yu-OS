@@ -83,8 +83,10 @@ CXDGPopupResource::CXDGPopupResource(SP<CXdgPopup> resource_, SP<CXDGSurfaceReso
     m_resource->setGrab([this](CXdgPopup* r, wl_resource* seat, uint32_t serial) {
         LOG(Log::DEBUG, "xdg_popup {:x} requests grab", (uintptr_t)this);
         // A menu the Agent opened must not take the user's pointer and keyboard.
-        if (g_pSeatManager->isAgentSerial(serial))
+        if (g_pSeatManager->isAgentSerial(serial)) {
+            PROTO::xdgShell->m_agentPopups.emplace_back(m_self);
             return;
+        }
         PROTO::xdgShell->addOrStartGrab(m_self.lock());
     });
 
@@ -215,6 +217,12 @@ CXDGToplevelResource::CXDGToplevelResource(SP<CXdgToplevel> resource_, SP<CXDGSu
             return;
         }
 
+        // The window follows the mouse that pressed it.
+        if (g_pSeatManager->isAgentSerial(serial)) {
+            g_pSeatManager->m_events.agentWindowDrag.emit(CSeatManager::SAgentWindowDrag{.surface = SURF});
+            return;
+        }
+
         m_events.requestMove.emit(SXDGToplevelMoveRequest{
             .seat   = SEAT,
             .serial = serial,
@@ -237,6 +245,11 @@ CXDGToplevelResource::CXDGToplevelResource(SP<CXdgToplevel> resource_, SP<CXDGSu
         const auto SURF  = OWNER ? OWNER->m_surface.lock() : nullptr;
         if (!g_pSeatManager->pointerButtonSerialValid(SEAT, serial, SURF)) {
             LOG(Log::DEBUG, "Ignoring xdg_toplevel.resize with an invalid serial");
+            return;
+        }
+
+        if (g_pSeatManager->isAgentSerial(serial)) {
+            g_pSeatManager->m_events.agentWindowDrag.emit(CSeatManager::SAgentWindowDrag{.surface = SURF, .edges = sc<uint32_t>(edges)});
             return;
         }
 
@@ -995,6 +1008,16 @@ void CXDGShellProtocol::addOrStartGrab(SP<CXDGPopupResource> popup) {
 
     if (popup->m_parent)
         m_grab->add(popup->m_parent->m_surface.lock());
+}
+
+void CXDGShellProtocol::dismissAgentPopups(wl_client* pressed) {
+    std::erase_if(m_agentPopups, [](const auto& popup) { return popup.expired(); });
+    const auto POPUPS = m_agentPopups;
+    for (auto const& popup : POPUPS | std::views::reverse) {
+        const auto SURF = popup && popup->m_surface ? popup->m_surface->m_surface.lock() : nullptr;
+        if (SURF && SURF->client() != pressed)
+            popup->done();
+    }
 }
 
 void CXDGShellProtocol::onPopupDestroy(WP<CXDGPopupResource> popup) {

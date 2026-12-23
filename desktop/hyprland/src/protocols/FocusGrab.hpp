@@ -52,6 +52,9 @@ class CFocusGrab {
     SP<CSeatGrab>                                                          m_grab;
 
     bool                                                                   m_grabActive = false;
+    bool                                                                   m_agent      = false; // opened by the Agent: takes no seat grab
+
+    friend class CFocusGrabProtocol;
 
     friend class CFocusGrabSurfaceState;
 };
@@ -61,6 +64,9 @@ class CFocusGrabProtocol : public IWaylandProtocol {
     CFocusGrabProtocol(const wl_interface* iface, const int& var, const std::string& name);
 
     virtual void bindManager(wl_client* client, void* data, uint32_t ver, uint32_t id);
+
+    // Ends what the Agent opened once a press lands outside of it.
+    void clearAgentGrabs(SP<CWLSurfaceResource> pressed);
 
   private:
     void                                         onManagerResourceDestroy(wl_resource* res);

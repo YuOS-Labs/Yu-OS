@@ -10,9 +10,9 @@ use serde_json::Value;
 
 use crate::Error;
 
-pub const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
-pub const MAX_VISUAL_EDGE: u32 = 640;
-pub const MAX_WINDOW_EDGE: u32 = 4096;
+pub const MAX_RESPONSE_BYTES: usize = 5 * 1024 * 1024;
+pub const MAX_VISUAL_EDGE: u32 = 1280;
+pub const MAX_WINDOW_EDGE: u32 = 8192;
 pub const VISUAL_FRAME_TTL_MS: u64 = 90_000;
 const SEALS: i32 = libc::F_SEAL_WRITE | libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_SEAL;
 
@@ -72,51 +72,105 @@ pub enum Command {
     TogglePin {
         identifier: u64,
     },
+    /// The commands below take a window, or a whole output when `identifier` is zero.
     VisualCapture {
         identifier: u64,
+        /// The output to look at; empty is the focused one.
+        output: String,
         observation: String,
         region: Option<PixelRegion>,
     },
-    VisualClick {
+    /// Sends the Agent's mouse to where the Agent is about to act. `step` names the move for
+    /// the `VisualMouse` that follows; for a pixel it is the observation it was seen in.
+    VisualPoint {
         identifier: u64,
-        observation: String,
-        x: u32,
-        y: u32,
+        step: String,
+        target: PointerTarget,
+    },
+    /// Uses the mouse where `VisualPoint` brought it.
+    VisualMouse {
+        identifier: u64,
+        step: String,
+        act: MouseAct,
     },
     VisualKey {
         identifier: u64,
         keys: String,
-    },
-    /// Moves the Agent pointer to where the Agent is about to act. It sends no input.
-    VisualPoint {
-        identifier: u64,
-        target: PointerTarget,
     },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PointerTarget {
-    /// Only marks the window as in use by the Agent.
-    Claim,
     /// The text caret, else the last place the Agent used in this window.
     Caret,
     Title,
     Close,
-    /// A control in window coordinates.
-    Box(PixelRegion),
+    /// A pixel of the observed picture.
+    Pixel { x: u32, y: u32 },
+    /// A control in window coordinates, and optionally the exact point to use in it.
+    Box {
+        area: PixelRegion,
+        point: Option<(u32, u32)>,
+    },
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MouseButton {
+    Left,
+    Right,
+    Middle,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MouseAct {
+    Click { button: MouseButton, count: u32 },
+    /// Holds the left button on the way to another pixel of the same picture.
+    Drag { x: u32, y: u32 },
+    /// Wheel notches; positive is right and down.
+    Scroll { x: i32, y: i32 },
+}
+
+pub const MAX_CLICKS: u32 = 3;
+pub const MAX_NOTCHES: i32 = 40;
 
 impl PointerTarget {
     fn valid(self) -> bool {
-        let Self::Box(target) = self else {
-            return true;
-        };
-        (1..=MAX_WINDOW_EDGE).contains(&target.width)
-            && (1..=MAX_WINDOW_EDGE).contains(&target.height)
-            && target.x < MAX_WINDOW_EDGE
-            && target.y < MAX_WINDOW_EDGE
+        match self {
+            Self::Caret | Self::Title | Self::Close => true,
+            Self::Pixel { x, y } => x < MAX_VISUAL_EDGE && y < MAX_VISUAL_EDGE,
+            Self::Box { area, point } => {
+                (1..=MAX_WINDOW_EDGE).contains(&area.width)
+                    && (1..=MAX_WINDOW_EDGE).contains(&area.height)
+                    && area.x < MAX_WINDOW_EDGE
+                    && area.y < MAX_WINDOW_EDGE
+                    && point.is_none_or(|(x, y)| x < MAX_WINDOW_EDGE && y < MAX_WINDOW_EDGE)
+            }
+        }
     }
+}
+
+impl MouseAct {
+    fn valid(self) -> bool {
+        match self {
+            Self::Click { count, .. } => (1..=MAX_CLICKS).contains(&count),
+            Self::Drag { x, y } => x < MAX_VISUAL_EDGE && y < MAX_VISUAL_EDGE,
+            Self::Scroll { x, y } => {
+                (x, y) != (0, 0)
+                    && (-MAX_NOTCHES..=MAX_NOTCHES).contains(&x)
+                    && (-MAX_NOTCHES..=MAX_NOTCHES).contains(&y)
+            }
+        }
+    }
+}
+
+fn valid_output(value: &str) -> bool {
+    value.len() < 80
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
 /// One XKB key chord such as `ctrl+shift+Tab`: up to four modifiers and one key name.
@@ -156,26 +210,34 @@ impl Command {
             | Self::ToggleFloating { identifier }
             | Self::TogglePin { identifier } => *identifier,
             Self::VisualCapture {
-                identifier,
+                output,
                 observation,
                 region,
-            } if valid_observation(observation) && region.is_none_or(PixelRegion::valid) => {
-                *identifier
+                ..
+            } if valid_output(output)
+                && valid_observation(observation)
+                && region.is_none_or(PixelRegion::valid) =>
+            {
+                return Ok(());
             }
-            Self::VisualClick {
+            Self::VisualPoint {
                 identifier,
-                observation,
-                x,
-                y,
-            } if valid_observation(observation) && *x < MAX_VISUAL_EDGE && *y < MAX_VISUAL_EDGE => {
-                *identifier
+                step,
+                target,
+            } if valid_observation(step)
+                && target.valid()
+                && (*identifier != 0 || matches!(target, PointerTarget::Pixel { .. })) =>
+            {
+                return Ok(());
             }
-            Self::VisualKey { identifier, keys } if valid_keys(keys) => *identifier,
-            Self::VisualPoint { identifier, target } if target.valid() => *identifier,
+            Self::VisualMouse { step, act, .. } if valid_observation(step) && act.valid() => {
+                return Ok(());
+            }
+            Self::VisualKey { keys, .. } if valid_keys(keys) => return Ok(()),
             Self::VisualCapture { .. }
-            | Self::VisualClick { .. }
-            | Self::VisualKey { .. }
-            | Self::VisualPoint { .. } => {
+            | Self::VisualPoint { .. }
+            | Self::VisualMouse { .. }
+            | Self::VisualKey { .. } => {
                 return Err(Error::Protocol("invalid desktop visual request"));
             }
             Self::FocusWorkspace { workspace } if valid_workspace(workspace) => return Ok(()),

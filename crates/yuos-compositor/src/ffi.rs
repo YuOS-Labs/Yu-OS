@@ -9,7 +9,9 @@ use std::ptr;
 use std::sync::Arc;
 use std::thread::ThreadId;
 
-use yuos_display_control::desktop::{self, Command as DesktopCommand, PointerTarget};
+use yuos_display_control::desktop::{
+    self, Command as DesktopCommand, MouseAct, MouseButton, PixelRegion, PointerTarget,
+};
 use yuos_display_control::selection::Payload;
 use yuos_display_control::Error;
 
@@ -46,6 +48,21 @@ struct YuOsDesktopRequest {
     width: u32,
     height: u32,
     keys: [u8; 64],
+    button: u32,
+    count: u32,
+    to_x: u32,
+    to_y: u32,
+    scroll_x: i32,
+    scroll_y: i32,
+}
+
+impl YuOsDesktopRequest {
+    fn place(&mut self, region: PixelRegion) {
+        self.x = region.x;
+        self.y = region.y;
+        self.width = region.width;
+        self.height = region.height;
+    }
 }
 
 impl Default for YuOsDesktopRequest {
@@ -62,6 +79,12 @@ impl Default for YuOsDesktopRequest {
             width: 0,
             height: 0,
             keys: [0; 64],
+            button: 0,
+            count: 0,
+            to_x: 0,
+            to_y: 0,
+            scroll_x: 0,
+            scroll_y: 0,
         }
     }
 }
@@ -251,42 +274,63 @@ unsafe extern "C" fn yuos_compositor_take_desktop(
                     output.kind = 9;
                     output.identifier = identifier;
                 }
-                DesktopCommand::VisualCapture { identifier, observation, region } => {
+                DesktopCommand::VisualCapture { identifier, output: name, observation, region } => {
                     output.kind = 11;
                     output.identifier = identifier;
+                    output.workspace[..name.len()].copy_from_slice(name.as_bytes());
                     output.observation[..32].copy_from_slice(observation.as_bytes());
                     if let Some(region) = region {
-                        output.x = region.x;
-                        output.y = region.y;
-                        output.width = region.width;
-                        output.height = region.height;
+                        output.place(region);
                     }
                 }
-                DesktopCommand::VisualClick { identifier, observation, x, y } => {
+                DesktopCommand::VisualMouse { identifier, step, act } => {
                     output.kind = 12;
                     output.identifier = identifier;
-                    output.observation[..32].copy_from_slice(observation.as_bytes());
-                    output.x = x;
-                    output.y = y;
+                    output.observation[..32].copy_from_slice(step.as_bytes());
+                    match act {
+                        MouseAct::Click { button, count } => {
+                            output.x = 1;
+                            // BTN_LEFT, BTN_RIGHT and BTN_MIDDLE
+                            output.button = match button {
+                                MouseButton::Left => 0x110,
+                                MouseButton::Right => 0x111,
+                                MouseButton::Middle => 0x112,
+                            };
+                            output.count = count;
+                        }
+                        MouseAct::Drag { x, y } => {
+                            output.x = 2;
+                            (output.to_x, output.to_y) = (x, y);
+                        }
+                        MouseAct::Scroll { x, y } => {
+                            output.x = 3;
+                            (output.scroll_x, output.scroll_y) = (x, y);
+                        }
+                    }
                 }
                 DesktopCommand::VisualKey { identifier, keys } => {
                     output.kind = 13;
                     output.identifier = identifier;
                     output.keys[..keys.len()].copy_from_slice(keys.as_bytes());
                 }
-                DesktopCommand::VisualPoint { identifier, target } => {
+                DesktopCommand::VisualPoint { identifier, step, target } => {
                     output.kind = 14;
                     output.identifier = identifier;
+                    output.observation[..32].copy_from_slice(step.as_bytes());
                     match target {
-                        PointerTarget::Claim => {}
                         PointerTarget::Caret => output.x = 1,
                         PointerTarget::Title => output.x = 2,
                         PointerTarget::Close => output.x = 3,
-                        PointerTarget::Box(target) => {
-                            output.x = target.x;
-                            output.y = target.y;
-                            output.width = target.width;
-                            output.height = target.height;
+                        PointerTarget::Pixel { x, y } => {
+                            output.x = 4;
+                            (output.to_x, output.to_y) = (x, y);
+                        }
+                        PointerTarget::Box { area, point } => {
+                            output.place(area);
+                            if let Some(point) = point {
+                                output.count = 1;
+                                (output.to_x, output.to_y) = point;
+                            }
                         }
                     }
                 }

@@ -19,18 +19,43 @@ mod helper;
 mod windows;
 #[cfg(target_os = "linux")]
 pub(crate) use windows::{
-    list as window_snapshot, parse_identifier as parse_window_identifier, point, point_window,
-    target as window_target,
+    list as window_snapshot, parse_identifier as parse_window_identifier, point, point_pixel,
+    point_window, target as window_target, use_mouse,
 };
 
-/// Brings the Agent's mouse to a page element before the browser extension acts on it.
-pub(super) async fn point_page(
-    client: &ClientIdentity,
-    title: &str,
-    target: yuos_display_control::desktop::PixelRegion,
-) -> Result<(), String> {
-    let pid = client.pid.ok_or("desktop caller pid is unavailable")?;
-    windows::point_page(&windows::target(client.require_uid()?, pid)?, title, target).await
+/// The Agent's mouse on a page element of the attached browser.
+pub(super) struct PageMouse {
+    display: yuos_display_registry::registry::GuiControl,
+    window: u64,
+    step: String,
+}
+
+impl PageMouse {
+    /// Moves the mouse there; `None` when the page is not on screen.
+    pub(super) async fn point(
+        client: &ClientIdentity,
+        title: &str,
+        area: yuos_display_control::desktop::PixelRegion,
+        at: Option<(u32, u32)>,
+    ) -> Result<Option<Self>, String> {
+        let pid = client.pid.ok_or("desktop caller pid is unavailable")?;
+        let display = windows::target(client.require_uid()?, pid)?;
+        let arrived = windows::point_page(&display, title, area, at).await?;
+        Ok(arrived.map(|(window, step)| Self {
+            display,
+            window,
+            step,
+        }))
+    }
+
+    pub(super) async fn click(&self) -> Result<(), String> {
+        use yuos_display_control::desktop::{MouseAct, MouseButton};
+        let act = MouseAct::Click {
+            button: MouseButton::Left,
+            count: 1,
+        };
+        use_mouse(&self.display, self.window, &self.step, act).await
+    }
 }
 
 pub(super) async fn output_state(client: &ClientIdentity) -> Result<Value, String> {

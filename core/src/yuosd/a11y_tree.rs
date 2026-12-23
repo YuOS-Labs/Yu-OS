@@ -66,6 +66,7 @@ pub enum Request {
     },
     Bounds {
         pid: i64,
+        root: Element,
         element: Element,
     },
     Act {
@@ -120,7 +121,7 @@ pub fn helper(args: &[String]) -> Result<Value, String> {
     match request {
         Request::Snapshot { pid, title } => snapshot(&bus, pid, &title),
         Request::Get { pid, element } => get(&bus, pid, &element),
-        Request::Bounds { pid, element } => bounds(&bus, pid, &element),
+        Request::Bounds { pid, root, element } => bounds(&bus, pid, &root, &element),
         Request::Act {
             pid,
             element,
@@ -228,18 +229,19 @@ fn window_root(bus: &Connection, pid: i64, title: &str) -> Result<Element, Strin
         .ok_or_else(|| "This window has no accessible content".into())
 }
 
-/// Element box in window coordinates, only for showing the Agent pointer.
-fn bounds(bus: &Connection, pid: i64, element: &Element) -> Result<Value, String> {
+/// Boxes of an element and its window as the App reports them, for the Agent's mouse.
+fn bounds(bus: &Connection, pid: i64, root: &Element, element: &Element) -> Result<Value, String> {
     verify(bus, pid, element)?;
-    let extents: (i32, i32, i32, i32) =
-        call(bus, element, "org.a11y.atspi.Component", "GetExtents", &(1_u32,))?;
-    Ok(json!({ "bounds": extents }))
+    let extents = |element: &Element| -> Result<(i32, i32, i32, i32), String> {
+        call(bus, element, "org.a11y.atspi.Component", "GetExtents", &(1_u32,))
+    };
+    Ok(json!({ "bounds": extents(element)?, "window": extents(root)? }))
 }
 
 fn snapshot(bus: &Connection, pid: i64, title: &str) -> Result<Value, String> {
     let root = window_root(bus, pid, title)?;
     let mut nodes = Vec::new();
-    let mut stack = vec![(0, root)];
+    let mut stack = vec![(0, root.clone())];
     while let Some((depth, element)) = stack.pop() {
         if nodes.len() >= MAX_NODES {
             break;
@@ -282,7 +284,7 @@ fn snapshot(bus: &Connection, pid: i64, title: &str) -> Result<Value, String> {
             });
         }
     }
-    Ok(json!({ "nodes": nodes, "truncated": !stack.is_empty() }))
+    Ok(json!({ "root": root, "nodes": nodes, "truncated": !stack.is_empty() }))
 }
 
 fn action_names(bus: &Connection, element: &Element) -> Result<Vec<String>, String> {
