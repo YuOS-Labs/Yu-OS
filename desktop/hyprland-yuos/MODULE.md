@@ -245,7 +245,10 @@ when opening and closing windows, with brief window moves and directional
 workspace slides. Only the `caelestia-yuos-top-menu` layer skips compositor
 animation because the Shell's QML already animates it. The config
 supplies native window/workspace bindings without launching a second panel,
-wallpaper process or terminal.
+wallpaper process or terminal. Every reload applies the Settings choices in
+`~/.config/cosmic/com.yuos.Comp/v1` (input, focus, magnifier, color filter,
+older-app scaling) and the custom shortcuts in `com.yuos.Settings.Shortcuts/v1`.
+The color filter, inversion and night light share one screen shader.
 Minimizing is a request: clients, the compositor title bar and the Dock raise
 `window.minimize`, and the config asks the Shell's Genie overlay to animate it.
 The window stays on screen until the overlay shows its snapshot in the same

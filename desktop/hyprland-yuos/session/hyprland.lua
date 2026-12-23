@@ -226,21 +226,22 @@ local shell_ipc = "/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell ipc -p /u
 
 hl.bind("SUPER + Q", hl.dsp.window.close())
 hl.bind("ALT + F4",  hl.dsp.window.close())
-hl.bind("ALT + Tab", function()
-    _G.__yuos_switcher_active = true
-    hl.exec_cmd(shell_ipc .. "switcher next")
-end)
-hl.bind("ALT + SHIFT + Tab", function()
-    _G.__yuos_switcher_active = true
-    hl.exec_cmd(shell_ipc .. "switcher prev")
-end)
+local function yuos_switch_window(direction)
+    return function()
+        _G.__yuos_switcher_active = true
+        hl.exec_cmd(shell_ipc .. "switcher " .. direction)
+    end
+end
+hl.bind("ALT + Tab", yuos_switch_window("next"))
+hl.bind("ALT + SHIFT + Tab", yuos_switch_window("prev"))
 if not _G.__yuos_switcher_release_hooked then
     _G.__yuos_switcher_release_hooked = true
     hl.on("input.keyboard.key", function(keycode, _time, state)
         if not _G.__yuos_switcher_active then
             return
         end
-        if (keycode == 64 or keycode == 108) and state == 0 then
+        -- Alt or Super; Settings can move the switcher to Super.
+        if (keycode == 64 or keycode == 108 or keycode == 133 or keycode == 134) and state == 0 then
             _G.__yuos_switcher_active = false
             hl.exec_cmd(shell_ipc .. "switcher commit")
         elseif keycode == 9 and state ~= 0 then
@@ -569,19 +570,48 @@ for p in sorted(map(pathlib.Path,glob.glob("/sys/class/backlight/*"))):
     )
 end
 local vol_sound = "pw-play --media-role Notification --volume 0.72 /usr/share/yuos/sounds/volume.wav >/dev/null 2>&1 &"
-hl.bind("XF86AudioRaiseVolume",  hl.dsp.exec_cmd("(wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+ && wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 || amixer -q sset Master 5%+ unmute); " .. osd_ipc .. "volume >/dev/null 2>&1 & " .. vol_sound), { locked = true, repeating = true })
-hl.bind("XF86AudioLowerVolume",  hl.dsp.exec_cmd("(wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- || amixer -q sset Master 5%-); " .. osd_ipc .. "volume >/dev/null 2>&1 & " .. vol_sound), { locked = true, repeating = true })
-hl.bind("XF86AudioMute",         hl.dsp.exec_cmd("(wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle || amixer -q sset Master toggle); " .. osd_ipc .. "volume >/dev/null 2>&1 &"), { locked = true })
-hl.bind("XF86AudioMicMute",      hl.dsp.exec_cmd("(wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle || amixer -q sset Capture toggle); " .. osd_ipc .. "mic >/dev/null 2>&1 &"), { locked = true })
-hl.bind("XF86AudioPlay",         hl.dsp.exec_cmd("playerctl play-pause || true"), { locked = true })
+-- What each system action Settings can put on a shortcut runs.
+local yuos_system = {
+    VolumeRaise = "(wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+ && wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 || amixer -q sset Master 5%+ unmute); " .. osd_ipc .. "volume >/dev/null 2>&1 & " .. vol_sound,
+    VolumeLower = "(wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- || amixer -q sset Master 5%-); " .. osd_ipc .. "volume >/dev/null 2>&1 & " .. vol_sound,
+    Mute = "(wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle || amixer -q sset Master toggle); " .. osd_ipc .. "volume >/dev/null 2>&1 &",
+    MuteMic = "(wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle || amixer -q sset Capture toggle); " .. osd_ipc .. "mic >/dev/null 2>&1 &",
+    PlayPause = "playerctl play-pause || true",
+    PlayNext = "playerctl next || true",
+    PlayPrev = "playerctl previous || true",
+    BrightnessUp = yuos_backlight_cmd(5),
+    BrightnessDown = yuos_backlight_cmd(-5),
+    KeyboardBrightnessUp = "brightnessctl -d '*kbd_backlight*' set +25% || true",
+    KeyboardBrightnessDown = "brightnessctl -d '*kbd_backlight*' set 25%- || true",
+    HomeFolder = "/usr/libexec/yuos-app-launch -- /usr/lib/yuos/apps/yuos-files/bin/yuos-files --gui",
+    Terminal = "/usr/libexec/yuos-app-launch -- /usr/lib/yuos/apps/yuos-term/bin/yuos-term",
+    Launcher = "/usr/libexec/yuos-app-launch -- /usr/bin/yuos-launcher",
+    LockScreen = "loginctl lock-session",
+    AppLibrary = shell_ipc .. "launchpad toggle",
+    WorkspaceOverview = shell_ipc .. "overview toggle",
+    Screenshot = shell_ipc .. "screenshot capture",
+    Suspend = yuos_power_commands.suspend,
+    PowerOff = yuos_power_commands.poweroff,
+    WebBrowser = "xdg-open http://",
+    InputSourceSwitch = "hyprctl switchxkblayout all next",
+    ScreenReader = "f=$HOME/.config/yuos/screen-reader; if [ -e \"$f\" ]; then rm \"$f\"; systemctl --user stop yuos-screen-reader.service; "
+        .. "else mkdir -p \"${f%/*}\" && touch \"$f\" && systemctl --user start yuos-screen-reader.service; fi",
+    WindowSwitcher = yuos_switch_window("next"),
+    WindowSwitcherPrevious = yuos_switch_window("prev"),
+}
+hl.bind("XF86AudioRaiseVolume",  hl.dsp.exec_cmd(yuos_system.VolumeRaise), { locked = true, repeating = true })
+hl.bind("XF86AudioLowerVolume",  hl.dsp.exec_cmd(yuos_system.VolumeLower), { locked = true, repeating = true })
+hl.bind("XF86AudioMute",         hl.dsp.exec_cmd(yuos_system.Mute), { locked = true })
+hl.bind("XF86AudioMicMute",      hl.dsp.exec_cmd(yuos_system.MuteMic), { locked = true })
+hl.bind("XF86AudioPlay",         hl.dsp.exec_cmd(yuos_system.PlayPause), { locked = true })
 hl.bind("XF86AudioPause",        hl.dsp.exec_cmd("playerctl pause || true"), { locked = true })
-hl.bind("XF86AudioNext",         hl.dsp.exec_cmd("playerctl next || true"), { locked = true })
-hl.bind("XF86AudioPrev",         hl.dsp.exec_cmd("playerctl previous || true"), { locked = true })
+hl.bind("XF86AudioNext",         hl.dsp.exec_cmd(yuos_system.PlayNext), { locked = true })
+hl.bind("XF86AudioPrev",         hl.dsp.exec_cmd(yuos_system.PlayPrev), { locked = true })
 hl.bind("XF86AudioStop",         hl.dsp.exec_cmd("playerctl stop || true"), { locked = true })
-hl.bind("XF86MonBrightnessUp",   hl.dsp.exec_cmd(yuos_backlight_cmd(5)), { locked = true, repeating = true })
-hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd(yuos_backlight_cmd(-5)), { locked = true, repeating = true })
-hl.bind("XF86KbdBrightnessUp",   hl.dsp.exec_cmd("brightnessctl -d '*kbd_backlight*' set +25% || true"), { locked = true, repeating = true })
-hl.bind("XF86KbdBrightnessDown", hl.dsp.exec_cmd("brightnessctl -d '*kbd_backlight*' set 25%- || true"), { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessUp",   hl.dsp.exec_cmd(yuos_system.BrightnessUp), { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd(yuos_system.BrightnessDown), { locked = true, repeating = true })
+hl.bind("XF86KbdBrightnessUp",   hl.dsp.exec_cmd(yuos_system.KeyboardBrightnessUp), { locked = true, repeating = true })
+hl.bind("XF86KbdBrightnessDown", hl.dsp.exec_cmd(yuos_system.KeyboardBrightnessDown), { locked = true, repeating = true })
 hl.bind("XF86KbdLightOnOff",     hl.dsp.exec_cmd("brightnessctl -d '*kbd_backlight*' set 25%+ || true"), { locked = true })
 hl.bind("XF86RFKill",            hl.dsp.exec_cmd("if [ \"$(nmcli radio wifi)\" = \"enabled\" ]; then nmcli radio wifi off; else nmcli radio wifi on; fi"), { locked = true })
 hl.bind("XF86WLAN",              hl.dsp.exec_cmd("if [ \"$(nmcli radio wifi)\" = \"enabled\" ]; then nmcli radio wifi off; else nmcli radio wifi on; fi"), { locked = true })
@@ -925,9 +955,9 @@ if yuos_genie_enabled() then
     })
 end
 
-hl.on("window.minimize", function(win, minimized)
+local function yuos_request_minimize(win)
     local key, ws = win.stable_id, win.workspace
-    if not minimized or not ws or ws.addressable_name == "special:minimized" or win.pinned or yuos_genie_waiting[key] then
+    if not ws or ws.addressable_name == "special:minimized" or win.pinned or yuos_genie_waiting[key] then
         return
     end
     if not ws.visible or not yuos_genie_enabled() then
@@ -943,6 +973,12 @@ hl.on("window.minimize", function(win, minimized)
             yuos_minimize(win)
         end
     end, { timeout = 1000, type = "oneshot" })
+end
+
+hl.on("window.minimize", function(win, minimized)
+    if minimized then
+        yuos_request_minimize(win)
+    end
 end)
 
 _G.yuos_genie_covered = function(key)
@@ -1189,8 +1225,313 @@ local function yuos_apply_keyboard_and_focus(comp_dir)
     if snap then
         general.snap = { enabled = snap > 0 }
     end
+    local hint = yuos_read_file(comp_dir .. "/active_hint")
+    if hint then
+        general.col = { active_border = hint:find("true", 1, true) and "rgba(00000060)" or "rgba(00000010)" }
+    end
     hl.config({ input = input, general = general, cursor = cursor })
 end
+
+-- Magnifier, color filter and older-app scaling from Settings.
+local yuos_zoom_step = 0.5
+local function yuos_zoom_by(delta)
+    return function()
+        local factor = tonumber(hl.get_config("cursor.zoom_factor")) or 1
+        hl.config({ cursor = { zoom_factor = yuos_clamp(factor + delta * yuos_zoom_step, 1, 50) } })
+    end
+end
+
+-- Color-blindness filters move the contrast an eye cannot see into colors it can.
+local yuos_color_filters = {
+    Greyscale = "c.rgb = vec3(dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)));",
+    Protanopia = "c.rgb = daltonize(c.rgb, 0);",
+    Deuteranopia = "c.rgb = daltonize(c.rgb, 1);",
+    Tritanopia = "c.rgb = daltonize(c.rgb, 2);",
+}
+local yuos_screen_shader = [[#version 300 es
+precision highp float;
+in vec2 v_texcoord;
+layout(location = 0) out vec4 fragColor;
+uniform sampler2D tex;
+vec3 daltonize(vec3 c, int kind) {
+    float l = dot(c, vec3(17.8824, 43.5161, 4.11935));
+    float m = dot(c, vec3(3.45565, 27.1554, 3.86714));
+    float s = dot(c, vec3(0.0299566, 0.184309, 1.46709));
+    if (kind == 0) l = 2.02344 * m - 2.52581 * s;
+    else if (kind == 1) m = 0.494207 * l + 1.24827 * s;
+    else s = -0.395913 * l + 0.801109 * m;
+    vec3 lms = vec3(l, m, s);
+    vec3 e = c - vec3(
+        dot(lms, vec3(0.0809444479, -0.130504409, 0.116721066)),
+        dot(lms, vec3(-0.0102485335, 0.0540193266, -0.113614708)),
+        dot(lms, vec3(-0.000365296938, -0.00412161469, 0.693511405)));
+    vec3 shift = kind == 2 ? vec3(e.r + 0.7 * e.b, e.g + 0.7 * e.b, 0.0)
+                           : vec3(0.0, 0.7 * e.r + e.g, 0.7 * e.r + e.b);
+    return clamp(c + shift, 0.0, 1.0);
+}
+void main() {
+    vec4 c = texture(tex, v_texcoord);
+    %s
+    fragColor = c;
+}
+]]
+
+local function yuos_is_on(path)
+    return (yuos_read_file(path) or ""):find("true", 1, true) ~= nil
+end
+
+-- One shader holds the color filter, inversion and night light together.
+local yuos_night_tints = { "1.0, 0.93, 0.85", "1.0, 0.85, 0.70", "1.0, 0.76, 0.54", "1.0, 0.66, 0.38" }
+local yuos_applied_shader
+local function yuos_apply_screen_shader()
+    local home = os.getenv("HOME") or ""
+    local comp_dir = home .. "/.config/cosmic/com.yuos.Comp/v1"
+    local name = ""
+    local body = ""
+    if yuos_is_on(comp_dir .. "/screen_filter_active") then
+        name = (yuos_read_file(comp_dir .. "/screen_filter") or ""):match("%a+") or "Greyscale"
+        body = yuos_color_filters[name] or ""
+    end
+    if yuos_is_on(comp_dir .. "/screen_inverted") then
+        name = name .. "-inverted"
+        body = body .. " c.rgb = vec3(c.a) - c.rgb;"
+    end
+    local night = yuos_read_file(home .. "/.config/hypr/yuos-night-light.json") or ""
+    local mode = night:match('"mode"%s*:%s*"(%a+)"')
+    local hour = tonumber(os.date("%H"))
+    if mode == "on" or (mode == "schedule" and (hour >= 19 or hour < 7)) then
+        local warmth = tonumber(night:match('"warmth"%s*:%s*(%d+)')) or 1
+        name = name .. "-night" .. warmth
+        body = body .. " c.rgb *= vec3(" .. (yuos_night_tints[warmth + 1] or yuos_night_tints[2]) .. ");"
+    end
+    if name == yuos_applied_shader then
+        return
+    end
+    yuos_applied_shader = name
+    local shader = ""
+    if body ~= "" then
+        shader = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/yuos-screen-" .. name .. ".frag"
+        local f = io.open(shader, "w")
+        if f then
+            f:write((yuos_screen_shader:gsub("%%s", body)))
+            f:close()
+        else
+            shader = ""
+        end
+    end
+    hl.config({ decoration = { screen_shader = shader } })
+end
+
+local function yuos_apply_screen_preferences(comp_dir)
+    local zoom = yuos_read_file(comp_dir .. "/accessibility_zoom")
+    if (os.getenv("WAYLAND_DISPLAY") or "") == "" and (zoom or yuos_read_file(comp_dir .. "/magnifier_enabled")) then
+        local f = io.open(comp_dir .. "/magnifier_enabled", "w")
+        if f then
+            f:write(tostring(yuos_ron_bool(zoom, "start_on_login", false)))
+            f:close()
+        end
+    end
+    yuos_zoom_step = yuos_clamp(yuos_ron_num(zoom, "increment", 50), 5, 1000) / 100
+    local view = yuos_ron_ident(zoom, "view_moves", "Continuously")
+    local cursor = {
+        zoom_factor = yuos_is_on(comp_dir .. "/magnifier_enabled") and 1 + yuos_zoom_step or 1,
+        zoom_detached_camera = view == "OnEdge",
+        zoom_rigid = view == "Centered",
+    }
+    hl.unbind("SUPER + mouse_up")
+    hl.unbind("SUPER + mouse_down")
+    if yuos_ron_bool(zoom, "enable_mouse_zoom_shortcuts", true) then
+        hl.bind("SUPER + mouse_up", yuos_zoom_by(1))
+        hl.bind("SUPER + mouse_down", yuos_zoom_by(-1))
+    end
+
+    local config = { cursor = cursor }
+    local descale = yuos_read_file(comp_dir .. "/descale_xwayland")
+    if descale then
+        config.xwayland = { force_zero_scaling = not descale:find("false", 1, true) }
+    end
+    hl.config(config)
+    yuos_apply_screen_shader()
+end
+
+-- Shortcuts from Settings > Keyboard, applied over the built-in ones above.
+local yuos_directions = { Left = "left", Right = "right", Up = "up", Down = "down" }
+local yuos_snap_sides = { Left = "left", Right = "right", Up = "tl", Down = "bl" }
+
+local function yuos_neighbor_space(which)
+    local ids = yuos_load_spaces()
+    if which == "Last" then
+        return ids[#ids]
+    end
+    local comp_dir = (os.getenv("HOME") or "") .. "/.config/cosmic/com.yuos.Comp/v1"
+    local wrap = yuos_ron_bool(yuos_read_file(comp_dir .. "/workspaces"), "workspace_wraparound", false)
+    local active = hl.get_active_workspace()
+    for i, id in ipairs(ids) do
+        if active and id == active.id then
+            local target = i + (which == "Next" and 1 or -1)
+            if wrap then
+                target = (target - 1) % #ids + 1
+            end
+            return ids[target]
+        end
+    end
+    return nil
+end
+
+-- Returns what a saved action binds to and its bind options, or nil when it does nothing here.
+local function yuos_shortcut_action(action)
+    local name, arg = action:match("^(%a+)%s*%(%s*(.-)%s*%)$")
+    name = name or action:match("^%a+")
+    local simple = {
+        Close = hl.dsp.window.close,
+        Fullscreen = hl.dsp.window.fullscreen,
+        ToggleSticky = hl.dsp.window.pin,
+        ToggleWindowFloating = hl.dsp.window.float,
+    }
+    if name == "Spawn" then
+        return hl.dsp.exec_cmd((arg:gsub('^"', ""):gsub('"$', ""):gsub("\\(.)", "%1")))
+    elseif name == "System" then
+        local run = yuos_system[arg]
+        local held = arg:find("Volume") or arg:find("Brightness")
+        local media = held or arg:find("^Mute") or arg:find("^Play")
+        return type(run) == "string" and hl.dsp.exec_cmd(run) or run,
+            { locked = media ~= nil, repeating = held ~= nil }
+    elseif simple[name] then
+        return simple[name]()
+    elseif name == "Maximize" then
+        return hl.dsp.window.fullscreen({ mode = "maximized" })
+    elseif name == "Minimize" then
+        return function()
+            local win = hl.get_active_window()
+            if win then
+                yuos_request_minimize(win)
+            end
+        end
+    elseif name == "ZoomIn" or name == "ZoomOut" then
+        return yuos_zoom_by(name == "ZoomIn" and 1 or -1), { repeating = true }
+    elseif name == "Resizing" then
+        local step = arg == "Outwards" and 40 or -40
+        return hl.dsp.window.resize({ x = step, y = step, relative = true }), { repeating = true }
+    elseif name == "Focus" and yuos_directions[arg] then
+        return hl.dsp.focus({ direction = yuos_directions[arg] })
+    elseif name == "Move" and yuos_snap_sides[arg] then
+        return hl.dsp.layout("snap " .. yuos_snap_sides[arg])
+    elseif name == "SwitchOutput" and yuos_directions[arg] then
+        return hl.dsp.focus({ monitor = yuos_directions[arg]:sub(1, 1) })
+    elseif name == "Workspace" and tonumber(arg) then
+        return hl.dsp.focus({ workspace = tonumber(arg) })
+    end
+    local verb, target = (name or ""):match("^(%a+)To(%a+)$")
+    if verb == "Move" or verb == "Send" then
+        local follow = verb == "Move"
+        if target == "Workspace" and tonumber(arg) then
+            return hl.dsp.window.move({ workspace = tonumber(arg), follow = follow })
+        elseif target == "Output" and yuos_directions[arg] then
+            return hl.dsp.window.move({ monitor = yuos_directions[arg]:sub(1, 1), follow = follow })
+        end
+        local which = target:match("^(%a+)Workspace$")
+        return which and function()
+            local id = yuos_neighbor_space(which)
+            if id then
+                hl.dispatch(hl.dsp.window.move({ workspace = id, follow = follow }))
+            end
+        end
+    end
+    local which = (name or ""):match("^(%a+)Workspace$")
+    return which and function()
+        local id = yuos_neighbor_space(which)
+        if id then
+            hl.dispatch(hl.dsp.focus({ workspace = id }))
+        end
+    end
+end
+
+-- Splits a saved `{ (binding): Action, ... }` map into its pairs.
+local function yuos_ron_pairs(text)
+    local pairs_found = {}
+    local depth, start, key, quoted = 0, nil, nil, false
+    local i = 1
+    while i <= #text do
+        local c = text:sub(i, i)
+        if quoted then
+            if c == "\\" then
+                i = i + 1
+            elseif c == '"' then
+                quoted = false
+            end
+        elseif c == '"' then
+            quoted = true
+        elseif c:find("[%(%[{]") then
+            depth = depth + 1
+            if depth == 1 then
+                start = i + 1
+            end
+        elseif depth == 1 and c == ":" then
+            key, start = text:sub(start, i - 1), i + 1
+        elseif depth == 1 and (c == "," or c == "}") then
+            if key then
+                table.insert(pairs_found, { key, (text:sub(start, i - 1):match("^%s*(.-)%s*$")) })
+            end
+            key, start = nil, i + 1
+        end
+        if not quoted and c:find("[%)%]}]") then
+            depth = depth - 1
+        end
+        i = i + 1
+    end
+    return pairs_found
+end
+
+local function yuos_apply_shortcuts(path)
+    _G.__yuos_super_tap = nil
+    for _, entry in ipairs(yuos_ron_pairs(yuos_read_file(path) or "")) do
+        local binding, action = entry[1], entry[2]
+        local held = binding:match("modifiers%s*:%s*%[(.-)%]") or ""
+        local mods = {}
+        for _, mod in ipairs({ "Super", "Ctrl", "Alt", "Shift" }) do
+            if held:find(mod, 1, true) then
+                table.insert(mods, mod:upper())
+            end
+        end
+        local key = yuos_ron_string(binding, "key")
+        local keycode = yuos_ron_num(binding, "keycode")
+        if key == "ISO_Left_Tab" then
+            key = "Tab"
+        elseif key == "" and keycode then
+            key = string.format("code:%d", keycode)
+        end
+        local run, options = yuos_shortcut_action(action)
+        if key ~= "" then
+            table.insert(mods, key)
+            local keys = table.concat(mods, " + ")
+            hl.unbind(keys)
+            if run then
+                hl.bind(keys, run, options or {})
+            end
+        elseif #mods == 1 and mods[1] == "SUPER" then
+            _G.__yuos_super_tap = yuos_system[action:match("^System%((%a+)%)$")]
+        end
+    end
+end
+
+hl.bind("SUPER + CTRL + right", yuos_shortcut_action("NextWorkspace"))
+hl.bind("SUPER + CTRL + left", yuos_shortcut_action("PreviousWorkspace"))
+hl.bind("SUPER + equal", yuos_zoom_by(1), { repeating = true })
+hl.bind("SUPER + minus", yuos_zoom_by(-1), { repeating = true })
+
+-- Super pressed and released on its own.
+hl.on("input.keyboard.key", function(keycode, time_ms, state)
+    local is_super = keycode == 133 or keycode == 134
+    if state == 1 then
+        _G.__yuos_super_down = is_super and time_ms or nil
+    elseif state == 0 and is_super then
+        local down = _G.__yuos_super_down
+        _G.__yuos_super_down = nil
+        if down and time_ms - down < 400 and _G.__yuos_super_tap then
+            hl.exec_cmd(_G.__yuos_super_tap)
+        end
+    end
+end)
 
 local function yuos_apply_input_preferences()
     local home = os.getenv("HOME") or ""
@@ -1199,6 +1540,8 @@ local function yuos_apply_input_preferences()
     local tp_raw = yuos_read_file(comp_dir .. "/input_touchpad")
     local gest_raw = yuos_read_file(comp_dir .. "/touchpad_gestures")
     yuos_apply_keyboard_and_focus(comp_dir)
+    yuos_apply_screen_preferences(comp_dir)
+    yuos_apply_shortcuts(home .. "/.config/cosmic/com.yuos.Settings.Shortcuts/v1/custom")
 
     local m_speed = yuos_clamp(yuos_ron_num(mouse_raw, "speed", 0.0), -1.0, 1.0)
     local m_accel = yuos_ron_ident(mouse_raw, "profile", "Adaptive") == "Flat" and "flat" or "adaptive"
@@ -1314,4 +1657,14 @@ if not _G.__yuos_user_hyprland_loading then
 end
 
 yuos_apply_input_preferences()
+-- Replaces the callback that Settings' generated night light script polls.
+_G.yuos_night_light = yuos_apply_screen_shader
+local function yuos_poll_night_light()
+    hl.timer(yuos_apply_screen_shader, { timeout = 60000, type = "repeat" })
+end
+if (os.getenv("WAYLAND_DISPLAY") or "") == "" then
+    hl.on("hyprland.start", yuos_poll_night_light)
+else
+    yuos_poll_night_light()
+end
 _G.__yuos_etc_hyprland_loading = false
