@@ -15,6 +15,7 @@ import {
   type ActivityDraft,
   type ActivityState,
 } from "@/lib/activities";
+import { t } from "@/lib/i18n";
 import { navigate, useRoute } from "@/lib/router";
 import { cn } from "@/lib/utils";
 
@@ -32,50 +33,50 @@ export function ActivitiesPage() {
       <div className="mx-auto grid max-w-7xl gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-semibold">Activities</h1>
+            <h1 className="text-xl font-semibold">{t("Activities")}</h1>
             <p className="text-xs text-muted-foreground">
-              Persistent goals, shared with the terminal and native desktop.
+              {t("Persistent goals, shared with the terminal and native desktop.")}
             </p>
           </div>
           <Button size="sm" onClick={() => navigate("/activities/new")}>
-            <Plus className="mr-1 h-3.5 w-3.5" /> New activity
+            <Plus className="mr-1 h-3.5 w-3.5" /> {t("New activity")}
           </Button>
         </div>
         <ActivityContinuityPanel selectedId={selectedId} existingIds={existingIds}
           onImported={list.refresh}
           onSelectImported={(id) => navigate(`/activities/${encodeURIComponent(id)}`)} />
         <div className="grid items-start gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
-          <section aria-label="Activity list" className="grid min-w-0 gap-3">
+          <section aria-label={t("Activity list")} className="grid min-w-0 gap-3">
             <div className="flex items-center gap-2">
-              <select aria-label="Filter activities by state" value={filter ?? ""}
+              <select aria-label={t("Filter activities by state")} value={filter ?? ""}
                 className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
                 onChange={(event) =>
                   setFilter(isActivityState(event.target.value) ? event.target.value : undefined)}>
-                <option value="">All states</option>
+                <option value="">{t("All states")}</option>
                 {ACTIVITY_STATES.map((state) => (
                   <option key={state} value={state}>{activityStateLabels[state]}</option>
                 ))}
               </select>
               <Button size="sm" variant="outline" disabled={list.loading}
-                aria-label="Refresh activity list" onClick={() => void list.refresh()}>
-                {list.loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Refresh"}
+                aria-label={t("Refresh activity list")} onClick={() => void list.refresh()}>
+                {list.loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t("Refresh")}
               </Button>
             </div>
             {list.error && (
               <p role="alert" className="text-sm text-destructive">
-                {list.error}{list.data ? " Showing the last fetched list." : ""}
+                {list.error}{list.data ? ` ${t("Showing the last fetched list.")}` : ""}
               </p>
             )}
-            {list.loading && !list.data && <p className="text-sm text-muted-foreground">Loading activities…</p>}
+            {list.loading && !list.data && <p className="text-sm text-muted-foreground">{t("Loading activities…")}</p>}
             {list.data?.length === 0 && (
               <Card className="gap-2 p-4 text-sm text-muted-foreground">
-                {filter ? "No activities in this state." : "No activities yet. Create a goal to get started."}
+                {filter ? t("No activities in this state.") : t("No activities yet. Create a goal to get started.")}
               </Card>
             )}
             <div className="grid max-h-[65vh] gap-2 overflow-y-auto">
               {list.data?.map((activity) => (
                 <button key={activity.id} type="button"
-                  aria-label={`Open activity: ${activity.title}`}
+                  aria-label={t("Open activity: {title}", { title: activity.title })}
                   aria-current={selectedId === activity.id ? "page" : undefined}
                   className={cn(
                     "grid min-w-0 gap-2 rounded-xl border bg-card p-4 text-left shadow-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -89,7 +90,7 @@ export function ActivitiesPage() {
               ))}
             </div>
             {list.data?.length === 100 && (
-              <p className="text-xs text-muted-foreground">Showing up to 100 activities. Filter by state to narrow the list.</p>
+              <p className="text-xs text-muted-foreground">{t("Showing up to 100 activities. Filter by state to narrow the list.")}</p>
             )}
           </section>
           {creating ? (
@@ -99,10 +100,9 @@ export function ActivitiesPage() {
           ) : (
             <Card className="items-center gap-3 p-8 text-center">
               <Target className="h-8 w-8 text-muted-foreground" />
-              <h2 className="text-base font-medium">Choose an Activity</h2>
+              <h2 className="text-base font-medium">{t("Choose an Activity")}</h2>
               <p className="max-w-md text-sm text-muted-foreground">
-                Keep a goal, completion criteria, planning boundaries, and references together.
-                Submit durable background work, then review the results before confirming completion.
+                {t("Keep a goal, completion criteria, planning boundaries, and references together. Submit durable background work, then review the results before confirming completion.")}
               </p>
             </Card>
           )}
@@ -144,12 +144,12 @@ function CreateActivity({ onChanged }: { onChanged: () => Promise<unknown> }) {
 
   return (
     <Card className="min-w-0 gap-4 p-5">
-      <h2 className="text-lg font-semibold">Create activity</h2>
+      <h2 className="text-lg font-semibold">{t("Create activity")}</h2>
       <p className="text-xs text-muted-foreground">
-        Creating an Activity saves the goal. Work starts only when you submit it.
+        {t("Creating an Activity saves the goal. Work starts only when you submit it.")}
       </p>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <ActivityForm busy={busy} submitLabel="Create activity" onSubmit={create}
+      <ActivityForm busy={busy} submitLabel={t("Create activity")} onSubmit={create}
         onCancel={() => navigate("/activities")} />
     </Card>
   );

@@ -1,10 +1,11 @@
 import { record, oneOf } from "./api-shapes";
+import { t } from "./i18n";
 
 export type AppTool = {
   name: string; command: string; description?: string; args?: unknown[];
 };
 export type InstalledApp = {
-  id: string; name: string; version?: string; content_digest?: string;
+  id: string; name: string; description?: string; version?: string; content_digest?: string;
   source_name?: string; source_kind?: "product" | "capability";
   state: "installed" | "quarantined"; web_ready: boolean; tools: AppTool[]; error?: string;
 };
@@ -31,10 +32,10 @@ function webProduct(appId: string, kind: unknown, source: unknown): boolean {
 }
 
 function tools(value: unknown): AppTool[] {
-  if (!Array.isArray(value) || value.length > 1000) throw new Error("App tool metadata is invalid.");
+  if (!Array.isArray(value) || value.length > 1000) throw new Error(t("App tool metadata is invalid."));
   return value.map((tool) => {
     if (!record(tool) || typeof tool.name !== "string" || typeof tool.command !== "string") {
-      throw new Error("App tool metadata is invalid.");
+      throw new Error(t("App tool metadata is invalid."));
     }
     return { ...tool, name: tool.name, command: tool.command } as AppTool;
   });
@@ -42,14 +43,14 @@ function tools(value: unknown): AppTool[] {
 
 export function readInstalled(value: unknown): InstalledApp[] {
   if (!record(value) || !Array.isArray(value.apps) || value.apps.length > 1000) {
-    throw new Error("The OS installed-App response is invalid.");
+    throw new Error(t("The OS installed-App response is invalid."));
   }
   const ids = new Set<string>();
   return value.apps.map((app) => {
     if (!record(app) || typeof app.id !== "string" || !APP_ID.test(app.id) ||
         ids.has(app.id) || typeof app.name !== "string" || typeof app.web_ready !== "boolean" ||
         !oneOf(["installed", "quarantined"] as const, app.state)) {
-      throw new Error("The OS installed-App identity or status is invalid.");
+      throw new Error(t("The OS installed-App identity or status is invalid."));
     }
     ids.add(app.id);
     return { ...app, id: app.id, name: app.name, state: app.state, web_ready: app.web_ready,
@@ -68,7 +69,7 @@ export function readStore(value: unknown): StoreView {
       !Array.isArray(value.catalog.apps) || !Array.isArray(value.catalog.packages) ||
       value.catalog.packages.length > 10_000 ||
       typeof value.architecture !== "string") {
-    throw new Error("The OS did not return a fresh authenticated official App catalog.");
+    throw new Error(t("The OS did not return a fresh authenticated official App catalog."));
   }
   const packages = new Map<string, StorePackage>();
   const packageIdentities = new Set<string>();
@@ -82,10 +83,10 @@ export function readStore(value: unknown): StoreView {
         !SHA256.test(item.sha256) || packages.has(item.sha256) || !Array.isArray(item.apps) ||
         item.apps.length > 1000 || item.apps.some((id, index, ids) =>
           typeof id !== "string" || !APP_ID.test(id) || index > 0 && id <= ids[index - 1])) {
-      throw new Error("The authenticated APT package inventory is malformed.");
+      throw new Error(t("The authenticated APT package inventory is malformed."));
     }
     const identity = `${item.package}:${item.version}:${item.architecture}`;
-    if (packageIdentities.has(identity)) throw new Error("The APT package inventory is ambiguous.");
+    if (packageIdentities.has(identity)) throw new Error(t("The APT package inventory is ambiguous."));
     packageIdentities.add(identity);
     packages.set(item.sha256, item as unknown as StorePackage);
   }
@@ -109,14 +110,14 @@ export function readStore(value: unknown): StoreView {
           typeof app.web_ui.sha256 !== "string" || !SHA256.test(app.web_ui.sha256))) ||
         !record(app.delivery) || app.delivery.kind !== "apt" ||
         typeof app.delivery.package_sha256 !== "string") {
-      throw new Error("The official App release metadata is malformed.");
+      throw new Error(t("The official App release metadata is malformed."));
     }
     const identity = `${app.app_id}:${app.architecture}`;
-    if (identities.has(identity)) throw new Error("The App catalog contains duplicate identities.");
+    if (identities.has(identity)) throw new Error(t("The App catalog contains duplicate identities."));
     identities.add(identity);
     const pkg = packages.get(app.delivery.package_sha256);
     if (!pkg || pkg.architecture !== app.architecture || !pkg.apps.includes(app.app_id)) {
-      throw new Error("The App is not bound to its authenticated APT package.");
+      throw new Error(t("The App is not bound to its authenticated APT package."));
     }
     return { ...app, package: pkg } as unknown as StoreApp;
   }).filter((app) => app.web_ui !== undefined &&
@@ -145,7 +146,7 @@ export function readAppReview(value: unknown): AppReview {
       typeof value.subject.app_id !== "string" || !APP_ID.test(value.subject.app_id) ||
       typeof value.subject.name !== "string" || !Array.isArray(value.permissions) ||
       !Array.isArray(value.disclosures)) {
-    throw new Error("The protected OS App review is invalid.");
+    throw new Error(t("The protected OS App review is invalid."));
   }
   for (const permission of value.permissions) {
     if (!record(permission) || typeof permission.id !== "string" || typeof permission.label !== "string" ||
@@ -154,29 +155,35 @@ export function readAppReview(value: unknown): AppReview {
         !Array.isArray(permission.uses) || !Array.isArray(permission.supported_choices) ||
         !permission.supported_choices.every((choice) => choice === "allow_always" || choice === "deny") ||
         ![null, "allow_always", "deny"].includes(permission.current as AppPermissionChoice | null)) {
-      throw new Error("The OS App permission disclosure is invalid.");
+      throw new Error(t("The OS App permission disclosure is invalid."));
     }
   }
   for (const disclosure of value.disclosures) {
     if (!record(disclosure) || typeof disclosure.label !== "string" || typeof disclosure.value !== "string") {
-      throw new Error("The OS App execution disclosure is invalid.");
+      throw new Error(t("The OS App execution disclosure is invalid."));
     }
   }
   return value as unknown as AppReview;
 }
 
-export type AppView = { view_id: string; nonce: string; src: string; app: InstalledApp };
+export type AppView = {
+  view_id: string; nonce: string; src: string; app: InstalledApp;
+  language: "en" | "zh-CN"; strings: Record<string, string>;
+};
 export function readAppView(value: unknown, appId: string): AppView {
   if (!record(value) || value.status !== "ready" || typeof value.view_id !== "string" ||
       !SHA256.test(value.view_id) || value.nonce !== value.view_id ||
       value.src !== `/app-ui/${value.view_id}/index.html` || !record(value.app) ||
       value.app.id !== appId || typeof value.app.name !== "string" ||
-      value.app.protocol !== "yuos.web-app/v1") {
-    throw new Error("The OS returned an invalid owning-App Web view.");
+      value.app.protocol !== "yuos.web-app/v1" ||
+      !oneOf(["en", "zh-CN"] as const, value.language) || !record(value.strings) ||
+      !Object.values(value.strings).every((text) => typeof text === "string")) {
+    throw new Error(t("The OS returned an invalid owning-App Web view."));
   }
   return { view_id: value.view_id, nonce: value.nonce, src: value.src,
     app: { ...value.app, state: "installed", web_ready: true,
-      tools: tools(value.app.tools) } as InstalledApp };
+      tools: tools(value.app.tools) } as InstalledApp,
+    language: value.language, strings: value.strings as Record<string, string> };
 }
 
 export function appMessage(value: unknown, nonce: string, app: InstalledApp): {
@@ -194,7 +201,7 @@ export type InstallHistory = {
 };
 export function readInstallHistory(value: unknown): InstallHistory[] {
   if (!record(value) || !Array.isArray(value.requests) || value.requests.length > 1000) {
-    throw new Error("The OS installation history is invalid.");
+    throw new Error(t("The OS installation history is invalid."));
   }
   return value.requests.map((item) => {
     if (!record(item) || typeof item.request_id !== "string" || !/^[a-f0-9]{32}$/.test(item.request_id) ||
@@ -204,7 +211,7 @@ export function readInstallHistory(value: unknown): InstallHistory[] {
         new Set(item.review_ids).size !== item.review_ids.length || !item.review_ids.includes(item.review_id) ||
         typeof item.app_id !== "string" || !APP_ID.test(item.app_id) || typeof item.name !== "string" ||
         !oneOf(["ready", "cleanup_pending", "committing", "installing", "indeterminate", "installed", "failed", "cancelled", "expired"] as const, item.phase)) {
-      throw new Error("The OS installation record is malformed.");
+      throw new Error(t("The OS installation record is malformed."));
     }
     return { request_id: item.request_id, review_id: item.review_id, app_id: item.app_id,
       review_ids: item.review_ids, name: item.name, phase: item.phase };

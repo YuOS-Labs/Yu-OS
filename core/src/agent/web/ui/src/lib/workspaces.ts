@@ -1,6 +1,7 @@
 import { api } from "@/lib/api";
 import { record } from "@/lib/api-shapes";
 import { readAppView } from "@/lib/apps";
+import { t } from "@/lib/i18n";
 
 export type WorkspaceState = "active" | "archived" | "deleted";
 export type Draft = { name: string; description: string; context: string };
@@ -33,7 +34,7 @@ export type WorkspaceAction =
       note_ids: string[]; sources: SelectedSource[]; expires_at: string }
   | { action: "revoke_link"; id: string; expected_revision: string; link_id: string };
 
-function invalid(): never { throw new Error("Invalid Workspace response. Refresh before changing context or sharing."); }
+function invalid(): never { throw new Error(t("Invalid Workspace response. Refresh before changing context or sharing.")); }
 function obj(value: unknown, required: string[], optional: string[] = []): Record<string, unknown> {
   if (!record(value) || !required.every((key) => Object.prototype.hasOwnProperty.call(value, key))
     || Object.keys(value).some((key) => !required.includes(key) && !optional.includes(key))) invalid();

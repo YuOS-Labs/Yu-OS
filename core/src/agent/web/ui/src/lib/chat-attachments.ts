@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+
 export const MAX_IMAGE_ATTACHMENTS = 4;
 export const MAX_IMAGE_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
@@ -22,21 +24,21 @@ export async function readImageAttachments(
   existing: PendingImageAttachment[],
 ): Promise<PendingImageAttachment[]> {
   if (existing.length + files.length > MAX_IMAGE_ATTACHMENTS) {
-    throw new Error(`Attach at most ${MAX_IMAGE_ATTACHMENTS} images.`);
+    throw new Error(t("Attach at most {count} images.", { count: MAX_IMAGE_ATTACHMENTS }));
   }
   let total = existing.reduce((sum, attachment) => sum + attachment.bytes, 0);
   const attachments: PendingImageAttachment[] = [];
   for (const file of files) {
     if (!SUPPORTED_IMAGE_TYPES.has(file.type)) {
-      throw new Error(`${file.name || "Image"} has an unsupported image type.`);
+      throw new Error(t("{name} has an unsupported image type.", { name: file.name || t("Image") }));
     }
     if (file.size <= 0) {
-      throw new Error(`${file.name || "Image"} is empty.`);
+      throw new Error(t("{name} is empty.", { name: file.name || t("Image") }));
     }
     total += file.size;
     if (total > MAX_IMAGE_ATTACHMENT_BYTES) {
       throw new Error(
-        `Attached images may total at most ${formatAttachmentBytes(MAX_IMAGE_ATTACHMENT_BYTES)}.`,
+        t("Attached images may total at most {size}.", { size: formatAttachmentBytes(MAX_IMAGE_ATTACHMENT_BYTES) }),
       );
     }
     const bytes = new Uint8Array(await file.arrayBuffer());

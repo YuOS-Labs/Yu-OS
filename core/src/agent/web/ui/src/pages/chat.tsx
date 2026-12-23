@@ -57,6 +57,7 @@ import {
   type TokenUsage,
   type ToolCall,
 } from "@/lib/chat-history";
+import { language, received, rich, t } from "@/lib/i18n";
 import { renderSafeMarkdown } from "@/lib/safe-markdown";
 import { notificationViewer, useConversationView } from "@/lib/conversation-view";
 import { useRoute, navigate } from "@/lib/router";
@@ -256,10 +257,10 @@ export function ChatPage({ meta }: { meta: any }) {
             reasoning: [],
             warnings: [
               response.task_bindings_error ||
-                "The active task cannot be safely reconstructed in Chat. Open Tasks to monitor or stop it.",
+                t("The active task cannot be safely reconstructed in Chat. Open Tasks to monitor or stop it."),
             ],
             status: "error",
-            error: "Live task replay unavailable",
+            error: t("Live task replay unavailable"),
           });
           setMessages(restored);
           setBlockedByTask(activeTask.id);
@@ -315,7 +316,7 @@ export function ChatPage({ meta }: { meta: any }) {
           if (last?.role === "assistant" && last.status === "streaming") {
             last.status = "error";
             markToolsUnconfirmed(last);
-            last.error = error?.message || "Failed to restore live task";
+            last.error = error?.message || t("Failed to restore live task");
             return copy;
           }
           return [
@@ -329,7 +330,7 @@ export function ChatPage({ meta }: { meta: any }) {
               reasoning: [],
               warnings: [],
               status: "error",
-              error: error?.message || "Failed to load session history",
+              error: error?.message || t("Failed to load session history"),
             },
           ];
         });
@@ -365,7 +366,7 @@ export function ChatPage({ meta }: { meta: any }) {
         }>(`/api/tasks/${encodeURIComponent(taskId)}/stop`);
         if (result.id !== taskId || (!result.cancelled && !result.cancel_requested &&
           !["ok", "error", "cancelled"].includes(result.status ?? ""))) {
-          throw new Error("Stop was not acknowledged.");
+          throw new Error(t("Stop was not acknowledged."));
         }
       } catch (error: any) {
         if (abortRef.current !== controller || taskIdRef.current !== taskId) return;
@@ -378,7 +379,7 @@ export function ChatPage({ meta }: { meta: any }) {
             copy[copy.length - 1] = {
               ...last,
               frozenText: undefined,
-              warnings: [...last.warnings, error?.message || "Failed to stop task"],
+              warnings: [...last.warnings, error?.message || t("Failed to stop task")],
             };
           }
           return copy;
@@ -392,7 +393,7 @@ export function ChatPage({ meta }: { meta: any }) {
     async (files: File[]) => {
       if (files.length === 0) return;
       if (attachmentRead.current.busy || queueing || restoring) {
-        setAttachmentError("Wait for the current image read or submission before adding more images.");
+        setAttachmentError(t("Wait for the current image read or submission before adding more images."));
         return;
       }
       const generation = attachmentRead.current.generation;
@@ -405,7 +406,7 @@ export function ChatPage({ meta }: { meta: any }) {
         setAttachmentError(null);
       } catch (error: any) {
         if (generation === attachmentRead.current.generation) {
-          setAttachmentError(error?.message || "Failed to attach image");
+          setAttachmentError(error?.message || t("Failed to attach image"));
         }
       } finally {
         if (generation === attachmentRead.current.generation) {
@@ -533,7 +534,7 @@ export function ChatPage({ meta }: { meta: any }) {
         if (last && last.role === "assistant") {
           last.status = ac.signal.aborted ? "interrupted" : "error";
           markToolsUnconfirmed(last);
-          last.error = ac.signal.aborted ? "stopped" : e?.message || "stream error";
+          last.error = ac.signal.aborted ? "stopped" : e?.message || t("stream error");
         }
         return copy;
       });
@@ -581,7 +582,7 @@ export function ChatPage({ meta }: { meta: any }) {
         },
       );
       const taskId = String(task.id || "");
-      if (!taskId) throw new Error("Queued task response omitted its id");
+      if (!taskId) throw new Error(t("Queued task response omitted its id"));
       const queuedSessionId = String(task.session_id || sessionId);
       if (window.location.hash !== `#/chat/${encodeURIComponent(queuedSessionId)}`) return;
       queueTailTaskIdRef.current = taskId;
@@ -596,7 +597,7 @@ export function ChatPage({ meta }: { meta: any }) {
         const copy = current.slice();
         const last = copy[copy.length - 1];
         if (last?.role === "assistant") {
-          last.warnings.push(error?.message || "Failed to queue follow-up");
+          last.warnings.push(error?.message || t("Failed to queue follow-up"));
         }
         return copy;
       });
@@ -628,7 +629,7 @@ export function ChatPage({ meta }: { meta: any }) {
         </div>
       )}
       {attachments.length > 0 && (
-        <div className="mb-2 flex flex-wrap gap-2" aria-label="Attached images">
+        <div className="mb-2 flex flex-wrap gap-2" aria-label={t("Attached images")}>
           {attachments.map((attachment) => (
             <div
               key={attachment.id}
@@ -641,7 +642,7 @@ export function ChatPage({ meta }: { meta: any }) {
               />
               <button
                 type="button"
-                aria-label={`Remove ${attachment.name}`}
+                aria-label={t("Remove {name}", { name: attachment.name })}
                 className="absolute right-0.5 top-0.5 rounded bg-background/90 p-0.5 opacity-0 shadow group-hover:opacity-100 focus:opacity-100"
                 onClick={() =>
                   setAttachments((current) =>
@@ -672,7 +673,7 @@ export function ChatPage({ meta }: { meta: any }) {
           accept="image/png,image/jpeg,image/gif,image/webp"
           multiple
           className="hidden"
-          aria-label="Attach images"
+          aria-label={t("Attach images")}
           onChange={(event) => {
             void addAttachments(Array.from(event.target.files || []));
             event.target.value = "";
@@ -683,7 +684,7 @@ export function ChatPage({ meta }: { meta: any }) {
           variant="ghost"
           onClick={() => fileInputRef.current?.click()}
           disabled={restoring || queueing || readingAttachments}
-          title="Attach up to 4 original images, 20 MiB total"
+          title={t("Attach up to 4 original images, 20 MiB total")}
         >
           <Paperclip className="h-4 w-4" />
         </Button>
@@ -702,8 +703,8 @@ export function ChatPage({ meta }: { meta: any }) {
               else void send();
             }
           }}
-          aria-label="Message"
-          placeholder={home && `New chat in ${home.name}`}
+          aria-label={t("Message")}
+          placeholder={home && t("New chat in {workspace}", { workspace: home.name })}
           className="min-h-[44px] resize-none"
           rows={1}
         />
@@ -715,7 +716,7 @@ export function ChatPage({ meta }: { meta: any }) {
                 variant="secondary"
                 onClick={() => void queueFollowUp()}
                 disabled={queueing || stopping || readingAttachments}
-                title="Queue follow-up"
+                title={t("Queue follow-up")}
               >
                 {queueing ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -729,8 +730,8 @@ export function ChatPage({ meta }: { meta: any }) {
               variant="destructive"
               onClick={stop}
               disabled={stopping}
-              title={stopping ? "Stopping current task" : "Stop current task (keeps queued follow-ups)"}
-              aria-label={stopping ? "Stopping current task" : "Stop current task"}
+              title={stopping ? t("Stopping current task") : t("Stop current task (keeps queued follow-ups)")}
+              aria-label={stopping ? t("Stopping current task") : t("Stop current task")}
             >
               {stopping ? <Loader2 className="h-4 w-4 animate-spin" /> : <Square className="h-4 w-4" />}
             </Button>
@@ -742,10 +743,10 @@ export function ChatPage({ meta }: { meta: any }) {
             disabled={!input.trim() || queueing || restoring || blockedByTask !== null || readingAttachments}
             title={
               restoring
-                ? "Restoring conversation"
+                ? t("Restoring conversation")
                 : blockedByTask
-                  ? "An active task must be monitored from Tasks"
-                  : "Send"
+                  ? t("An active task must be monitored from Tasks")
+                  : t("Send")
             }
           >
             <ArrowUp className="h-4 w-4" />
@@ -754,7 +755,7 @@ export function ChatPage({ meta }: { meta: any }) {
       </div>
       {readingAttachments && (
         <p className="mt-2 text-[11px] text-muted-foreground">
-          Reading original images...
+          {t("Reading original images...")}
         </p>
       )}
       {attachmentError && (
@@ -793,11 +794,11 @@ export function ChatPage({ meta }: { meta: any }) {
       )}
       {blockedByTask && !busy && (
         <div role="alert" className="flex items-center gap-2 border-b px-4 py-2 text-xs">
-          <span>The task is still available. No work was resubmitted.</span>
+          <span>{t("The task is still available. No work was resubmitted.")}</span>
           <Button variant="outline" size="sm" onClick={() => setRestoreVersion((version) => version + 1)}>
-            Reconnect
+            {t("Reconnect")}
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => navigate("/tasks")}>Open Tasks</Button>
+          <Button variant="ghost" size="sm" onClick={() => navigate("/tasks")}>{t("Open Tasks")}</Button>
         </div>
       )}
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-4">
@@ -854,8 +855,8 @@ function Message({ m }: { m: Msg }) {
   return (
     <div className="flex flex-col gap-3">
       {m.reasoning.length > 0 && <ReasoningSummary summaries={m.reasoning} />}
-      {m.tools.map((t) => (
-        <ToolCard key={t.id} t={t} />
+      {m.tools.map((tool) => (
+        <ToolCard key={tool.id} tool={tool} />
       ))}
       {m.warnings.map((w, i) => (
         <Card key={i} className="border-yellow-500/40 bg-yellow-500/5 px-3 py-2">
@@ -876,27 +877,27 @@ function Message({ m }: { m: Msg }) {
           {m.frozenText === undefined ? (
             <>
               <YuAgentMark speaking className="h-4 w-4 text-foreground" />
-              generating…
+              {t("generating…")}
             </>
           ) : (
             <>
               <Loader2 className="h-3 w-3 animate-spin" />
-              Stopping…
+              {t("Stopping…")}
             </>
           )}
         </div>
       )}
-      {m.status === "interrupted" && <p className="text-xs text-muted-foreground">Stopped</p>}
+      {m.status === "interrupted" && <p className="text-xs text-muted-foreground">{t("Stopped")}</p>}
       {m.status === "error" && m.error && (
         <p className="text-xs text-destructive">{m.error}</p>
       )}
       {m.usage && <UsageSummary usage={m.usage} />}
       {!!m.memorySources?.length && <details className="rounded border border-muted px-3 py-2 text-xs">
-        <summary className="cursor-pointer">Memory retrieved by this task ({m.memorySources.length})</summary>
+        <summary className="cursor-pointer">{t("Memory retrieved by this task ({count})", { count: m.memorySources.length })}</summary>
         <div className="mt-2 grid gap-2">
-          {m.memorySources.map((source) => <p key={`${source.source}-${source.revision}`} className="break-all">{source.source} &middot; revision {source.revision}</p>)}
-          <p className="text-muted-foreground">Retrieved references do not prove that the answer used them correctly or that remembered state is current.</p>
-          <Button size="sm" variant="outline" onClick={() => navigate("/memory")}>Open Memory</Button>
+          {m.memorySources.map((source) => <p key={`${source.source}-${source.revision}`} className="break-all">{source.source} &middot; {t("revision {revision}", { revision: source.revision })}</p>)}
+          <p className="text-muted-foreground">{t("Retrieved references do not prove that the answer used them correctly or that remembered state is current.")}</p>
+          <Button size="sm" variant="outline" onClick={() => navigate("/memory")}>{t("Open Memory")}</Button>
         </div>
       </details>}
     </div>
@@ -908,7 +909,7 @@ function ReasoningSummary({ summaries }: { summaries: string[] }) {
     <details className="rounded-md border border-muted px-3 py-2 text-xs">
       <summary className="flex cursor-pointer list-none items-center gap-2 text-muted-foreground">
         <Brain className="h-3.5 w-3.5" />
-        Reasoning summary
+        {t("Reasoning summary")}
       </summary>
       <div className="mt-2 grid gap-2 border-t pt-2 text-foreground">
         {summaries.map((summary, index) => (
@@ -923,19 +924,19 @@ function ReasoningSummary({ summaries }: { summaries: string[] }) {
 
 function UsageSummary({ usage }: { usage: TokenUsage }) {
   const parts = [
-    `${usage.inputTokens.toLocaleString()} in`,
-    `${usage.outputTokens.toLocaleString()} out`,
+    t("{count} in", { count: usage.inputTokens.toLocaleString(language) }),
+    t("{count} out", { count: usage.outputTokens.toLocaleString(language) }),
   ];
   if (usage.cacheReadTokens > 0) {
-    parts.push(`${usage.cacheReadTokens.toLocaleString()} cache read`);
+    parts.push(t("{count} cache read", { count: usage.cacheReadTokens.toLocaleString(language) }));
   }
   if (usage.cacheWriteTokens > 0) {
-    parts.push(`${usage.cacheWriteTokens.toLocaleString()} cache write`);
+    parts.push(t("{count} cache write", { count: usage.cacheWriteTokens.toLocaleString(language) }));
   }
   return (
     <div
       className="flex items-center gap-2 text-[11px] text-muted-foreground"
-      title="Total provider usage across this response"
+      title={t("Total provider usage across this response")}
     >
       <Gauge className="h-3.5 w-3.5" />
       <span>{parts.join(" · ")}</span>
@@ -943,36 +944,36 @@ function UsageSummary({ usage }: { usage: TokenUsage }) {
   );
 }
 
-function ToolCard({ t }: { t: ToolCall }) {
-  const status = t.phase || (t.isError ? "failed" : t.finished ? "completed" : "running…");
+function ToolCard({ tool }: { tool: ToolCall }) {
+  const status = tool.phase || (tool.isError ? "failed" : tool.finished ? "completed" : "running…");
   const metrics = [
-    t.latencyMs === undefined ? null : formatDuration(t.latencyMs),
-    t.bytesReturned === undefined ? null : formatBytes(t.bytesReturned),
+    tool.latencyMs === undefined ? null : formatDuration(tool.latencyMs),
+    tool.bytesReturned === undefined ? null : formatBytes(tool.bytesReturned),
   ].filter((value): value is string => value !== null);
   return (
-    <Card data-tool-id={t.id} className="border-muted px-3 py-2 text-xs">
+    <Card data-tool-id={tool.id} className="border-muted px-3 py-2 text-xs">
       <div className="flex w-full items-center justify-between gap-2">
         <span className="flex items-center gap-2">
-          <Wrench className={cn("h-3.5 w-3.5", t.isError && "text-destructive")} />
-          <span className="font-mono font-semibold">{t.name}</span>
-          <span className="text-muted-foreground">{status}</span>
+          <Wrench className={cn("h-3.5 w-3.5", tool.isError && "text-destructive")} />
+          <span className="font-mono font-semibold">{tool.name}</span>
+          <span className="text-muted-foreground">{received(status)}</span>
         </span>
         <span className="flex items-center gap-2 text-muted-foreground">
           {metrics.length > 0 && (
-            <span title="Result body remains private to the Agent runtime">
+            <span title={t("Result body remains private to the Agent runtime")}>
               {metrics.join(" · ")}
             </span>
           )}
-          {(t.phase === "preparing" || t.phase === "running") && <Loader2 className="h-3 w-3 animate-spin" />}
+          {(tool.phase === "preparing" || tool.phase === "running") && <Loader2 className="h-3 w-3 animate-spin" />}
         </span>
       </div>
-      {t.errorPreview && (
+      {tool.errorPreview && (
         <details className="mt-2 border-t pt-2">
           <summary className="cursor-pointer text-destructive">
-            Error details
+            {t("Error details")}
           </summary>
           <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-2 text-[11px] text-foreground">
-            {t.errorPreview}
+            {tool.errorPreview}
           </pre>
         </details>
       )}
@@ -999,13 +1000,13 @@ function WorkspacePicker({ picked, onPick }: { picked: string | null; onPick: (i
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="sm" className="mb-2 max-w-full gap-2 text-muted-foreground">
           <Folder className="h-4 w-4" />
-          <span className="truncate">{name ?? "No workspace"}</span>
+          <span className="truncate">{name ?? t("No workspace")}</span>
           <ChevronDown className="h-3.5 w-3.5" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="min-w-52">
         <DropdownMenuItem onSelect={() => onPick(null)}>
-          No workspace
+          {t("No workspace")}
           {!name && <Check className="ml-auto h-4 w-4" />}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
@@ -1019,7 +1020,7 @@ function WorkspacePicker({ picked, onPick }: { picked: string | null; onPick: (i
         {!!workspaces?.length && <DropdownMenuSeparator />}
         <DropdownMenuItem onSelect={() => open({ kind: "create", onCreated: onPick })}>
           <Plus className="h-4 w-4" />
-          New workspace
+          {t("New workspace")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -1034,7 +1035,7 @@ function EmptyState({ meta }: { meta: any }) {
         <p className="text-sm text-muted-foreground">
           {meta?.provider ? (
             <>
-              Talking to <span className="font-medium">{meta.provider}</span>
+              {rich("Talking to {provider}", { provider: <span className="font-medium">{meta.provider}</span> })}
               {meta.model ? (
                 <>
                   {" "}
@@ -1043,7 +1044,7 @@ function EmptyState({ meta }: { meta: any }) {
               ) : null}
             </>
           ) : (
-            "Configure a provider in Settings to start chatting."
+            t("Configure a provider in Settings to start chatting.")
           )}
         </p>
       </div>

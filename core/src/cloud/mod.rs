@@ -64,6 +64,7 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
 /// The per-user service: idle while this computer is unbound, then keeps it
 /// on the relay. Binding is picked up within seconds.
 async fn run_connector() -> Result<Value, String> {
+    crate::i18n::follow_system_language();
     loop {
         match load_config()? {
             Some(config) => {

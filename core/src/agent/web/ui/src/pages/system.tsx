@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 
 import { api } from "@/lib/api";
+import { rich, t } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 
@@ -15,14 +16,14 @@ import { Card } from "@/components/ui/card";
 // arguments (`threads --pid`, `port --port`) are omitted here — the API
 // surfaces them too but they aren't usable without a one-shot input UI.
 const COMMAND_GROUPS: Array<{ label: string; commands: string[] }> = [
-  { label: "Identity", commands: ["info", "env", "uptime", "who", "desktop"] },
-  { label: "Resources", commands: ["resources", "loadavg", "sensors", "cgroup"] },
-  { label: "Processes", commands: ["proc", "top"] },
-  { label: "Network", commands: ["net", "net_rate"] },
-  { label: "Storage", commands: ["mounts", "disk_io", "largest_files"] },
-  { label: "Logs", commands: ["journal", "dmesg"] },
-  { label: "Services", commands: ["services", "failed_units", "coredumps"] },
-  { label: "Packages", commands: ["pkg_updates"] },
+  { label: t("Identity"), commands: ["info", "env", "uptime", "who", "desktop"] },
+  { label: t("Resources"), commands: ["resources", "loadavg", "sensors", "cgroup"] },
+  { label: t("Processes"), commands: ["proc", "top"] },
+  { label: t("Network"), commands: ["net", "net_rate"] },
+  { label: t("Storage"), commands: ["mounts", "disk_io", "largest_files"] },
+  { label: t("Logs"), commands: ["journal", "dmesg"] },
+  { label: t("Services"), commands: ["services", "failed_units", "coredumps"] },
+  { label: t("Packages"), commands: ["pkg_updates"] },
 ];
 
 export function SystemPage() {
@@ -38,7 +39,7 @@ export function SystemPage() {
       const r = await api.get(`/api/sysinfo/${cmd}`);
       setData((d) => ({ ...d, [cmd]: r }));
     } catch (e: any) {
-      setErr(e?.message || `Failed to load ${cmd}`);
+      setErr(e?.message || t("Failed to load {command}", { command: cmd }));
     } finally {
       setBusy(null);
     }
@@ -53,9 +54,9 @@ export function SystemPage() {
   return (
     <div className="flex h-full flex-col gap-4 p-6">
       <div>
-        <h1 className="text-xl font-semibold">System</h1>
+        <h1 className="text-xl font-semibold">{t("System")}</h1>
         <p className="text-xs text-muted-foreground">
-          Live system info from <code className="font-mono">yu sysinfo</code>.
+          {rich("Live system info from {command}.", { command: <code className="font-mono">yu sysinfo</code> })}
         </p>
       </div>
 
@@ -101,14 +102,14 @@ export function SystemPage() {
                 {busy === active ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  "Refresh"
+                  t("Refresh")
                 )}
               </Button>
             </div>
             {err && <p className="mb-2 text-xs text-destructive">{err}</p>}
             <pre className="max-h-[70vh] overflow-auto rounded bg-muted px-3 py-2 text-[11px]">
               {value === undefined
-                ? "loading…"
+                ? t("loading…")
                 : typeof value === "string"
                   ? value
                   : JSON.stringify(value, null, 2)}

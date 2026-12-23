@@ -85,6 +85,9 @@ web UI.
 - Reuse frozen session prompts and configured history compression through the
   shared runtime.
 - Serve built UI assets without exposing credentials.
+- Show the UI in the system language, English or Simplified Chinese: the server
+  puts it on `<html lang>` and there is no language setting. Text from users,
+  models and server errors is shown as received.
 - Provide the official App Store, retained installation/review status and
   installed App navigation without a model request. Catalogs and immutable
   snapshots come only from `YuOS-Labs/yuos-app`; `yuosd` verifies freshness,
@@ -98,6 +101,9 @@ web UI.
   an exact package binding. App frames receive no Agent Web token or task API.
   Only these `/app-ui/` resources may be read from another origin; `/api`
   sends no CORS headers, so another website cannot call it even with a token.
+- Open an App's page in the system language when its signed package has
+  `web/locales/<language>.json`, otherwise in English, and send the language
+  and that table to the page in its `init` message.
 - Show remote images in replies as links. Drawing one would send whatever the
   reply put in its address to that server without a click; the page policy
   allows only bundled and inline images.
@@ -139,6 +145,7 @@ web UI.
 | `ui/src/components/activity-monetary-budget.tsx`, `ui/src/lib/monetary-budget.ts` | Exact-revision configured-accounting controls with decimal-string micro-USD values; no pricing, invoice, ledger or policy authority |
 | `ui/src/components/activity-continuity.tsx`, `ui/src/lib/activity-continuity.ts` | Strict continuity-v1 parsing, deterministic selected-Activity download, and bounded explicit local import that creates a paused Activity |
 | `ui/src/components/activity-capability-policy.tsx`, `ui/src/lib/capability-policy.ts` | Fixed typed Normal/Ask/Deny rules, strict owner/revision/scope acknowledgements and retained stale drafts; no local capability authority |
+| `ui/src/lib/i18n.ts`, `ui/src/locales/zh-CN.json` | The UI text: English in the code is the key of its Simplified Chinese |
 | `ui/src/lib/api-shapes.ts` | Shared response-shape guards used by Activity and preview adapters |
 | `mod.rs`, `server.rs` | Serve command and authenticated router assembly |
 | `routes/apps.rs`, `app_ui.rs` | Store adapters, protected App confirmation, view-bound signed assets and same-App MCP mediation |

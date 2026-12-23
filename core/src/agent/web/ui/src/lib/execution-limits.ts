@@ -1,6 +1,7 @@
 import { api } from "@/lib/api";
 import { record } from "@/lib/api-shapes";
 import { recordedTime } from "@/lib/activity-receipts";
+import { t } from "@/lib/i18n";
 
 export type ExecutionLimitsDraft = {
   max_attempts: number;
@@ -33,7 +34,7 @@ export function readExecutionLimits(value: unknown, id: string): ActivityExecuti
     || !recordedTime(value.updated_at) || !record(value.limits)
     || !integer(value.limits.max_attempts, 1, 1000) || !integer(value.limits.max_turns_per_attempt, 1, 100)
     || !recordedTime(value.limits.expires_at)) {
-    throw new Error("Invalid Activity execution limits from the server.");
+    throw new Error(t("Invalid Activity execution limits from the server."));
   }
   return {
     activity_id: id, owner_uid: value.owner_uid, revision: value.revision, enabled: value.enabled,
@@ -47,7 +48,7 @@ export function readExecutionLimits(value: unknown, id: string): ActivityExecuti
 
 export function readExecutionLimitsView(value: unknown, id: string): ExecutionLimitsView {
   if (!record(value) || value.schema !== 1 || value.activity_id !== id) {
-    throw new Error("Invalid Activity execution-limit view from the server.");
+    throw new Error(t("Invalid Activity execution-limit view from the server."));
   }
   return {
     schema: 1, activity_id: id,
@@ -68,7 +69,7 @@ export const executionLimitsApi = {
       || saved.limits.max_attempts !== limits.max_attempts
       || saved.limits.max_turns_per_attempt !== limits.max_turns_per_attempt
       || Date.parse(saved.limits.expires_at) !== Date.parse(limits.expires_at)) {
-      throw new Error("Execution-limit revision did not match the requested update. Refresh before retrying.");
+      throw new Error(t("Execution-limit revision did not match the requested update. Refresh before retrying."));
     }
     return saved;
   },
@@ -77,7 +78,7 @@ export const executionLimitsApi = {
       await api.post<unknown>(`${endpoint(id)}/enabled`, { expected_revision: revision, enabled }), id,
     );
     if (saved.revision !== revision + 1 || saved.enabled !== enabled) {
-      throw new Error("Execution-limit acknowledgement did not match the requested state. Refresh before retrying.");
+      throw new Error(t("Execution-limit acknowledgement did not match the requested state. Refresh before retrying."));
     }
     return saved;
   },

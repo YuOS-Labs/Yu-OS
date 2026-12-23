@@ -1,4 +1,5 @@
 import { record } from "./api-shapes";
+import { t } from "./i18n";
 import { readMemorySources } from "./memory";
 import { accumulateTurnUsage, appendReasoningSummary, type ChatMessage, type ToolCall } from "./chat-history";
 
@@ -14,11 +15,11 @@ export function markToolsUnconfirmed(message: ChatMessage) {
 
 function tool(message: ChatMessage, data: unknown): ToolCall | null {
   if (!record(data) || typeof data.id !== "string" || !data.id) {
-    warning(message, "Tool progress omitted its exact call identity.");
+    warning(message, t("Tool progress omitted its exact call identity."));
     return null;
   }
   const existing = message.tools.find((candidate) => candidate.id === data.id);
-  const name = typeof data.name === "string" && data.name ? data.name : existing?.name || "Unnamed tool";
+  const name = typeof data.name === "string" && data.name ? data.name : existing?.name || t("Unnamed tool");
   if (existing) {
     existing.name = name;
     return existing;
@@ -37,7 +38,7 @@ export function applyFrame(message: ChatMessage, event: string, data: unknown) {
     case "text":
       if (typeof data === "string") message.text += data;
       else if (typeof payload.delta === "string") message.text += payload.delta;
-      else warning(message, "Text progress omitted its delta.");
+      else warning(message, t("Text progress omitted its delta."));
       break;
     case "tool_use_start":
     case "tool_use": {
@@ -65,7 +66,7 @@ export function applyFrame(message: ChatMessage, event: string, data: unknown) {
       call.finished = ok !== null;
       call.isError = ok === false;
       call.phase = ok === null ? "unconfirmed" : ok ? "completed" : "failed";
-      if (ok === null) warning(message, "Tool result omitted its confirmed outcome.");
+      if (ok === null) warning(message, t("Tool result omitted its confirmed outcome."));
       if (typeof payload.latency_ms === "number" && Number.isSafeInteger(payload.latency_ms) && payload.latency_ms >= 0) call.latencyMs = payload.latency_ms;
       if (typeof payload.bytes_returned === "number" && Number.isSafeInteger(payload.bytes_returned) && payload.bytes_returned >= 0) call.bytesReturned = payload.bytes_returned;
       if (ok === false && typeof payload.error_preview === "string") call.errorPreview = payload.error_preview;
@@ -80,9 +81,9 @@ export function applyFrame(message: ChatMessage, event: string, data: unknown) {
           if (!existing.some((read) => read.source === source.source && read.revision === source.revision)) existing.push(source);
         }
         message.memorySources = existing;
-      } catch (error: unknown) { warning(message, error instanceof Error ? error.message : "Memory references are unavailable."); }
+      } catch (error: unknown) { warning(message, error instanceof Error ? error.message : t("Memory references are unavailable.")); }
       break;
-    case "warning": warning(message, stringifyServerMessage(data, "warning")); break;
+    case "warning": warning(message, stringifyServerMessage(data, t("warning"))); break;
     case "done":
       delete message.frozenText;
       message.status = "done";
@@ -94,7 +95,7 @@ export function applyFrame(message: ChatMessage, event: string, data: unknown) {
         message.status = "interrupted";
       } else {
         message.status = "error";
-        message.error = stringifyServerMessage(data, "stream error");
+        message.error = stringifyServerMessage(data, t("stream error"));
       }
       delete message.frozenText;
       markToolsUnconfirmed(message);
@@ -111,7 +112,7 @@ function stringifyServerMessage(data: unknown, fallback: string): string {
       typeof data.details === "string" ? data.details : "";
     const fix = typeof data.fix === "string" ? data.fix :
       record(data.details) && typeof data.details.fix === "string" ? data.details.fix : "";
-    return [data.error, detail, fix ? `Fix: ${fix}` : ""].filter(Boolean).join(" - ");
+    return [data.error, detail, fix ? t("Fix: {fix}", { fix }) : ""].filter(Boolean).join(" - ");
   }
   return typeof data.details === "string" ? data.details : JSON.stringify(data);
 }

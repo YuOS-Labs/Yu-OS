@@ -331,3 +331,40 @@ fn snapshot_extraction_rejects_links_writable_files_and_trailing_payloads() {
     extra.finish().unwrap();
     assert!(extract_snapshot(&source, &root.path().join("invalid")).is_err());
 }
+
+#[test]
+fn app_texts_are_shown_in_the_language_and_compared_in_english() {
+    let name = json!({"en": "Notes", "zh-CN": "备忘录"});
+    assert_eq!(shown(&name, Locale::ZhCn, "id"), "备忘录");
+    assert_eq!(shown(&name, Locale::En, "id"), "Notes");
+    assert_eq!(text(&name, "id"), "Notes");
+    assert_eq!(shown(&json!({"en": "Notes"}), Locale::ZhCn, "id"), "Notes");
+    assert_eq!(shown(&json!("Notes"), Locale::ZhCn, "id"), "Notes");
+}
+
+#[test]
+fn web_page_opens_in_a_language_its_signed_package_translates() {
+    use crate::provenance::{trust_store, verify::verify_package, PackageKind, VerifyOptions};
+
+    let _guard = crate::test_env::lock_env();
+    let id = "web-strings";
+    let package = crate::test_env::signed_web_app(id);
+    let english = (Locale::En, BTreeMap::new());
+    assert_eq!(web_strings(&package, Locale::ZhCn).unwrap(), english);
+
+    let dir = package.dir();
+    std::fs::create_dir(dir.join("web/locales")).unwrap();
+    let open = |table: &str, locale| {
+        std::fs::write(dir.join("web/locales/zh-CN.json"), table).unwrap();
+        crate::test_env::sign_test_package(dir, PackageKind::App, id);
+        let options = VerifyOptions::new(PackageKind::App).expect_id(id);
+        let package = verify_package(dir, &options, &trust_store()).unwrap();
+        web_strings(&package, locale)
+    };
+    let table = r#"{"Save": "保存"}"#;
+    let chinese = BTreeMap::from([("Save".to_string(), "保存".to_string())]);
+    assert_eq!(open(table, Locale::ZhCn).unwrap(), (Locale::ZhCn, chinese));
+    assert_eq!(open(table, Locale::En).unwrap(), english);
+    assert!(open(r#"{"Save": 1}"#, Locale::ZhCn).is_err());
+    assert!(open(r#"["Save"]"#, Locale::ZhCn).is_err());
+}

@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { api, streamSse } from "@/lib/api";
+import { t } from "@/lib/i18n";
 import { navigate } from "@/lib/router";
 
 export type NotificationSeverity = "info" | "warning" | "error" | "critical";
@@ -179,7 +180,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         await refresh();
         await deliverPending();
       } catch (cause: any) {
-        setError(cause?.message || "Failed to load notifications");
+        setError(cause?.message || t("Failed to load notifications"));
       }
       while (!stopped) {
         try {
@@ -188,7 +189,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
             { cursor: cursorRef.current },
             (event, data) => {
               if (event === "error") {
-                setError(data?.error || "Notification stream failed");
+                setError(data?.error || t("Notification stream failed"));
                 return;
               }
               if (event !== "notification" || !data?.notification) return;
@@ -223,7 +224,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         } catch (cause: any) {
           if (controller.signal.aborted) return;
           setConnected(false);
-          setError(cause?.message || "Notification stream disconnected");
+          setError(cause?.message || t("Notification stream disconnected"));
           await new Promise((resolve) => window.setTimeout(resolve, 1_000));
         }
       }
@@ -260,16 +261,16 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       browserEnabled,
       enableBrowserNotifications: async () => {
         if (!("Notification" in window)) {
-          throw new Error("Browser notifications are not supported");
+          throw new Error(t("Browser notifications are not supported"));
         }
         const permission = await window.Notification.requestPermission();
         if (permission !== "granted") {
-          throw new Error("Browser notification permission was not granted");
+          throw new Error(t("Browser notification permission was not granted"));
         }
         try {
           localStorage.setItem(BROWSER_NOTIFICATION_KEY, "true");
         } catch {
-          throw new Error("Browser notification preference could not be saved");
+          throw new Error(t("Browser notification preference could not be saved"));
         }
         setBrowserEnabled(true);
       },
@@ -286,7 +287,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       markAllRead: async () => {
         const result = await api.post<{ updated: unknown }>("/api/notifications/read-all", {});
         if (typeof result.updated !== "number" || !Number.isSafeInteger(result.updated) || result.updated < 0) {
-          throw new Error("The OS returned an invalid notification read count.");
+          throw new Error(t("The OS returned an invalid notification read count."));
         }
         await refresh();
         return result.updated;

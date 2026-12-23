@@ -63,6 +63,8 @@ check is not presented as a successful model request.
 - src/lib/api.ts        — fetch + SSE wrappers (token-aware)
 - src/lib/notifications.tsx — live notification subscription and browser opt-in
 - src/lib/router.ts     — hash-based router (no HTML5 history)
+- src/lib/i18n.ts       — `t("English text")` in the language of `<html lang>`
+- src/locales/zh-CN.json — Simplified Chinese of every text; a missing one fails typecheck
 - src/components/       — sidebar, token gate
 - src/components/ui/    — shadcn primitives (copied verbatim from OA)
 - src/pages/            — Activities, durable chat/tasks, approvals, notification Inbox, raw system events, settings

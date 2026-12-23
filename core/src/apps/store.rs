@@ -1,6 +1,6 @@
 //! Authenticated official release metadata and optional package-local Web resources.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::time::Duration;
@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::i18n::{current_locale, Locale};
 use crate::provenance::VerifiedPackage;
 
 pub(crate) const REPOSITORY: &str = "YuOS-Labs/yuos-app";
@@ -428,6 +429,7 @@ impl Record {
     }
 }
 
+/// The English text, which identifies a release in every language.
 fn text(value: &Value, default: &str) -> String {
     value
         .as_str()
@@ -440,6 +442,14 @@ fn text(value: &Value, default: &str) -> String {
         })
         .unwrap_or(default)
         .to_string()
+}
+
+/// The text for a person: English unless the App has a translation.
+fn shown(value: &Value, locale: Locale, default: &str) -> String {
+    value
+        .get(locale.code())
+        .and_then(Value::as_str)
+        .map_or_else(|| text(value, default), str::to_string)
 }
 
 pub(crate) fn web_descriptor(package: &VerifiedPackage) -> Result<WebDescriptor, String> {
@@ -466,6 +476,7 @@ pub(crate) fn web_descriptor(package: &VerifiedPackage) -> Result<WebDescriptor,
 }
 
 pub(crate) fn web_metadata(package: &VerifiedPackage) -> Result<Value, String> {
+    let locale = current_locale();
     let descriptor = web_descriptor(package)?;
     let manifest: Value =
         serde_json::from_str(&package.manifest_text().map_err(|error| error.to_string())?)
@@ -478,7 +489,7 @@ pub(crate) fn web_metadata(package: &VerifiedPackage) -> Result<Value, String> {
         .unwrap_or_default()
         .into_iter()
         .map(|mut tool| {
-            let description = text(tool.get("summary").unwrap_or(&Value::Null), "");
+            let description = shown(tool.get("summary").unwrap_or(&Value::Null), locale, "");
             tool["description"] = Value::String(description);
             if let Some(name) = tool.get("name").and_then(Value::as_str) {
                 let command = name.rsplit('.').next().unwrap_or(name).to_string();
@@ -490,11 +501,32 @@ pub(crate) fn web_metadata(package: &VerifiedPackage) -> Result<Value, String> {
     Ok(serde_json::json!({
         "id": package.id(), "version": package.version(),
         "content_digest": package.content_digest(),
-        "name": text(&descriptor.title, package.id()),
-        "description": text(&descriptor.description, ""),
+        "name": shown(&descriptor.title, locale, package.id()),
+        "description": shown(&descriptor.description, locale, ""),
         "source_name": descriptor.source_name, "source_kind": descriptor.source_kind,
         "entry": descriptor.entry, "protocol": WEB_PROTOCOL, "tools": tools,
     }))
+}
+
+/// The language an App's Web page opens in, with the translations of the page's
+/// English text. A package without `web/locales/<language>.json` opens in English.
+pub(crate) fn web_strings(
+    package: &VerifiedPackage,
+    locale: Locale,
+) -> Result<(Locale, BTreeMap<String, String>), String> {
+    let path = format!("web/locales/{}.json", locale.code());
+    if locale == Locale::En || !package.files().any(|file| file.path == path) {
+        return Ok((Locale::En, BTreeMap::new()));
+    }
+    let bytes = package
+        .read_verified(&path)
+        .map_err(|error| error.to_string())?;
+    if bytes.len() > MAX_METADATA {
+        return Err("App Web translation is too large".into());
+    }
+    let strings = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("App Web translation is invalid: {error}"))?;
+    Ok((locale, strings))
 }
 
 fn allowed_download(url: &url::Url) -> bool {

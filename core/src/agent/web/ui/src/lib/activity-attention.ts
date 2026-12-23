@@ -1,6 +1,7 @@
 import { api } from "@/lib/api";
 import { nullableString, record } from "@/lib/api-shapes";
 import { isActivityState, type ActivityState } from "@/lib/activities";
+import { t } from "@/lib/i18n";
 
 export type ActivityAttentionCounts = {
   queued: number;
@@ -176,7 +177,7 @@ export function readActivityAttention(value: unknown, id: string): ActivityAtten
       || value.has_more.decisions !== (value.totals.decisions > value.decisions.length)
       || value.has_more.issues !== (value.totals.issues > value.issues.length)
       || value.has_more.notifications !== (value.totals.notifications > value.notifications.length)) {
-    throw new Error("Invalid Activity attention response from the server.");
+    throw new Error(t("Invalid Activity attention response from the server."));
   }
   return value as ActivityAttention;
 }

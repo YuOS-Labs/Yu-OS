@@ -1,4 +1,5 @@
 import { nullableString, oneOf, record } from "@/lib/api-shapes";
+import { t } from "@/lib/i18n";
 import { EFFECT_KINDS, EFFECT_RECOVERIES, type PlannedEffect } from "@/lib/operation-preview";
 
 export type ResultSummary = {
@@ -89,7 +90,7 @@ export function readActivityReceipts(value: unknown, id: string): ActivityReceip
       || !Array.isArray(value.receipts) || !value.receipts.every(isReceipt)
       || value.receipts.some((receipt) => receipt.activity_id !== id)
       || new Set(value.receipts.map((receipt) => receipt.id)).size !== value.receipts.length) {
-    throw new Error("Invalid Activity receipts from the server.");
+    throw new Error(t("Invalid Activity receipts from the server."));
   }
   return { schema: 1, activity_id: id, receipts: value.receipts };
 }

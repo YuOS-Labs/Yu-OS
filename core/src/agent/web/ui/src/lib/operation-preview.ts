@@ -1,4 +1,5 @@
 import { nullableString, oneOf, record, strings } from "@/lib/api-shapes";
+import { t } from "@/lib/i18n";
 
 export type OperationInvocation = { app_id: string; operation: string; args: string[] };
 
@@ -33,12 +34,20 @@ export type OperationPreview = {
   notes: string[];
 };
 
+export const effectKindLabels: Record<PlannedEffect["kind"], string> = {
+  read: t("App-declared read"),
+  create: t("App-declared create"),
+  update: t("App-declared update"),
+  delete: t("App-declared delete"),
+  external: t("App-declared external"),
+  execute: t("App-declared execute"),
+};
 export const effectRecoveryLabels: Record<PlannedEffect["recovery"], string> = {
-  not_applicable: "Not applicable (App-declared)",
-  reversible: "Reversible (App-declared)",
-  compensatable: "Compensatable (App-declared)",
-  irreversible: "Irreversible (App-declared)",
-  unknown: "Unknown",
+  not_applicable: t("Not applicable (App-declared)"),
+  reversible: t("Reversible (App-declared)"),
+  compensatable: t("Compensatable (App-declared)"),
+  irreversible: t("Irreversible (App-declared)"),
+  unknown: t("Unknown"),
 };
 
 function isPlannedEffect(value: unknown): value is PlannedEffect {
@@ -73,7 +82,7 @@ function isOperationPreview(value: unknown): value is OperationPreview {
 export function readOperationPreview(value: unknown, invocation: OperationInvocation): OperationPreview {
   if (!isOperationPreview(value) || value.app_id !== invocation.app_id
       || value.operation !== invocation.operation) {
-    throw new Error("Invalid operation preview from the server.");
+    throw new Error(t("Invalid operation preview from the server."));
   }
   return value;
 }

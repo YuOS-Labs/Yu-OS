@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
+import { language, t } from "@/lib/i18n";
 import { navigate, useRoute } from "@/lib/router";
 import { workspaceApi, type Workspace } from "@/lib/workspaces";
 
@@ -80,10 +81,10 @@ export function sessionsChanged() {
 function activeByName(workspaces: Workspace[]): Workspace[] {
   return workspaces
     .filter((workspace) => workspace.state === "active")
-    .sort((left, right) => left.name.localeCompare(right.name));
+    .sort((left, right) => left.name.localeCompare(right.name, language));
 }
 
-const message = (error: unknown) => (error instanceof Error ? error.message : "Request failed");
+const message = (error: unknown) => (error instanceof Error ? error.message : t("Request failed"));
 
 export function SpacesProvider({ children }: { children: ReactNode }) {
   const [workspaces, setWorkspaces] = useState<Workspace[] | null>(null);
@@ -188,10 +189,10 @@ function SpaceDialogView({
   const ready = !busy && (dialog.kind === "delete" || !!name.trim());
   const title =
     dialog.kind === "create"
-      ? "New workspace"
+      ? t("New workspace")
       : dialog.kind === "rename"
-        ? "Rename workspace"
-        : `Delete ${dialog.workspace.name}?`;
+        ? t("Rename workspace")
+        : t("Delete {name}?", { name: dialog.workspace.name });
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && close()}>
@@ -212,14 +213,14 @@ function SpaceDialogView({
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription className={dialog.kind === "delete" ? undefined : "sr-only"}>
               {dialog.kind === "delete"
-                ? "Its chats move to the archive and Yu keeps what it learned. Files stay where they are."
-                : "Workspace name"}
+                ? t("Its chats move to the archive and Yu keeps what it learned. Files stay where they are.")
+                : t("Workspace name")}
             </DialogDescription>
           </DialogHeader>
           {dialog.kind !== "delete" && (
             <Input
-              aria-label="Name"
-              placeholder="Name"
+              aria-label={t("Name")}
+              placeholder={t("Name")}
               value={name}
               maxLength={80}
               autoFocus
@@ -229,10 +230,10 @@ function SpaceDialogView({
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={busy} onClick={close}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button type="submit" variant={dialog.kind === "delete" ? "destructive" : "default"} disabled={!ready}>
-              {dialog.kind === "create" ? "Create" : dialog.kind === "rename" ? "Save" : "Delete"}
+              {dialog.kind === "create" ? t("Create") : dialog.kind === "rename" ? t("Save") : t("Delete")}
             </Button>
           </DialogFooter>
         </form>

@@ -1,6 +1,7 @@
 import { api } from "@/lib/api";
 import { record } from "@/lib/api-shapes";
 import { recordedTime } from "@/lib/activity-receipts";
+import { t } from "@/lib/i18n";
 
 export const MAX_MONETARY_MICROUSD = 1_000_000_000_000n;
 export const MAX_OUTPUT_TOKENS_PER_TURN = 1_000_000;
@@ -73,7 +74,7 @@ export function readMonetaryBudget(value: unknown, id: string): ActivityMonetary
     || !decimalInteger(value.budget.output_microusd_per_million_tokens, 1n, MAX_MONETARY_MICROUSD)
     || !outputLimit(value.budget.max_output_tokens_per_turn)
     || !recordedTime(value.created_at) || !recordedTime(value.updated_at)) {
-    throw new Error("Invalid Activity monetary budget from the server.");
+    throw new Error(t("Invalid Activity monetary budget from the server."));
   }
   return value as ActivityMonetaryBudget;
 }
@@ -82,7 +83,7 @@ export function readMonetaryBudgetView(value: unknown, id: string): MonetaryBudg
   if (!record(value) || !exact(value, ["schema", "activity_id", "monetary_budget"])
     || value.schema !== 1 || value.activity_id !== id
     || (value.monetary_budget !== null && !record(value.monetary_budget))) {
-    throw new Error("Invalid Activity monetary-budget view from the server.");
+    throw new Error(t("Invalid Activity monetary-budget view from the server."));
   }
   return {
     schema: 1,
@@ -117,7 +118,7 @@ const endpoint = (id: string) => `/api/activities/${encodeURIComponent(id)}/mone
 
 function nextRevision(revision: string | null): string {
   const next = BigInt(revision ?? "0") + 1n;
-  if (next > MAX_U64) throw new Error("Monetary-budget revision cannot be incremented.");
+  if (next > MAX_U64) throw new Error(t("Monetary-budget revision cannot be incremented."));
   return next.toString();
 }
 
@@ -132,7 +133,7 @@ export const monetaryBudgetApi = {
     budget: MonetaryBudgetDraft,
     previous?: ActivityMonetaryBudget,
   ) => {
-    if (!validateMonetaryDraft(budget)) throw new Error("Enter valid positive monetary-budget integers.");
+    if (!validateMonetaryDraft(budget)) throw new Error(t("Enter valid positive monetary-budget integers."));
     const saved = readMonetaryBudget(
       await api.post<unknown>(endpoint(id), { expected_revision: revision, budget }), id,
     );
@@ -141,7 +142,7 @@ export const monetaryBudgetApi = {
       || (revision === null && !saved.enabled)
       || (previous && (saved.enabled !== previous.enabled
         || saved.created_at !== previous.created_at))) {
-      throw new Error("Monetary-budget acknowledgement did not preserve the owner, accounting, enabled state, or exact revision. Refresh before retrying.");
+      throw new Error(t("Monetary-budget acknowledgement did not preserve the owner, accounting, enabled state, or exact revision. Refresh before retrying."));
     }
     return saved;
   },
@@ -154,7 +155,7 @@ export const monetaryBudgetApi = {
     if (saved.owner_uid !== ownerUid || saved.revision !== nextRevision(current.revision)
       || saved.enabled !== enabled || JSON.stringify(saved.budget) !== JSON.stringify(current.budget)
       || saved.created_at !== current.created_at) {
-      throw new Error("Monetary-budget toggle did not preserve configured accounting or the exact revision. Refresh before retrying.");
+      throw new Error(t("Monetary-budget toggle did not preserve configured accounting or the exact revision. Refresh before retrying."));
     }
     return saved;
   },

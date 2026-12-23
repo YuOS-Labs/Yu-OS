@@ -18,6 +18,7 @@ import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { activityError, useActivity, useActivityAttention, useActivityObjects, useActivityObjectState, useActivityReceipts, useActivityExecutionLimits, useActivityMonetaryBudget, useActivitySchedulingPriority, useActivityCapabilityPolicy } from "@/hooks/use-activities";
 import { activityApi, activityStateLabels, type ActivityState } from "@/lib/activities";
+import { language, rich, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export function ActivityStateBadge({ state }: { state: ActivityState }) {
@@ -106,23 +107,23 @@ export function ActivityDetailPanel({
   }, [activity?.state, editable]);
 
   return (
-    <section aria-label="Activity detail" className="grid min-w-0 gap-4">
+    <section aria-label={t("Activity detail")} className="grid min-w-0 gap-4">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="break-words text-lg font-semibold">{activity?.title ?? "Activity detail"}</h2>
+        <h2 className="break-words text-lg font-semibold">{activity?.title ?? t("Activity detail")}</h2>
         <Button size="sm" variant="outline" disabled={view.loading || busy}
-          aria-label="Refresh activity detail"
+          aria-label={t("Refresh activity detail")}
           onClick={() => void Promise.all([view.refresh(), attention.refresh(), objects.refresh(), receipts.refresh(), objectState.refresh(), executionLimits.refresh(), monetaryBudget.refresh(), schedulingPriority.refresh(), capabilityPolicy.refresh()])}>
-          {view.loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Refresh"}
+          {view.loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t("Refresh")}
         </Button>
       </div>
       {view.error && (
         <p role="alert" className="text-sm text-destructive">
-          {view.error}{activity ? " Showing the last fetched details; refresh before making changes." : ""}
+          {view.error}{activity ? ` ${t("Showing the last fetched details; refresh before making changes.")}` : ""}
         </p>
       )}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
-      {!activity && view.loading && <p className="text-sm text-muted-foreground">Loading Activity…</p>}
+      {!activity && view.loading && <p className="text-sm text-muted-foreground">{t("Loading Activity…")}</p>}
       {activity && detail && (
         <>
           <Card className="gap-3 p-4">
@@ -130,95 +131,96 @@ export function ActivityDetailPanel({
               <ActivityStateBadge state={activity.state} />
               <span className="break-all font-mono text-[11px] text-muted-foreground">{activity.id}</span>
             </div>
-            <p className="break-all text-xs text-muted-foreground">Workspace: {detail.workspace_id ?? "Unassigned"}. Existing conversations retain their own context domain.</p>
+            <p className="break-all text-xs text-muted-foreground">{t("Workspace: {id}. Existing conversations retain their own context domain.", { id: detail.workspace_id ?? t("Unassigned") })}</p>
             <p className="text-xs text-muted-foreground">
-              Updated <time dateTime={activity.updated_at}>{new Date(activity.updated_at).toLocaleString()}</time>
+              {rich("Updated {time}", {
+                time: <time dateTime={activity.updated_at}>{new Date(activity.updated_at).toLocaleString(language)}</time>,
+              })}
             </p>
             <div className="flex flex-wrap gap-2">
               {editable ? (
                 <>
                   <Button size="sm" variant="outline" disabled={disabled || editing}
-                    onClick={() => { setEditing(true); setConfirming(false); }}>Edit activity</Button>
+                    onClick={() => { setEditing(true); setConfirming(false); }}>{t("Edit activity")}</Button>
                   <Button size="sm" variant="outline" disabled={disabled}
                     onClick={() => void mutate(
                       () => activityApi.transition(id, activity.state === "paused" ? "active" : "paused"),
-                      activity.state === "paused" ? "Activity resumed." : "Activity paused.",
+                      activity.state === "paused" ? t("Activity resumed.") : t("Activity paused."),
                     )}>
-                    {activity.state === "paused" ? "Resume activity" : "Pause activity"}
+                    {activity.state === "paused" ? t("Resume activity") : t("Pause activity")}
                   </Button>
                   <Button size="sm" variant="outline" disabled={disabled || confirming}
                     onClick={() => { setConfirming(true); setEditing(false); setCompletionNote(""); }}>
-                    Mark completed
+                    {t("Mark completed")}
                   </Button>
                   <Button size="sm" variant="ghost" disabled={disabled}
                     onClick={() => void mutate(
-                      () => activityApi.transition(id, "cancelled"), "Activity cancelled.",
-                    )}>Cancel activity</Button>
+                      () => activityApi.transition(id, "cancelled"), t("Activity cancelled."),
+                    )}>{t("Cancel activity")}</Button>
                 </>
               ) : (
                 <Button size="sm" variant="outline" disabled={disabled}
                   onClick={() => void mutate(
-                    () => activityApi.transition(id, "active"), "Activity explicitly reopened.",
-                  )}>Reopen activity</Button>
+                    () => activityApi.transition(id, "active"), t("Activity explicitly reopened."),
+                  )}>{t("Reopen activity")}</Button>
               )}
             </div>
             <p className="text-xs text-muted-foreground">
-              Pausing or cancelling gates later work; it does not undo or stop current effects.
-              Use Tasks to cancel a job. A successful job does not complete this Activity.
+              {t("Pausing or cancelling gates later work; it does not undo or stop current effects. Use Tasks to cancel a job. A successful job does not complete this Activity.")}
             </p>
-            {!editable && <p className="text-xs text-muted-foreground">Reopen explicitly to edit or submit more work.</p>}
+            {!editable && <p className="text-xs text-muted-foreground">{t("Reopen explicitly to edit or submit more work.")}</p>}
             {activity.completion_note !== null && (
               <div className="grid gap-1 text-sm">
-                <h3 className="font-medium">Completion confirmation</h3>
+                <h3 className="font-medium">{t("Completion confirmation")}</h3>
                 <p className="whitespace-pre-wrap break-words">{activity.completion_note}</p>
               </div>
             )}
           </Card>
           {confirming && editable && (
             <Card className="gap-3 p-4">
-              <h3 className="font-medium">Confirm the goal is complete</h3>
+              <h3 className="font-medium">{t("Confirm the goal is complete")}</h3>
               <p className="text-xs text-muted-foreground">
-                Review the results against your criteria. Only your explicit confirmation completes the goal.
+                {t("Review the results against your criteria. Only your explicit confirmation completes the goal.")}
               </p>
               <form className="grid gap-3" onSubmit={(event) => {
                 event.preventDefault();
                 if (!completionNote.trim() || disabled) return;
                 void mutate(
                   () => activityApi.transition(id, "completed", completionNote),
-                  "Activity completed with your confirmation.",
+                  t("Activity completed with your confirmation."),
                 ).then((ok) => { if (ok) setConfirming(false); });
               }}>
                 <label className="grid gap-1.5 text-sm">
-                  Completion note
+                  {t("Completion note")}
                   <Textarea required maxLength={8192} value={completionNote} disabled={disabled}
                     onChange={(event) => setCompletionNote(event.target.value)} />
                 </label>
                 <div className="flex gap-2">
-                  <Button type="submit" disabled={disabled || !completionNote.trim()}>Confirm completion</Button>
+                  <Button type="submit" disabled={disabled || !completionNote.trim()}>{t("Confirm completion")}</Button>
                   <Button type="button" variant="outline" disabled={busy}
-                    onClick={() => setConfirming(false)}>Not yet</Button>
+                    onClick={() => setConfirming(false)}>{t("Not yet")}</Button>
                 </div>
               </form>
             </Card>
           )}
           {editing && editable ? (
             <Card className="gap-4 p-5">
-              <h3 className="font-medium">Edit planning details</h3>
-              <ActivityForm initial={activity} busy={disabled} submitLabel="Save changes"
+              <h3 className="font-medium">{t("Edit planning details")}</h3>
+              <ActivityForm initial={activity} busy={disabled} submitLabel={t("Save changes")}
                 onCancel={() => setEditing(false)}
                 onSubmit={async (draft) => {
-                  if (await mutate(() => activityApi.update(id, draft), "Activity saved.")) setEditing(false);
+                  if (await mutate(() => activityApi.update(id, draft), t("Activity saved."))) setEditing(false);
                 }} />
             </Card>
           ) : (
             <div className="grid min-w-0 gap-4 xl:grid-cols-2">
-              <TextCard title="Goal" text={activity.goal} />
-              <TextCard title="Completion criteria" text={activity.completion_criteria} />
-              <TextCard title="Boundaries" text={activity.boundaries}
-                note="Planning guidance, not enforced permissions. Ordinary capabilities and approvals remain authoritative." />
+              <TextCard title={t("Goal")} text={activity.goal} />
+              <TextCard title={t("Completion criteria")} text={activity.completion_criteria} />
+              <TextCard title={t("Boundaries")} text={activity.boundaries}
+                note={t("Planning guidance, not enforced permissions. Ordinary capabilities and approvals remain authoritative.")} />
               <Card className="min-w-0 gap-3 p-4">
-                <h3 className="text-sm font-medium">Resources</h3>
-                <p className="text-xs text-muted-foreground">Inert references, not opened or executed automatically.</p>
+                <h3 className="text-sm font-medium">{t("Resources")}</h3>
+                <p className="text-xs text-muted-foreground">{t("Inert references, not opened or executed automatically.")}</p>
                 {activity.resources.length ? (
                   <ul className="grid gap-3">
                     {activity.resources.map((resource, index) => (
@@ -228,14 +230,14 @@ export function ActivityDetailPanel({
                       </li>
                     ))}
                   </ul>
-                ) : <p className="text-sm text-muted-foreground">No references added.</p>}
+                ) : <p className="text-sm text-muted-foreground">{t("No references added.")}</p>}
               </Card>
             </div>
           )}
           <ActivityObjectsPanel view={objects} editable={editable} editing={editing} disabled={disabled}
             onAttach={(attachment) => mutate(
               () => activityApi.attachObject(id, attachment),
-              "Object reference attached. No App code was executed.",
+              t("Object reference attached. No App code was executed."),
             )} />
           <ActivityWork detail={detail} disabled={disabled} mutate={mutate} />
           <ActivityAutoWorkPanel key={`automatic-work-${id}`} activityId={id} ownerUid={activity.owner_uid}
@@ -266,7 +268,7 @@ function TextCard({ title, text, note }: { title: string; text: string; note?: s
     <Card className="min-w-0 gap-3 p-4">
       <h3 className="text-sm font-medium">{title}</h3>
       <p className={cn("whitespace-pre-wrap break-words text-sm", !text && "text-muted-foreground")}>
-        {text || "Not specified."}
+        {text || t("Not specified.")}
       </p>
       {note && <p className="text-xs text-muted-foreground">{note}</p>}
     </Card>

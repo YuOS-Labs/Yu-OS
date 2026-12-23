@@ -104,7 +104,7 @@ const server = createServer(async (req, res) => {
       installed = true; return json({ status: "installed", app });
     }
     if (url.pathname === "/api/apps/kv/open") return json({ status: "ready", view_id: nonce, nonce,
-      src: `/app-ui/${nonce}/index.html`, app });
+      src: `/app-ui/${nonce}/index.html`, app, language: "en", strings: {} });
     if (url.pathname.startsWith("/api/app-views/")) return json({ closed: true });
     if (url.pathname === "/api/apps/kv/call") {
       assert.equal(body.view_id, nonce);

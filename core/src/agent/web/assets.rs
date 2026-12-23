@@ -17,6 +17,8 @@ use axum::http::{header, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use include_dir::{include_dir, Dir};
 
+use crate::i18n::{current_locale, Locale};
+
 static UI_DIR: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/src/agent/web/ui/dist");
 
 const CONTENT_SECURITY_POLICY: &str = concat!(
@@ -106,7 +108,15 @@ fn apply_security_headers(resp: &mut Response) {
 }
 
 pub async fn index() -> Response {
-    serve_file("index.html")
+    let mut response = serve_file("index.html");
+    *response.body_mut() = index_page(current_locale()).into();
+    response
+}
+
+/// The page with its language on `<html lang>`, where the UI reads it.
+fn index_page(locale: Locale) -> String {
+    let root = format!("<html lang=\"{}\"", locale.code());
+    include_str!("ui/dist/index.html").replacen("<html lang=\"en\"", &root, 1)
 }
 
 pub async fn favicon() -> Response {

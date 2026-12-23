@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 
 import { abortableDelay, api } from "@/lib/api";
+import { received, rich, t } from "@/lib/i18n";
 import { isActive, navigate, useRoute } from "@/lib/router";
 import { readSetupStatus } from "@/lib/setup-status";
 import { cn } from "@/lib/utils";
@@ -35,11 +36,11 @@ import {
 } from "@/components/ui/select";
 
 const MODALITIES = [
-  { key: "text", label: "Text" },
-  { key: "embed", label: "Embeddings" },
-  { key: "tts", label: "Text → speech" },
-  { key: "stt", label: "Speech → text" },
-  { key: "imagegen", label: "Image gen" },
+  { key: "text", label: t("Text") },
+  { key: "embed", label: t("Embeddings") },
+  { key: "tts", label: t("Text → speech") },
+  { key: "stt", label: t("Speech → text") },
+  { key: "imagegen", label: t("Image gen") },
 ];
 
 export function SettingsPage({ meta }: { meta: any }) {
@@ -58,7 +59,7 @@ export function SettingsPage({ meta }: { meta: any }) {
     <div className="flex h-full overflow-hidden">
       <aside className="w-56 shrink-0 border-r p-3">
         <h2 className="px-2 pb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Settings
+          {t("Settings")}
         </h2>
         <nav className="grid gap-0.5">
           {MODALITIES.map((m) => (
@@ -71,7 +72,7 @@ export function SettingsPage({ meta }: { meta: any }) {
           ))}
           <div className="my-2 border-t" />
           <SettingsNavItem
-            label="About"
+            label={t("About")}
             href="/settings/about"
             active={route === "/settings/about"}
           />
@@ -217,7 +218,7 @@ function ModalityPanel({ modality }: { modality: string }) {
       setExtras(nextExtras);
     } catch (e: any) {
       if (signal?.aborted) return;
-      setMsg({ kind: "err", text: e?.message || "Load failed" });
+      setMsg({ kind: "err", text: e?.message || t("Load failed") });
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
@@ -269,7 +270,7 @@ function ModalityPanel({ modality }: { modality: string }) {
         if (isOauthOnly(entry)) {
           setMsg({
             kind: "err",
-            text: `Copilot model discovery failed: ${error instanceof Error ? error.message : "unknown error"}`,
+            text: t("Copilot model discovery failed: {error}", { error: error instanceof Error ? error.message : t("unknown error") }),
           });
         }
       });
@@ -301,13 +302,13 @@ function ModalityPanel({ modality }: { modality: string }) {
       saved = true;
       setApiKey("");
       const verified = verify ? await verifyProvider() : "";
-      setMsg({ kind: "ok", text: verify ? `Settings saved. ${verified}` : "Applied." });
+      setMsg({ kind: "ok", text: verify ? `${t("Settings saved.")} ${verified}` : t("Applied.") });
       await load();
     } catch (e: any) {
       setMsg({
         kind: "err",
-        text: saved ? `Settings saved, but verification failed: ${e?.message || "unknown error"}`
-          : e?.message || "Apply failed",
+        text: saved ? t("Settings saved, but verification failed: {error}", { error: e?.message || t("unknown error") })
+          : e?.message || t("Apply failed"),
       });
     } finally {
       setBusy(null);
@@ -315,12 +316,12 @@ function ModalityPanel({ modality }: { modality: string }) {
   }
 
   async function reset() {
-    if (!confirm(`Reset ${modality} configuration?`)) return;
+    if (!confirm(t("Reset {modality} configuration?", { modality: received(modality) }))) return;
     setBusy("reset");
     setMsg(null);
     try {
       await api.post(`/api/setup/reset/${modality}`);
-      setMsg({ kind: "ok", text: "Reset." });
+      setMsg({ kind: "ok", text: t("Reset.") });
       setProvider("");
       setModel("");
       setApiKey("");
@@ -328,7 +329,7 @@ function ModalityPanel({ modality }: { modality: string }) {
       setOauth(null);
       await load();
     } catch (e: any) {
-      setMsg({ kind: "err", text: e?.message || "Reset failed" });
+      setMsg({ kind: "err", text: e?.message || t("Reset failed") });
     } finally {
       setBusy(null);
     }
@@ -340,7 +341,7 @@ function ModalityPanel({ modality }: { modality: string }) {
     try {
       setMsg({ kind: "ok", text: await verifyProvider() });
     } catch (e: any) {
-      setMsg({ kind: "err", text: e?.message || "Verify failed" });
+      setMsg({ kind: "err", text: e?.message || t("Verify failed") });
     } finally {
       setBusy(null);
     }
@@ -357,10 +358,10 @@ function ModalityPanel({ modality }: { modality: string }) {
     }>(`/api/setup/test/${modality}`, undefined, { signal: setupRequestSignal() });
     if (result.ok !== true) {
       throw new Error(result.probe?.error_message ||
-        readSetupStatus({ reason: result.reason }).reason || "Provider verification failed.");
+        readSetupStatus({ reason: result.reason }).reason || t("Provider verification failed."));
     }
-    return result.message || result.kind ||
-      (result.attempted === false ? "Configured; no live model request was made." : "Verified.");
+    return received(result.message || result.kind || "") ||
+      (result.attempted === false ? t("Configured; no live model request was made.") : t("Verified."));
   }
 
   async function oauthStart() {
@@ -385,11 +386,11 @@ function ModalityPanel({ modality }: { modality: string }) {
       );
       signal.throwIfAborted();
       if (!start.device_code || !start.user_code || !start.verification_uri) {
-        throw new Error("GitHub sign-in returned an incomplete device code.");
+        throw new Error(t("GitHub sign-in returned an incomplete device code."));
       }
       if (!Number.isSafeInteger(start.expires_in) || start.expires_in <= 0 ||
           !Number.isSafeInteger(start.interval) || start.interval <= 0) {
-        throw new Error("GitHub sign-in returned invalid polling times.");
+        throw new Error(t("GitHub sign-in returned invalid polling times."));
       }
       setOauth({
         user_code: start.user_code, verification_uri: start.verification_uri, status: "polling",
@@ -410,7 +411,7 @@ function ModalityPanel({ modality }: { modality: string }) {
           case "slow_down":
             if (poll.interval !== undefined &&
                 (!Number.isSafeInteger(poll.interval) || poll.interval <= 0)) {
-              throw new Error("GitHub sign-in returned an invalid polling interval.");
+              throw new Error(t("GitHub sign-in returned an invalid polling interval."));
             }
             interval = Math.max(interval + 5, poll.interval ?? 0);
             continue;
@@ -419,23 +420,23 @@ function ModalityPanel({ modality }: { modality: string }) {
             await finalizeOauth(signal);
             return;
           case "expired":
-            throw new Error("GitHub sign-in code expired. Start sign-in again.");
+            throw new Error(t("GitHub sign-in code expired. Start sign-in again."));
           case "denied":
-            throw new Error("GitHub sign-in was denied.");
+            throw new Error(t("GitHub sign-in was denied."));
           default:
-            throw new Error("GitHub sign-in returned an unexpected status.");
+            throw new Error(t("GitHub sign-in returned an unexpected status."));
         }
       }
-      throw new Error("GitHub sign-in code expired. Start sign-in again.");
+      throw new Error(t("GitHub sign-in code expired. Start sign-in again."));
     } catch (error: unknown) {
       if (signal.aborted) return;
       setOauth({ status: "error", authorized: run.authorized });
-      const details = error instanceof Error ? error.message : "Sign-in failed.";
+      const details = error instanceof Error ? error.message : t("Sign-in failed.");
       setMsg({
         kind: "err",
         text: run.authorized
-          ? `GitHub sign-in succeeded, but Copilot setup did not finish: ${details}`
-          : `GitHub sign-in failed: ${details}`,
+          ? t("GitHub sign-in succeeded, but Copilot setup did not finish: {error}", { error: details })
+          : t("GitHub sign-in failed: {error}", { error: details }),
       });
       if (run.authorized) await load(true, signal);
     } finally {
@@ -453,7 +454,7 @@ function ModalityPanel({ modality }: { modality: string }) {
     setBusy(null);
     setLoading(false);
     setOauth(authorized ? { status: "error", authorized: true } : null);
-    setMsg({ kind: "ok", text: "Stopped waiting. Any credentials already saved are kept." });
+    setMsg({ kind: "ok", text: t("Stopped waiting. Any credentials already saved are kept.") });
   }
 
   // After OAuth success, the GitHub token has been stored as a credential
@@ -466,7 +467,7 @@ function ModalityPanel({ modality }: { modality: string }) {
   async function finalizeOauth(signal: AbortSignal) {
     setBusy("oauth-finalize");
     setOauth({ status: "configuring", authorized: true });
-    setMsg({ kind: "ok", text: "Signed in. Configuring Copilot…" });
+    setMsg({ kind: "ok", text: t("Signed in. Configuring Copilot…") });
     const modelsResponse: unknown = await api.get(`/api/setup/models/${modality}/${provider}`, {
       signal: setupRequestSignal(signal),
     });
@@ -476,7 +477,7 @@ function ModalityPanel({ modality }: { modality: string }) {
     const preferred = providerEntry?.default_model || "";
     const pick = preferred && ids.includes(preferred) ? preferred : ids[0];
     if (!pick) {
-      throw new Error("Copilot returned no selectable chat models. Check Copilot access or enter a model manually and click Apply.");
+      throw new Error(t("Copilot returned no selectable chat models. Check Copilot access or enter a model manually and click Apply."));
     }
     setModel(pick);
     await api.post("/api/setup/apply", {
@@ -487,7 +488,7 @@ function ModalityPanel({ modality }: { modality: string }) {
     }, { signal: setupRequestSignal(signal) });
     signal.throwIfAborted();
     setOauth({ status: "done", authorized: true });
-    setMsg({ kind: "ok", text: `Copilot configured with ${pick}.` });
+    setMsg({ kind: "ok", text: t("Copilot configured with {model}.", { model: pick }) });
     await load(false, signal);
   }
 
@@ -504,24 +505,24 @@ function ModalityPanel({ modality }: { modality: string }) {
     <div className="mx-auto max-w-2xl p-6">
       <div className="mb-4 flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-semibold capitalize">{modality}</h1>
+          <h1 className="text-xl font-semibold capitalize">{received(modality)}</h1>
           <p className="text-xs text-muted-foreground">
-            Configure the {modality} provider for yu agent.
+            {t("Configure the {modality} provider for yu agent.", { modality: received(modality) })}
           </p>
         </div>
         <div className="flex items-center gap-2 text-xs">
           {ready ? (
             <span className="flex items-center gap-1 text-emerald-500">
-              <CheckCircle2 className="h-3.5 w-3.5" /> configured
+              <CheckCircle2 className="h-3.5 w-3.5" /> {t("configured")}
             </span>
           ) : (
             configured ? (
               <span className="flex items-center gap-1 text-amber-500">
-                <AlertTriangle className="h-3.5 w-3.5" /> configured · needs attention
+                <AlertTriangle className="h-3.5 w-3.5" /> {t("configured · needs attention")}
               </span>
             ) : (
               <span className="flex items-center gap-1 text-yellow-500">
-                <XCircle className="h-3.5 w-3.5" /> not configured
+                <XCircle className="h-3.5 w-3.5" /> {t("not configured")}
               </span>
             )
           )}
@@ -531,12 +532,12 @@ function ModalityPanel({ modality }: { modality: string }) {
       {loading && !status ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" />
-          Loading…
+          {t("Loading…")}
         </div>
       ) : (
         <Card className="grid gap-4 p-5">
           <div className="grid gap-1.5">
-            <Label>Provider</Label>
+            <Label>{t("Provider")}</Label>
             <Select
               value={provider}
               disabled={busy != null}
@@ -547,7 +548,7 @@ function ModalityPanel({ modality }: { modality: string }) {
               }}
             >
               <SelectTrigger>
-                <SelectValue placeholder="Choose…" />
+                <SelectValue placeholder={t("Choose…")} />
               </SelectTrigger>
               <SelectContent>
                 {providers.map((p) => {
@@ -577,7 +578,7 @@ function ModalityPanel({ modality }: { modality: string }) {
               {extraFields.map((f) => (
                 <div key={f.key} className="grid gap-1.5">
                   <Label>
-                    {f.label || f.key}
+                    {received(f.label || f.key)}
                     {f.required ? <span className="text-destructive"> *</span> : null}
                   </Label>
                   <Input
@@ -589,19 +590,19 @@ function ModalityPanel({ modality }: { modality: string }) {
                     }
                   />
                   {f.help && (
-                    <p className="text-[11px] text-muted-foreground">{f.help}</p>
+                    <p className="text-[11px] text-muted-foreground">{received(f.help)}</p>
                   )}
                 </div>
               ))}
 
               <div className="grid gap-1.5">
-                <Label>API key</Label>
+                <Label>{t("API key")}</Label>
                 <Input
                   type="password"
                   placeholder={
                     providerEntry?.default_env
-                      ? `from env ${providerEntry.default_env}, or paste here`
-                      : "Paste an API key"
+                      ? t("from env {name}, or paste here", { name: providerEntry.default_env })
+                      : t("Paste an API key")
                   }
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
@@ -629,11 +630,11 @@ function ModalityPanel({ modality }: { modality: string }) {
           )}
 
           <div className="grid gap-1.5">
-            <Label>Model</Label>
+            <Label>{t("Model")}</Label>
             {models.length > 0 ? (
               <Select value={model} onValueChange={setModel} disabled={busy != null}>
                 <SelectTrigger>
-                  <SelectValue placeholder="Choose model…" />
+                  <SelectValue placeholder={t("Choose model…")} />
                 </SelectTrigger>
                 <SelectContent>
                   {models.map((m) => (
@@ -647,8 +648,8 @@ function ModalityPanel({ modality }: { modality: string }) {
               <Input
                 placeholder={
                   oauthOnly && !oauthAuthenticated
-                    ? "Sign in first to fetch the model list"
-                    : "model id"
+                    ? t("Sign in first to fetch the model list")
+                    : t("model id")
                 }
                 value={model}
                 disabled={busy != null}
@@ -665,17 +666,17 @@ function ModalityPanel({ modality }: { modality: string }) {
               {busy === "apply" ? (
                 <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
               ) : null}
-              Apply & verify
+              {t("Apply & verify")}
             </Button>
             <Button
               variant="outline"
               disabled={busy != null || !provider || (oauthOnly && !oauthAuthenticated)}
               onClick={() => apply(false)}
             >
-              Apply
+              {t("Apply")}
             </Button>
             <Button variant="outline" disabled={busy != null || !ready} onClick={test}>
-              Verify
+              {t("Verify")}
             </Button>
             <div className="ml-auto" />
             <Button
@@ -685,7 +686,7 @@ function ModalityPanel({ modality }: { modality: string }) {
               onClick={reset}
             >
               <RotateCcw className="mr-1 h-3.5 w-3.5" />
-              Reset
+              {t("Reset")}
             </Button>
           </div>
         </Card>
@@ -712,16 +713,16 @@ function CopilotAuthBlock({
   return (
     <div className="grid gap-3 rounded-md border border-dashed border-border bg-muted/30 p-4">
       <div className="grid gap-1">
-        <p className="text-sm font-medium">{providerLabel} sign-in</p>
+        <p className="text-sm font-medium">{t("{provider} sign-in", { provider: providerLabel })}</p>
         <p className="text-xs text-muted-foreground">
-          {providerLabel} uses GitHub device-flow authorization — no API key.
-          {ready || oauth?.authorized ? " A GitHub sign-in is saved." : ""}
+          {t("{provider} uses GitHub device-flow authorization — no API key.", { provider: providerLabel })}
+          {ready || oauth?.authorized ? ` ${t("A GitHub sign-in is saved.")}` : ""}
         </p>
       </div>
       {oauth?.user_code && oauth.status === "polling" && (
         <div className="grid gap-2 rounded bg-background p-3">
           <p className="text-xs text-muted-foreground">
-            Open this URL on any device, then enter the code:
+            {t("Open this URL on any device, then enter the code:")}
           </p>
           {oauth.verification_uri && (
             <a
@@ -737,19 +738,19 @@ function CopilotAuthBlock({
             {oauth.user_code}
           </div>
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Loader2 className="h-3 w-3 animate-spin" /> Waiting for you to approve…
+            <Loader2 className="h-3 w-3 animate-spin" /> {t("Waiting for you to approve…")}
           </p>
         </div>
       )}
       <div className="flex flex-wrap gap-2">
         <Button onClick={onStart} disabled={busy != null} className="w-fit">
           {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : null}
-          {busy === "oauth-finalize" ? "Completing Copilot setup…"
-            : busy === "oauth" ? (oauth?.status === "polling" ? "Waiting for GitHub approval…" : "Starting GitHub sign-in…")
-            : oauth?.status === "error" && oauth.authorized ? "Retry Copilot setup"
-            : ready ? "Sign in again" : "Sign in with GitHub"}
+          {busy === "oauth-finalize" ? t("Completing Copilot setup…")
+            : busy === "oauth" ? (oauth?.status === "polling" ? t("Waiting for GitHub approval…") : t("Starting GitHub sign-in…"))
+            : oauth?.status === "error" && oauth.authorized ? t("Retry Copilot setup")
+            : ready ? t("Sign in again") : t("Sign in with GitHub")}
         </Button>
-        {busy && <Button variant="outline" onClick={onCancel}>Stop waiting</Button>}
+        {busy && <Button variant="outline" onClick={onCancel}>{t("Stop waiting")}</Button>}
       </div>
     </div>
   );
@@ -758,20 +759,21 @@ function CopilotAuthBlock({
 function AboutPanel({ meta }: { meta: any }) {
   return (
     <div className="mx-auto max-w-2xl p-6">
-      <h1 className="text-xl font-semibold">About</h1>
+      <h1 className="text-xl font-semibold">{t("About")}</h1>
       <p className="mt-1 text-xs text-muted-foreground">
-        yu agent web — running locally, served by{" "}
-        <code className="font-mono">yu agent serve</code>.
+        {rich("yu agent web — running locally, served by {command}.", {
+          command: <code className="font-mono">yu agent serve</code>,
+        })}
       </p>
       <Card className="mt-4 p-5">
         <dl className="grid grid-cols-[120px_1fr] gap-y-2 text-sm">
-          <dt className="text-muted-foreground">Version</dt>
+          <dt className="text-muted-foreground">{t("Version")}</dt>
           <dd className="font-mono">{meta?.version || "—"}</dd>
-          <dt className="text-muted-foreground">Hostname</dt>
+          <dt className="text-muted-foreground">{t("Hostname")}</dt>
           <dd className="font-mono">{meta?.hostname || "—"}</dd>
-          <dt className="text-muted-foreground">Provider</dt>
+          <dt className="text-muted-foreground">{t("Provider")}</dt>
           <dd className="font-mono">{meta?.provider || "—"}</dd>
-          <dt className="text-muted-foreground">Model</dt>
+          <dt className="text-muted-foreground">{t("Model")}</dt>
           <dd className="font-mono">{meta?.model || "—"}</dd>
         </dl>
       </Card>

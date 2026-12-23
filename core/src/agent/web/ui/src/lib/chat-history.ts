@@ -220,7 +220,7 @@ export function restoreHistoryMessages(rows: any[], jobs: RetainedTask[] = []): 
     const rowId = String(row?.id ?? index);
     const tools: ToolCall[] = calls.map((call, callIndex) => ({
       id: String(call?.id || `${rowId}-${callIndex}`),
-      name: String(call?.name || "tool"),
+      name: String(call?.name || t("tool")),
       finished: false,
     }));
     restored.push({
@@ -258,11 +258,11 @@ export function restoreHistoryMessages(rows: any[], jobs: RetainedTask[] = []): 
     if (!assistant) continue;
     if (presentation.memory_sources) {
       try { assistant.memorySources = readMemorySources(presentation.memory_sources); }
-      catch (error: unknown) { assistant.warnings.push(error instanceof Error ? error.message : "Retained memory references are unavailable."); }
+      catch (error: unknown) { assistant.warnings.push(error instanceof Error ? error.message : t("Retained memory references are unavailable.")); }
     }
     if (presentation.diagnostic) assistant.warnings.push(presentation.diagnostic);
     if (!presentation.available) {
-      if (!presentation.diagnostic) assistant.warnings.push("Extended presentation details were not retained for this task.");
+      if (!presentation.diagnostic) assistant.warnings.push(t("Extended presentation details were not retained for this task."));
       continue;
     }
     for (const message of bound) message.tools = [];
@@ -281,4 +281,5 @@ export function restoreHistoryMessages(rows: any[], jobs: RetainedTask[] = []): 
 
   return restored;
 }
+import { t } from "./i18n";
 import { readMemorySources, type MemoryAccess } from "./memory";

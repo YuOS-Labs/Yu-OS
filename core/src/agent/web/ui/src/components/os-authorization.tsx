@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { api, abortableDelay } from "@/lib/api";
 import { APPROVAL_LABELS, readAuthorization, type AuthorizationView } from "@/lib/approvals";
+import { received, t } from "@/lib/i18n";
 import { Button } from "./ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -27,7 +28,7 @@ export function OsAuthorizationDialog({ initial, onFinished }: {
     finished.current = true;
     if (input.current) input.current.value = "";
     callback.current(next.phase === "finished" ? undefined :
-      next.message || "OS authorization did not complete. Refresh the request.");
+      next.message || t("OS authorization did not complete. Refresh the request."));
   }
 
   useEffect(() => {
@@ -52,7 +53,7 @@ export function OsAuthorizationDialog({ initial, onFinished }: {
       } catch {
         if (controller.signal.aborted || finished.current) return;
         finished.current = true;
-        callback.current("The OS authorization outcome could not be confirmed. Refresh the request before trying again.");
+        callback.current(t("The OS authorization outcome could not be confirmed. Refresh the request before trying again."));
       }
     })();
     return () => {
@@ -74,7 +75,7 @@ export function OsAuthorizationDialog({ initial, onFinished }: {
       if (!finished.current) setCurrent(next);
     } catch {
       if (!finished.current) {
-        setNotice("The response outcome is not confirmed. Wait for the OS status; do not resend it automatically.");
+        setNotice(t("The response outcome is not confirmed. Wait for the OS status; do not resend it automatically."));
       }
     } finally {
       setSubmitting(false);
@@ -91,7 +92,7 @@ export function OsAuthorizationDialog({ initial, onFinished }: {
       });
       setCurrent(readAuthorization(value, initial));
     } catch {
-      setNotice("Cancellation was not confirmed. Refresh the request to inspect its outcome.");
+      setNotice(t("Cancellation was not confirmed. Refresh the request to inspect its outcome."));
       setCancelling(false);
     }
   }
@@ -101,29 +102,28 @@ export function OsAuthorizationDialog({ initial, onFinished }: {
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <LockKeyhole className="h-4 w-4" /> OS authorization
+            <LockKeyhole className="h-4 w-4" /> {t("OS authorization")}
           </DialogTitle>
           <DialogDescription>
-            Verify with your Yu OS account password, not your GitHub password.
-            It is sent only to OS authentication, never to the Agent or saved as a credential.
+            {t("Verify with your Yu OS account password, not your GitHub password. It is sent only to OS authentication, never to the Agent or saved as a credential.")}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-2 text-sm">
           <p className="font-medium">{current.label}</p>
-          <p className="break-words"><strong>Target:</strong> {current.target}</p>
+          <p className="break-words"><strong>{t("Target: ")}</strong>{received(current.target)}</p>
           <p className="text-xs text-muted-foreground">{current.choice !== null
             ? APPROVAL_LABELS[current.choice]
             : current.action === "confirm_global_app_stop"
-            ? "Only confirms the reviewed all-App stop. Unsaved work may be lost. App delivery and Critical package authority remain separate; this is not package success."
-            : current.action === "confirm_activation" ? "Confirm opening this App; no capability is granted."
-            : "Confirm the reviewed App installation; runtime permissions remain separately enforced."}</p>
+            ? t("Only confirms the reviewed all-App stop. Unsaved work may be lost. App delivery and Critical package authority remain separate; this is not package success.")
+            : current.action === "confirm_activation" ? t("Confirm opening this App; no capability is granted.")
+            : t("Confirm the reviewed App installation; runtime permissions remain separately enforced.")}</p>
         </div>
         {current.phase === "prompt" && current.prompt && !cancelling ? (
           <form id={`os-auth-${initial.id}`} onSubmit={(event) => {
             event.preventDefault(); void respond();
           }} className="grid gap-2">
             <label htmlFor={`os-password-${initial.id}`} className="text-sm">
-              {current.prompt.message || "OS password"}
+              {current.prompt.message || t("OS password")}
             </label>
             <input ref={input} id={`os-password-${initial.id}`} type="password"
               autoComplete="off" autoFocus maxLength={4096}
@@ -133,16 +133,16 @@ export function OsAuthorizationDialog({ initial, onFinished }: {
         ) : (
           <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
-            {cancelling ? "Cancelling OS authentication..." :
-              current.phase === "verifying" ? "Verifying with the OS..." : "Preparing OS authentication..."}
+            {cancelling ? t("Cancelling OS authentication...") :
+              current.phase === "verifying" ? t("Verifying with the OS...") : t("Preparing OS authentication...")}
           </p>
         )}
         {notice && <p role="alert" className="text-xs text-destructive">{notice}</p>}
         <DialogFooter>
-          <Button variant="outline" disabled={cancelling} onClick={() => void cancel()}>Cancel</Button>
+          <Button variant="outline" disabled={cancelling} onClick={() => void cancel()}>{t("Cancel")}</Button>
           {current.phase === "prompt" && !cancelling && (
             <Button type="submit" form={`os-auth-${initial.id}`} disabled={submitting || cancelling}>
-              {submitting ? "Verifying..." : "Authenticate"}
+              {submitting ? t("Verifying...") : t("Authenticate")}
             </Button>
           )}
         </DialogFooter>

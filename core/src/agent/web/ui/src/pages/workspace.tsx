@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
+import { language, t } from "@/lib/i18n";
 import { readMemoryEntry, type MemoryEntry } from "@/lib/memory";
 import { navigate } from "@/lib/router";
 import { sessionTime, sessionTitle, useSpaces } from "@/lib/spaces";
@@ -28,7 +29,7 @@ type Change = WorkspaceAction extends infer Action
     : never
   : never;
 
-const TABS = ["Chats", "Files", "Memory", "Instructions"];
+const TABS = { Chats: t("Chats"), Files: t("Files"), Memory: t("Memory"), Instructions: t("Instructions") };
 
 export function WorkspaceDetails({ workspace }: { workspace: Workspace }) {
   const { id } = workspace;
@@ -67,7 +68,7 @@ export function WorkspaceDetails({ workspace }: { workspace: Workspace }) {
       await work();
       return true;
     } catch (failure: any) {
-      setError(failure?.message || "Request failed");
+      setError(failure?.message || t("Request failed"));
       return false;
     } finally {
       setBusy(false);
@@ -99,13 +100,13 @@ export function WorkspaceDetails({ workspace }: { workspace: Workspace }) {
   return (
     <Tabs defaultValue="Chats" className="gap-0">
       <TabsList className="h-auto w-full justify-start gap-6 rounded-none border-b bg-transparent p-0">
-        {TABS.map((tab) => (
+        {Object.entries(TABS).map(([tab, label]) => (
           <TabsTrigger
             key={tab}
             value={tab}
             className="-mb-px h-10 flex-none rounded-none border-0 border-b-2 border-transparent bg-transparent px-0 text-muted-foreground shadow-none data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-foreground dark:data-[state=active]:bg-transparent"
           >
-            {tab}
+            {label}
           </TabsTrigger>
         ))}
       </TabsList>
@@ -131,8 +132,8 @@ export function WorkspaceDetails({ workspace }: { workspace: Workspace }) {
             <Row
               key={member.id}
               icon={isNote ? <StickyNote className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
-              title={isNote ? notes.get(member.object.object_id) || "Note" : member.object.object_id}
-              detail={isNote ? "Notes" : member.object.app_id}
+              title={isNote ? notes.get(member.object.object_id) || t("Note") : member.object.object_id}
+              detail={isNote ? t("Notes") : member.object.app_id}
               remove={() => change({ action: "detach_object", member_id: member.id })}
               busy={busy}
             />
@@ -141,7 +142,7 @@ export function WorkspaceDetails({ workspace }: { workspace: Workspace }) {
       </TabsContent>
       <TabsContent value="Memory">
         <AddLine
-          label="Add something to remember"
+          label={t("Add something to remember")}
           busy={busy}
           onAdd={(text) =>
             change({ action: "put_note", note: { title: Array.from(text).slice(0, 60).join(""), content: text } })
@@ -197,7 +198,7 @@ function Chats({ workspace }: { workspace: string }) {
       >
         <span className="min-w-0 flex-1 truncate">{sessionTitle(session)}</span>
         <span className="shrink-0 text-xs text-muted-foreground">
-          {new Date(sessionTime(session)).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+          {new Date(sessionTime(session)).toLocaleDateString(language, { month: "short", day: "numeric" })}
         </span>
       </button>
     ));
@@ -224,7 +225,7 @@ function AddLine({
     >
       <Input aria-label={label} placeholder={label} value={value} onChange={(event) => setValue(event.target.value)} />
       <Button type="submit" variant="outline" disabled={!text || busy}>
-        Add
+        {t("Add")}
       </Button>
     </form>
   );
@@ -252,7 +253,7 @@ function Row({
       </div>
       <button
         type="button"
-        aria-label={`Remove ${title}`}
+        aria-label={t("Remove {name}", { name: title })}
         className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
         disabled={busy}
         onClick={remove}
@@ -276,14 +277,14 @@ function Instructions({
   return (
     <div className="grid justify-items-end gap-3 py-4">
       <Textarea
-        aria-label="Instructions"
-        placeholder="How should Yu work in this workspace?"
+        aria-label={t("Instructions")}
+        placeholder={t("How should Yu work in this workspace?")}
         className="min-h-40"
         value={context}
         onChange={(event) => setContext(event.target.value)}
       />
       <Button disabled={busy || context === saved} onClick={() => onSave(context)}>
-        Save
+        {t("Save")}
       </Button>
     </div>
   );

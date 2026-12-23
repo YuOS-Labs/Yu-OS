@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+
 export type SetupStatusView = {
   configured: boolean;
   ready: boolean;
@@ -26,6 +28,6 @@ function setupStatusReason(reason: any): string {
   if (!reason || typeof reason !== "object") return "";
   const summary = typeof reason.error === "string" ? reason.error : "";
   const details = typeof reason.details === "string" ? reason.details : "";
-  const fix = typeof reason.fix === "string" ? `Fix: ${reason.fix}` : "";
+  const fix = typeof reason.fix === "string" ? t("Fix: {fix}", { fix: reason.fix }) : "";
   return [summary, details, fix].filter(Boolean).join(" — ");
 }

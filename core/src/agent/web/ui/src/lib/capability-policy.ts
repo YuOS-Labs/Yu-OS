@@ -1,6 +1,7 @@
 import { api } from "@/lib/api";
 import { oneOf, record } from "@/lib/api-shapes";
 import { recordedTime } from "@/lib/activity-receipts";
+import { received, t } from "@/lib/i18n";
 
 export const CAPABILITY_POLICY_MODES = ["normal", "require_approval", "deny"] as const;
 export const CAPABILITY_SCOPE_KINDS = ["path", "host", "name", "self-ref", "wild"] as const;
@@ -42,9 +43,9 @@ export type CapabilityPolicyData = CapabilityPolicyView & { catalog: CapabilityP
 export type CapabilityPolicyExpectation = { revision: number | null; enabled: boolean; ownerUid: number };
 
 export const capabilityPolicyModeLabels: Record<CapabilityPolicyMode, string> = {
-  normal: "Normal — existing permission checks",
-  require_approval: "Ask — exact single-use approval",
-  deny: "Deny — entire capability verb",
+  normal: t("Normal — existing permission checks"),
+  require_approval: t("Ask — exact single-use approval"),
+  deny: t("Deny — entire capability verb"),
 };
 
 const integer = (value: unknown, minimum: number, maximum = Number.MAX_SAFE_INTEGER): value is number =>
@@ -60,7 +61,7 @@ const text = (value: unknown, maximum: number): value is string =>
 export function readCapabilityPolicyCatalog(value: unknown): CapabilityPolicyCatalog {
   if (!record(value) || !only(value, ["schema", "verbs"]) || value.schema !== 1
     || !Array.isArray(value.verbs) || !value.verbs.length || value.verbs.length > 256) {
-    throw new Error("Invalid capability-policy catalogue from the server.");
+    throw new Error(t("Invalid capability-policy catalogue from the server."));
   }
   const seen = new Set<string>();
   const verbs = value.verbs.map((entry): CapabilityPolicyVerb => {
@@ -68,7 +69,7 @@ export function readCapabilityPolicyCatalog(value: unknown): CapabilityPolicyCat
       || !text(entry.verb, 128) || !/^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/.test(entry.verb)
       || seen.has(entry.verb) || !oneOf(CATALOG_SCOPE_KINDS, entry.scope_kind)
       || !text(entry.label, 512) || !text(entry.description, 4096)) {
-      throw new Error("Invalid capability-policy catalogue entry from the server.");
+      throw new Error(t("Invalid capability-policy catalogue entry from the server."));
     }
     seen.add(entry.verb);
     return { verb: entry.verb, scope_kind: entry.scope_kind, label: entry.label, description: entry.description };
@@ -90,38 +91,38 @@ export function emptyCapabilityScope(verb: CapabilityPolicyVerb): CapabilityScop
 function readScope(value: unknown, verb: CapabilityPolicyVerb): CapabilityScope {
   if (!record(value) || !oneOf(CAPABILITY_SCOPE_KINDS, value.kind)
     || !capabilityScopeKinds(verb).includes(value.kind)) {
-    throw new Error(`Use a compatible ${verb.scope_kind} scope for ${verb.verb}; raw wildcard is not a substitute.`);
+    throw new Error(t("Use a compatible {kind} scope for {verb}; raw wildcard is not a substitute.", { kind: received(verb.scope_kind), verb: verb.verb }));
   }
   if (value.kind === "wild" && only(value, ["kind"])) return { kind: "wild" };
   if (value.kind !== "wild" && only(value, ["kind", "value"]) && literalText(value.value, MAX_POLICY_BYTES)) {
     return { kind: value.kind, value: value.value };
   }
-  throw new Error(`A ${verb.verb} scope must have a nonempty value without control characters.`);
+  throw new Error(t("A {verb} scope must have a nonempty value without control characters.", { verb: verb.verb }));
 }
 
 export function readCapabilityPolicyDraft(value: unknown, catalog: CapabilityPolicyCatalog): CapabilityPolicyDraft {
   if (!record(value) || !only(value, ["rules"]) || !Array.isArray(value.rules)
     || value.rules.length > MAX_POLICY_RULES) {
-    throw new Error("A capability-policy draft must contain at most 64 rules and no other fields.");
+    throw new Error(t("A capability-policy draft must contain at most 64 rules and no other fields."));
   }
   if (new TextEncoder().encode(JSON.stringify(value)).byteLength > MAX_POLICY_BYTES) {
-    throw new Error("The capability-policy draft exceeds 16 KiB.");
+    throw new Error(t("The capability-policy draft exceeds 16 KiB."));
   }
   const seen = new Set<string>();
   const rules = value.rules.map((rule, index): CapabilityPolicyRule => {
     const verb = record(rule) ? catalog.verbs.find((entry) => entry.verb === rule.verb) : undefined;
     if (!record(rule) || !only(rule, ["verb", "mode", "scopes"]) || !verb
       || !oneOf(CAPABILITY_POLICY_MODES, rule.mode) || !Array.isArray(rule.scopes)) {
-      throw new Error(`Choose a known capability and mode for rule ${index + 1}.`);
+      throw new Error(t("Choose a known capability and mode for rule {number}.", { number: index + 1 }));
     }
-    if (seen.has(verb.verb)) throw new Error(`Only one rule per capability is allowed: ${verb.verb}.`);
+    if (seen.has(verb.verb)) throw new Error(t("Only one rule per capability is allowed: {verb}.", { verb: verb.verb }));
     seen.add(verb.verb);
     if (rule.mode === "deny") {
-      if (rule.scopes.length) throw new Error("Deny applies to the whole capability verb and must have no scopes.");
+      if (rule.scopes.length) throw new Error(t("Deny applies to the whole capability verb and must have no scopes."));
       return { verb: verb.verb, mode: rule.mode, scopes: [] };
     }
     if (!rule.scopes.length || rule.scopes.length > MAX_POLICY_SCOPES) {
-      throw new Error(`Normal and Ask require 1–32 compatible scopes for ${verb.verb}.`);
+      throw new Error(t("Normal and Ask require 1–32 compatible scopes for {verb}.", { verb: verb.verb }));
     }
     return { verb: verb.verb, mode: rule.mode, scopes: rule.scopes.map((scope) => readScope(scope, verb)) };
   });
@@ -136,7 +137,7 @@ export function readCapabilityPolicy(
   ]) || value.activity_id !== id || !integer(value.owner_uid, 0, 0xffff_ffff)
     || !integer(value.revision, 1) || typeof value.enabled !== "boolean"
     || !recordedTime(value.created_at) || !recordedTime(value.updated_at)) {
-    throw new Error("Invalid Activity capability policy from the server.");
+    throw new Error(t("Invalid Activity capability policy from the server."));
   }
   const draft = readCapabilityPolicyDraft({ rules: value.rules }, catalog);
   return {
@@ -150,7 +151,7 @@ export function readCapabilityPolicyView(
 ): CapabilityPolicyView {
   if (!record(value) || !only(value, ["schema", "activity_id", "capability_policy"])
     || value.schema !== 1 || value.activity_id !== id) {
-    throw new Error("Invalid Activity capability-policy view from the server.");
+    throw new Error(t("Invalid Activity capability-policy view from the server."));
   }
   return {
     schema: 1, activity_id: id,
@@ -161,14 +162,14 @@ export function readCapabilityPolicyView(
 function checkExpectation(expected: CapabilityPolicyExpectation) {
   if (!integer(expected.ownerUid, 0, 0xffff_ffff) || typeof expected.enabled !== "boolean"
     || (expected.revision !== null && !integer(expected.revision, 1, Number.MAX_SAFE_INTEGER - 1))) {
-    throw new Error("A safe current policy revision and owner are required. Refresh before making changes.");
+    throw new Error(t("A safe current policy revision and owner are required. Refresh before making changes."));
   }
 }
 
 function checkAcknowledgement(saved: ActivityCapabilityPolicy, expected: CapabilityPolicyExpectation, enabled: boolean) {
   if (saved.owner_uid !== expected.ownerUid || saved.revision !== (expected.revision ?? 0) + 1
     || saved.enabled !== enabled) {
-    throw new Error("Capability-policy acknowledgement does not match the owner, revision or enabled state. Refresh before retrying.");
+    throw new Error(t("Capability-policy acknowledgement does not match the owner, revision or enabled state. Refresh before retrying."));
   }
 }
 
@@ -207,7 +208,7 @@ export const capabilityPolicyApi = {
     checkAcknowledgement(saved, expected, expected.revision === null ? true : expected.enabled);
     // Acknowledgement equality allows only root's case/order/dedup transforms, never scope coverage.
     if (!matchesCanonicalRules(policy.rules, saved.rules)) {
-      throw new Error("Capability-policy acknowledgement changed the requested rules. Refresh before retrying.");
+      throw new Error(t("Capability-policy acknowledgement changed the requested rules. Refresh before retrying."));
     }
     return saved;
   },
@@ -215,7 +216,7 @@ export const capabilityPolicyApi = {
     id: string, current: ActivityCapabilityPolicy, enabled: boolean, catalog: CapabilityPolicyCatalog,
   ) => {
     if (current.activity_id !== id || typeof enabled !== "boolean") {
-      throw new Error("A policy for the selected Activity and an explicit enabled state are required.");
+      throw new Error(t("A policy for the selected Activity and an explicit enabled state are required."));
     }
     readCapabilityPolicy(current, id, catalog);
     const expected = { revision: current.revision, enabled: current.enabled, ownerUid: current.owner_uid };
@@ -225,7 +226,7 @@ export const capabilityPolicyApi = {
     }), id, catalog);
     checkAcknowledgement(saved, expected, enabled);
     if (JSON.stringify(saved.rules) !== JSON.stringify(current.rules)) {
-      throw new Error("Capability-policy acknowledgement changed rules during enable/disable. Refresh before retrying.");
+      throw new Error(t("Capability-policy acknowledgement changed rules during enable/disable. Refresh before retrying."));
     }
     return saved;
   },

@@ -1,6 +1,7 @@
 import { api } from "@/lib/api";
 import { record } from "@/lib/api-shapes";
 import { recordedTime } from "@/lib/activity-receipts";
+import { t } from "@/lib/i18n";
 import { decimalInteger } from "@/lib/monetary-budget";
 
 const MAX_U64 = 18_446_744_073_709_551_615n;
@@ -46,7 +47,7 @@ export function readSchedulingPolicy(value: unknown, id: string): ActivitySchedu
     || !isSchedulingPriority(value.priority)
     || !recordedTime(value.created_at)
     || !recordedTime(value.updated_at)) {
-    throw new Error("Invalid Activity scheduling priority from the server.");
+    throw new Error(t("Invalid Activity scheduling priority from the server."));
   }
   return value as ActivitySchedulingPolicy;
 }
@@ -57,7 +58,7 @@ export function readSchedulingPriorityView(value: unknown, id: string): Scheduli
     || value.schema !== 1
     || value.activity_id !== id
     || (value.scheduling_policy !== null && !record(value.scheduling_policy))) {
-    throw new Error("Invalid Activity scheduling-priority view from the server.");
+    throw new Error(t("Invalid Activity scheduling-priority view from the server."));
   }
   return {
     schema: 1,
@@ -73,7 +74,7 @@ const endpoint = (id: string) =>
 
 function nextRevision(revision: string | null): string {
   const next = BigInt(revision ?? "0") + 1n;
-  if (next > MAX_U64) throw new Error("Scheduling-priority revision cannot be incremented.");
+  if (next > MAX_U64) throw new Error(t("Scheduling-priority revision cannot be incremented."));
   return next.toString();
 }
 
@@ -90,7 +91,7 @@ export const schedulingPriorityApi = {
     previous?: ActivitySchedulingPolicy,
   ) => {
     if (!isSchedulingPriority(priority)) {
-      throw new Error("Select foreground, standard, or background scheduling priority.");
+      throw new Error(t("Select foreground, standard, or background scheduling priority."));
     }
     const saved = readSchedulingPolicy(
       await api.post<unknown>(endpoint(id), {
@@ -104,7 +105,7 @@ export const schedulingPriorityApi = {
       || saved.priority !== priority
       || (previous && saved.created_at !== previous.created_at)) {
       throw new Error(
-        "Scheduling-priority acknowledgement did not preserve the owner, creation identity, submitted priority, or exact revision. Refresh before retrying.",
+        t("Scheduling-priority acknowledgement did not preserve the owner, creation identity, submitted priority, or exact revision. Refresh before retrying."),
       );
     }
     return saved;

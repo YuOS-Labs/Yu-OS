@@ -1,6 +1,7 @@
 import { api } from "@/lib/api";
 import { oneOf, record } from "@/lib/api-shapes";
 import { recordedTime } from "@/lib/activity-receipts";
+import { t } from "@/lib/i18n";
 import { decimalInteger } from "@/lib/monetary-budget";
 
 export type WorkDraft = {
@@ -38,7 +39,7 @@ export type AutoWork = {
 };
 export type AutoWorkView = { schema: 1; activity_id: string; work: AutoWork | null; history: WorkRecord[] };
 
-function invalid(): never { throw new Error("Invalid Activity automatic-work response; refresh before making changes."); }
+function invalid(): never { throw new Error(t("Invalid Activity automatic-work response; refresh before making changes.")); }
 function object(value: unknown, keys: string[], optional: string[] = []): Record<string, unknown> {
   if (!record(value) || Object.keys(value).some((key) => !keys.includes(key) && !optional.includes(key))
     || !keys.every((key) => Object.prototype.hasOwnProperty.call(value, key))) invalid();

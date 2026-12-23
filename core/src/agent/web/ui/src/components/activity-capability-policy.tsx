@@ -10,6 +10,7 @@ import {
   readCapabilityPolicyDraft,
   type CapabilityPolicyCatalog, type CapabilityPolicyExpectation, type CapabilityPolicyRule,
 } from "@/lib/capability-policy";
+import { received, t } from "@/lib/i18n";
 
 const selectClass = "h-9 min-w-0 rounded-md border bg-background px-3 text-sm";
 type RuleRow = { key: number; rule: CapabilityPolicyRule };
@@ -41,8 +42,8 @@ export function ActivityCapabilityPolicyPanel({
   const data = view.data;
   const policy = data?.capability_policy;
   const identityError = data && (data.activity_id !== activityId || (policy && policy.activity_id !== activityId))
-    ? "Capability-policy response does not match the selected Activity."
-    : policy && policy.owner_uid !== ownerUid ? "Capability-policy owner does not match this Activity." : null;
+    ? t("Capability-policy response does not match the selected Activity.")
+    : policy && policy.owner_uid !== ownerUid ? t("Capability-policy owner does not match this Activity.") : null;
   const error = view.error || identityError;
   const readBlocked = disabled || view.loading || !!error || !view.data;
   const currentRevision = policy?.revision ?? null;
@@ -101,7 +102,7 @@ export function ActivityCapabilityPolicyPanel({
         setRefreshed(null);
         if (closeEdit) setEditing(false);
       } else {
-        setWriteError(failure ?? "The policy change could not be confirmed.");
+        setWriteError(failure ?? t("The policy change could not be confirmed."));
         setNeedsRefresh(true);
         setRefreshed(null);
       }
@@ -111,102 +112,92 @@ export function ActivityCapabilityPolicyPanel({
   }
 
   return (
-    <Card role="region" aria-label="Activity capability policy" className="min-w-0 gap-3 p-4">
+    <Card role="region" aria-label={t("Activity capability policy")} className="min-w-0 gap-3 p-4">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-sm font-medium">Capability policy</h3>
-        <Button size="sm" variant="outline" aria-label="Refresh capability policy"
-          disabled={disabled || view.loading} onClick={() => void refresh()}>Refresh</Button>
+        <h3 className="text-sm font-medium">{t("Capability policy")}</h3>
+        <Button size="sm" variant="outline" aria-label={t("Refresh capability policy")}
+          disabled={disabled || view.loading} onClick={() => void refresh()}>{t("Refresh")}</Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        These rules constrain capabilities; they never grant permission. Normal keeps existing permission
-        and provenance checks. Ask requires exact, single-use approval even for held capabilities.
-        Broader scopes do not satisfy Ask; Ask approvals are used once even if consent said session or forever.
-        Deny cannot be overridden by approval.
+        {t("These rules constrain capabilities; they never grant permission. Normal keeps existing permission and provenance checks. Ask requires exact, single-use approval even for held capabilities. Broader scopes do not satisfy Ask; Ask approvals are used once even if consent said session or forever. Deny cannot be overridden by approval.")}
       </p>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">{error} Saved rules are hidden until refresh succeeds.</p>
+        <p role="alert" className="text-sm text-destructive">{error} {t("Saved rules are hidden until refresh succeeds.")}</p>
       ) : !view.data ? (
-        <p className="text-sm text-muted-foreground">Loading capability policy...</p>
+        <p className="text-sm text-muted-foreground">{t("Loading capability policy...")}</p>
       ) : policy ? (
         <>
           <dl className="grid gap-1 text-sm">
-            <div><dt className="inline font-medium">Policy: </dt><dd className="inline">{policy.enabled ? "Enabled" : "Disabled"}</dd></div>
-            <div><dt className="inline font-medium">Revision: </dt><dd className="inline">{policy.revision}</dd></div>
-            <div><dt className="inline font-medium">Updated: </dt><dd className="inline break-all"><time dateTime={policy.updated_at}>{policy.updated_at}</time></dd></div>
+            <div><dt className="inline font-medium">{t("Policy: ")}</dt><dd className="inline">{policy.enabled ? t("Enabled") : t("Disabled")}</dd></div>
+            <div><dt className="inline font-medium">{t("Revision: ")}</dt><dd className="inline">{policy.revision}</dd></div>
+            <div><dt className="inline font-medium">{t("Updated: ")}</dt><dd className="inline break-all"><time dateTime={policy.updated_at}>{policy.updated_at}</time></dd></div>
           </dl>
-          {!policy.enabled && <p className="text-sm font-medium">Disabled: all controlled capability checks are blocked, not unrestricted.</p>}
+          {!policy.enabled && <p className="text-sm font-medium">{t("Disabled: all controlled capability checks are blocked, not unrestricted.")}</p>}
           {policy.rules.length ? (
-            <div className="grid gap-2" aria-label="Saved capability rules">
+            <div className="grid gap-2" aria-label={t("Saved capability rules")}>
               {policy.rules.map((rule) => (
                 <article key={rule.verb} className="grid min-w-0 gap-1 rounded-md border p-3">
                   <h4 className="break-words text-sm font-medium">{rule.verb} — {capabilityPolicyModeLabels[rule.mode]}</h4>
-                  {rule.mode === "deny" ? <p className="text-xs">Denied for every scope of this verb.</p>
+                  {rule.mode === "deny" ? <p className="text-xs">{t("Denied for every scope of this verb.")}</p>
                     : <ul className="grid gap-1 text-xs">{rule.scopes.map((scope, index) => (
                       <li key={index}><code className="whitespace-pre-wrap break-all">
-                        {scope.kind === "wild" ? "wild (unscoped / explicit wildcard)" : `${scope.kind}: ${scope.value}`}
+                        {scope.kind === "wild" ? t("wild (unscoped / explicit wildcard)") : t("{kind}: {value}", { kind: received(scope.kind), value: scope.value })}
                       </code></li>
                     ))}</ul>}
                 </article>
               ))}
             </div>
-          ) : <p className="text-sm text-muted-foreground">No rules. An enabled empty policy adds no constraints and grants no permissions.</p>}
+          ) : <p className="text-sm text-muted-foreground">{t("No rules. An enabled empty policy adds no constraints and grants no permissions.")}</p>}
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" disabled={blocked || !editable || editing} onClick={edit}>Edit capability policy</Button>
+            <Button size="sm" variant="outline" disabled={blocked || !editable || editing} onClick={edit}>{t("Edit capability policy")}</Button>
             <Button size="sm" variant="outline" disabled={blocked || editing || (!policy.enabled && !editable)}
               onClick={() => {
                 if (!data) return;
                 void write(
                   () => capabilityPolicyApi.enable(activityId, policy, !policy.enabled, data.catalog),
-                  policy.enabled ? "Activity capability policy disabled; controlled capability checks are blocked."
-                    : "Activity capability policy explicitly enabled; ordinary permission checks still apply.",
+                  policy.enabled ? t("Activity capability policy disabled; controlled capability checks are blocked.")
+                    : t("Activity capability policy explicitly enabled; ordinary permission checks still apply."),
                 );
-              }}>{policy.enabled ? "Disable capability policy" : "Enable capability policy"}</Button>
+              }}>{policy.enabled ? t("Disable capability policy") : t("Enable capability policy")}</Button>
           </div>
         </>
       ) : (
         <>
-          <p className="text-sm text-muted-foreground">No Activity capability policy is configured. Existing permission checks remain in force.</p>
+          <p className="text-sm text-muted-foreground">{t("No Activity capability policy is configured. Existing permission checks remain in force.")}</p>
           <Button className="w-fit" size="sm" variant="outline" disabled={blocked || !editable || editing} onClick={edit}>
-            Configure capability policy
+            {t("Configure capability policy")}
           </Button>
         </>
       )}
       <p className="text-xs text-muted-foreground">
-        Missing rules mean Normal. A scoped Normal or Ask rule requires the entire requested capability
-        to be covered by at least one listed scope; otherwise it is denied. App approval is settled
-        all-or-none once per one-shot invocation or stateful tool call. Later effects recheck the
-        immutable root-grant policy binding without asking again.
+        {t("Missing rules mean Normal. A scoped Normal or Ask rule requires the entire requested capability to be covered by at least one listed scope; otherwise it is denied. App approval is settled all-or-none once per one-shot invocation or stateful tool call. Later effects recheck the immutable root-grant policy binding without asking again.")}
       </p>
       <p className="text-xs text-muted-foreground">
-        Editing preserves enabled state. Policy changes stop old-policy attempts through normal cleanup,
-        without undoing effects already admitted. A first policy also invalidates existing attempts.
-        Denying fs.delete alone does not protect content against fs.write or proc.exec.
+        {t("Editing preserves enabled state. Policy changes stop old-policy attempts through normal cleanup, without undoing effects already admitted. A first policy also invalidates existing attempts. Denying fs.delete alone does not protect content against fs.write or proc.exec.")}
       </p>
       <p className="text-xs text-muted-foreground">
-        This is not process-wide kernel protection against a compromised same-UID Agent.
-        The exact App sandbox and broker remain authoritative.
+        {t("This is not process-wide kernel protection against a compromised same-UID Agent. The exact App sandbox and broker remain authoritative.")}
       </p>
-      {writeError && <p role="alert" className="text-sm text-destructive">{writeError} Refresh explicitly before trying again. Your draft is retained.</p>}
+      {writeError && <p role="alert" className="text-sm text-destructive">{writeError} {t("Refresh explicitly before trying again. Your draft is retained.")}</p>}
       {editing && (
-        <form aria-label="Edit capability rules" className="grid gap-3 border-t pt-3" onSubmit={(event) => {
+        <form aria-label={t("Edit capability rules")} className="grid gap-3 border-t pt-3" onSubmit={(event) => {
           event.preventDefault();
           if (blocked || !editable || draftError || !view.data) return;
           const catalog = view.data.catalog;
           void write(
             () => capabilityPolicyApi.set(activityId, expected, draft, catalog),
-            "Activity capability policy saved; no permissions were granted.", true,
+            t("Activity capability policy saved; no permissions were granted."), true,
           );
         }}>
           <p className="text-xs text-muted-foreground">
-            {expected.revision === null ? "Creating revision 1, initially enabled." : `Editing revision ${expected.revision}; saving will preserve its enabled state.`}
-            {" "}At most 64 unique capability verbs, 32 scopes per rule and 16 KiB per draft.
+            {expected.revision === null ? t("Creating revision 1, initially enabled.") : t("Editing revision {revision}; saving will preserve its enabled state.", { revision: expected.revision })}
+            {" "}{t("At most 64 unique capability verbs, 32 scopes per rule and 16 KiB per draft.")}
           </p>
-          {!editable && <p role="alert" className="text-sm text-muted-foreground">Reopen this Activity to save. Your unsaved policy draft is retained.</p>}
+          {!editable && <p role="alert" className="text-sm text-muted-foreground">{t("Reopen this Activity to save. Your unsaved policy draft is retained.")}</p>}
           {stale && (
             <div className="grid gap-2">
               <p role="alert" className="text-sm text-destructive">
-                The saved policy changed while this draft was open. Refresh explicitly, compare the saved
-                rules above, then choose whether to use the refreshed revision. No change is retried automatically.
+                {t("The saved policy changed while this draft was open. Refresh explicitly, compare the saved rules above, then choose whether to use the refreshed revision. No change is retried automatically.")}
               </p>
               <Button type="button" className="w-fit" size="sm" variant="outline" disabled={!canRebase || !editable}
                 onClick={() => {
@@ -214,7 +205,7 @@ export function ActivityCapabilityPolicyPanel({
                     setExpected(refreshed);
                     setRefreshed(null);
                   }
-                }}>Use refreshed revision for this draft</Button>
+                }}>{t("Use refreshed revision for this draft")}</Button>
             </div>
           )}
           <fieldset disabled={readBlocked || !editable} className="grid min-w-0 gap-3">
@@ -224,18 +215,18 @@ export function ActivityCapabilityPolicyPanel({
                 onChange={(rule) => setRows((current) => current.map((item) => item.key === row.key ? { ...item, rule } : item))}
                 onRemove={() => setRows((current) => current.filter((item) => item.key !== row.key))} />
             ))}
-            {!rows.length && <p className="text-sm text-muted-foreground">Empty rules add no constraints, not permission. Add a rule to constrain a capability.</p>}
+            {!rows.length && <p className="text-sm text-muted-foreground">{t("Empty rules add no constraints, not permission. Add a rule to constrain a capability.")}</p>}
             <Button type="button" className="w-fit" size="sm" variant="outline"
               disabled={rows.length >= MAX_POLICY_RULES || !view.data?.catalog.verbs.some((verb) => !rows.some((row) => row.rule.verb === verb.verb))}
               onClick={() => setRows((current) => [...current, {
                 key: nextKey.current++, rule: { verb: "", mode: "normal", scopes: [] },
-              }])}>Add capability rule</Button>
+              }])}>{t("Add capability rule")}</Button>
           </fieldset>
           {draftError && <p role="alert" className="text-sm text-destructive">{draftError}</p>}
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={blocked || !editable || !!draftError}>Save capability policy</Button>
+            <Button type="submit" disabled={blocked || !editable || !!draftError}>{t("Save capability policy")}</Button>
             <Button type="button" variant="outline" disabled={disabled}
-              onClick={() => { setEditing(false); setRows([]); }}>Cancel policy edit</Button>
+              onClick={() => { setEditing(false); setRows([]); }}>{t("Cancel policy edit")}</Button>
           </div>
         </form>
       )}
@@ -254,20 +245,20 @@ function CapabilityRuleEditor({ rule, index, catalog, used, onChange, onRemove }
   const verb = catalog.verbs.find((entry) => entry.verb === rule.verb);
   return (
     <fieldset className="grid min-w-0 gap-3 rounded-md border p-3">
-      <legend className="px-1 text-sm font-medium">Capability rule {index + 1}</legend>
+      <legend className="px-1 text-sm font-medium">{t("Capability rule {number}", { number: index + 1 })}</legend>
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
         <label className="grid min-w-0 gap-1.5 text-sm">
-          Rule {index + 1} capability
+          {t("Rule {number} capability", { number: index + 1 })}
           <select className={selectClass} value={rule.verb} required onChange={(event) => {
             const selected = catalog.verbs.find((entry) => entry.verb === event.target.value);
             onChange({ ...rule, verb: selected?.verb ?? "", scopes: selected && rule.mode !== "deny" ? [emptyCapabilityScope(selected)] : [] });
           }}>
-            <option value="">Choose a capability</option>
+            <option value="">{t("Choose a capability")}</option>
             {catalog.verbs.map((entry) => <option key={entry.verb} value={entry.verb} disabled={used.includes(entry.verb)}>{entry.verb} — {entry.label}</option>)}
           </select>
         </label>
         <label className="grid min-w-0 gap-1.5 text-sm">
-          Rule {index + 1} mode
+          {t("Rule {number} mode", { number: index + 1 })}
           <select className={selectClass} value={rule.mode} onChange={(event) => {
             const mode = CAPABILITY_POLICY_MODES.find((value) => value === event.target.value);
             if (mode) onChange({
@@ -280,41 +271,41 @@ function CapabilityRuleEditor({ rule, index, catalog, used, onChange, onRemove }
       </div>
       {verb && <p className="text-xs text-muted-foreground">{verb.description}</p>}
       {verb?.scope_kind === "path" && rule.mode !== "deny" && (
-        <p className="text-xs text-muted-foreground">Use canonical absolute Linux paths, without ~, $ placeholders or dot segments. The broker validates the saved scopes.</p>
+        <p className="text-xs text-muted-foreground">{t("Use canonical absolute Linux paths, without ~, $ placeholders or dot segments. The broker validates the saved scopes.")}</p>
       )}
-      {rule.mode === "deny" ? <p className="text-xs">Deny the entire verb. No approval can override this rule.</p>
+      {rule.mode === "deny" ? <p className="text-xs">{t("Deny the entire verb. No approval can override this rule.")}</p>
         : verb && (
           <>
             {rule.scopes.map((scope, scopeIndex) => (
               <div key={scopeIndex} className="grid min-w-0 gap-2">
                 {capabilityScopeKinds(verb).length > 1 && (
                   <label className="grid gap-1.5 text-sm">
-                    Rule {index + 1} scope {scopeIndex + 1} kind
+                    {t("Rule {rule} scope {scope} kind", { rule: index + 1, scope: scopeIndex + 1 })}
                     <select className={selectClass} value={scope.kind} onChange={(event) => {
                       const kind = capabilityScopeKinds(verb).find((value) => value === event.target.value);
                       if (kind) onChange({ ...rule, scopes: rule.scopes.map((item, position) => position === scopeIndex
                         ? kind === "wild" ? { kind } : { kind, value: "" } : item) });
-                    }}>{capabilityScopeKinds(verb).map((kind) => <option key={kind} value={kind}>{kind}</option>)}</select>
+                    }}>{capabilityScopeKinds(verb).map((kind) => <option key={kind} value={kind}>{received(kind)}</option>)}</select>
                   </label>
                 )}
-                {scope.kind === "wild" ? <p className="text-xs">Explicit wildcard / unscoped capability. No permission is granted.</p> : (
+                {scope.kind === "wild" ? <p className="text-xs">{t("Explicit wildcard / unscoped capability. No permission is granted.")}</p> : (
                   <label className="grid min-w-0 gap-1.5 text-sm">
-                    Rule {index + 1} {scope.kind} scope {scopeIndex + 1}
+                    {t("Rule {rule} {kind} scope {scope}", { rule: index + 1, kind: received(scope.kind), scope: scopeIndex + 1 })}
                     <Input required maxLength={MAX_POLICY_BYTES} value={scope.value} onChange={(event) => onChange({
                       ...rule, scopes: rule.scopes.map((item, position) => position === scopeIndex ? { ...scope, value: event.target.value } : item),
                     })} />
                   </label>
                 )}
                 <Button type="button" className="w-fit" size="sm" variant="ghost"
-                  aria-label={`Remove scope ${scopeIndex + 1} from rule ${index + 1}`}
-                  onClick={() => onChange({ ...rule, scopes: rule.scopes.filter((_, position) => position !== scopeIndex) })}>Remove scope</Button>
+                  aria-label={t("Remove scope {scope} from rule {rule}", { scope: scopeIndex + 1, rule: index + 1 })}
+                  onClick={() => onChange({ ...rule, scopes: rule.scopes.filter((_, position) => position !== scopeIndex) })}>{t("Remove scope")}</Button>
               </div>
             ))}
             <Button type="button" className="w-fit" size="sm" variant="outline" disabled={rule.scopes.length >= MAX_POLICY_SCOPES}
-              onClick={() => onChange({ ...rule, scopes: [...rule.scopes, emptyCapabilityScope(verb)] })}>Add scope to rule {index + 1}</Button>
+              onClick={() => onChange({ ...rule, scopes: [...rule.scopes, emptyCapabilityScope(verb)] })}>{t("Add scope to rule {number}", { number: index + 1 })}</Button>
           </>
         )}
-      <Button type="button" className="w-fit" size="sm" variant="ghost" onClick={onRemove}>Remove capability rule {index + 1}</Button>
+      <Button type="button" className="w-fit" size="sm" variant="ghost" onClick={onRemove}>{t("Remove capability rule {number}", { number: index + 1 })}</Button>
     </fieldset>
   );
 }

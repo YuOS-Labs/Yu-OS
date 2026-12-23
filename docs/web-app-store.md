@@ -4,6 +4,11 @@
 existing authenticated Agent Web UI. It does not use the static marketing
 desktop. Ordinary App controls use `yuosd` App services without creating an
 Agent task or contacting a model.
+
+The Agent Web UI and the App pages in it follow the system language, English or
+Simplified Chinese, and have no language setting of their own. Reload the page
+after a change.
+
 Only released Yu OS Apps with authenticated Web interfaces are offered there.
 The Linux package browser and native application launcher belong to the
 desktop and are not Web Store entries, even if older releases shipped Web
@@ -43,6 +48,12 @@ MCP tools; the existing service manager owns lifetime, scope checks, provenance,
 revocation and audit. Updating a package invalidates the old view. App code
 cannot obtain the Agent Web token, submit a task, call another App or confirm
 its own permissions through the browser transport.
+
+An App ships the [translations of its page](app-development.md#translating-your-app)
+in `web/locales/<language>.json` and the Host picks the language: the system
+language if the signed package has that file, otherwise English. The Host hands
+`language` and `strings` to the page in its `init` message, and an invalid file
+is an error rather than a silent switch to English.
 
 Ubuntu and WSL2 users can use the same `yuos-core` runtime without
 `yuos-base`, COSMIC or a full OS image. Required OS services, libraries,

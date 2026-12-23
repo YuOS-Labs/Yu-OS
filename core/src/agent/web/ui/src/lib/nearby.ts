@@ -1,5 +1,6 @@
 import { api } from "@/lib/api";
 import { record } from "@/lib/api-shapes";
+import { t } from "@/lib/i18n";
 
 export const MAX_FILE_BYTES = 128 * 1024 * 1024;
 export const MAX_TOTAL_BYTES = 512 * 1024 * 1024;
@@ -32,7 +33,7 @@ export type NearbyAction =
   | { action: "upload_chunk"; upload_id: string; offset: number; data: string }
   | { action: "upload_finish" | "upload_delete"; upload_id: string };
 
-function invalid(): never { throw new Error("Invalid nearby sharing response. Refresh before changing sharing."); }
+function invalid(): never { throw new Error(t("Invalid nearby sharing response. Refresh before changing sharing.")); }
 function obj(value: unknown, keys: string[]): Record<string, unknown> {
   if (!record(value) || Object.keys(value).length !== keys.length
     || !keys.every((key) => Object.prototype.hasOwnProperty.call(value, key))) invalid();
@@ -164,21 +165,21 @@ export const nearbyApi = {
 };
 
 export async function stageFile(file: File, owner: number, update: (view: NearbyView) => void, alive: () => boolean): Promise<string> {
-  if (file.size > MAX_FILE_BYTES) throw new Error("A selected file exceeds 128 MiB.");
+  if (file.size > MAX_FILE_BYTES) throw new Error(t("A selected file exceeds 128 MiB."));
   filename(file.name);
   const started = await nearbyApi.control({ action: "upload_begin", name: file.name, bytes: file.size }, owner);
   if (!started.upload) invalid();
   const uploadId = started.upload.id;
   update(started.view);
   for (let offset = 0; offset < file.size; offset += CHUNK_BYTES) {
-    if (!alive()) throw new Error("Upload detached. Its partial staging file remains visible for explicit deletion; no send was started.");
+    if (!alive()) throw new Error(t("Upload detached. Its partial staging file remains visible for explicit deletion; no send was started."));
     const bytes = new Uint8Array(await file.slice(offset, offset + CHUNK_BYTES).arrayBuffer());
-    if (!alive()) throw new Error("Upload detached; no send was started.");
+    if (!alive()) throw new Error(t("Upload detached; no send was started."));
     const data = btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""));
     const result = await nearbyApi.control({ action: "upload_chunk", upload_id: uploadId, offset, data }, owner);
     update(result.view);
   }
-  if (!alive()) throw new Error("Upload detached; inspect its staged bytes before sending.");
+  if (!alive()) throw new Error(t("Upload detached; inspect its staged bytes before sending."));
   const finished = await nearbyApi.control({ action: "upload_finish", upload_id: uploadId }, owner);
   update(finished.view); return uploadId;
 }

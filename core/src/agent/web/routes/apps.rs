@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use super::yuosd::{self, ApiError};
 use crate::agent::web::auth::AuthenticatedToken;
 use crate::agent::web::state::AppState;
+use crate::i18n::current_locale;
 use crate::yuosd::routes::Command;
 use crate::provenance::runtime::PackageRef;
 use crate::provenance::{PackageKind, VerifyOptions};
@@ -216,6 +217,8 @@ pub async fn open(
         ));
     }
     let app = crate::apps::store::web_metadata(&package).map_err(failure)?;
+    let (language, strings) =
+        crate::apps::store::web_strings(&package, current_locale()).map_err(failure)?;
     let view_id = state
         .inner
         .web_apps
@@ -224,6 +227,7 @@ pub async fn open(
     Ok(Json(json!({
         "status": "ready", "view_id": view_id, "nonce": view_id,
         "src": format!("/app-ui/{view_id}/index.html"), "app": app,
+        "language": language.code(), "strings": strings,
     })))
 }
 

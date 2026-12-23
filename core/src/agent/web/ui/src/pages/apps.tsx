@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ExternalLink, Loader2, Package, ShoppingBag } from "lucide-react";
 import { api } from "@/lib/api";
 import { readInstalled, type InstalledApp } from "@/lib/apps";
+import { t } from "@/lib/i18n";
 import { navigate } from "@/lib/router";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -14,23 +15,23 @@ export function AppsPage() {
     void api.get("/api/apps", { signal: controller.signal }).then((value) => {
       if (!controller.signal.aborted) setApps(readInstalled(value));
     }).catch((failure) => {
-      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Apps could not be read.");
+      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : t("Apps could not be read."));
     });
     return () => controller.abort();
   }, []);
   return <div className="h-full overflow-y-auto p-6">
-    <div className="flex justify-between gap-3"><div><h1 className="text-xl font-semibold">Apps</h1>
-      <p className="mt-1 text-sm text-muted-foreground">Installed Yu OS Web Apps. Ordinary operations do not require an AI task.</p></div>
-      <Button onClick={() => navigate("/app-store")}><ShoppingBag className="mr-2 h-4 w-4" /> Yu OS Store</Button></div>
+    <div className="flex justify-between gap-3"><div><h1 className="text-xl font-semibold">{t("Apps")}</h1>
+      <p className="mt-1 text-sm text-muted-foreground">{t("Installed Yu OS Web Apps. Ordinary operations do not require an AI task.")}</p></div>
+      <Button onClick={() => navigate("/app-store")}><ShoppingBag className="mr-2 h-4 w-4" /> {t("Yu OS Store")}</Button></div>
     {error && <p role="alert" className="mt-4 text-sm text-destructive">{error}</p>}
     {!apps && !error && <Loader2 className="mt-6 h-5 w-5 animate-spin" />}
     <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">{apps?.map((app) => <Card key={app.id} className="p-4">
       <div className="flex gap-3"><Package className="h-7 w-7 text-primary" />
         <div><h2 className="font-medium">{app.name}</h2><p className="text-xs text-muted-foreground">{app.id} · {app.version}</p></div></div>
       <Button className="mt-4" variant="outline"
-        onClick={() => navigate(`/apps/${app.id}`)}><ExternalLink className="mr-2 h-4 w-4" /> Open App</Button>
+        onClick={() => navigate(`/apps/${app.id}`)}><ExternalLink className="mr-2 h-4 w-4" /> {t("Open App")}</Button>
     </Card>)}</div>
     {apps?.length === 0 && <div className="mt-8 rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-      No Apps are installed. Choose a signed release in Yu OS Store.</div>}
+      {t("No Apps are installed. Choose a signed release in Yu OS Store.")}</div>}
   </div>;
 }

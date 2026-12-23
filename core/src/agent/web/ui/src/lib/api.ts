@@ -1,3 +1,5 @@
+import { t } from "@/lib/i18n";
+
 /**
  * Single source of truth for yu agent web API access. The persistent
  * bootstrap secret is exchanged once; normal requests use only the returned
@@ -58,7 +60,7 @@ export async function exchangeBootstrapToken(bootstrap: string): Promise<void> {
   }
   const body = await res.json();
   if (!body?.access_token || body?.token_type !== "Bearer") {
-    throw new Error("Token exchange returned an invalid response");
+    throw new Error(t("Token exchange returned an invalid response"));
   }
   setToken(body.access_token);
 }
@@ -104,7 +106,7 @@ async function request<T = any>(
   }
   const res = await fetch(path, { ...opts, headers }).catch((error: unknown) => {
     if (opts.signal?.aborted) throw error;
-    throw new ApiTransportError(error instanceof Error ? error.message : "Connection failed");
+    throw new ApiTransportError(error instanceof Error ? error.message : t("Connection failed"));
   });
   if (!res.ok) {
     if (res.status === 401) {
@@ -157,7 +159,7 @@ export async function streamSse(
     signal,
   }).catch((error: unknown) => {
     if (signal?.aborted) throw error;
-    throw new ApiTransportError(error instanceof Error ? error.message : "Stream connection failed");
+    throw new ApiTransportError(error instanceof Error ? error.message : t("Stream connection failed"));
   });
   if (!res.ok || !res.body) {
     if (res.status === 401) {
@@ -179,7 +181,7 @@ export async function streamSse(
   while (true) {
     const { value, done } = await reader.read().catch((error: unknown) => {
       if (signal?.aborted) throw error;
-      throw new ApiTransportError(error instanceof Error ? error.message : "Stream disconnected");
+      throw new ApiTransportError(error instanceof Error ? error.message : t("Stream disconnected"));
     });
     buf += done ? decoder.decode() : decoder.decode(value, { stream: true });
     buf = buf.replace(/\r\n/g, "\n");
@@ -187,13 +189,13 @@ export async function streamSse(
     let idx = buf.indexOf("\n\n");
     while (idx >= 0) {
       const raw = buf.slice(0, idx);
-      if (raw.length > 1024 * 1024) throw new Error("SSE event exceeded 1 MiB");
+      if (raw.length > 1024 * 1024) throw new Error(t("SSE event exceeded 1 MiB"));
       buf = buf.slice(idx + 2);
       const frame = parseSseFrame(raw);
       if (frame) on(frame.event, frame.data);
       idx = buf.indexOf("\n\n");
     }
-    if (buf.length > 1024 * 1024) throw new Error("SSE event exceeded 1 MiB");
+    if (buf.length > 1024 * 1024) throw new Error(t("SSE event exceeded 1 MiB"));
     if (done) {
       if (buf.trim()) {
         const frame = parseSseFrame(buf);

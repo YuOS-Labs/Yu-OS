@@ -3,6 +3,7 @@ import { ArrowLeft, Loader2, ShieldCheck } from "lucide-react";
 
 import { api } from "@/lib/api";
 import { appMessage, readAppReview, readAppView, type AppReview, type AppView } from "@/lib/apps";
+import { t } from "@/lib/i18n";
 import { navigate, useRoute } from "@/lib/router";
 import { useTheme } from "@/lib/theme";
 import { AppReviewDialog } from "@/components/app-review";
@@ -31,7 +32,7 @@ export function AppSurface({ appId, embedded = false }: { appId: string; embedde
         if (value?.status === "review_required") setReview(readAppReview(value.review));
         else { const next = readAppView(value, appId); opened = next.view_id; setView(next); }
       }).catch((failure) => {
-        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "App could not open.");
+        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : t("App could not open."));
       });
     return () => {
       controller.abort();
@@ -46,6 +47,7 @@ export function AppSurface({ appId, embedded = false }: { appId: string; embedde
     const initialize = () => frame.current?.contentWindow?.postMessage({
       protocol: "yuos.web-app/v1", type: "init", nonce: view.nonce, app: view.app,
       theme: document.documentElement.classList.contains("dark") ? "dark" : "light",
+      language: view.language, strings: view.strings,
     }, "*");
     const receive = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow || event.origin !== "null") return;
@@ -65,7 +67,7 @@ export function AppSurface({ appId, embedded = false }: { appId: string; embedde
         }, "*");
       }).catch((failure) => {
         if (!active) return;
-        const messageText = failure instanceof Error ? failure.message : "App call outcome is not confirmed.";
+        const messageText = failure instanceof Error ? failure.message : t("App call outcome is not confirmed.");
         setError(messageText);
         frame.current?.contentWindow?.postMessage({
           protocol: "yuos.web-app/v1", type: "result", nonce: view.nonce,
@@ -87,25 +89,26 @@ export function AppSurface({ appId, embedded = false }: { appId: string; embedde
 
   return <div className="flex h-full min-h-0 flex-col">
     {!embedded && <div className="flex shrink-0 flex-wrap items-center gap-3 border-b px-4 py-3">
-      <Button size="sm" variant="ghost" onClick={() => navigate("/apps")}><ArrowLeft className="mr-1 h-4 w-4" /> Apps</Button>
+      <Button size="sm" variant="ghost" onClick={() => navigate("/apps")}><ArrowLeft className="mr-1 h-4 w-4" /> {t("Apps")}</Button>
       <div><h1 className="text-sm font-semibold">{view?.app.name || appId}</h1>
         <p className="text-[11px] text-muted-foreground">{appId} · {view?.app.version}</p></div>
       <span className="ml-auto flex items-center gap-1 text-[11px] text-muted-foreground">
-        <ShieldCheck className="h-3.5 w-3.5" /> Isolated product UI · normal App permissions
+        <ShieldCheck className="h-3.5 w-3.5" /> {t("Isolated product UI · normal App permissions")}
       </span>
     </div>}
     {error && <div role="alert" className="flex shrink-0 items-center justify-between gap-3 border-b bg-destructive/5 px-4 py-2 text-xs">
       <p className="break-words">{error}</p><div className="flex shrink-0 gap-1">
-        <Button variant="ghost" size="sm" onClick={() => navigate("/approvals")}>Approvals</Button>
-        <Button variant="ghost" size="sm" onClick={() => setReload((value) => value + 1)}>Reopen App</Button>
+        <Button variant="ghost" size="sm" onClick={() => navigate("/approvals")}>{t("Approvals")}</Button>
+        <Button variant="ghost" size="sm" onClick={() => setReload((value) => value + 1)}>{t("Reopen App")}</Button>
       </div></div>}
     {!view && !error && !review && <p className="flex items-center gap-2 p-6 text-sm text-muted-foreground">
-      <Loader2 className="h-4 w-4 animate-spin" /> Verifying the installed App interface...</p>}
-    {view && <iframe ref={frame} title={`${view.app.name} product interface`}
+      <Loader2 className="h-4 w-4 animate-spin" /> {t("Verifying the installed App interface...")}</p>}
+    {view && <iframe ref={frame} title={t("{name} product interface", { name: view.app.name })}
       src={view.src} sandbox="allow-scripts" referrerPolicy="no-referrer"
       onLoad={() => frame.current?.contentWindow?.postMessage({
         protocol: "yuos.web-app/v1", type: "init", nonce: view.nonce, app: view.app,
         theme: document.documentElement.classList.contains("dark") ? "dark" : "light",
+        language: view.language, strings: view.strings,
       }, "*")}
       className="min-h-0 w-full flex-1 border-0" />}
     {review && <AppReviewDialog review={review} onConfirmed={() => {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { executionLimitsApi } from "@/lib/execution-limits";
+import { t } from "@/lib/i18n";
 import { monetaryBudgetApi } from "@/lib/monetary-budget";
 import { capabilityPolicyApi } from "@/lib/capability-policy";
 import { activityAttentionApi } from "@/lib/activity-attention";
@@ -14,7 +15,7 @@ import {
 } from "@/lib/activities";
 
 export function activityError(cause: unknown): string {
-  return cause instanceof Error ? cause.message : "The Activity request failed.";
+  return cause instanceof Error ? cause.message : t("The Activity request failed.");
 }
 
 export function useActivityView<T>(

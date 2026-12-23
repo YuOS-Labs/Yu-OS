@@ -210,6 +210,7 @@ pub fn serve(args: &[String]) -> Result<Value, String> {
     if detach && !foreground_flag {
         return spawn_detached(args, &bind, port, tls_enabled, log_override.as_deref());
     }
+    crate::i18n::follow_system_language();
 
     let cfg = crate::config::current_snapshot().agent.clone();
     // Deliberately do *not* short-circuit on `is_ready`: the UI itself

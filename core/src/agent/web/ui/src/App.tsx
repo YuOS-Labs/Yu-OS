@@ -12,6 +12,7 @@ import { YuSidebar } from "@/components/yuos-sidebar";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { Separator } from "@/components/ui/separator";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { t } from "@/lib/i18n";
 import { NotificationProvider, useNotifications } from "@/lib/notifications";
 import { navigate, useRoute } from "@/lib/router";
 import { sessionTitle, SpacesProvider, useSpaces } from "@/lib/spaces";
@@ -80,7 +81,7 @@ function Header() {
       <button
         type="button"
         className="relative ml-auto rounded-md p-2 hover:bg-muted"
-        title="Notifications"
+        title={t("Notifications")}
         onClick={() => navigate("/inbox")}
       >
         <Bell className="h-4 w-4" />
@@ -95,20 +96,20 @@ function Header() {
 }
 
 function routeTitle(route: string): string {
-  if (route.startsWith("/app-store")) return "Yu OS Store";
-  if (route.startsWith("/apps")) return "Apps";
+  if (route.startsWith("/app-store")) return t("Yu OS Store");
+  if (route.startsWith("/apps")) return t("Apps");
   if (route.startsWith("/workspaces/")) return "";
-  if (route.startsWith("/nearby")) return "Nearby Sharing";
-  if (route.startsWith("/activities")) return "Activities";
-  if (route.startsWith("/tasks")) return "Tasks";
-  if (route.startsWith("/approvals")) return "Approvals";
-  if (route.startsWith("/inbox")) return "Inbox";
-  if (route.startsWith("/notifications")) return "Inbox";
-  if (route.startsWith("/events")) return "System Events";
-  if (route.startsWith("/system")) return "System";
-  if (route.startsWith("/settings")) return "Settings";
-  if (route.startsWith("/memory")) return "Memory";
-  return "Chat";
+  if (route.startsWith("/nearby")) return t("Nearby Sharing");
+  if (route.startsWith("/activities")) return t("Activities");
+  if (route.startsWith("/tasks")) return t("Tasks");
+  if (route.startsWith("/approvals")) return t("Approvals");
+  if (route.startsWith("/inbox")) return t("Inbox");
+  if (route.startsWith("/notifications")) return t("Inbox");
+  if (route.startsWith("/events")) return t("System Events");
+  if (route.startsWith("/system")) return t("System");
+  if (route.startsWith("/settings")) return t("Settings");
+  if (route.startsWith("/memory")) return t("Memory");
+  return t("Chat");
 }
 
 function Router({ meta }: { meta: any }) {

@@ -19,7 +19,7 @@ test("isolated App messages cannot invoke another App or a system API", () => {
 
 test("App views bind the exact local resource route and owning identity", () => {
   const view = { status: "ready", view_id: nonce, nonce, src: `/app-ui/${nonce}/index.html`,
-    app: { ...app, protocol: "yuos.web-app/v1" } };
+    app: { ...app, protocol: "yuos.web-app/v1" }, language: "en", strings: {} };
   expect(readAppView(view, "kv").app.id).toBe("kv");
   expect(() => readAppView(view, "email")).toThrow();
   expect(() => readAppView({ ...view, src: "https://external.example/index.html" }, "kv")).toThrow();

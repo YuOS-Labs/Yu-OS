@@ -1,6 +1,7 @@
 import { api } from "@/lib/api";
 import { readActivityReceipts } from "@/lib/activity-receipts";
 import { nullableString, record, strings } from "@/lib/api-shapes";
+import { t } from "@/lib/i18n";
 import { readOperationPreview, type OperationInvocation } from "@/lib/operation-preview";
 import { readObjectState, readObjectStateEntry, type ObjectStateDraft } from "@/lib/object-state";
 import { workspaceId } from "@/lib/workspaces";
@@ -81,18 +82,18 @@ type SubmittedJob = {
 };
 
 export const activityStateLabels: Record<ActivityState, string> = {
-  active: "Active",
-  paused: "Paused",
-  completed: "Completed",
-  cancelled: "Cancelled",
+  active: t("Active"),
+  paused: t("Paused"),
+  completed: t("Completed"),
+  cancelled: t("Cancelled"),
 };
 export const jobStatusLabels: Record<JobStatus, string> = {
-  pending: "Queued",
-  running: "Running",
-  waiting_approval: "Waiting for approval",
-  ok: "Succeeded",
-  error: "Failed",
-  cancelled: "Cancelled",
+  pending: t("Queued"),
+  running: t("Running"),
+  waiting_approval: t("Waiting for approval"),
+  ok: t("Succeeded"),
+  error: t("Failed"),
+  cancelled: t("Cancelled"),
 };
 
 export function hasLiveActivityJobs(jobs: ActivityJob[]): boolean {
@@ -142,14 +143,14 @@ function isActivityJob(value: unknown): value is ActivityJob {
 }
 
 export function readActivity(value: unknown): Activity {
-  if (!isActivity(value)) throw new Error("Invalid Activity response from the server.");
+  if (!isActivity(value)) throw new Error(t("Invalid Activity response from the server."));
   return value;
 }
 
 export function readActivityList(value: unknown): Activity[] {
   if (!record(value) || value.schema !== 1 || !Array.isArray(value.activities)
       || !value.activities.every(isActivity)) {
-    throw new Error("Invalid Activity list from the server.");
+    throw new Error(t("Invalid Activity list from the server."));
   }
   return value.activities;
 }
@@ -158,7 +159,7 @@ export function readActivityDetail(value: unknown, id: string): ActivityDetail {
   if (!record(value) || value.schema !== 1 || !isActivity(value.activity)
       || value.activity.id !== id || !Array.isArray(value.jobs)
       || !value.jobs.every(isActivityJob) || !strings(value.sessions)) {
-    throw new Error("Invalid Activity detail from the server.");
+    throw new Error(t("Invalid Activity detail from the server."));
   }
   const workspace = value.workspace_id == null ? null : workspaceId(value.workspace_id);
   return { schema: 1, activity: value.activity, jobs: value.jobs, sessions: value.sessions, workspace_id: workspace };
@@ -196,7 +197,7 @@ function isActivityObject(value: unknown): value is ActivityObject {
 export function readActivityObjects(value: unknown, id: string): ActivityObjects {
   if (!record(value) || value.schema !== 1 || value.activity_id !== id
       || !Array.isArray(value.objects) || !value.objects.every(isActivityObject)) {
-    throw new Error("Invalid App object descriptions from the server.");
+    throw new Error(t("Invalid App object descriptions from the server."));
   }
   return { schema: 1, activity_id: id, objects: value.objects };
 }
@@ -205,7 +206,7 @@ function readSubmittedJob(value: unknown, id: string): SubmittedJob {
   if (!record(value) || typeof value.id !== "string" || !isJobStatus(value.status)
       || value.activity_id !== id
       || (value.session_id !== undefined && !nullableString(value.session_id))) {
-    throw new Error("Invalid submitted Activity job from the server. Refresh before retrying.");
+    throw new Error(t("Invalid submitted Activity job from the server. Refresh before retrying."));
   }
   return {
     id: value.id,
@@ -244,7 +245,7 @@ export const activityApi = {
   ),
   attachObject: async (id: string, attachment: ActivityObjectAttachment) => {
     const activity = readActivity(await api.post<unknown>(`${activityPath(id)}/objects`, attachment));
-    if (activity.id !== id) throw new Error("Invalid attached Activity from the server. Refresh before retrying.");
+    if (activity.id !== id) throw new Error(t("Invalid attached Activity from the server. Refresh before retrying."));
     return activity;
   },
   previewOperation: async (id: string, invocation: OperationInvocation, signal?: AbortSignal) =>
@@ -265,7 +266,7 @@ export const activityApi = {
     );
     if (saved.id !== entry.id || saved.draft.reference !== entry.reference
       || saved.draft.content.kind !== entry.content.kind || saved.draft.supersedes !== entry.supersedes) {
-      throw new Error("Object-state acknowledgement does not match the submitted entry. Keep its ID when retrying.");
+      throw new Error(t("Object-state acknowledgement does not match the submitted entry. Keep its ID when retrying."));
     }
     return saved;
   },

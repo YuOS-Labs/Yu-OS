@@ -11,6 +11,7 @@ import {
   parseContinuityFile,
   type ContinuityDocument,
 } from "@/lib/activity-continuity";
+import { t } from "@/lib/i18n";
 
 export function ActivityContinuityPanel({
   selectedId,
@@ -71,7 +72,7 @@ export function ActivityContinuityPanel({
       link.download = continuityFilename(exported);
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 0);
-      setNotice(`Exported continuity v1 revision ${exported.lineage.revision}.`);
+      setNotice(t("Exported continuity v1 revision {revision}.", { revision: exported.lineage.revision }));
     } catch (cause) {
       if (mounted.current && !controller.signal.aborted
         && revision === selectionRevision.current) setError(activityError(cause));
@@ -90,14 +91,14 @@ export function ActivityContinuityPanel({
     setNotice(null);
     if (!file) return;
     if (file.size > MAX_CONTINUITY_DOCUMENT_BYTES) {
-      setError(`Activity continuity file exceeds ${MAX_CONTINUITY_DOCUMENT_BYTES} bytes.`);
+      setError(t("Activity continuity file exceeds {count} bytes.", { count: MAX_CONTINUITY_DOCUMENT_BYTES }));
       return;
     }
     try {
       const parsed = await parseContinuityFile(await file.text());
       if (!mounted.current || revision !== fileRevision.current) return;
       setDocument(parsed);
-      setNotice("Continuity v1 document validated. Choose and confirm placement before import.");
+      setNotice(t("Continuity v1 document validated. Choose and confirm placement before import."));
     } catch (cause) {
       if (mounted.current && revision === fileRevision.current) setError(activityError(cause));
     }
@@ -116,9 +117,9 @@ export function ActivityContinuityPanel({
       await onImported();
       if (!mounted.current || revision !== selectionRevision.current) return;
       onSelectImported(imported.activity.id);
-      setNotice(
-        `Imported continuity revision ${imported.continuity_revision} as a new paused Activity.`,
-      );
+      setNotice(t("Imported continuity revision {revision} as a new paused Activity.", {
+        revision: imported.continuity_revision,
+      }));
       setDocument(null);
       setFileName("");
       setPlacement("");
@@ -131,64 +132,61 @@ export function ActivityContinuityPanel({
   }
 
   return (
-    <Card role="region" aria-label="Activity continuity" className="min-w-0 gap-3 p-4">
+    <Card role="region" aria-label={t("Activity continuity")} className="min-w-0 gap-3 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-medium">Portable Activity continuity</h2>
+          <h2 className="text-sm font-medium">{t("Portable Activity continuity")}</h2>
           <p className="text-xs text-muted-foreground">
-            Explicitly export the selected Activity or import a bounded JSON file.
+            {t("Explicitly export the selected Activity or import a bounded JSON file.")}
           </p>
         </div>
         <Button size="sm" variant="outline" disabled={!selectedId || busy !== null}
           onClick={() => void exportSelected()}>
-          {busy === "export" ? "Exporting…" : "Export selected Activity"}
+          {busy === "export" ? t("Exporting…") : t("Export selected Activity")}
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        Continuity preserves only intent, semantic references, safe finite rules, and scheduling
-        preference. It is not live sync or backup/restore. Imports create a new paused Activity
-        and start no work. Credentials, grants, approvals, capability policy, monetary settings
-        or ledger, Jobs, Sessions, receipts, effects, results, object state or history, audit
-        evidence, and execution proof do not migrate.
+        {t("Continuity preserves only intent, semantic references, safe finite rules, and scheduling preference. It is not live sync or backup/restore. Imports create a new paused Activity and start no work. Credentials, grants, approvals, capability policy, monetary settings or ledger, Jobs, Sessions, receipts, effects, results, object state or history, audit evidence, and execution proof do not migrate.")}
       </p>
       {!selectedId && (
         <p className="text-xs text-muted-foreground">
-          Select an Activity before exporting. Export never changes the source Activity or its work.
+          {t("Select an Activity before exporting. Export never changes the source Activity or its work.")}
         </p>
       )}
       <div className="grid gap-3 border-t pt-3">
         <label className="grid gap-1.5 text-sm">
-          Continuity JSON file
+          {t("Continuity JSON file")}
           <input type="file" accept=".json,application/json" disabled={busy !== null}
-            aria-label="Continuity JSON file"
+            aria-label={t("Continuity JSON file")}
             className="block min-w-0 text-sm"
             onChange={(event) => void chooseFile(event.currentTarget.files?.[0] ?? null)} />
         </label>
         <p className="text-xs text-muted-foreground">
-          The browser reads one local file of at most {MAX_CONTINUITY_DOCUMENT_BYTES} bytes.
-          No server path is accepted or sent.
+          {t("The browser reads one local file of at most {count} bytes. No server path is accepted or sent.", {
+            count: MAX_CONTINUITY_DOCUMENT_BYTES,
+          })}
         </p>
-        {fileName && <p className="break-all text-xs text-muted-foreground">Selected file: {fileName}</p>}
+        {fileName && <p className="break-all text-xs text-muted-foreground">{t("Selected file: {name}", { name: fileName })}</p>}
         {document && (
           <div className="grid gap-1 text-sm">
-            <p><span className="font-medium">Validated title: </span>{document.intent.title}</p>
-            <p><span className="font-medium">Lineage: </span>
+            <p><span className="font-medium">{t("Validated title: ")}</span>{document.intent.title}</p>
+            <p><span className="font-medium">{t("Lineage: ")}</span>
               <code className="break-all">{document.lineage.id}</code>
             </p>
-            <p><span className="font-medium">Revision: </span>{document.lineage.revision}</p>
+            <p><span className="font-medium">{t("Revision: ")}</span>{document.lineage.revision}</p>
           </div>
         )}
         <label className="grid gap-1.5 text-sm">
-          Execution placement
+          {t("Execution placement")}
           <select value={placement} disabled={!document || busy !== null}
-            aria-label="Execution placement"
+            aria-label={t("Execution placement")}
             className="h-9 min-w-0 rounded-md border bg-background px-3 text-sm"
             onChange={(event) => {
               setPlacement(event.target.value);
               setConfirmed(false);
             }}>
-            <option value="">Choose placement…</option>
-            <option value="local">Local machine</option>
+            <option value="">{t("Choose placement…")}</option>
+            <option value="local">{t("Local machine")}</option>
           </select>
         </label>
         <label className="flex items-start gap-2 text-sm">
@@ -196,13 +194,12 @@ export function ActivityContinuityPanel({
             disabled={!document || placement !== "local" || busy !== null}
             onChange={(event) => setConfirmed(event.target.checked)} />
           <span>
-            I confirm local placement. Import creates a new paused Activity and starts no work;
-            destination capability, approval, budget, and worker controls remain authoritative.
+            {t("I confirm local placement. Import creates a new paused Activity and starts no work; destination capability, approval, budget, and worker controls remain authoritative.")}
           </span>
         </label>
         <Button className="w-fit" disabled={!document || placement !== "local" || !confirmed || busy !== null}
           onClick={() => void importDocument()}>
-          {busy === "import" ? "Importing…" : "Import paused Activity"}
+          {busy === "import" ? t("Importing…") : t("Import paused Activity")}
         </Button>
       </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

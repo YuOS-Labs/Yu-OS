@@ -1,5 +1,6 @@
 import { isReceiptReport, recordedTime, type ReceiptReport } from "@/lib/activity-receipts";
 import { oneOf, record } from "@/lib/api-shapes";
+import { t } from "@/lib/i18n";
 
 export const RELATION_KINDS = ["related_to", "depends_on", "derived_from"] as const;
 export type ObjectRelationKind = (typeof RELATION_KINDS)[number];
@@ -31,17 +32,17 @@ export type ObjectStateEntry = {
 };
 export type ObjectStateView = { schema: 1; activity_id: string; entries: ObjectStateEntry[] };
 export const objectKindLabels: Record<ObjectStateContent["kind"], string> = {
-  user_statement: "User statement (reported)",
-  agent_inference: "Agent inference (reported)",
-  app_report: "Linked App report",
-  relation: "Planning relationship",
-  retracted: "Retracted",
+  user_statement: t("User statement (reported)"),
+  agent_inference: t("Agent inference (reported)"),
+  app_report: t("Linked App report"),
+  relation: t("Planning relationship"),
+  retracted: t("Retracted"),
 };
 export const validityLabels: Record<ObjectStateEntry["validity"], string> = {
-  unknown: "Validity unknown",
-  not_yet_applicable: "Reported window has not started",
-  within_reported_window: "Within reported window (not verified)",
-  expired: "Reported window expired",
+  unknown: t("Validity unknown"),
+  not_yet_applicable: t("Reported window has not started"),
+  within_reported_window: t("Within reported window (not verified)"),
+  expired: t("Reported window expired"),
 };
 
 const uuid = (value: unknown): value is string =>
@@ -107,7 +108,7 @@ function isEntry(value: unknown): value is ObjectStateEntry {
 
 export function readObjectStateEntry(value: unknown, activityId: string): ObjectStateEntry {
   if (!isEntry(value) || value.activity_id !== activityId) {
-    throw new Error("Invalid object-state entry from the server.");
+    throw new Error(t("Invalid object-state entry from the server."));
   }
   return value;
 }
@@ -117,7 +118,7 @@ export function readObjectState(value: unknown, activityId: string): ObjectState
     || !Array.isArray(value.entries) || value.entries.length > 100
     || !value.entries.every(isEntry) || value.entries.some((entry) => entry.activity_id !== activityId)
     || new Set(value.entries.map((entry) => entry.id)).size !== value.entries.length) {
-    throw new Error("Invalid object-state history from the server.");
+    throw new Error(t("Invalid object-state history from the server."));
   }
   return { schema: 1, activity_id: activityId, entries: value.entries };
 }

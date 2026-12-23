@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, exchangeBootstrapToken, getToken } from "@/lib/api";
+import { rich, t } from "@/lib/i18n";
 
 type Status = "checking" | "ok" | "needs-token";
 
@@ -32,14 +33,14 @@ export function TokenGate({ children, onMeta }: { children: React.ReactNode; onM
 
   async function bootstrap() {
     const url = new URL(window.location.href);
-    const t = url.searchParams.get("t");
-    if (t) {
+    const token = url.searchParams.get("t");
+    if (token) {
       url.searchParams.delete("t");
       window.history.replaceState({}, "", url.pathname + url.hash);
       try {
-        await exchangeBootstrapToken(t);
+        await exchangeBootstrapToken(token);
       } catch (e: any) {
-        setErr(e?.message || "Invalid bootstrap token");
+        setErr(e?.message || t("Invalid bootstrap token"));
         setStatus("needs-token");
         return;
       }
@@ -76,7 +77,7 @@ export function TokenGate({ children, onMeta }: { children: React.ReactNode; onM
       onMeta(meta);
       setStatus("ok");
     } catch (e: any) {
-      setErr(e?.message || "Invalid token");
+      setErr(e?.message || t("Invalid token"));
     } finally {
       setBusy(false);
     }
@@ -85,7 +86,7 @@ export function TokenGate({ children, onMeta }: { children: React.ReactNode; onM
   if (status === "checking") {
     return (
       <div className="grid min-h-svh place-items-center text-sm text-muted-foreground">
-        Connecting…
+        {t("Connecting…")}
       </div>
     );
   }
@@ -95,17 +96,18 @@ export function TokenGate({ children, onMeta }: { children: React.ReactNode; onM
       <Dialog open>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Paste your access token</DialogTitle>
+            <DialogTitle>{t("Paste your access token")}</DialogTitle>
             <DialogDescription>
-              Run <code className="font-mono text-xs">yu agent serve --status</code> on
-              the host to see the bootstrap URL, or paste the bootstrap token manually.
+              {rich("Run {command} on the host to see the bootstrap URL, or paste the bootstrap token manually.", {
+                command: <code className="font-mono text-xs">yu agent serve --status</code>,
+              })}
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-3">
             <Input
               type="password"
               autoFocus
-              placeholder="64-character bootstrap token"
+              placeholder={t("64-character bootstrap token")}
               value={pasted}
               onChange={(e) => setPasted(e.target.value)}
               onKeyDown={(e) => {
@@ -115,7 +117,7 @@ export function TokenGate({ children, onMeta }: { children: React.ReactNode; onM
             {err && <p className="text-xs text-destructive">{err}</p>}
             <div className="flex justify-end gap-2">
               <Button disabled={busy || !pasted.trim()} onClick={submit}>
-                {busy ? "Verifying…" : "Connect"}
+                {busy ? t("Verifying…") : t("Connect")}
               </Button>
             </div>
           </div>

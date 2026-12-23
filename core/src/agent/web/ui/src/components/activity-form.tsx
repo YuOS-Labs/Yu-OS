@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { ActivityDraft } from "@/lib/activities";
+import { t } from "@/lib/i18n";
 
 const emptyDraft: ActivityDraft = {
   title: "",
@@ -54,45 +55,45 @@ export function ActivityForm({
     >
       <fieldset disabled={busy} className="grid min-w-0 gap-4">
         <label className="grid gap-1.5 text-sm">
-          Title
+          {t("Title")}
           <Input required maxLength={240} value={draft.title}
             onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
         </label>
         <label className="grid gap-1.5 text-sm">
-          Goal
+          {t("Goal")}
           <Textarea required maxLength={16384} value={draft.goal}
             onChange={(event) => setDraft({ ...draft, goal: event.target.value })} />
         </label>
         <label className="grid gap-1.5 text-sm">
-          Completion criteria
+          {t("Completion criteria")}
           <Textarea maxLength={8192} value={draft.completion_criteria}
-            placeholder="What will you check before confirming completion?"
+            placeholder={t("What will you check before confirming completion?")}
             onChange={(event) => setDraft({ ...draft, completion_criteria: event.target.value })} />
         </label>
         <label className="grid gap-1.5 text-sm">
-          Boundaries
+          {t("Boundaries")}
           <Textarea maxLength={8192} value={draft.boundaries}
             aria-describedby="activity-boundaries-help"
             onChange={(event) => setDraft({ ...draft, boundaries: event.target.value })} />
         </label>
         <p id="activity-boundaries-help" className="-mt-2 text-xs text-muted-foreground">
-          Planning guidance only, not enforced permissions. Ordinary capabilities and approvals still apply.
+          {t("Planning guidance only, not enforced permissions. Ordinary capabilities and approvals still apply.")}
         </p>
         <div className="grid gap-2">
-          <h3 className="text-sm font-medium">Resources</h3>
+          <h3 className="text-sm font-medium">{t("Resources")}</h3>
           <p className="text-xs text-muted-foreground">
-            References are displayed as text. Adding one does not open, fetch, or execute it.
+            {t("References are displayed as text. Adding one does not open, fetch, or execute it.")}
           </p>
           {draft.resources.map((resource, index) => (
             <div key={index} className="grid min-w-0 gap-2 rounded-md border p-3">
               <div className="flex items-center gap-2">
                 <label className="grid min-w-0 flex-1 gap-1 text-xs">
-                  Resource {index + 1} label
+                  {t("Resource {number} label", { number: index + 1 })}
                   <Input required maxLength={240} value={resource.label}
                     onChange={(event) => resourceField(index, "label", event.target.value)} />
                 </label>
                 <Button type="button" variant="ghost" size="icon"
-                  aria-label={`Remove resource ${index + 1}`}
+                  aria-label={t("Remove resource {number}", { number: index + 1 })}
                   onClick={() => setDraft({
                     ...draft,
                     resources: draft.resources.filter((_, position) => position !== index),
@@ -101,7 +102,7 @@ export function ActivityForm({
                 </Button>
               </div>
               <label className="grid gap-1 text-xs">
-                Resource {index + 1} reference
+                {t("Resource {number} reference", { number: index + 1 })}
                 <Input required maxLength={4096} value={resource.reference}
                   onChange={(event) => resourceField(index, "reference", event.target.value)} />
               </label>
@@ -112,14 +113,14 @@ export function ActivityForm({
             onClick={() => setDraft({
               ...draft, resources: [...draft.resources, { label: "", reference: "" }],
             })}>
-            <Plus className="mr-1 h-3.5 w-3.5" /> Add resource
+            <Plus className="mr-1 h-3.5 w-3.5" /> {t("Add resource")}
           </Button>
         </div>
         <div className="flex gap-2">
           <Button type="submit" disabled={!draft.title.trim() || !draft.goal.trim()}>
-            {busy ? "Saving…" : submitLabel}
+            {busy ? t("Saving…") : submitLabel}
           </Button>
-          <Button type="button" variant="outline" onClick={onCancel}>Cancel editing</Button>
+          <Button type="button" variant="outline" onClick={onCancel}>{t("Cancel editing")}</Button>
         </div>
       </fieldset>
     </form>

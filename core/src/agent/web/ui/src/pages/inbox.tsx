@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 
 import { api } from "@/lib/api";
+import { language, t } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 
@@ -33,7 +34,7 @@ export function EventsPage() {
         setEvents(r.events.slice().reverse());
       }
     } catch (e: any) {
-      setErr(e?.message || "Failed to load inbox");
+      setErr(e?.message || t("Failed to load inbox"));
     } finally {
       setLoading(false);
     }
@@ -47,19 +48,19 @@ export function EventsPage() {
     <div className="flex h-full flex-col gap-4 p-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-semibold">System Events</h1>
+          <h1 className="text-xl font-semibold">{t("System Events")}</h1>
           <p className="text-xs text-muted-foreground">
-            Raw context-event diagnostics from the last 256 KB of the journal.
+            {t("Raw context-event diagnostics from the last 256 KB of the journal.")}
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-          {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Refresh"}
+          {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t("Refresh")}
         </Button>
       </div>
       {err && <p className="text-sm text-destructive">{err}</p>}
       <div className="grid gap-2">
         {events.length === 0 && !loading ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">No events.</p>
+          <p className="py-6 text-center text-sm text-muted-foreground">{t("No events.")}</p>
         ) : (
           events.map((e, i) => <InboxRow key={i} e={e} />)
         )}
@@ -71,7 +72,7 @@ export function EventsPage() {
 function InboxRow({ e }: { e: any }) {
   const [open, setOpen] = useState(false);
   const ts = e?.timestamp || e?.time || e?.ts;
-  const kind = e?.kind || e?.type || e?.source || "event";
+  const kind = e?.kind || e?.type || e?.source || t("event");
   return (
     <Card className="px-3 py-2">
       <button
@@ -110,8 +111,8 @@ function formatTs(v: any): string {
   const n = typeof v === "number" ? v : Number(v);
   if (!isNaN(n)) {
     const ms = n < 1e12 ? n * 1000 : n;
-    return new Date(ms).toLocaleString();
+    return new Date(ms).toLocaleString(language);
   }
-  const t = Date.parse(String(v));
-  return isNaN(t) ? String(v) : new Date(t).toLocaleString();
+  const parsed = Date.parse(String(v));
+  return isNaN(parsed) ? String(v) : new Date(parsed).toLocaleString(language);
 }

@@ -35,6 +35,7 @@ import {
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { api } from "@/lib/api";
+import { received, t } from "@/lib/i18n";
 import { useNotifications } from "@/lib/notifications";
 import { isActive, navigate, useRoute } from "@/lib/router";
 import {
@@ -87,15 +88,15 @@ const NAV_ITEMS: Array<{
   icon: typeof MessageSquare;
   href: string;
 }> = [
-  { key: "apps", label: "Apps", icon: Package, href: "/apps" },
-  { key: "app-store", label: "Yu OS Store", icon: ShoppingBag, href: "/app-store" },
-  { key: "activities", label: "Activities", icon: Target, href: "/activities" },
-  { key: "approvals", label: "Approvals", icon: ShieldCheck, href: "/approvals" },
-  { key: "memory", label: "Memory", icon: Brain, href: "/memory" },
-  { key: "nearby", label: "Nearby Sharing", icon: Archive, href: "/nearby" },
-  { key: "inbox", label: "Inbox", icon: Inbox, href: "/inbox" },
-  { key: "events", label: "System Events", icon: Activity, href: "/events" },
-  { key: "settings", label: "Settings", icon: Settings, href: "/settings" },
+  { key: "apps", label: t("Apps"), icon: Package, href: "/apps" },
+  { key: "app-store", label: t("Yu OS Store"), icon: ShoppingBag, href: "/app-store" },
+  { key: "activities", label: t("Activities"), icon: Target, href: "/activities" },
+  { key: "approvals", label: t("Approvals"), icon: ShieldCheck, href: "/approvals" },
+  { key: "memory", label: t("Memory"), icon: Brain, href: "/memory" },
+  { key: "nearby", label: t("Nearby Sharing"), icon: Archive, href: "/nearby" },
+  { key: "inbox", label: t("Inbox"), icon: Inbox, href: "/inbox" },
+  { key: "events", label: t("System Events"), icon: Activity, href: "/events" },
+  { key: "settings", label: t("Settings"), icon: Settings, href: "/settings" },
 ];
 
 export function YuSidebar({ meta }: { meta: any }) {
@@ -121,7 +122,7 @@ export function YuSidebar({ meta }: { meta: any }) {
     const refresh = () =>
       void fetchSessions(true).then(
         (list) => !cancelled && setArchived(list.sessions),
-        (error) => !cancelled && setSessionError(error?.message || "Failed to load conversations"),
+        (error) => !cancelled && setSessionError(error?.message || t("Failed to load conversations")),
       );
     refresh();
     window.addEventListener("yuos:sessions-changed", refresh);
@@ -167,7 +168,7 @@ export function YuSidebar({ meta }: { meta: any }) {
       sessionsChanged();
       return true;
     } catch (error: any) {
-      setSessionError(error?.message || "Failed to update conversation");
+      setSessionError(error?.message || t("Failed to update conversation"));
       return false;
     } finally {
       setBusySession(null);
@@ -185,7 +186,7 @@ export function YuSidebar({ meta }: { meta: any }) {
       sessionsChanged();
       navigate(`/chat/${response.session.id}`);
     } catch (error: any) {
-      setSessionError(error?.message || "Failed to fork conversation");
+      setSessionError(error?.message || t("Failed to fork conversation"));
     } finally {
       setBusySession(null);
     }
@@ -210,14 +211,14 @@ export function YuSidebar({ meta }: { meta: any }) {
         {session.legacy && (
           <span
             className="text-[9px] uppercase tracking-wide text-muted-foreground"
-            title="Previous conversation (read-only)"
+            title={t("Previous conversation (read-only)")}
           >
-            read only
+            {t("read only")}
           </span>
         )}
       </SidebarMenuButton>
       {session.manageable !== false && (
-        <RowMenu label={`Manage conversation: ${sessionTitle(session)}`} group="session">
+        <RowMenu label={t("Manage conversation: {title}", { title: sessionTitle(session) })} group="session">
           <DropdownMenuItem
             onSelect={() => {
               setRenameSession(session);
@@ -225,11 +226,11 @@ export function YuSidebar({ meta }: { meta: any }) {
             }}
           >
             <Pencil className="mr-2 h-3.5 w-3.5" />
-            Rename
+            {t("Rename")}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void forkSession(session)}>
             <GitFork className="mr-2 h-3.5 w-3.5" />
-            Fork conversation
+            {t("Fork conversation")}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => void updateSession(session, { archived: !session.archived })}>
@@ -238,7 +239,7 @@ export function YuSidebar({ meta }: { meta: any }) {
             ) : (
               <Archive className="mr-2 h-3.5 w-3.5" />
             )}
-            {session.archived ? "Restore to active" : "Archive"}
+            {session.archived ? t("Restore to active") : t("Archive")}
           </DropdownMenuItem>
         </RowMenu>
       )}
@@ -267,7 +268,7 @@ export function YuSidebar({ meta }: { meta: any }) {
           onClick={() => navigate("/")}
         >
           <Plus className="h-3.5 w-3.5" />
-          New chat
+          {t("New chat")}
         </Button>
       </SidebarHeader>
 
@@ -281,7 +282,7 @@ export function YuSidebar({ meta }: { meta: any }) {
             <ChevronDown
               className={cn("h-3.5 w-3.5 transition-transform", navOpen ? "" : "-rotate-90")}
             />
-            <SidebarGroupLabel className="px-0">Navigation</SidebarGroupLabel>
+            <SidebarGroupLabel className="px-0">{t("Navigation")}</SidebarGroupLabel>
           </button>
           {navOpen && (
             <SidebarGroupContent>
@@ -314,10 +315,10 @@ export function YuSidebar({ meta }: { meta: any }) {
 
         <SidebarGroup>
           <SectionHeader
-            label="Workspaces"
+            label={t("Workspaces")}
             open={spacesOpen}
             onToggle={() => setSpacesOpen((open) => !open)}
-            action="New workspace"
+            action={t("New workspace")}
             icon={Plus}
             onAction={() =>
               spaces.open({ kind: "create", onCreated: (id) => navigate(`/workspaces/${id}`) })
@@ -334,7 +335,7 @@ export function YuSidebar({ meta }: { meta: any }) {
                       <div className="group/space flex items-center">
                         <button
                           type="button"
-                          aria-label={`${open ? "Collapse" : "Expand"} ${workspace.name}`}
+                          aria-label={t(open ? "Collapse {name}" : "Expand {name}", { name: workspace.name })}
                           aria-expanded={open}
                           className="rounded p-1 text-muted-foreground hover:bg-sidebar-accent"
                           onClick={() => setToggledSpaces((toggled) => ({ ...toggled, [workspace.id]: !open }))}
@@ -354,14 +355,14 @@ export function YuSidebar({ meta }: { meta: any }) {
                           <Folder className="h-4 w-4" />
                           <span>{workspace.name}</span>
                         </SidebarMenuButton>
-                        <RowMenu label={`Manage workspace: ${workspace.name}`} group="space">
+                        <RowMenu label={t("Manage workspace: {name}", { name: workspace.name })} group="space">
                           <DropdownMenuItem onSelect={() => spaces.open({ kind: "rename", workspace })}>
                             <Pencil className="mr-2 h-3.5 w-3.5" />
-                            Rename
+                            {t("Rename")}
                           </DropdownMenuItem>
                           <DropdownMenuItem onSelect={() => spaces.open({ kind: "delete", workspace })}>
                             <Trash2 className="mr-2 h-3.5 w-3.5" />
-                            Delete
+                            {t("Delete")}
                           </DropdownMenuItem>
                         </RowMenu>
                       </div>
@@ -378,10 +379,10 @@ export function YuSidebar({ meta }: { meta: any }) {
 
         <SidebarGroup>
           <SectionHeader
-            label="Chats"
+            label={t("Chats")}
             open={chatsOpen}
             onToggle={() => setChatsOpen((open) => !open)}
-            action={searchOpen ? "Close search" : "Search conversations"}
+            action={searchOpen ? t("Close search") : t("Search conversations")}
             icon={searchOpen ? X : Search}
             onAction={() => {
               setSearchOpen(!searchOpen);
@@ -393,10 +394,10 @@ export function YuSidebar({ meta }: { meta: any }) {
             <SidebarGroupContent>
               {searchOpen && (
                 <Input
-                  aria-label="Search conversations"
+                  aria-label={t("Search conversations")}
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search conversations"
+                  placeholder={t("Search conversations")}
                   className="mx-2 mb-2 h-8 w-auto text-xs"
                   autoFocus
                 />
@@ -408,7 +409,7 @@ export function YuSidebar({ meta }: { meta: any }) {
               )}
               {grouped.length === 0 && (query || showArchived) && (
                 <p className="px-2 py-2 text-[11px] text-muted-foreground">
-                  {query ? "No matching conversations." : "No archived conversations."}
+                  {query ? t("No matching conversations.") : t("No archived conversations.")}
                 </p>
               )}
               {grouped.map(([label, list]) => (
@@ -421,7 +422,7 @@ export function YuSidebar({ meta }: { meta: any }) {
               ))}
               {spaces.truncated && !showArchived && (
                 <p className="px-2 pb-2 text-[11px] text-muted-foreground">
-                  Showing the newest 1,000 conversations.
+                  {t("Showing the newest 1,000 conversations.")}
                 </p>
               )}
               <Button
@@ -438,7 +439,7 @@ export function YuSidebar({ meta }: { meta: any }) {
                 ) : (
                   <Archive className="h-3.5 w-3.5" />
                 )}
-                {showArchived ? "Active conversations" : "Archived conversations"}
+                {showArchived ? t("Active conversations") : t("Archived conversations")}
               </Button>
             </SidebarGroupContent>
           )}
@@ -456,16 +457,15 @@ export function YuSidebar({ meta }: { meta: any }) {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Rename conversation</DialogTitle>
+            <DialogTitle>{t("Rename conversation")}</DialogTitle>
             <DialogDescription>
-              This changes presentation metadata only. Conversation history and
-              task identity stay unchanged.
+              {t("This changes presentation metadata only. Conversation history and task identity stay unchanged.")}
             </DialogDescription>
           </DialogHeader>
           <label className="grid gap-2 text-sm">
-            <span>Conversation title</span>
+            <span>{t("Conversation title")}</span>
             <Input
-              aria-label="Conversation title"
+              aria-label={t("Conversation title")}
               value={renameTitle}
               onChange={(event) => setRenameTitle(event.target.value)}
               maxLength={128}
@@ -478,13 +478,13 @@ export function YuSidebar({ meta }: { meta: any }) {
               onClick={() => setRenameSession(null)}
               disabled={busySession !== null}
             >
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button
               onClick={() => void saveRename()}
               disabled={!renameTitle.trim() || busySession !== null}
             >
-              Save
+              {t("Save")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -594,7 +594,7 @@ function ThemeToggle() {
       : theme;
   const next: Theme = effective === "dark" ? "light" : "dark";
   const Icon = effective === "dark" ? Sun : Moon;
-  const label = effective === "dark" ? "Switch to light mode" : "Switch to dark mode";
+  const label = effective === "dark" ? t("Switch to light mode") : t("Switch to dark mode");
   // Deliberately a plain Button — no Radix Tooltip / DropdownMenu
   // wrapping. The previous implementation nested a Tooltip around a
   // DropdownMenuTrigger via two layers of `asChild`, and Tooltip's
@@ -635,7 +635,7 @@ function SidebarFooterUser({ meta }: { meta: any }) {
               </Avatar>
               <div className="grid flex-1 leading-tight">
                 <span className="truncate text-xs font-medium">
-                  {meta?.hostname || "local"}
+                  {meta?.hostname || t("local")}
                 </span>
                 <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
                   <span
@@ -645,7 +645,7 @@ function SidebarFooterUser({ meta }: { meta: any }) {
                     )}
                   />
                   <span className="truncate">
-                    {provider}
+                    {received(provider)}
                     {model ? ` · ${model}` : ""}
                   </span>
                 </span>
@@ -653,20 +653,20 @@ function SidebarFooterUser({ meta }: { meta: any }) {
             </button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent side="right">Settings & sign-out</TooltipContent>
+        <TooltipContent side="right">{t("Settings & sign-out")}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent side="right" align="end" className="w-56">
         <DropdownMenuLabel className="text-xs text-muted-foreground">
-          {meta?.provider || "unconfigured"}
+          {received(provider)}
           {meta?.model ? ` · ${meta.model}` : ""}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => navigate("/settings")}>
           <Settings className="mr-2 h-3.5 w-3.5" />
-          Settings
+          {t("Settings")}
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => navigate("/settings/about")}>
-          About
+          {t("About")}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
@@ -678,7 +678,7 @@ function SidebarFooterUser({ meta }: { meta: any }) {
             location.reload();
           }}
         >
-          Sign out
+          {t("Sign out")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -697,30 +697,36 @@ function groupByDate(sessions: Session[]): Array<[string, Session[]]> {
   const sevenDaysAgo = new Date(today);
   sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
 
-  const buckets: Record<string, Session[]> = {
-    Today: [],
-    Yesterday: [],
-    "Last 7 days": [],
-    Older: [],
+  const buckets: Record<"today" | "yesterday" | "week" | "older", Session[]> = {
+    today: [],
+    yesterday: [],
+    week: [],
+    older: [],
   };
 
   for (const s of sessions) {
     const ts = parseTs(s.updated_at ?? s.created_at);
     const d = ts ? new Date(ts) : null;
     if (!d) {
-      buckets.Older.push(s);
+      buckets.older.push(s);
     } else if (d >= today) {
-      buckets.Today.push(s);
+      buckets.today.push(s);
     } else if (d >= yesterday) {
-      buckets.Yesterday.push(s);
+      buckets.yesterday.push(s);
     } else if (d >= sevenDaysAgo) {
-      buckets["Last 7 days"].push(s);
+      buckets.week.push(s);
     } else {
-      buckets.Older.push(s);
+      buckets.older.push(s);
     }
   }
 
-  return Object.entries(buckets).filter(([, list]) => list.length > 0);
+  const groups: Array<[string, Session[]]> = [
+    [t("Today"), buckets.today],
+    [t("Yesterday"), buckets.yesterday],
+    [t("Last 7 days"), buckets.week],
+    [t("Older"), buckets.older],
+  ];
+  return groups.filter(([, list]) => list.length > 0);
 }
 
 function startOfDay(d: Date) {

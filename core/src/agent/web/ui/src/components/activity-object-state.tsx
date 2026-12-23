@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { activityError, type useActivityObjectState } from "@/hooks/use-activities";
 import { activityApi, type ActivityResource } from "@/lib/activities";
 import { oneOf } from "@/lib/api-shapes";
+import { language, received, rich, t } from "@/lib/i18n";
 import {
   objectKindLabels, RELATION_KINDS, validityLabels,
   type ObjectRelationKind, type ObjectStateContent, type ObjectStateDraft, type ObjectStateEntry,
@@ -46,7 +47,7 @@ export function ActivityObjectStatePanel({
     return () => { mounted.current = false; };
   }, []);
   const identityError = view.data?.entries.some((entry) => entry.owner_uid !== ownerUid)
-    ? "Object-state owner does not match this Activity." : null;
+    ? t("Object-state owner does not match this Activity.") : null;
   const readError = view.error || identityError;
   const blocked = disabled || busy || !!readError;
   const hasReference = references.some((resource) => resource.reference === reference);
@@ -112,13 +113,13 @@ export function ActivityObjectStatePanel({
     try {
       const recorded = await activityApi.recordObjectState(activityId, draft);
       if (!mounted.current) return;
-      if (recorded.owner_uid !== ownerUid) throw new Error("Object-state acknowledgement has another owner.");
+      if (recorded.owner_uid !== ownerUid) throw new Error(t("Object-state acknowledgement has another owner."));
       reset();
-      setNotice("Entry recorded. No App data was fetched and no goal or permission was changed.");
+      setNotice(t("Entry recorded. No App data was fetched and no goal or permission was changed."));
       await view.refresh();
     } catch (cause) {
       if (mounted.current) {
-        setError(`${activityError(cause)} Keep entry ID ${draft.id} when retrying this submission.`);
+        setError(`${activityError(cause)} ${t("Keep entry ID {id} when retrying this submission.", { id: draft.id })}`);
       }
     } finally {
       pending.current = false;
@@ -127,28 +128,26 @@ export function ActivityObjectStatePanel({
   }
 
   return (
-    <Card role="region" aria-label="Object state and history" className="min-w-0 gap-4 p-4">
+    <Card role="region" aria-label={t("Object state and history")} className="min-w-0 gap-4 p-4">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-sm font-medium">Object state and history</h3>
-        <Button size="sm" variant="outline" aria-label="Refresh object state"
-          disabled={view.loading || busy} onClick={() => void view.refresh()}>Refresh</Button>
+        <h3 className="text-sm font-medium">{t("Object state and history")}</h3>
+        <Button size="sm" variant="outline" aria-label={t("Refresh object state")}
+          disabled={view.loading || busy} onClick={() => void view.refresh()}>{t("Refresh")}</Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        Caller-reported annotations, not verified facts or authority. Source classifications do not
-        prove authorship. A linked App receipt does not prove its result concerns this object.
-        Reported time windows do not establish freshness. App data stays with its App.
+        {t("Caller-reported annotations, not verified facts or authority. Source classifications do not prove authorship. A linked App receipt does not prove its result concerns this object. Reported time windows do not establish freshness. App data stays with its App.")}
       </p>
-      {readError && <p role="alert" className="text-sm text-destructive">{readError} History is hidden until a successful refresh.</p>}
+      {readError && <p role="alert" className="text-sm text-destructive">{readError} {t("History is hidden until a successful refresh.")}</p>}
       {!readError && (
         <>
           <label className="flex items-center gap-2 text-xs">
             <input type="checkbox" checked={history} onChange={(event) => setHistory(event.target.checked)} />
-            Show superseded history
+            {t("Show superseded history")}
           </label>
-          {!view.data && view.loading && <p className="text-sm text-muted-foreground">Loading object state...</p>}
-          {view.data && !entries.length && <p className="text-sm text-muted-foreground">No object-state entries recorded.</p>}
+          {!view.data && view.loading && <p className="text-sm text-muted-foreground">{t("Loading object state...")}</p>}
+          {view.data && !entries.length && <p className="text-sm text-muted-foreground">{t("No object-state entries recorded.")}</p>}
           {entries.filter((entry) => history || entry.superseded_by === null).map((entry) => (
-            <article key={entry.id} aria-label={`Object state: ${entry.id}`} className="grid min-w-0 gap-2 rounded-md border p-3">
+            <article key={entry.id} aria-label={t("Object state: {id}", { id: entry.id })} className="grid min-w-0 gap-2 rounded-md border p-3">
               <div className="flex flex-wrap gap-2 text-xs">
                 <span className="rounded-full border px-2 py-0.5">{objectKindLabels[entry.draft.content.kind]}</span>
                 <span className="rounded-full border px-2 py-0.5">{validityLabels[entry.validity]}</span>
@@ -156,21 +155,23 @@ export function ActivityObjectStatePanel({
               <code className="break-all text-xs">{entry.draft.reference}</code>
               <EntryContent entry={entry} />
               <p className="text-xs text-muted-foreground">
-                Recorded <time dateTime={entry.recorded_at}>{new Date(entry.recorded_at).toLocaleString()}</time>
+                {rich("Recorded {time}", {
+                  time: <time dateTime={entry.recorded_at}>{new Date(entry.recorded_at).toLocaleString(language)}</time>,
+                })}
               </p>
               {entry.draft.observed_at && entry.draft.valid_until && (
                 <p className="break-words text-xs text-muted-foreground">
-                  Reported window: {entry.draft.observed_at} to {entry.draft.valid_until}
+                  {t("Reported window: {start} to {end}", { start: entry.draft.observed_at, end: entry.draft.valid_until })}
                 </p>
               )}
               <code className="break-all text-[11px] text-muted-foreground">{entry.id}</code>
-              {entry.draft.supersedes && <p className="break-all text-xs">Supersedes {entry.draft.supersedes}</p>}
+              {entry.draft.supersedes && <p className="break-all text-xs">{t("Supersedes {id}", { id: entry.draft.supersedes })}</p>}
               {entry.superseded_by ? (
-                <p className="break-all text-xs text-muted-foreground">Superseded by {entry.superseded_by}</p>
+                <p className="break-all text-xs text-muted-foreground">{t("Superseded by {id}", { id: entry.superseded_by })}</p>
               ) : entry.draft.content.kind !== "retracted" && (
                 <div className="flex gap-2">
-                  <Button size="sm" variant="outline" disabled={blocked} onClick={() => revise(entry, false)}>Correct entry</Button>
-                  <Button size="sm" variant="ghost" disabled={blocked} onClick={() => revise(entry, true)}>Retract entry</Button>
+                  <Button size="sm" variant="outline" disabled={blocked} onClick={() => revise(entry, false)}>{t("Correct entry")}</Button>
+                  <Button size="sm" variant="ghost" disabled={blocked} onClick={() => revise(entry, true)}>{t("Retract entry")}</Button>
                 </div>
               )}
             </article>
@@ -178,23 +179,23 @@ export function ActivityObjectStatePanel({
         </>
       )}
       <form className="grid gap-3 border-t pt-4" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-        <h4 className="text-sm font-medium">{supersedes ? "Revise an entry (history is preserved)" : "Add object-state entry"}</h4>
-        {!references.length && <p className="text-xs text-muted-foreground">Attach an App object reference first.</p>}
-        {supersedes && !hasReference && <p className="text-xs text-muted-foreground">Reattach this resource before revising its history.</p>}
+        <h4 className="text-sm font-medium">{supersedes ? t("Revise an entry (history is preserved)") : t("Add object-state entry")}</h4>
+        {!references.length && <p className="text-xs text-muted-foreground">{t("Attach an App object reference first.")}</p>}
+        {supersedes && !hasReference && <p className="text-xs text-muted-foreground">{t("Reattach this resource before revising its history.")}</p>}
         {error && <p role="alert" className="whitespace-pre-wrap text-sm text-destructive">{error}</p>}
         {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
         <fieldset disabled={blocked} className="grid min-w-0 gap-3 sm:grid-cols-2">
           <label className="grid gap-1.5 text-sm sm:col-span-2">
-            Object reference
+            {t("Object reference")}
             <select className={selectClass} value={reference} disabled={supersedes !== null}
               onChange={(event) => setReference(event.target.value)}>
-              <option value="">Select an attached App reference</option>
+              <option value="">{t("Select an attached App reference")}</option>
               {references.map((resource) => <option key={resource.reference} value={resource.reference}>{resource.label}: {resource.reference}</option>)}
-              {reference && !hasReference && <option value={reference}>{reference} (detached)</option>}
+              {reference && !hasReference && <option value={reference}>{t("{reference} (detached)", { reference })}</option>}
             </select>
           </label>
           <label className="grid gap-1.5 text-sm sm:col-span-2">
-            Reported source or entry kind
+            {t("Reported source or entry kind")}
             <select className={selectClass} value={kind} onChange={(event) => {
               if (oneOf(KINDS, event.target.value)) setKind(event.target.value);
             }}>
@@ -205,12 +206,12 @@ export function ActivityObjectStatePanel({
           </label>
           {kind === "app_report" ? (
             <label className="grid gap-1.5 text-sm sm:col-span-2">
-              Existing Activity receipt ID
+              {t("Existing Activity receipt ID")}
               <Input required value={receiptId} onChange={(event) => setReceiptId(event.target.value)} />
             </label>
           ) : (
             <label className="grid gap-1.5 text-sm sm:col-span-2">
-              {kind === "retracted" ? "Retraction reason" : kind === "relation" ? "Relationship note (optional)" : "Statement or inference"}
+              {kind === "retracted" ? t("Retraction reason") : kind === "relation" ? t("Relationship note (optional)") : t("Statement or inference")}
               <Textarea required={kind !== "relation"} maxLength={kind === "relation" ? 2048 : 4096}
                 value={text} onChange={(event) => setText(event.target.value)} />
             </label>
@@ -218,15 +219,15 @@ export function ActivityObjectStatePanel({
           {kind === "relation" && (
             <>
               <label className="grid gap-1.5 text-sm">
-                Relationship
+                {t("Relationship")}
                 <select className={selectClass} value={relation} onChange={(event) => {
                   if (oneOf(RELATION_KINDS, event.target.value)) setRelation(event.target.value);
-                }}>{RELATION_KINDS.map((value) => <option key={value} value={value}>{value}</option>)}</select>
+                }}>{RELATION_KINDS.map((value) => <option key={value} value={value}>{received(value)}</option>)}</select>
               </label>
               <label className="grid gap-1.5 text-sm">
-                Related object
+                {t("Related object")}
                 <select className={selectClass} value={target} onChange={(event) => setTarget(event.target.value)}>
-                  <option value="">Select another reference</option>
+                  <option value="">{t("Select another reference")}</option>
                   {references.filter((resource) => resource.reference !== reference).map((resource) => (
                     <option key={resource.reference} value={resource.reference}>{resource.label}: {resource.reference}</option>
                   ))}
@@ -237,18 +238,18 @@ export function ActivityObjectStatePanel({
           {observation && (
             <>
               <label className="grid gap-1.5 text-sm">
-                Reported window start (optional RFC3339)
+                {t("Reported window start (optional RFC3339)")}
                 <Input value={observedAt} placeholder="2026-09-11T10:00:00Z" onChange={(event) => setObservedAt(event.target.value)} />
               </label>
               <label className="grid gap-1.5 text-sm">
-                Reported window end (optional RFC3339)
+                {t("Reported window end (optional RFC3339)")}
                 <Input value={validUntil} placeholder="2026-09-12T10:00:00Z" onChange={(event) => setValidUntil(event.target.value)} />
               </label>
             </>
           )}
           <div className="flex gap-2 sm:col-span-2">
-            <Button type="submit" disabled={!complete}>Record object-state entry</Button>
-            <Button type="button" variant="outline" onClick={reset}>Reset entry form</Button>
+            <Button type="submit" disabled={!complete}>{t("Record object-state entry")}</Button>
+            <Button type="button" variant="outline" onClick={reset}>{t("Reset entry form")}</Button>
           </div>
         </fieldset>
       </form>
@@ -260,18 +261,18 @@ function EntryContent({ entry }: { entry: ObjectStateEntry }) {
   const content = entry.draft.content;
   if (content.kind === "app_report") {
     return <div className="grid gap-1 text-sm">
-      <p className="break-all text-xs">Receipt {content.receipt_id}: {entry.receipt?.outcome}</p>
-      <p className="text-xs text-muted-foreground">Caller-reported App output, not an OS execution attestation.</p>
+      <p className="break-all text-xs">{t("Receipt {id}: {outcome}", { id: content.receipt_id, outcome: received(entry.receipt?.outcome ?? "") })}</p>
+      <p className="text-xs text-muted-foreground">{t("Caller-reported App output, not an OS execution attestation.")}</p>
       {entry.receipt?.result && <pre className="whitespace-pre-wrap break-words">{entry.receipt.result.preview}</pre>}
-      {entry.receipt?.result?.preview_truncated && <p className="text-xs">Receipt preview truncated.</p>}
+      {entry.receipt?.result?.preview_truncated && <p className="text-xs">{t("Receipt preview truncated.")}</p>}
       {entry.receipt?.error && <p className="whitespace-pre-wrap break-words">{entry.receipt.error}</p>}
     </div>;
   }
   if (content.kind === "relation") {
     return <div className="grid gap-1 text-sm">
-      <p className="break-all">{content.relation}: {content.target}</p>
+      <p className="break-all">{t("{kind}: {value}", { kind: received(content.relation), value: content.target })}</p>
       <p className="whitespace-pre-wrap break-words">{content.note}</p>
-      <p className="text-xs text-muted-foreground">Planning link only; it schedules or authorizes nothing.</p>
+      <p className="text-xs text-muted-foreground">{t("Planning link only; it schedules or authorizes nothing.")}</p>
     </div>;
   }
   return <p className="whitespace-pre-wrap break-words text-sm">
