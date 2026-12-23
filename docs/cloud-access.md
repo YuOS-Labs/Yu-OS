@@ -95,6 +95,9 @@ valid for 60 seconds. The phone checks it against what it shows, then signs it.
 | Allow once | yes | yes |
 | Allow for this session | yes | no |
 
+The same signature is needed to allow one request of an external coding agent
+(Copilot, Claude Code, Codex, ...) chatted with from the phone.
+
 Permanent grants, administrator requests and App reviews stay on the computer.
 `yu cloud remove-approval <id>` or **Connect phone** removes a phone at once;
 `yu cloud unpair` removes all of them.

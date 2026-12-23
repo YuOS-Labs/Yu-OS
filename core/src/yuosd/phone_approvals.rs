@@ -23,6 +23,7 @@ use yuosd_client::system_review::{
 };
 
 use super::client_identity::ClientIdentity;
+use super::external_agents;
 use super::protocol::BrokerError;
 use super::system_review::{agent_request, apply_decision, presentation};
 use super::wire::requests as body;
@@ -36,6 +37,8 @@ const ENROLLMENT_SECS: u64 = 5 * 60;
 const CHALLENGE_LIFETIME: Duration = Duration::from_secs(60);
 const NOT_AVAILABLE: LocalizedStr =
     LocalizedStr::new("This phone request is no longer available").zh("此手机请求已不再可用");
+const ON_COMPUTER: LocalizedStr =
+    LocalizedStr::new("Decide this request on the computer").zh("请在电脑上决定此请求");
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -85,10 +88,21 @@ struct Store {
     enrollment: Option<Enrollment>,
 }
 
+enum Decision {
+    Review(ReviewDecision),
+    /// One request of an external coding agent, answered through the owner's
+    /// desktop Agent bridge.
+    Agent {
+        session: String,
+        request_id: String,
+        option_id: String,
+    },
+}
+
 struct Challenge {
     owner: u32,
     phone: String,
-    decision: ReviewDecision,
+    decision: Decision,
     statement: Vec<u8>,
     issued: Instant,
 }
@@ -347,13 +361,43 @@ fn enrolled(owner: u32, id: &str) -> Result<Phone, String> {
         })
 }
 
+/// Remembers `statement` until the phone signs it, once.
+fn issue(
+    owner: u32,
+    phone: Phone,
+    decision: Decision,
+    id: String,
+    statement: Value,
+) -> Result<Value, String> {
+    let statement = statement.to_string().into_bytes();
+    let result = json!({"challenge": id, "statement": URL_SAFE_NO_PAD.encode(&statement)});
+    let mut challenges = CHALLENGES.lock().unwrap_or_else(PoisonError::into_inner);
+    challenges.retain(|_, challenge| challenge.issued.elapsed() < CHALLENGE_LIFETIME);
+    if challenges.len() >= MAX_CHALLENGES {
+        return Err(tr(
+            "Too many approvals are waiting for a phone",
+            "等待手机批准的请求过多",
+        )
+        .into());
+    }
+    challenges.insert(
+        id,
+        Challenge {
+            owner,
+            phone: phone.id,
+            decision,
+            statement,
+            issued: Instant::now(),
+        },
+    );
+    Ok(result)
+}
+
 pub async fn challenge(params: Value, client: &ClientIdentity) -> Result<Value, BrokerError> {
     owner_call(
         params,
         client,
         |owner, body: body::PhoneApprovalChallenge| {
-            const ON_COMPUTER: LocalizedStr =
-                LocalizedStr::new("Decide this request on the computer").zh("请在电脑上决定此请求");
             let phone = enrolled(owner, body.phone.as_str())?;
             let review = presentation::get(owner, body.id.as_str())?;
             let choice: PermissionChoice = serde_json::from_value(json!(body.choice))
@@ -390,30 +434,46 @@ pub async fn challenge(params: Value, client: &ClientIdentity) -> Result<Value, 
                 "target": permission.scope.description,
                 "risk": permission.risk,
                 "choice": choice,
-            })
-            .to_string()
-            .into_bytes();
-            let result = json!({"challenge": id, "statement": URL_SAFE_NO_PAD.encode(&statement)});
-            let mut challenges = CHALLENGES.lock().unwrap_or_else(PoisonError::into_inner);
-            challenges.retain(|_, challenge| challenge.issued.elapsed() < CHALLENGE_LIFETIME);
-            if challenges.len() >= MAX_CHALLENGES {
-                return Err(tr(
-                    "Too many approvals are waiting for a phone",
-                    "等待手机批准的请求过多",
-                )
-                .into());
-            }
-            challenges.insert(
-                id,
-                Challenge {
-                    owner,
-                    phone: phone.id,
-                    decision,
-                    statement,
-                    issued: Instant::now(),
-                },
-            );
-            Ok(result)
+            });
+            issue(owner, phone, Decision::Review(decision), id, statement)
+        },
+    )
+    .await
+}
+
+/// Only single-use permission is offered; a lasting one stays on the computer.
+pub async fn challenge_agent(params: Value, client: &ClientIdentity) -> Result<Value, BrokerError> {
+    owner_call(
+        params,
+        client,
+        |owner, body: body::PhoneApprovalChallengeAgent| {
+            let phone = enrolled(owner, body.phone.as_str())?;
+            let session = body.session.as_str();
+            let request_id = body.request.as_str();
+            let request = external_agents::pending_permission(owner, session, request_id)?;
+            let option = request["options"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|option| option["kind"] == "allow_once")
+                .ok_or_else(|| ON_COMPUTER.current())?;
+            let option_id = option["id"].as_str().ok_or("the request has no option")?;
+            let id = random_id();
+            let statement = json!({
+                "purpose": "yuos-phone-agent-permission-v1",
+                "challenge": id,
+                "computer": crate::sysinfo::hostname(),
+                "session": session,
+                "id": request_id,
+                "label": request["title"],
+                "choice": "allow_once",
+            });
+            let decision = Decision::Agent {
+                session: session.into(),
+                request_id: request_id.into(),
+                option_id: option_id.into(),
+            };
+            issue(owner, phone, decision, id, statement)
         },
     )
     .await
@@ -435,7 +495,17 @@ pub async fn sign(params: Value, client: &ClientIdentity) -> Result<Value, Broke
             &challenge.statement,
             body.signature.as_str(),
         )?;
-        let decision = &challenge.decision;
+        let decision = match &challenge.decision {
+            Decision::Review(decision) => decision,
+            Decision::Agent {
+                session,
+                request_id,
+                option_id,
+            } => {
+                external_agents::decide_permission(owner, session, request_id, option_id)?;
+                return Ok(json!({"id": request_id, "status": ReviewStatus::Completed}));
+            }
+        };
         let request = agent_request(owner, &decision.id);
         let review = apply_decision(owner, decision, false, None)?;
         if decision.choices[0].choice == PermissionChoice::AllowSession {

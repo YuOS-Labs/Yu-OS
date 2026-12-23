@@ -410,7 +410,7 @@ struct LiveState {
     reply: String,
     stop_reason: Option<String>,
     error: Option<String>,
-    permission_titles: HashMap<String, String>,
+    pending_permissions: HashMap<String, PendingPermission>,
     user_message_id: Option<String>,
 }
 
@@ -422,7 +422,14 @@ pub struct Status {
     pub reply: String,
     pub stop_reason: Option<String>,
     pub error: Option<String>,
-    pub pending_permissions: Vec<String>,
+    pub pending_permissions: Vec<PendingPermission>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PendingPermission {
+    pub request_id: String,
+    pub title: String,
+    pub options: Vec<ExternalPermissionOption>,
 }
 
 const MAX_STATUS_REPLY_BYTES: usize = 32 * 1024;
@@ -468,11 +475,18 @@ impl Live {
             ExternalEvent::MessageChunk { text } => state.reply.push_str(text),
             ExternalEvent::TurnEnded { stop_reason } => state.stop_reason = Some(stop_reason.clone()),
             ExternalEvent::Error { message } => state.error = Some(message.clone()),
-            ExternalEvent::PermissionRequest { request_id, title, .. } => {
-                state.permission_titles.insert(request_id.clone(), title.clone());
+            ExternalEvent::PermissionRequest { request_id, title, options } => {
+                state.pending_permissions.insert(
+                    request_id.clone(),
+                    PendingPermission {
+                        request_id: request_id.clone(),
+                        title: title.clone(),
+                        options: options.clone(),
+                    },
+                );
             }
             ExternalEvent::PermissionResolved { request_id } => {
-                state.permission_titles.remove(request_id);
+                state.pending_permissions.remove(request_id);
             }
             _ => {}
         }
@@ -531,7 +545,7 @@ impl Live {
             reply: state.reply[start..].to_string(),
             stop_reason: state.stop_reason.clone(),
             error: state.error.clone(),
-            pending_permissions: state.permission_titles.values().cloned().collect(),
+            pending_permissions: state.pending_permissions.values().cloned().collect(),
         }
     }
 
@@ -633,7 +647,7 @@ impl Live {
             state.running = false;
             state.ready = false;
             state.permissions.clear();
-            state.permission_titles.clear();
+            state.pending_permissions.clear();
             state.conn.take()
         };
         if let Some(conn) = conn {
@@ -939,7 +953,7 @@ async fn drive(manager: &Arc<Manager>, live: &Arc<Live>, record: Record) -> Resu
             let mut state = live.state.lock().unwrap();
             state.running = false;
             state.permissions.clear();
-            state.permission_titles.clear();
+            state.pending_permissions.clear();
         }
         manager.update_record(&record.id, |_| {});
         match result {

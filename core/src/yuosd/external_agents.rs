@@ -18,12 +18,12 @@ use crate::agent::tools::agents::ExternalRequest;
 const TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_ENDPOINT_BYTES: u64 = 4096;
 const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
-const PROTOCOL_VERSION: &str = "5";
+pub(crate) const PROTOCOL_VERSION: &str = "5";
 const MAX_TITLE_CHARS: usize = 60;
 
-struct Endpoint {
-    port: u16,
-    token: String,
+pub(crate) struct Endpoint {
+    pub(crate) port: u16,
+    pub(crate) token: String,
 }
 
 fn owned_dir(path: &Path, uid: u32) -> Result<(), String> {
@@ -34,7 +34,7 @@ fn owned_dir(path: &Path, uid: u32) -> Result<(), String> {
     Ok(())
 }
 
-fn endpoint(uid: u32) -> Result<Endpoint, String> {
+pub(crate) fn endpoint(uid: u32) -> Result<Endpoint, String> {
     let runtime = PathBuf::from(format!("/run/user/{uid}"));
     let dir = runtime.join("yuos-agent-bridge");
     owned_dir(&runtime, uid)?;
@@ -101,7 +101,7 @@ fn call(uid: u32, method: &str, path: &str, body: Option<&Value>) -> Result<Valu
     Ok(value)
 }
 
-fn valid_session_id(id: &str) -> Result<(), String> {
+pub(crate) fn valid_session_id(id: &str) -> Result<(), String> {
     if id.len() == 24 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
         Ok(())
     } else {
@@ -117,6 +117,30 @@ fn owned_session(uid: u32, parent: &str, session: &str) -> Result<Value, String>
         return Err("that external agent session belongs to another conversation".into());
     }
     Ok(value)
+}
+
+/// The permission request `request_id` that `session` is waiting on.
+pub(super) fn pending_permission(uid: u32, session: &str, request_id: &str) -> Result<Value, String> {
+    valid_session_id(session)?;
+    let status = call(uid, "GET", &format!("/external-agents/sessions/{session}/status"), None)?;
+    status["pending_permissions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|request| request["request_id"].as_str() == Some(request_id))
+        .cloned()
+        .ok_or_else(|| "the permission request is no longer pending".into())
+}
+
+pub(super) fn decide_permission(uid: u32, session: &str, request_id: &str, option_id: &str) -> Result<(), String> {
+    valid_session_id(session)?;
+    call(
+        uid,
+        "POST",
+        &format!("/external-agents/sessions/{session}/permission"),
+        Some(&json!({ "request_id": request_id, "option_id": option_id })),
+    )
+    .map(drop)
 }
 
 fn title(message: &str) -> String {

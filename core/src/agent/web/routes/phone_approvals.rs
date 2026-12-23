@@ -38,6 +38,10 @@ pub async fn challenge(Json(mut body): Json<Value>) -> Reply {
     call(Command::PhoneApprovalChallenge, body).await
 }
 
+pub async fn challenge_agent(Json(body): Json<Value>) -> Reply {
+    call(Command::PhoneApprovalChallengeAgent, body).await
+}
+
 pub async fn sign(Json(body): Json<Value>) -> Reply {
     call(Command::PhoneApprovalSign, body).await
 }

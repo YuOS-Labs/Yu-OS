@@ -3,6 +3,7 @@ pub mod approvals;
 pub mod apps;
 pub mod auth;
 pub mod chat;
+pub mod external_agents;
 pub(super) mod yuosd;
 pub mod inbox;
 pub mod memory;

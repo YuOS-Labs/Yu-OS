@@ -157,6 +157,7 @@ const EXPECTED_USER_COMMANDS: &[&str] = &[
     "phone_approval.enroll",
     "phone_approval.remove",
     "phone_approval.challenge",
+    "phone_approval.challenge_agent",
     "phone_approval.sign",
     "permission.recent",
     "permission.status",

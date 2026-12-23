@@ -1400,6 +1400,14 @@ pub struct PhoneApprovalChallenge {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct PhoneApprovalChallengeAgent {
+    pub session: Token,
+    pub request: Token,
+    pub phone: Token,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PhoneApprovalSign {
     pub challenge: Token,
     /// DER ECDSA signature, base64url.

@@ -1652,6 +1652,16 @@ routes! {
         audit: &[("id", FieldRule::Token), ("revision", FieldRule::Count), ("choice", FieldRule::Token), ("phone", FieldRule::Token)],
         run: |c| super::phone_approvals::challenge(c.params, c.client).await,
     }
+    PhoneApprovalChallengeAgent {
+        name: "phone_approval.challenge_agent",
+        access: Access::User,
+        kind: Kind::Mutation,
+        budget: Budget::mutation(),
+        authority: peer(Audience::Permission),
+        body: body::PhoneApprovalChallengeAgent,
+        audit: &[("session", FieldRule::Token), ("request", FieldRule::Token), ("phone", FieldRule::Token)],
+        run: |c| super::phone_approvals::challenge_agent(c.params, c.client).await,
+    }
     PhoneApprovalSign {
         name: "phone_approval.sign",
         access: Access::User,

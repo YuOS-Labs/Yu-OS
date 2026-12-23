@@ -162,6 +162,32 @@ pub fn build_app(state: AppState) -> Router {
         )
         .route("/api/sessions/{id}/history", get(routes::sessions::history))
         .route("/api/sessions/{id}/fork", post(routes::sessions::fork))
+        .route("/api/external-agents", get(routes::external_agents::agents))
+        .route(
+            "/api/external-agents/sessions",
+            get(routes::external_agents::list).post(routes::external_agents::create),
+        )
+        .route(
+            "/api/external-agents/sessions/{id}",
+            post(routes::external_agents::update),
+        )
+        .route(
+            "/api/external-agents/sessions/{id}/events",
+            post(routes::external_agents::events),
+        )
+        .route(
+            "/api/external-agents/sessions/{id}/prompt",
+            post(routes::external_agents::prompt)
+                .layer(DefaultBodyLimit::max(CHAT_MAX_HTTP_BYTES)),
+        )
+        .route(
+            "/api/external-agents/sessions/{id}/cancel",
+            post(routes::external_agents::cancel),
+        )
+        .route(
+            "/api/external-agents/sessions/{id}/decline",
+            post(routes::external_agents::decline),
+        )
         .route("/api/tasks", get(routes::tasks::list))
         .route("/api/tasks/{id}", get(routes::tasks::show))
         .route("/api/tasks/{id}/stream", post(routes::chat::attach))
@@ -180,6 +206,10 @@ pub fn build_app(state: AppState) -> Router {
         .route(
             "/api/phone-approvals/challenge",
             post(routes::phone_approvals::challenge),
+        )
+        .route(
+            "/api/phone-approvals/challenge-agent",
+            post(routes::phone_approvals::challenge_agent),
         )
         .route(
             "/api/phone-approvals/sign",
