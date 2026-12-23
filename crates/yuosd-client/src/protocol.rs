@@ -201,7 +201,7 @@ impl Command {
         )
     }
 
-    pub const ALL: [Self; 82] = [
+    pub const ALL: [Self; 83] = [
         Self::WorkspaceList,
         Self::WorkspaceGet,
         Self::WorkspaceControl,
