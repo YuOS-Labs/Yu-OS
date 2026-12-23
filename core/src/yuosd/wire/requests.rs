@@ -90,7 +90,12 @@ pub struct UnlockVerify {
     pub signature_hex: Token<256>,
 }
 
-pub type DesktopEvents = DesktopLock;
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DesktopEvents {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<Token>,
+}
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

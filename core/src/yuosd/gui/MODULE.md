@@ -75,6 +75,10 @@ reports a change. Only the live Shell with `sys.observe:desktop` can see this
 view. Running Dock entries come from managed GUI instances and their verified
 desktop-entry resources on the same display epoch, not from a window count.
 Other GUI clients of this connection receive only their own `reopen` event.
+The host Shell has no private endpoint, so it opens the same stream on the main
+`yuosd` socket. It gets the same frames, with the Apps that own a window added
+to its running Dock entries. One connection is one audit record, written when
+it closes, however many updates it carried.
 A Dock click can ask an already running, listening default GUI of the exact
 signed target to reopen; it cannot start a second copy, send arguments to
 that instance, or carry authority into a different session.

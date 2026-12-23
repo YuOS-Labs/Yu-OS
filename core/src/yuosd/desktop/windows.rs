@@ -122,7 +122,7 @@ struct Snapshot {
     keyboard: Option<Keyboard>,
 }
 
-pub(super) fn target(owner: u32, pid: u32) -> Result<GuiControl, String> {
+pub(crate) fn target(owner: u32, pid: u32) -> Result<GuiControl, String> {
     Registry::get()
         .and_then(|registry| registry.owner_control(owner, pid))
         .map_err(|error| format!("authenticated desktop target: {error}"))

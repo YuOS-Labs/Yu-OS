@@ -2391,7 +2391,8 @@ routes! {
         authority: peer(Audience::GuiResource),
         body: body::DesktopEvents,
         audit: &[("session", FieldRule::Token)],
-        run: |c| super::gui::host_desktop_events(c.params, c.client).await,
+        // The connection itself is the subscription; see `server.rs`.
+        run: |_c| Err(BrokerError::unavailable("desktop events require their own broker connection")),
     }
     GuiSystemSettings {
         name: "gui.system-settings",

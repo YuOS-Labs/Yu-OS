@@ -20,6 +20,7 @@ mod windows;
 #[cfg(target_os = "linux")]
 pub(crate) use windows::{
     list as window_snapshot, parse_identifier as parse_window_identifier, point, point_window,
+    target as window_target,
 };
 
 /// Brings the Agent's mouse to a page element before the browser extension acts on it.

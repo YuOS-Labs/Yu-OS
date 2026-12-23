@@ -464,10 +464,15 @@ async fn serve_accepted_connection(
                         &state,
                         &client,
                     ));
-                    let mut response = if streaming {
-                        super::ai_stream::dispatch(&mut peer_stream, id.clone(), limits.write_deadline, run).await
-                    } else {
-                        run.await
+                    let mut response = match admitted.route.command {
+                        #[cfg(target_os = "linux")]
+                        Command::GuiDesktopEvents => {
+                            super::gui::host_desktop_events(&mut peer_stream, &id, &client).await
+                        }
+                        _ if streaming => {
+                            super::ai_stream::dispatch(&mut peer_stream, id.clone(), limits.write_deadline, run).await
+                        }
+                        _ => run.await,
                     };
                     // Closed only once the effect's durable result is
                     // known. If the closing record cannot be written,
