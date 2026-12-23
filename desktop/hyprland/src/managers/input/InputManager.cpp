@@ -73,7 +73,7 @@ CInputManager::CInputManager() {
             return;
 
         const auto client = wl_resource_get_client(event.pMgr->resource());
-        if (client != g_pSeatManager->m_state.pointerFocusResource->client() || g_pSeatManager->agentPointerBusyIn(client))
+        if (client != g_pSeatManager->m_state.pointerFocusResource->client() || g_pSeatManager->isAgentSerial(event.serial))
             return;
 
         LOG(Log::DEBUG, "cursorImage request: shape {} -> {}", sc<uint32_t>(event.shape), event.shapeName);

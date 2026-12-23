@@ -12,7 +12,8 @@ class CCursorShapeProtocol : public IWaylandProtocol {
     virtual void bindManager(wl_client* client, void* data, uint32_t ver, uint32_t id);
 
     struct SSetShapeEvent {
-        CWpCursorShapeDeviceV1*    pMgr = nullptr;
+        CWpCursorShapeDeviceV1*    pMgr   = nullptr;
+        uint32_t                   serial = 0;
         wpCursorShapeDeviceV1Shape shape;
         std::string                shapeName;
     };

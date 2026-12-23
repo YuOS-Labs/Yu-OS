@@ -48,6 +48,7 @@ void CCursorShapeProtocol::onSetShape(CWpCursorShapeDeviceV1* pMgr, uint32_t ser
 
     SSetShapeEvent event;
     event.pMgr      = pMgr;
+    event.serial    = serial;
     event.shape     = shape;
     event.shapeName = CURSOR_SHAPE_NAMES.at(shape);
 

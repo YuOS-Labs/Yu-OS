@@ -599,8 +599,7 @@ mod linux {
             })
         }
 
-        /// Where an element is in its window, and whether that is exact enough for a real press:
-        /// Apps that count shadows or hidden title bars report another window size.
+        /// Where an element is in its window, and whether that is certain enough for a real press.
         async fn place(
             &self,
             window: u64,
@@ -614,8 +613,7 @@ mod linux {
                 element: element.clone(),
             };
             let found = a11y_tree::run(self.display.owner_uid, &request).await.ok()?;
-            let area = pointer_target(&found["bounds"])?;
-            let [x, y, width, height]: [f64; 4] =
+            let [x, y, width, height]: [i64; 4] =
                 serde_json::from_value(found["window"].clone()).ok()?;
             let snapshot = window_snapshot(&self.display, false).await.ok()?;
             let identifier = format!("{}:{window}", self.display.epoch.label());
@@ -623,13 +621,13 @@ mod linux {
                 .as_array()?
                 .iter()
                 .find(|item| item["identifier"] == identifier.as_str())?;
-            let near = |side: &str, size: f64| {
-                shown["geometry"][0][side]
-                    .as_f64()
-                    .is_some_and(|real| (real - size).abs() <= 2.0)
-            };
-            let exact = x == 0.0 && y == 0.0 && near("width", width) && near("height", height);
-            Some((area, exact))
+            let real = |side: &str| Some(shown["geometry"][0][side].as_f64()?.round() as i64);
+            // The shadow an App draws around its window counts in its coordinates.
+            let shadow = (width - real("width")?) / 2;
+            let below = (height - real("height")?) / 2;
+            let fits = (x, y) == (0, 0) && (0..=64).contains(&shadow) && shadow.abs_diff(below) <= 1;
+            let area = pointer_target(&found["bounds"], if fits { shadow } else { 0 })?;
+            Some((area, fits && found["hit"] == true))
         }
 
         async fn press(
@@ -921,15 +919,15 @@ mod linux {
     }
 
     /// Clips an AT-SPI box to the window's top-left edge; an element without a size has no pointer.
-    fn pointer_target(bounds: &Value) -> Option<PixelRegion> {
+    fn pointer_target(bounds: &Value, shadow: i64) -> Option<PixelRegion> {
         let [x, y, width, height]: [i64; 4] = serde_json::from_value(bounds.clone()).ok()?;
         let edge = |start: i64, size: i64| {
             let end = (start + size).min(MAX_WINDOW_EDGE.into());
             let start = start.max(0);
             (end > start).then_some((start as u32, (end - start) as u32))
         };
-        let (x, width) = edge(x, width)?;
-        let (y, height) = edge(y, height)?;
+        let (x, width) = edge(x - shadow, width)?;
+        let (y, height) = edge(y - shadow, height)?;
         Some(PixelRegion {
             x,
             y,

@@ -35,12 +35,11 @@ impl PageMouse {
     pub(super) async fn point(
         client: &ClientIdentity,
         title: &str,
-        area: yuos_display_control::desktop::PixelRegion,
-        at: Option<(u32, u32)>,
+        at: (i64, i64),
     ) -> Result<Option<Self>, String> {
         let pid = client.pid.ok_or("desktop caller pid is unavailable")?;
         let display = windows::target(client.require_uid()?, pid)?;
-        let arrived = windows::point_page(&display, title, area, at).await?;
+        let arrived = windows::point_page(&display, title, at).await?;
         Ok(arrived.map(|(window, step)| Self {
             display,
             window,

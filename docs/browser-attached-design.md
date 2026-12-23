@@ -114,10 +114,12 @@ than as a retryable outage.
 | `dom.fill_secret` | `browser.input.secret` | admin | declared page host |
 | `eval` | `browser.eval` | admin | declared page host |
 
-For an Agent task, `dom.locate` first tells the desktop where the element is, and
-the Agent's own mouse moves there. `dom.click` is that real mouse press; `dom.fill`
-presses the field before the value is set. The extension performs the click itself
-only when the page is not on screen or the element is covered.
+`dom.locate` tells the desktop where an element is in the page, and the Agent's own
+mouse moves there. The page also reports where it saw the mouse; compared with
+where the mouse was sent, this gives the page's exact place in the window.
+`dom.click` is a real mouse press once the page saw the mouse on the element;
+`dom.fill` presses the field before the value is set. The extension performs the
+click itself only when the page is not on screen or the element is covered.
 
 `page_url` is required for every tab-content operation. Manifest planning and
 `yuosd` independently canonicalize it to the same `host:effective-port`

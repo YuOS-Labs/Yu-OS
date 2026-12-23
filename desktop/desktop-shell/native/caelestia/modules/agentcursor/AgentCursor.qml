@@ -52,14 +52,12 @@ Scope {
         takeoverFlash = false;
         working = true;
         idleTimer.restart();
-        const [x, y, w, h] = rest.map(Number);
+        const [x, y] = rest.map(Number);
         if (kind === "at") {
             if (i < 0)
-                mice.append({ mouse: id, monitor, px: x, py: y, presses: 0, boxX: 0, boxY: 0, boxW: 0, boxH: 0 });
+                mice.append({ mouse: id, monitor, px: x, py: y, presses: 0 });
             else
-                mice.set(i, { monitor, px: x, py: y, boxW: 0 });
-        } else if (kind === "box" && i >= 0) {
-            mice.set(i, { boxX: x, boxY: y, boxW: w, boxH: h });
+                mice.set(i, { monitor, px: x, py: y });
         } else if (kind === "press" && i >= 0) {
             mice.setProperty(i, "presses", mice.get(i).presses + 1);
         }
@@ -164,10 +162,6 @@ Scope {
                     required property string monitor
                     required property real px
                     required property real py
-                    required property real boxX
-                    required property real boxY
-                    required property real boxW
-                    required property real boxH
                     required property int presses
                     property bool thinking: false
 
@@ -177,6 +171,7 @@ Scope {
                     }
 
                     anchors.fill: parent
+                    z: 1
                     visible: monitor === overlay.modelData.name
                     onPxChanged: stir()
                     onPyChanged: stir()
@@ -190,24 +185,6 @@ Scope {
                         interval: 900
                         running: true
                         onTriggered: pointer.thinking = true
-                    }
-
-                    Rectangle {
-                        x: pointer.boxX - 2
-                        y: pointer.boxY - 2
-                        width: pointer.boxW + 4
-                        height: pointer.boxH + 4
-                        radius: 8
-                        color: "transparent"
-                        border.width: 2
-                        border.color: Quiet.accent
-                        opacity: pointer.boxW > 0 && !pointer.thinking ? 1 : 0
-
-                        Behavior on opacity {
-                            NumberAnimation {
-                                duration: 140
-                            }
-                        }
                     }
 
                     Item {

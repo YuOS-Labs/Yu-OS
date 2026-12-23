@@ -51,9 +51,9 @@ it presses. A picture is good for one action. A dispatched action is not proof
 that it succeeded; the Agent observes again to verify the result.
 
 Controls found by ref and elements of web pages are pressed with the same mouse
-when their exact place is known. Text is then written into the field directly
-instead of key by key. When a control is covered, or an App reports positions
-that do not match its window, the App's own accessibility action is used.
+when the App or page confirms that the mouse is on them. Text is then written
+into the field directly instead of key by key. Otherwise the App's own
+accessibility action is used.
 
 Permission, password and screen sharing dialogs, the Agent's own window with its
 approvals, and the lock screen are for the user only. They are left out of the

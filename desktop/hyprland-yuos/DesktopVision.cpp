@@ -54,8 +54,9 @@
 namespace YuOs {
     // Only the user may answer these: permission, password and screen sharing dialogs, and the Agent's own approvals.
     bool hiddenFromAgent(const PHLWINDOW& window) {
-        const auto& app = window->metadata().appID();
-        return app == "yuos-desktop-reviews" || app == "polkit-mate-authentication-agent-1" || app == "YuOS-Agent" || app.contains("share-picker");
+        constexpr std::array NAMES = {"yuos-desktop-reviews", "com.yuos.Agent", "polkit", "share-picker", "gcr-prompter", "askpass", "pinentry"};
+        const auto&          app   = window->metadata().appID();
+        return std::ranges::any_of(NAMES, [&](const auto* name) { return app.contains(name); });
     }
 
     bool hiddenFromAgent(const PHLLS& layer) {
@@ -73,6 +74,7 @@ namespace YuOs {
         constexpr uint64_t TAKEOVER_COOLDOWN_MS = 3'000;
         constexpr uint64_t DOUBLE_ESC_MS        = 500;
         constexpr uint64_t USER_TYPING_MS       = 1'500;
+        constexpr uint64_t WINDOW_OPENS_MS      = 15'000;
         constexpr uint64_t MOUSE_STEP_MS        = 8;
         constexpr uint64_t MOUSE_PRESS_MS       = 60;
         constexpr uint64_t MOUSE_REPEAT_MS      = 140;
@@ -161,7 +163,6 @@ namespace YuOs {
             bool                       flying     = false;
             uint64_t                   busyUntil  = 0;
             uint64_t                   idleAt     = 0;
-            std::optional<CBox>        box;
             std::deque<Action>         script;
 
             uint32_t                   held = 0;
@@ -182,11 +183,14 @@ namespace YuOs {
         uint32_t              lastMouse = 0;
         uint64_t              lastEscMs = 0;
         uint64_t              lastKeyMs = 0;
+        uint64_t              lastUserMs = 0;
 
+        // Keys go where the Agent clicked last, or to the window which that click brought up.
         struct {
             PHLWINDOWREF window;
             PHLLSREF     layer;
-        } lastPress; // keys go where the Agent clicked last
+            uint64_t     at = 0;
+        } lastPress;
 
         uint64_t nowMs() {
             timespec ts{};
@@ -361,7 +365,7 @@ namespace YuOs {
                 return hit.error();
             PROTO::xdgShell->dismissAgentPopups(mouse.client);
             PROTO::focusGrab->clearAgentGrabs(hit->surface);
-            lastPress = {hit->window, hit->layer};
+            lastPress = {hit->window, hit->layer, nowMs()};
             emitCursorEvent(std::format("press,{}", mouse.id));
             // A click brings a window up. The keyboard stays with the user.
             if (hit->window)
@@ -413,9 +417,6 @@ namespace YuOs {
                     if (t >= 1) {
                         mouse.flying    = false;
                         mouse.busyUntil = now + MOUSE_SETTLE_MS;
-                        if (const auto monitor = State::monitorState()->query().vec(mouse.position).run(); monitor && mouse.box)
-                            emitCursorEvent(std::format("box,{},{},{:.1f},{:.1f},{:.1f},{:.1f}", mouse.id, monitor->m_name, mouse.box->x - monitor->m_position.x,
-                                                        mouse.box->y - monitor->m_position.y, mouse.box->w, mouse.box->h));
                     }
                 }
                 while (!mouse.script.empty() && now >= mouse.script.front().at) {
@@ -499,8 +500,15 @@ namespace YuOs {
             return window;
         }
 
+        void windowCameUp(const PHLWINDOW& window) {
+            if (window && lastPress.at > lastUserMs && nowMs() - lastPress.at < WINDOW_OPENS_MS)
+                lastPress.window = window;
+        }
+
         void watchInput() {
             auto&                              events = Event::bus()->m_events;
+            [[maybe_unused]] static const auto openListener   = events.window.open.listen([](PHLWINDOW window) { windowCameUp(window); });
+            [[maybe_unused]] static const auto activeListener = events.window.active.listen([](PHLWINDOW window, Desktop::eFocusReason) { windowCameUp(window); });
             [[maybe_unused]] static const auto layoutListener = events.monitor.layoutChanged.listen([] { frames.clear(); });
             [[maybe_unused]] static const auto closeListener  = events.window.close.listen([](PHLWINDOW window) { dropFrames(window); });
             // A client moves or resizes its own window: it follows the mouse that pressed it.
@@ -511,7 +519,10 @@ namespace YuOs {
                     carry(*mouse, mouse->window.lock(), drag.edges);
             });
             [[maybe_unused]] static const auto buttonListener = events.input.mouse.button.listen([](IPointer::SButtonEvent ev, Event::SCallbackInfo&) {
-                if (ev.state != WL_POINTER_BUTTON_STATE_PRESSED || activities.empty())
+                if (ev.state != WL_POINTER_BUTTON_STATE_PRESSED)
+                    return;
+                lastUserMs = nowMs();
+                if (activities.empty())
                     return;
                 PROTO::focusGrab->clearAgentGrabs(g_pSeatManager->m_state.pointerFocus.lock());
                 const auto window = windowUnderPointer();
@@ -525,6 +536,7 @@ namespace YuOs {
                     return;
                 const auto now = nowMs();
                 lastKeyMs      = now;
+                lastUserMs     = now;
                 if (ev.keycode != KEY_ESC || now - std::exchange(lastEscMs, now) > DOUBLE_ESC_MS)
                     return;
                 for (auto& entry : activities) {
@@ -835,7 +847,6 @@ namespace YuOs {
             mouse.client      = window && window->wlSurface()->resource() ? window->wlSurface()->resource()->client() : hit.surface ? hit.surface->client() : nullptr;
             mouse.step        = step;
             mouse.frame       = std::move(frame);
-            mouse.box         = box;
             markActive(below);
             if (below)
                 activityOf(below).spot = point - below->getWindowMainSurfaceBox().pos();

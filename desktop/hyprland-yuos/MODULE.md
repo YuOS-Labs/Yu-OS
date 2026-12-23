@@ -94,9 +94,12 @@ Agent presses elsewhere. Drag and drop, and moving or resizing a window, follow
 the mouse that pressed: `CWLDataDeviceProtocol::agentDndMotion` and the
 `agentWindowDrag` event never involve the physical pointer. A request without a
 window is about a whole output, drawn by `renderVisualMonitor`; what
-`hiddenFromAgent` names is left out there and refuses presses and keys. Frames, activity and user
+`hiddenFromAgent` names is left out there and refuses presses and keys. Cursor
+images a client sets in answer to the Agent's mouse are ignored, so the user's
+cursor keeps its shape. Without a named window, keys go where the Agent clicked
+last or to the window that click brought up. Frames, activity and user
 takeover are per window. `yuos-agent-cursor` events on the Hyprland event socket
-(`at`, `press`, `box`, `gone` with a mouse ID, and `key`, `active`, `takeover`)
+(`at`, `press`, `gone` with a mouse ID, and `key`, `active`, `takeover`)
 let the Desktop Shell's `modules/agentcursor/AgentCursor.qml` draw it where it is. A key chord is sent
 only when the approved window already holds keyboard focus, no physical key
 or seat grab is active and the session is unlocked; the previous modifier

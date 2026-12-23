@@ -343,8 +343,7 @@ pub(crate) async fn point_window(
 pub(super) async fn point_page(
     control: &GuiControl,
     title: &str,
-    area: PixelRegion,
-    at: Option<(u32, u32)>,
+    (x, y): (i64, i64),
 ) -> Result<Option<(u64, String)>, String> {
     let state = snapshot(control, Command::List).await?;
     let browsers = || {
@@ -359,7 +358,10 @@ pub(super) async fn point_page(
         .or_else(|| browsers().next())
         .ok_or("The attached browser has no window")?;
     let identifier = format!("{}:{}", control.epoch.label(), window.id);
-    point_window(control, &identifier, PointerTarget::Box { area, point: at }).await
+    let (x, y) = (x as u32, y as u32);
+    let area = PixelRegion { x, y, width: 1, height: 1 };
+    let target = PointerTarget::Box { area, point: Some((x, y)) };
+    point_window(control, &identifier, target).await
 }
 
 pub(super) async fn request(

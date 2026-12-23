@@ -535,6 +535,12 @@ bool CSeatManager::agentPointerBusyIn(wl_client* client) const {
     return std::ranges::any_of(m_agentPointers, [client](const auto& e) { return e.busy && e.client == client; });
 }
 
+void CSeatManager::rememberAgentSerial(uint32_t serial) {
+    m_agentSerials.emplace_back(serial);
+    if (m_agentSerials.size() > MAX_SERIAL_STORE_LEN)
+        m_agentSerials.erase(m_agentSerials.begin());
+}
+
 bool CSeatManager::isAgentSerial(uint32_t serial) const {
     return std::ranges::contains(m_agentSerials, serial);
 }
@@ -561,6 +567,7 @@ void CSeatManager::agentPointerMotion(uint32_t id, SP<CWLSurfaceResource> surf, 
             if (ENTERS) {
                 p->sendLeave();
                 p->sendEnter(surf, local);
+                rememberAgentSerial(s->enterSerial);
             }
             p->sendMotion(timeMs, local);
             p->sendFrame();
@@ -585,14 +592,11 @@ bool CSeatManager::agentPointerButton(uint32_t id, uint32_t timeMs, uint32_t but
 
             p->sendButton(timeMs, button, state);
             if (!s->serials.empty())
-                m_agentSerials.emplace_back(s->serials.back());
+                rememberAgentSerial(s->serials.back());
             p->sendFrame();
             sent = true;
         }
     }
-
-    if (m_agentSerials.size() > MAX_SERIAL_STORE_LEN)
-        m_agentSerials.erase(m_agentSerials.begin(), m_agentSerials.end() - MAX_SERIAL_STORE_LEN);
 
     return sent;
 }
@@ -839,7 +843,7 @@ void CSeatManager::refocusGrab() {
 }
 
 void CSeatManager::onSetCursor(SP<CWLSeatResource> seatResource, uint32_t serial, SP<CWLSurfaceResource> surf, const Vector2D& hotspot) {
-    if (!m_state.pointerFocusResource || !seatResource || seatResource->client() != m_state.pointerFocusResource->client() || agentPointerBusyIn(seatResource->client())) {
+    if (!m_state.pointerFocusResource || !seatResource || seatResource->client() != m_state.pointerFocusResource->client() || isAgentSerial(serial)) {
         LOG(Log::DEBUG, "[seatmgr] Rejecting a setCursor because the client ain't in focus");
         return;
     }

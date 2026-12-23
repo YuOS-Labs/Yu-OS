@@ -108,9 +108,7 @@ pub async fn control(
             .require(prepared.capability)
             .map_err(BrokerError::authorization)?;
         let act = prepared.verb;
-        if authority.task_id().is_some()
-            && matches!(act, "dom.click" | "dom.fill" | "dom.press" | "nav.follow")
-        {
+        if matches!(act, "dom.click" | "dom.fill" | "dom.press" | "nav.follow") {
             let pressed = use_mouse(client, authority.owner_uid(), act, &prepared.args)
                 .await
                 .map_err(BrokerError::execution)?;
@@ -135,10 +133,11 @@ async fn use_mouse(
     #[derive(Deserialize)]
     struct Place {
         title: String,
-        #[serde(rename = "box")]
-        area: yuos_display_control::desktop::PixelRegion,
-        point: (u32, u32),
-        exact: bool,
+        /// Where the page may start in the window, before its real place is known.
+        page: (i64, i64),
+        /// Where the element is, and where the page last saw the mouse.
+        spot: (i64, i64),
+        mouse: Option<(i64, i64)>,
         reachable: bool,
     }
     let stop = |error: String| {
@@ -152,27 +151,38 @@ async fn use_mouse(
         "id": args["id"], "ref": args["ref"], "expected_origin": args["expected_origin"],
         "act": act,
     });
-    let mut last: Option<((u32, u32), super::desktop::PageMouse)> = None;
-    // The page learns its exact place in the window from real mouse motion over it, so the
-    // press waits until the page confirms that the mouse is where the element is.
-    for _ in 0..3 {
+    let mut sent: Option<((i64, i64), super::desktop::PageMouse)> = None;
+    // Where the mouse went and where the page saw it tell where the page is in the window. The
+    // press waits until the page saw the mouse on the element.
+    for _ in 0..4 {
         let Ok(found) = bridge_call(owner, "dom.locate", &request).await else {
             return Ok(false);
         };
         let Ok(place) = serde_json::from_value::<Place>(found) else {
             return Ok(false);
         };
-        if let Some((point, mouse)) = &last {
-            if !place.reachable || !matches!(act, "dom.click" | "dom.fill") {
+        let mut page = place.page;
+        if let Some((at, mouse)) = &sent {
+            let Some(seen) = place.mouse.filter(|_| place.reachable) else {
                 return Ok(false);
-            }
-            if place.exact && *point == place.point {
+            };
+            if (seen.0 - place.spot.0).abs() <= 1 && (seen.1 - place.spot.1).abs() <= 1 {
+                if !matches!(act, "dom.click" | "dom.fill") {
+                    return Ok(false);
+                }
                 return mouse.click().await.map(|()| true).or_else(stop);
             }
+            page = (at.0 - seen.0, at.1 - seen.1);
+            if !(-64..=1000).contains(&page.0) || !(-64..=1000).contains(&page.1) {
+                return Ok(false);
+            }
         }
-        let point = Some(place.point);
-        match super::desktop::PageMouse::point(client, &place.title, place.area, point).await {
-            Ok(Some(mouse)) => last = Some((place.point, mouse)),
+        let at = (
+            (place.spot.0 + page.0).max(0),
+            (place.spot.1 + page.1).max(0),
+        );
+        match super::desktop::PageMouse::point(client, &place.title, at).await {
+            Ok(Some(mouse)) => sent = Some((at, mouse)),
             Ok(None) => return Ok(false),
             Err(error) => return stop(error),
         }

@@ -221,6 +221,7 @@ class CSeatManager {
 
     SAgentPointer&             agentPointer(uint32_t id);
     // Leaves the client and gives it back to the physical pointer when that one is there.
+    void                       rememberAgentSerial(uint32_t serial);
     void                       leaveAgentClient(SAgentPointer& pointer);
     void                       leaveAgentClients(wl_client* client);
 

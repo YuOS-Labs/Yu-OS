@@ -11,6 +11,7 @@ use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::OwnedObjectPath;
 
 const ACCESSIBLE: &str = "org.a11y.atspi.Accessible";
+const COMPONENT: &str = "org.a11y.atspi.Component";
 const REGISTRY: &str = "org.a11y.atspi.Registry";
 const ROOT: &str = "/org/a11y/atspi/accessible/root";
 const MAX_NODES: usize = 400;
@@ -229,13 +230,56 @@ fn window_root(bus: &Connection, pid: i64, title: &str) -> Result<Element, Strin
         .ok_or_else(|| "This window has no accessible content".into())
 }
 
-/// Boxes of an element and its window as the App reports them, for the Agent's mouse.
+/// Boxes of an element and its window as the App reports them, for the Agent's mouse. Toolkits
+/// may be off by the paddings around an element, so `hit` says if the App finds it there.
 fn bounds(bus: &Connection, pid: i64, root: &Element, element: &Element) -> Result<Value, String> {
     verify(bus, pid, element)?;
     let extents = |element: &Element| -> Result<(i32, i32, i32, i32), String> {
-        call(bus, element, "org.a11y.atspi.Component", "GetExtents", &(1_u32,))
+        call(bus, element, COMPONENT, "GetExtents", &(1_u32,))
     };
-    Ok(json!({ "bounds": extents(element)?, "window": extents(root)? }))
+    let area = extents(element)?;
+    let middle = (area.0 + area.2 / 2, area.1 + area.3 / 2);
+    Ok(json!({
+        "bounds": area,
+        "window": extents(root)?,
+        "hit": hits(bus, root, element, middle),
+    }))
+}
+
+/// Asks the App what is at a point of its window, level by level.
+fn hits(bus: &Connection, root: &Element, wanted: &Element, (x, y): (i32, i32)) -> bool {
+    let mut path = root.path.clone();
+    for _ in 0..MAX_DEPTH {
+        let at = Element {
+            path: path.clone(),
+            ..root.clone()
+        };
+        let found: Result<(String, OwnedObjectPath), _> =
+            call(bus, &at, COMPONENT, "GetAccessibleAtPoint", &(x, y, 1_u32));
+        match found {
+            Ok((_, next)) if next.as_str() != path => path = next.as_str().into(),
+            _ => return false,
+        }
+        // The answer may be a label inside of the button.
+        let mut inside = path.clone();
+        for _ in 0..4 {
+            if inside == wanted.path {
+                return true;
+            }
+            let element = Element {
+                path: inside,
+                ..root.clone()
+            };
+            let parent: Option<(String, OwnedObjectPath)> = proxy(bus, &element, ACCESSIBLE)
+                .ok()
+                .and_then(|proxy| proxy.get_property("Parent").ok());
+            let Some((_, parent)) = parent else {
+                break;
+            };
+            inside = parent.as_str().into();
+        }
+    }
+    false
 }
 
 fn snapshot(bus: &Connection, pid: i64, title: &str) -> Result<Value, String> {
