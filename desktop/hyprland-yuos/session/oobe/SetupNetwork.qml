@@ -50,16 +50,16 @@ SetupGroup {
                 || (wifi.snapshot.networkState === "online" && !wifi.snapshot.networks.some(item => item.connected))
             interactive: false
             strong: true
-            text: wifi.snapshot.networkState === "portal" ? qsTr("Network sign-in required")
-                : wifi.snapshot.networkState === "wired" ? qsTr("Ethernet connected") : qsTr("Connected")
+            text: wifi.snapshot.networkState === "portal" ? I18n.tr("Network sign-in required")
+                : wifi.snapshot.networkState === "wired" ? I18n.tr("Ethernet connected") : I18n.tr("Connected")
         }
         SetupRow {
             width: parent.width
             visible: wifi.snapshot.networks.length === 0 && !["online", "wired", "portal"].includes(wifi.snapshot.networkState)
             interactive: false
-            text: wifi.snapshot.networkState === "checking" ? qsTr("Checking connection…")
-                : wifi.snapshot.hasWifi ? qsTr("Looking for Wi-Fi networks…") : qsTr("No Wi-Fi networks available")
-            detail: wifi.snapshot.hasWifi ? "" : qsTr("Connect Ethernet or continue offline.")
+            text: wifi.snapshot.networkState === "checking" ? I18n.tr("Checking connection…")
+                : wifi.snapshot.hasWifi ? I18n.tr("Looking for Wi-Fi networks…") : I18n.tr("No Wi-Fi networks available")
+            detail: wifi.snapshot.hasWifi ? "" : I18n.tr("Connect Ethernet or continue offline.")
         }
 
         Repeater {
@@ -77,9 +77,9 @@ SetupGroup {
                     if (!selected || connected || wifi.snapshot.wifiName !== name)
                         return "";
                     switch (wifi.snapshot.wifiState) {
-                    case "unsupported": return qsTr("This network’s security is not supported in setup.");
-                    case "failed": return secure ? qsTr("Couldn't connect. Check the password.")
-                        : qsTr("Couldn't connect. Try again.");
+                    case "unsupported": return I18n.tr("This network’s security is not supported in setup.");
+                    case "failed": return secure ? I18n.tr("Couldn't connect. Check the password.")
+                        : I18n.tr("Couldn't connect. Try again.");
                     default: return "";
                     }
                 }
@@ -93,8 +93,8 @@ SetupGroup {
                     text: entry.name
                     symbol: "wifi"
                     strength: entry.strength
-                    detail: entry.connected ? qsTr("Connected")
-                        : entry.selected && wifi.connecting && !entry.secure ? qsTr("Connecting…") : ""
+                    detail: entry.connected ? I18n.tr("Connected")
+                        : entry.selected && wifi.connecting && !entry.secure ? I18n.tr("Connecting…") : ""
                     good: entry.connected
                     strong: entry.selected || entry.connected
                     arrow: entry.secure ? "lock" : ""
@@ -124,8 +124,8 @@ SetupGroup {
                         id: passwordBox
                         Layout.fillWidth: true
                         secret: true
-                        placeholder: qsTr("Password")
-                        name: qsTr("Password for %1").arg(entry.name)
+                        placeholder: I18n.tr("Password")
+                        name: I18n.tr("Password for %1").arg(entry.name)
                         maxLength: 128
                         enabled: !wifi.connecting
                         text: visible ? wifi.password : ""
@@ -143,7 +143,7 @@ SetupGroup {
                         kind: "primary"
                         busy: wifi.connecting
                         reduceMotion: !!wifi.snapshot.reduceMotion
-                        text: wifi.connecting ? qsTr("Connecting…") : qsTr("Connect")
+                        text: wifi.connecting ? I18n.tr("Connecting…") : I18n.tr("Connect")
                         enabled: !wifi.connecting && wifi.password !== ""
                         onClicked: wifi.connectTo(entry.name, wifi.password)
                     }

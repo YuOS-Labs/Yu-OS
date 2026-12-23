@@ -12,3 +12,8 @@ Description: Default display manager:
  Yu OS login screen.
  .
  Change this later with: sudo dpkg-reconfigure yuos-desktop-ubuntu
+Description-zh_CN.UTF-8: 默认显示管理器：
+ 选择 yuos-desktop-ubuntu 会登录到 Yu OS 桌面，选择 gdm3 会登录到
+ Ubuntu 桌面。Yu OS 桌面只能从 Yu OS 登录界面启动。
+ .
+ 以后可以用此命令更改：sudo dpkg-reconfigure yuos-desktop-ubuntu

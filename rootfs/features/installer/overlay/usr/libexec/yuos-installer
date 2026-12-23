@@ -278,14 +278,14 @@ def perform_install(disk: str, mode: str = "erase"):
     try:
         disks_map = {d["path"]: d for d in scan_disks()}
         if disk not in disks_map:
-            send(error=f"Invalid or protected target disk: {disk}")
+            send(error="Invalid or protected target disk: %1", detail=disk)
             return
         disk_info = disks_map[disk]
         is_amd64 = platform.machine() in ("x86_64", "AMD64")
         is_uefi = Path("/sys/firmware/efi").is_dir()
 
         if mode == "free" and not is_uefi:
-            send(error="空闲空间安装需要 UEFI 模式启动，请改用 UEFI 启动安装盘 / Installing into free space requires UEFI boot mode.")
+            send(error="Installing into free space requires UEFI boot mode.")
             return
 
         send(phase="partitioning", progress=0.05)
@@ -295,7 +295,7 @@ def perform_install(disk: str, mode: str = "erase"):
         if mode == "free":
             free_regions = disk_info.get("freeRegions") or []
             if not free_regions:
-                send(error="未找到 >= 20 GiB 的未分配空闲空间 / No unallocated free space >= 20 GiB found.")
+                send(error="No unallocated free space >= 20 GiB found.")
                 return
             region = free_regions[0]
             sector_size = int(disk_info.get("sectorSize") or 512)
@@ -481,10 +481,10 @@ def perform_install(disk: str, mode: str = "erase"):
     except subprocess.CalledProcessError as exc:
         unmount_tree(TARGET)
         detail = (exc.stderr or exc.stdout or str(exc)).strip()
-        send(error=f"Install failed: {detail[:240]}")
+        send(error="Install failed: %1", detail=detail[:240])
     except Exception as exc:
         unmount_tree(TARGET)
-        send(error=str(exc))
+        send(error="Install failed: %1", detail=str(exc))
 
 
 def backend_loop():

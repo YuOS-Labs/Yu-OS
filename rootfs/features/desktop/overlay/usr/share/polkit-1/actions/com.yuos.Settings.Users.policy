@@ -10,23 +10,9 @@
 
   <action id="com.yuos.Settings.Users.Admin">
     <description>Manage user accounts</description>
-    <description xml:lang="ar">أدر حسابات المستخدمين</description>
-    <description xml:lang="cs">Správa uživatelských účtů</description>
-    <description xml:lang="pt_BR">Gerenciar contas de usuário</description>
-    <description xml:lang="pt">Gerenciar contas de usuário</description>
-    <description xml:lang="nl">Gebruikersaccount bewerken</description>
-    <description xml:lang="af">Bestuur die gebruikersrekening</description>
-    <description xml:lang="hu">Felhasználói fiókok kezelése</description>
-    <description xml:lang="it">Gestione account utente</description>
+    <description xml:lang="zh_CN">管理用户账户</description>
     <message>Authentication is required to change user data</message>
-    <message xml:lang="ar">الاستيثاق مطلوب لتغيير بيانات المستخدم</message>
-    <message xml:lang="cs">Je vyžadováno ověření pro změnu uživatelských dat</message>
-    <message xml:lang="nl">Authenticatie is vereist om gebruikersgegevens te wijzigen</message>
-    <message xml:lang="af">Verifikasie is nodig om gebruikersdata te verander</message>
-    <message xml:lang="pt_BR">Autenticação é necessária para alterar dados de usuário</message>
-    <message xml:lang="pt">Autenticação é necessária para alterar dados de usuário</message>
-    <message xml:lang="hu">Felhasználói adatok módosításához hitelesítés szükséges</message>
-    <message xml:lang="it">Autenticazione necessaria per modificare i dati dell'utente</message>
+    <message xml:lang="zh_CN">更改用户数据需要验证</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>

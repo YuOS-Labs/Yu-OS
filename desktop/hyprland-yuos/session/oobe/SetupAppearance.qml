@@ -19,7 +19,7 @@ RowLayout {
             Layout.preferredWidth: 1
             implicitHeight: artwork.implicitHeight
             hoverEnabled: true
-            text: modelData ? qsTr("Light") : qsTr("Dark")
+            text: modelData ? I18n.tr("Light") : I18n.tr("Dark")
             Accessible.name: text
             Accessible.role: Accessible.RadioButton
             checked: appearance.light === modelData

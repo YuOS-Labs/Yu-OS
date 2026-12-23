@@ -5,8 +5,9 @@
   <vendor>Yu OS</vendor>
   <action id="org.yuos.desktop.automatic-login">
     <description>Change automatic login</description>
+    <description xml:lang="zh_CN">更改自动登录</description>
     <message>Administrator authentication is required to change automatic login</message>
-    <message xml:lang="zh-CN">更改开机自动登录需要管理员验证</message>
+    <message xml:lang="zh_CN">更改开机自动登录需要管理员验证</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>
@@ -15,8 +16,9 @@
   </action>
   <action id="org.yuos.desktop.system-updates">
     <description>Manage Yu OS updates</description>
+    <description xml:lang="zh_CN">管理 Yu OS 更新</description>
     <message>Administrator authentication is required to manage Yu OS updates</message>
-    <message xml:lang="zh-CN">管理 Yu OS 系统更新需要管理员验证</message>
+    <message xml:lang="zh_CN">管理 Yu OS 系统更新需要管理员验证</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>
@@ -25,8 +27,9 @@
   </action>
   <action id="org.yuos.desktop.accounts">
     <description>Manage local user passwords and accounts</description>
+    <description xml:lang="zh_CN">管理本地用户密码和账户</description>
     <message>Administrator authentication is required to change local user accounts</message>
-    <message xml:lang="zh-CN">更改本地用户账号需要管理员验证</message>
+    <message xml:lang="zh_CN">更改本地用户账户需要管理员验证</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>
@@ -35,8 +38,9 @@
   </action>
   <action id="org.yuos.desktop.system">
     <description>Change system services and other people's processes</description>
+    <description xml:lang="zh_CN">更改系统服务和其他人的进程</description>
     <message>Administrator authentication is required to change system services or other people's processes</message>
-    <message xml:lang="zh-CN">更改系统服务或其他人的进程需要管理员验证</message>
+    <message xml:lang="zh_CN">更改系统服务或其他人的进程需要管理员验证</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>
@@ -45,8 +49,9 @@
   </action>
   <action id="org.yuos.desktop.software">
     <description>Install or remove software</description>
+    <description xml:lang="zh_CN">安装或移除软件</description>
     <message>Administrator authentication is required to install or remove software for everyone</message>
-    <message xml:lang="zh-CN">为所有用户安装或移除软件需要管理员验证</message>
+    <message xml:lang="zh_CN">为所有用户安装或移除软件需要管理员验证</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>

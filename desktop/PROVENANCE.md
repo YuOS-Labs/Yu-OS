@@ -6,7 +6,8 @@
 `85b7b316d0b4104f23b1a7e73b9def3564b9b6db`. The
 [`source lock`](hyprland-source.lock.json) records the expanded Tracy and
 udis86 sources and their exact original trees. The imported `.gitmodules`
-is provenance, not a Yu OS submodule dependency.
+is provenance, not a Yu OS submodule dependency. Yu OS keeps only the English
+and Simplified Chinese texts in `src/i18n/Engine.cpp`.
 
 The [GPL-3.0-only Root authority adapter](hyprland-yuos/MODULE.md) is linked
 unconditionally. Native dependency revisions and archive hashes are recorded

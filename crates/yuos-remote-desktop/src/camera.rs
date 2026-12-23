@@ -56,14 +56,14 @@ struct LoopbackConfig {
 }
 
 impl Device {
-    /// `None` when the system has no v4l2loopback module.
-    pub fn create(uid: u32, gid: u32) -> Option<Self> {
+    /// Apps list the camera as `name`, at most 31 bytes. `None` when the system has no v4l2loopback module.
+    pub fn create(uid: u32, gid: u32, name: &str) -> Option<Self> {
         if !std::path::Path::new(CONTROL).exists() {
             let _ = Command::new("modprobe").args(["v4l2loopback", "devices=0"]).status();
         }
         let control = File::open(CONTROL).ok()?;
         let mut card_label = [0; 32];
-        card_label[..13].copy_from_slice(b"Remote Camera");
+        card_label[..name.len()].copy_from_slice(name.as_bytes());
         let mut config = LoopbackConfig {
             output_nr: -1,
             unused: -1,

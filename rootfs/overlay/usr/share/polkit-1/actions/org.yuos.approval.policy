@@ -8,7 +8,9 @@
 
   <action id="org.yuos.approval.decide">
     <description>Confirm a Yu OS permission decision</description>
+    <description xml:lang="zh_CN">确认 Yu OS 权限决定</description>
     <message>Enter your sign-in password to confirm your choice in Yu OS.</message>
+    <message xml:lang="zh_CN">请输入登录密码，以确认你在 Yu OS 中的选择。</message>
     <defaults>
       <!-- WSL and headless terminals may have no local logind seat/session.
            The fixed helper still authenticates the caller and binds decisions
@@ -22,7 +24,9 @@
 
   <action id="org.yuos.approval.administrator">
     <description>Approve a Yu OS request that needs an administrator</description>
+    <description xml:lang="zh_CN">批准需要管理员的 Yu OS 请求</description>
     <message>An administrator password is required to approve this request in Yu OS.</message>
+    <message xml:lang="zh_CN">需要管理员密码才能批准 Yu OS 中的此请求。</message>
     <defaults>
       <!-- Like Windows UAC: the administrator copy of the fixed helper tells the
            root broker an administrator authenticated this decision. Polkit keeps

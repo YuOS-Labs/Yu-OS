@@ -51,7 +51,7 @@ Item {
                 enabled: Audio.canRoute
                 checked: Audio.sink?.id === modelData.id
                 onClicked: Audio.setAudioSink(modelData)
-                text: modelData.description
+                text: Audio.deviceName(modelData)
             }
         }
 
@@ -72,7 +72,7 @@ Item {
                 enabled: Audio.canRoute
                 checked: Audio.source?.id === modelData.id
                 onClicked: Audio.setAudioSource(modelData)
-                text: modelData.description
+                text: Audio.deviceName(modelData)
             }
         }
 

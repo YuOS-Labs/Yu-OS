@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Networking
 import Quickshell.Services.UPower
-import "SignInText.js" as Texts
+import "zh_CN.js" as Chinese
 
 // Everything the login screen and the lock screen share. Each display shows a
 // SignInScene of this one state; greeter.qml and lock.qml only check passwords.
@@ -36,11 +36,11 @@ Scope {
     property var profile: ({})
     property int profileUid: -1
     readonly property bool ready: listed && profileUid === shownUid
-    readonly property string language: typeof profile.language === "string" ? profile.language.split(".")[0]
-        : Qt.locale().name
+    readonly property string language: (typeof profile.language === "string" ? profile.language
+        : Qt.locale().name).startsWith("zh") ? "zh_CN" : "en_US"
     readonly property bool twentyFourHour: typeof profile.twentyFourHour === "boolean" ? profile.twentyFourHour
         : !/a/i.test(Qt.locale(language).timeFormat(Locale.ShortFormat))
-    readonly property string date: Qt.locale(language).toString(now, Texts.dateFormat(language))
+    readonly property string date: Qt.locale(language).toString(now, language === "zh_CN" ? "M月d日 dddd" : "dddd, MMMM d")
     readonly property string time: clockText(now)
     property string powerError: ""
     // Whether the reader accepts a finger instead of the password.
@@ -86,7 +86,7 @@ Scope {
     }
 
     function tr(text: string): string {
-        return Texts.text(language, text);
+        return Chinese.tr(language, text);
     }
 
     function opensAlone(account): bool {

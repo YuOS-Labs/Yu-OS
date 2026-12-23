@@ -6,7 +6,6 @@ Column {
     required property string softwarePhase
     required property bool unavailable
     property bool timedOut: false
-    property bool zh: false
     required property bool canConnect
     required property bool canRetry
     required property bool reduceMotion
@@ -30,12 +29,12 @@ Column {
             inset: 48
             text: {
                 if (updates.driverPhase === "ready")
-                    return updates.zh ? "必需驱动已就绪" : qsTr("Required drivers ready");
+                    return I18n.tr("Required drivers ready");
                 if (updates.driverPhase === "installing")
-                    return updates.zh ? "正在安装启动桌面所需的驱动…" : qsTr("Installing required drivers…");
+                    return I18n.tr("Installing required drivers…");
                 if (updates.driverPhase === "required-offline" || updates.driverPhase === "offline")
-                    return updates.zh ? "请连接网络以安装必需驱动" : qsTr("Connect to the internet to install required drivers");
-                return updates.zh ? "未能安装必需驱动" : qsTr("Couldn't install required drivers");
+                    return I18n.tr("Connect to the internet to install required drivers");
+                return I18n.tr("Couldn't install required drivers");
             }
             symbol: {
                 if (updates.driverPhase === "ready")
@@ -56,13 +55,9 @@ Column {
             if (updates.driverPhase === "ready")
                 return "";
             if (updates.driverPhase === "required-offline" || updates.driverPhase === "offline")
-                return updates.zh
-                    ? "请先连接互联网以安装启动桌面所需的驱动。"
-                    : qsTr("Connect to the internet to install the drivers needed to start the desktop.");
+                return I18n.tr("Connect to the internet to install the drivers needed to start the desktop.");
             if (updates.driverError)
-                return updates.zh
-                    ? "驱动安装超时或未完成，请检查网络连接后重试。"
-                    : qsTr("Driver installation timed out or failed. Check your connection and try again.");
+                return I18n.tr("Driver installation timed out or failed. Check your connection and try again.");
             return "";
         }
     }
@@ -74,13 +69,13 @@ Column {
         SetupButton {
             id: connectButton
             visible: updates.canConnect
-            text: qsTr("Connect to internet")
+            text: I18n.tr("Connect to internet")
             onClicked: updates.connectRequested()
         }
         SetupButton {
             id: retryButton
             visible: updates.canRetry
-            text: qsTr("Try again")
+            text: I18n.tr("Try again")
             onClicked: updates.retryRequested()
         }
     }

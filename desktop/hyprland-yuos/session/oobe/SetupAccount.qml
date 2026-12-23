@@ -32,8 +32,8 @@ Column {
         readonly property real size: Math.min(80, (width - 10) / 6)
         Repeater {
             model: [
-                ["fox", qsTr("Fox")], ["penguin", qsTr("Penguin")], ["rabbit", qsTr("Rabbit")],
-                ["frog", qsTr("Frog")], ["robot", qsTr("Robot")], ["star", qsTr("Star")]
+                ["fox", I18n.tr("Fox")], ["penguin", I18n.tr("Penguin")], ["rabbit", I18n.tr("Rabbit")],
+                ["frog", I18n.tr("Frog")], ["robot", I18n.tr("Robot")], ["star", I18n.tr("Star")]
             ]
             Controls.AbstractButton {
                 id: avatarButton
@@ -74,11 +74,11 @@ Column {
             objectName: "accountName"
             Layout.fillWidth: true
             Layout.columnSpan: parent.columns
-            label: qsTr("Username")
+            label: I18n.tr("Username")
             text: account.username
             maxLength: 256
             errorText: ["usernameTaken", "invalidUsername"].includes(account.error)
-                ? qsTr("Can't use this username.") : ""
+                ? I18n.tr("Can't use this username.") : ""
             onEdited: account.editName(text)
             onAccepted: account.submit()
         }
@@ -87,12 +87,12 @@ Column {
             Layout.fillWidth: true
             Layout.preferredWidth: 1
             Layout.alignment: Qt.AlignTop
-            label: qsTr("Password")
+            label: I18n.tr("Password")
             secret: true
             text: account.password
             maxLength: 256
-            errorText: account.error === "invalidPassword" ? qsTr("Use a password of up to 256 bytes without line breaks.")
-                : account.error === "passwordRejected" ? qsTr("Your system didn't accept this password. Try a different one.") : ""
+            errorText: account.error === "invalidPassword" ? I18n.tr("Use a password of up to 256 bytes without line breaks.")
+                : account.error === "passwordRejected" ? I18n.tr("Your system didn't accept this password. Try a different one.") : ""
             onEdited: {
                 account.beforeValidation();
                 account.checkedConfirmation = false;
@@ -106,12 +106,12 @@ Column {
             Layout.fillWidth: true
             Layout.preferredWidth: 1
             Layout.alignment: Qt.AlignTop
-            label: qsTr("Confirm password")
+            label: I18n.tr("Confirm password")
             secret: true
             text: account.confirmation
             maxLength: 256
             errorText: account.checkedConfirmation && text !== "" && account.password !== text
-                ? qsTr("Passwords don't match.") : ""
+                ? I18n.tr("Passwords don't match.") : ""
             onEditingChanged: {
                 if (!editing && text !== "") {
                     account.beforeValidation();
@@ -128,7 +128,7 @@ Column {
     }
     SetupHint {
         width: parent.width
-        text: account.error === "invalidAvatar" ? qsTr("Choose an available avatar.") : ""
+        text: account.error === "invalidAvatar" ? I18n.tr("Choose an available avatar.") : ""
         error: true
     }
 }

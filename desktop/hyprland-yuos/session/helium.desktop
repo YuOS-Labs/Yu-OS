@@ -2,7 +2,9 @@
 Version=1.0
 Name=Helium
 GenericName=Web Browser
+GenericName[zh_CN]=网页浏览器
 Comment=Browse the web
+Comment[zh_CN]=浏览网页
 Exec=/usr/local/bin/yuos-open-browser %U
 StartupNotify=true
 Terminal=false

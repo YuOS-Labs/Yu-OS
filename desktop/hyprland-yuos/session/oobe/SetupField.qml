@@ -117,8 +117,8 @@ Column {
             focusPolicy: Qt.TabFocus
             hoverEnabled: true
             Accessible.name: field.secret
-                ? (field.revealed ? qsTr("Hide %1") : qsTr("Show %1")).arg(field.name)
-                : qsTr("Show suggestions")
+                ? (field.revealed ? I18n.tr("Hide %1") : I18n.tr("Show %1")).arg(field.name)
+                : I18n.tr("Show suggestions")
             onClicked: {
                 if (field.secret)
                     field.revealed = !field.revealed;

@@ -2,7 +2,11 @@
 set -euo pipefail
 
 msg="${1:-}"
-title="${2:-System Error}"
+case "${LANGUAGE:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}}" in
+    zh*) default_title="系统错误" ;;
+    *) default_title="System Error" ;;
+esac
+title="${2:-$default_title}"
 if [[ -z "${msg//[[:space:]]/}" ]]; then
     exit 0
 fi

@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=CopyQ Clipboard History
+Name[zh_CN]=CopyQ 剪贴板历史记录
 Comment=Start the clipboard history service
+Comment[zh_CN]=启动剪贴板历史记录服务
 Exec=copyq --start-server
 OnlyShowIn=Hyprland;GNOME;KDE;XFCE;
 X-GNOME-Autostart-enabled=true

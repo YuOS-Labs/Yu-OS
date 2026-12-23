@@ -10,7 +10,6 @@ import Quickshell.Io
 ShellRoot {
     id: installer
 
-    property bool zh: (Quickshell.env("LANG") ?? "").startsWith("zh")
     property string step: "select"
     property var disks: []
     property string selectedDisk: ""
@@ -19,6 +18,7 @@ ShellRoot {
     property real progress: 0
     property string phaseKey: "partitioning"
     property string errorMessage: ""
+    property string errorDetail: ""
     property bool scanning: false
 
     readonly property var currentDiskObj: disks.find(d => d.path === selectedDisk) ?? null
@@ -26,10 +26,10 @@ ShellRoot {
     readonly property real currentFreeSizeGb: Number(currentDiskObj?.freeSizeGb ?? 0)
 
     readonly property var phaseLabels: ({
-        partitioning: zh ? "正在准备分区与文件系统…" : "Preparing partitions and filesystem…",
-        unpacking: zh ? "正在解压 Yu OS 系统镜像…" : "Unpacking Yu OS system image…",
-        bootloader: zh ? "正在配置硬件驱动与双系统引导…" : "Configuring drivers and bootloader…",
-        cleanup: zh ? "正在收尾并同步磁盘…" : "Finalizing installation…"
+        partitioning: I18n.tr("Preparing partitions and filesystem…"),
+        unpacking: I18n.tr("Unpacking Yu OS system image…"),
+        bootloader: I18n.tr("Configuring drivers and bootloader…"),
+        cleanup: I18n.tr("Finalizing installation…")
     })
 
     function send(action: string, payload: var): void {
@@ -89,6 +89,7 @@ ShellRoot {
             progress = Math.max(0, Math.min(1, msg.progress));
         if (msg.error) {
             errorMessage = msg.error;
+            errorDetail = msg.detail ?? "";
             step = "select";
         }
         if (msg.finished) {
@@ -118,7 +119,7 @@ ShellRoot {
 
     Controls.ApplicationWindow {
         id: window
-        title: "Yu OS Installer"
+        title: I18n.tr("Yu OS Installer")
         flags: Qt.FramelessWindowHint
         visibility: Window.FullScreen
         width: Screen.width || 1280
@@ -156,8 +157,8 @@ ShellRoot {
                     Text {
                         Layout.fillWidth: true
                         text: installer.step === "done"
-                            ? (installer.zh ? "Yu OS 已就绪" : "Yu OS is Ready")
-                            : (installer.zh ? "安装 Yu OS" : "Install Yu OS")
+                            ? I18n.tr("Yu OS is Ready")
+                            : I18n.tr("Install Yu OS")
                         color: "#f4f7fc"
                         font.family: "Inter Display"
                         font.pixelSize: 24
@@ -176,7 +177,7 @@ ShellRoot {
                         Text {
                             id: langText
                             anchors.centerIn: parent
-                            text: installer.zh ? "EN" : "中文"
+                            text: I18n.chinese ? "EN" : "中文"
                             color: "#eef2f7"
                             font.family: "Inter"
                             font.pixelSize: 13
@@ -187,7 +188,7 @@ ShellRoot {
                             id: langMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            onClicked: installer.zh = !installer.zh
+                            onClicked: I18n.language = I18n.chinese ? "en_US" : "zh_CN"
                         }
                     }
                 }
@@ -249,7 +250,7 @@ ShellRoot {
                                     RowLayout {
                                         spacing: 8
                                         Text {
-                                            text: diskRow.modelData.model || (installer.zh ? "物理磁盘" : "System Disk")
+                                            text: diskRow.modelData.model || I18n.tr("System Disk")
                                             color: "#f4f7fc"
                                             font.family: "Inter"
                                             font.pixelSize: 15
@@ -318,8 +319,8 @@ ShellRoot {
                             anchors.centerIn: parent
                             visible: installer.disks.length === 0
                             text: installer.scanning
-                                ? (installer.zh ? "正在检测磁盘…" : "Scanning disks…")
-                                : (installer.zh ? "未检测到可用目标磁盘" : "No target disk detected")
+                                ? I18n.tr("Scanning disks…")
+                                : I18n.tr("No target disk detected")
                             color: "#98a6bc"
                             font.family: "Inter"
                             font.pixelSize: 15
@@ -343,9 +344,7 @@ ShellRoot {
 
                             Text {
                                 anchors.centerIn: parent
-                                text: installer.zh
-                                    ? `安装到空闲空间（${installer.currentFreeSizeGb} GB）`
-                                    : `Install in free space (${installer.currentFreeSizeGb} GB)`
+                                text: I18n.tr("Install in free space (%1 GB)").arg(installer.currentFreeSizeGb)
                                 color: "#f4f7fc"
                                 font.family: "Inter"
                                 font.pixelSize: 14
@@ -374,7 +373,7 @@ ShellRoot {
 
                             Text {
                                 anchors.centerIn: parent
-                                text: installer.zh ? "抹掉整个磁盘" : "Erase entire disk"
+                                text: I18n.tr("Erase entire disk")
                                 color: active ? "#ffd6d6" : "#f4f7fc"
                                 font.family: "Inter"
                                 font.pixelSize: 14
@@ -410,9 +409,7 @@ ShellRoot {
 
                             Text {
                                 Layout.fillWidth: true
-                                text: installer.zh
-                                    ? `将删除 ${installer.selectedDisk} 上的所有系统和数据`
-                                    : `All systems and data on ${installer.selectedDisk} will be deleted`
+                                text: I18n.tr("All systems and data on %1 will be deleted").arg(installer.selectedDisk)
                                 color: "#ffd6d6"
                                 font.family: "Inter"
                                 font.pixelSize: 13
@@ -429,7 +426,7 @@ ShellRoot {
                                 Text {
                                     id: cancelEraseText
                                     anchors.centerIn: parent
-                                    text: installer.zh ? "取消" : "Cancel"
+                                    text: I18n.tr("Cancel")
                                     color: "#eef2f7"
                                     font.family: "Inter"
                                     font.pixelSize: 13
@@ -457,7 +454,7 @@ ShellRoot {
                                 Text {
                                     id: confirmEraseText
                                     anchors.centerIn: parent
-                                    text: installer.zh ? "确认抹掉并安装" : "Confirm & Erase"
+                                    text: I18n.tr("Confirm & Erase")
                                     color: "#ffffff"
                                     font.family: "Inter"
                                     font.pixelSize: 13
@@ -477,7 +474,8 @@ ShellRoot {
                     Text {
                         visible: installer.errorMessage !== ""
                         Layout.fillWidth: true
-                        text: installer.errorMessage
+                        text: installer.errorDetail ? I18n.tr(installer.errorMessage).arg(installer.errorDetail)
+                            : I18n.tr(installer.errorMessage)
                         color: "#ff6b6b"
                         font.family: "Inter"
                         font.pixelSize: 13
@@ -490,7 +488,7 @@ ShellRoot {
 
                         SetupButton {
                             kind: "secondary"
-                            text: installer.zh ? "刷新" : "Refresh"
+                            text: I18n.tr("Refresh")
                             enabled: !installer.scanning
                             onClicked: installer.refreshDisks()
                         }
@@ -500,7 +498,7 @@ ShellRoot {
                         SetupButton {
                             visible: !(installer.confirmErase && installer.installMode === "erase")
                             kind: "primary"
-                            text: installer.zh ? "安装 Yu OS" : "Install Yu OS"
+                            text: I18n.tr("Install Yu OS")
                             enabled: installer.selectedDisk !== ""
                             onClicked: installer.requestInstall()
                         }
@@ -580,7 +578,7 @@ ShellRoot {
 
                     Text {
                         Layout.alignment: Qt.AlignHCenter
-                        text: installer.zh ? "安装已完成，拔出 U 盘后重启即可进入系统" : "Remove the USB drive and restart to enter Yu OS"
+                        text: I18n.tr("Remove the USB drive and restart to enter Yu OS")
                         color: "#c8d4e6"
                         font.family: "Inter"
                         font.pixelSize: 15
@@ -593,7 +591,7 @@ ShellRoot {
                         Item { Layout.fillWidth: true }
                         SetupButton {
                             kind: "primary"
-                            text: installer.zh ? "立即重启" : "Restart Now"
+                            text: I18n.tr("Restart Now")
                             onClicked: installer.send("reboot", {})
                         }
                         Item { Layout.fillWidth: true }

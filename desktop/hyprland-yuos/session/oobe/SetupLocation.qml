@@ -27,11 +27,11 @@ Column {
         search: true
         browseOnFocus: false
         resultLimit: 6
-        name: qsTr("Search cities")
-        placeholder: qsTr("Search")
+        name: I18n.tr("Search cities")
+        placeholder: I18n.tr("Search")
         choices: location.choices.map(row => Object.assign({}, row, {
             meta: Number.isFinite(row.offsetMinutes) ? location.formatTime(row.offsetMinutes) : "",
-            search: Number.isFinite(row.offsetMinutes) ? location.offsetText(row.offsetMinutes).replace("−", "-") : ""
+            search: Number.isFinite(row.offsetMinutes) ? location.offsetText(row.offsetMinutes).replace("−", "-") + " " + row.id : ""
         }))
         selected: location.selected
         onChosen: value => location.choose(value)

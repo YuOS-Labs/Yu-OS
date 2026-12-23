@@ -168,8 +168,8 @@ publishes what it shows to `/var/lib/yuos/sign-in/<uid>/`, which each account ow
 the picture chosen in Settings (`~/.config/cosmic/com.yuos.LockScreen/v1/wallpaper`)
 or else the desktop wallpaper, and `profile.json` with the language, clock format
 and the password hint shown after three wrong passwords. A user path unit runs it when a choice changes. Both screens read only
-that folder. [`SignInText.js`](session/oobe/SignInText.js) holds their texts in the
-wizard's languages. The top right shows the battery, the network and, on a lock
+that folder. [`zh_CN.js`](session/oobe/zh_CN.js) translates these screens, setup and
+the installer, keyed by the English text. The top right shows the battery, the network and, on a lock
 screen with several keyboard layouts, the one in use.
 Hyprland starts [`welcome.qml`](session/oobe/welcome.qml) first: it keeps the same
 picture on screen until the Shell's wallpaper fades in over it.
@@ -196,7 +196,9 @@ matching drivers, then checks the signed OS channel. Quickshell reads only
 the stage result, not package names or the private update state. See
 [first-run updates](../../docs/updating.md#first-run-system-update) for
 completion, restart, and failure handling.
-`yuos-desktop-locales` generates the wizard's twelve bundled locales. The regional
+The system languages are English and Simplified Chinese.
+`yuos-desktop-locales` generates the locale data of the twelve regions whose date
+and number formats Settings offers. The regional
 controls preview installed XKB layouts, offer bundled Fcitx5 methods when present,
 and show the country and local time for search results using installed tzdata.
 

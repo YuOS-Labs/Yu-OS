@@ -29,6 +29,10 @@ OBJ_PATH = "/org/freedesktop/portal/desktop"
 CHOOSER_IFACE = "org.freedesktop.impl.portal.FileChooser"
 REQUEST_IFACE = "org.freedesktop.impl.portal.Request"
 
+CHINESE = next(
+    (value for name in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG") if (value := os.environ.get(name))), ""
+).startswith("zh")
+
 IMAGE_EXTS = {"png", "jpg", "jpeg", "webp", "gif", "bmp", "svg", "ico"}
 VIDEO_EXTS = {"mp4", "mkv", "webm", "mov", "avi", "m4v"}
 AUDIO_EXTS = {"mp3", "wav", "flac", "ogg", "oga", "opus", "m4a", "aac"}
@@ -90,7 +94,7 @@ def format_mtime(ts: float) -> str:
         if dt.date() == now.date():
             return dt.strftime("%H:%M")
         if dt.year == now.year:
-            return dt.strftime("%b %-d, %H:%M")
+            return dt.strftime("%-m月%-d日 %H:%M" if CHINESE else "%b %-d, %H:%M")
         return dt.strftime("%Y-%m-%d")
     except Exception:
         return ""
@@ -316,10 +320,11 @@ def list_recent(flt: dict | None, dirs_only: bool, query: str) -> list[dict]:
 def duplicate_target(path: str) -> str:
     parent, name = os.path.split(path)
     stem, ext = (name, "") if os.path.isdir(path) else os.path.splitext(name)
-    candidate = os.path.join(parent, f"{stem} copy{ext}")
+    copy = "副本" if CHINESE else "copy"
+    candidate = os.path.join(parent, f"{stem} {copy}{ext}")
     n = 2
     while os.path.lexists(candidate):
-        candidate = os.path.join(parent, f"{stem} copy {n}{ext}")
+        candidate = os.path.join(parent, f"{stem} {copy} {n}{ext}")
         n += 1
     return candidate
 

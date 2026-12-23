@@ -108,7 +108,9 @@ fn serve(pam: &mut Pam, account: &Account, seat: &str, control: &OwnedFd) -> Res
     ]);
     let mut desktop = spawn(account, &environment, &[DISPLAY_SESSION, "--desktop"], None)?;
     // The bridge writes the session's camera device, for the client's camera.
-    let camera = camera::Device::create(account.uid, account.gid);
+    let chinese = crate::chinese(|name| environment.iter().find(|(key, _)| key == name).map(|(_, value)| value.clone()));
+    let camera_name = if chinese { "远程摄像头" } else { "Remote Camera" };
+    let camera = camera::Device::create(account.uid, account.gid, camera_name);
     let mut bridge_environment = environment.clone();
     bridge_environment.extend(camera.as_ref().map(|camera| ("YUOS_REMOTE_CAMERA".to_owned(), camera.path())));
     let mut bridge = spawn(

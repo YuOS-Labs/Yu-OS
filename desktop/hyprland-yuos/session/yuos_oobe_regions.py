@@ -1,6 +1,7 @@
 """Installed regional choices for the first-run UI."""
 
 import ctypes as C
+from ctypes.util import find_library
 from datetime import datetime, timezone
 from pathlib import Path
 import re
@@ -10,6 +11,7 @@ from zoneinfo import ZoneInfo, available_timezones
 
 XKB_LAYOUTS = ("us", "gb", "de", "fr", "es", "it", "br", "jp", "ru")
 INPUT_METHODS = ("pinyin", "mozc", "hangul")
+LANGUAGES = ("en_US.utf8", "zh_CN.utf8")
 
 
 def input_methods():
@@ -97,15 +99,54 @@ def coordinates(value):
     return degrees(*match.groups()[:2], 2), degrees(*match.groups()[2:], 3)
 
 
+def chinese_names():
+    """Chinese names for a time zone's city and for a country, from Qt's ICU."""
+    i18n, uc = find_library("icui18n"), find_library("icuuc")
+    version = i18n.rpartition(".")[2]
+
+    def bind(library, name, result, *args):
+        fn = getattr(C.CDLL(library), f"{name}_{version}")
+        fn.restype = result
+        fn.argtypes = args
+        return fn
+
+    date_open = bind(i18n, "udat_open", C.c_void_p, C.c_int, C.c_int, C.c_char_p, C.c_char_p, C.c_int32,
+                     C.c_char_p, C.c_int32, C.c_void_p)
+    date_format = bind(i18n, "udat_format", C.c_int32, C.c_void_p, C.c_double, C.c_void_p, C.c_int32,
+                       C.c_void_p, C.c_void_p)
+    date_close = bind(i18n, "udat_close", None, C.c_void_p)
+    display_country = bind(uc, "uloc_getDisplayCountry", C.c_int32, C.c_char_p, C.c_char_p, C.c_void_p,
+                           C.c_int32, C.c_void_p)
+    text = (C.c_uint16 * 256)()
+
+    def decode(length):
+        return bytes(text)[:length * 2].decode("utf-16-le")
+
+    def city(zone):
+        # -2 selects the pattern; VVV is the zone's example city.
+        formatter = date_open(-2, -2, b"zh_CN", zone.encode("utf-16-le"), len(zone),
+                              "VVV".encode("utf-16-le"), 3, C.byref(C.c_int(0)))
+        try:
+            return decode(date_format(formatter, 0, text, len(text), None, C.byref(C.c_int(0))))
+        finally:
+            date_close(formatter)
+
+    def country(code):
+        return decode(display_country(b"und_" + code.encode(), b"zh_CN", text, len(text), C.byref(C.c_int(0))))
+
+    return city, country
+
+
 def regional_choices():
     try:
         locales = subprocess.check_output(["/usr/bin/locale", "-a"], text=True, timeout=10).splitlines()
     except (OSError, subprocess.SubprocessError):
-        locales = ["en_US.utf8", "zh_CN.utf8"]
+        locales = LANGUAGES
     zones = available_timezones()
     tzdata = Path("/usr/share/zoneinfo")
     countries = dict(line.split("\t", 1) for line in (tzdata / "iso3166.tab").read_text().splitlines()
                      if line and not line.startswith("#"))
+    city_zh, country_zh = chinese_names()
     locations = {}
     instant = datetime.now(timezone.utc)
     for line in (tzdata / "zone.tab").read_text().splitlines():
@@ -114,12 +155,13 @@ def regional_choices():
         country, position, name, *_ = line.split("\t")
         point = coordinates(position)
         if name in zones and point is not None:
-            locations[name] = dict(clock_at(name, instant), point=point, country=countries.get(country))
+            locations[name] = dict(clock_at(name, instant), point=point, country=countries.get(country),
+                                   titleZh=city_zh(name), countryZh=country_zh(country))
     local_zone = Path("/etc/localtime").resolve().as_posix().partition("/zoneinfo/")[2]
     for name in sorted(({"UTC", local_zone} & zones) - locations.keys()):
         locations[name] = dict(clock_at(name, instant), point=None)
     return {
-        "languages": [item for item in locales if "_" in item and item.endswith(".utf8")],
+        "languages": [item for item in LANGUAGES if item in locales],
         "keyboards": keyboards(),
         "inputMethods": input_methods(),
         "zones": list(locations.values()),

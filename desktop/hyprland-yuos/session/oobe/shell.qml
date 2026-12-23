@@ -31,7 +31,6 @@ ShellRoot {
     property var resume: local ? JSON.parse(Quickshell.env("YUOS_SETUP_RESUME") || "null") : null
     property string zone: ""
     property bool light: true
-    readonly property bool zh: language.startsWith("zh") || (Quickshell.env("LANG") ?? "").startsWith("zh")
     property var state: ({
         networkState: "checking", wifiState: "idle", wifiName: "", hasWifi: false, networks: [],
         driverPhase: "ready", driverRequired: false, softwarePhase: "current", updateRequest: false, updateError: "",
@@ -69,41 +68,28 @@ ShellRoot {
         || ["failed", "offline", "required-failed", "required-offline"].includes(state.driverPhase)
     readonly property bool oauthBusy: ["starting", "authorizing", "loadingModels"].includes(state.oauthState)
     readonly property var titles: ({
-        language: qsTr("Language"), keyboard: qsTr("Keyboard"), network: qsTr("Network"),
-        models: qsTr("Models"), account: qsTr("Account"), location: qsTr("Time zone"),
-        appearance: qsTr("Appearance"), drivers: zh ? "必需驱动" : qsTr("Required drivers")
+        language: I18n.tr("Language"), keyboard: I18n.tr("Keyboard"), network: I18n.tr("Network"),
+        models: I18n.tr("Models"), account: I18n.tr("Account"), location: I18n.tr("Time zone"),
+        appearance: I18n.tr("Appearance"), drivers: I18n.tr("Required drivers")
     })
     readonly property var components: ({
         language: languagePage, keyboard: keyboardPage, network: wifiPage, models: modelPage,
         account: accountPage, location: locationPage, appearance: appearancePage, drivers: updatePage
     })
-    readonly property var languageChoices: {
-        const names = {
-            en_US: ["English (United States)", ""], en_GB: ["English (United Kingdom)", ""],
-            zh_CN: ["简体中文", qsTr("Chinese, Simplified")], zh_TW: ["繁體中文", qsTr("Chinese, Traditional")],
-            ja_JP: ["日本語", qsTr("Japanese")], ko_KR: ["한국어", qsTr("Korean")], de_DE: ["Deutsch", qsTr("German")],
-            fr_FR: ["Français", qsTr("French")], es_ES: ["Español", qsTr("Spanish")],
-            pt_BR: ["Português (Brasil)", qsTr("Portuguese, Brazil")], it_IT: ["Italiano", qsTr("Italian")],
-            ru_RU: ["Русский", qsTr("Russian")]
-        };
-        const ordered = Object.keys(names).map(id => id + ".utf8");
-        return [...ordered.filter(id => state.languages.includes(id)), ...state.languages.filter(id => !ordered.includes(id))]
-            .map(id => {
-                const code = id.split(".")[0];
-                const name = names[code];
-                return {id: id, title: name?.[0] ?? Qt.locale(code).nativeLanguageName ?? code, meta: name?.[1] ?? code};
-            });
-    }
+    readonly property var languageChoices: [
+        {id: "en_US.utf8", title: "English", meta: ""},
+        {id: "zh_CN.utf8", title: "简体中文", meta: ""}
+    ].filter(row => state.languages.includes(row.id))
     readonly property var keyboardChoices: {
         const labels = {
-            us: [qsTr("English (US)"), "QWERTY"], gb: [qsTr("English (UK)"), "QWERTY"],
-            de: [qsTr("German"), "QWERTZ"], fr: [qsTr("French"), "AZERTY"],
-            es: [qsTr("Spanish"), "QWERTY"], it: [qsTr("Italian"), "QWERTY"],
-            br: [qsTr("Portuguese (Brazil)"), "QWERTY"], jp: [qsTr("Japanese"), "JIS"],
-            ru: [qsTr("Russian"), "ЙЦУКЕН"]
+            us: [I18n.tr("English (US)"), "QWERTY"], gb: [I18n.tr("English (UK)"), "QWERTY"],
+            de: [I18n.tr("German"), "QWERTZ"], fr: [I18n.tr("French"), "AZERTY"],
+            es: [I18n.tr("Spanish"), "QWERTY"], it: [I18n.tr("Italian"), "QWERTY"],
+            br: [I18n.tr("Portuguese (Brazil)"), "QWERTY"], jp: [I18n.tr("Japanese"), "JIS"],
+            ru: [I18n.tr("Russian"), "ЙЦУКЕН"]
         };
         const input = {
-            pinyin: qsTr("Chinese (Pinyin)"), mozc: qsTr("Japanese (Mozc)"), hangul: qsTr("Korean (Hangul)")
+            pinyin: I18n.tr("Chinese (Pinyin)"), mozc: I18n.tr("Japanese (Mozc)"), hangul: I18n.tr("Korean (Hangul)")
         };
         return ["us", "gb", "pinyin", "mozc", "hangul", "de", "fr", "es", "it", "br", "ru", "jp"]
             .map(id => state.keyboards[id]
@@ -112,29 +98,20 @@ ShellRoot {
                     ? {id: id, title: input[id], meta: "QWERTY", keys: state.keyboards.us} : null)
             .filter(row => row !== null);
     }
-    readonly property string suggestedKeyboard: ({
-        en_US: "us", en_GB: "gb", zh_CN: "pinyin", zh_TW: "us", ja_JP: "mozc", ko_KR: "hangul",
-        de_DE: "de", fr_FR: "fr", es_ES: "es", it_IT: "it", pt_BR: "br", ru_RU: "ru"
-    })[language.split(".")[0]] ?? "us"
+    readonly property string suggestedKeyboard: language === "zh_CN.utf8" ? "pinyin" : "us"
     readonly property var zoneChoices: state.zones.map(row => {
         const parts = row.id.split("/");
         const region = parts.slice(0, -1).join(" / ");
-        return {id: row.id, title: parts[parts.length - 1].replace(/_/g, " "),
-            detail: [row.country ?? region, row.abbr].filter(value => value).join(" · "),
+        return {id: row.id, title: (I18n.chinese ? row.titleZh : null) ?? parts[parts.length - 1].replace(/_/g, " "),
+            detail: [(I18n.chinese ? row.countryZh : row.country) ?? region, row.abbr].filter(value => value).join(" · "),
             offsetMinutes: row.offsetMinutes, point: row.point};
     }).sort((a, b) => a.title.localeCompare(b.title))
     readonly property string localTime: state.zoneClock.id === zone
         ? ((language === "en_US.utf8" ? state.zoneClock.time12 : state.zoneClock.time24)
            || formatZoneTime(state.zoneClock.offsetMinutes))
         : Qt.formatTime(clock.date, Qt.DefaultLocaleShortDate)
-    readonly property string greeting: {
-        const messages = {
-            zh_CN: "欢迎，%1", zh_TW: "歡迎，%1", ja_JP: "ようこそ、%1 さん", ko_KR: "%1님, 환영합니다",
-            de_DE: "Willkommen, %1", fr_FR: "Bienvenue, %1", es_ES: "Te damos la bienvenida, %1",
-            it_IT: "Ti diamo il benvenuto, %1", pt_BR: "Boas-vindas, %1", ru_RU: "Добро пожаловать, %1"
-        };
-        return (messages[language.split(".")[0]] ?? qsTr("Welcome, %1")).arg(username.trim());
-    }
+    readonly property string greeting: I18n.tr("Welcome, %1").arg(username.trim())
+    onLanguageChanged: I18n.language = language
 
     function send(action, values) {
         backend.write(JSON.stringify(Object.assign({action: action}, values ?? {})) + "\n");
@@ -145,7 +122,7 @@ ShellRoot {
         const hour = shifted.getUTCHours();
         const minute = String(shifted.getUTCMinutes()).padStart(2, "0");
         if (language === "en_US.utf8")
-            return qsTr("%1:%2 %3").arg(hour % 12 || 12).arg(minute).arg(hour >= 12 ? qsTr("PM") : qsTr("AM"));
+            return I18n.tr("%1:%2 %3").arg(hour % 12 || 12).arg(minute).arg(hour >= 12 ? I18n.tr("PM") : I18n.tr("AM"));
         return String(hour).padStart(2, "0") + ":" + minute;
     }
     function change(next) {
@@ -203,8 +180,7 @@ ShellRoot {
         state = Object.assign({}, state, message, {savedModels: saved});
         if (message.languages && !language) {
             const preferred = (Quickshell.env("LANG") ?? "").replace(/\.(utf-8)$/i, ".utf8");
-            pickLanguage(state.languages.includes(preferred) ? preferred
-                : state.languages.includes("en_US.utf8") ? "en_US.utf8" : state.languages[0] ?? "");
+            pickLanguage(state.languages.includes(preferred) ? preferred : "en_US.utf8");
         }
         if (message.keyboardReady) {
             Qt.quit();
@@ -395,7 +371,7 @@ ShellRoot {
 
     Controls.ApplicationWindow {
         id: window
-        title: qsTr("Set up Yu OS")
+        title: I18n.tr("Set up Yu OS")
         flags: Qt.FramelessWindowHint
         visibility: Window.FullScreen
         width: Screen.width || 1280
@@ -439,7 +415,7 @@ ShellRoot {
                     spacing: 4
                     visible: setup.index >= 0
                     Accessible.role: Accessible.ProgressBar
-                    Accessible.name: qsTr("Step %1 of %2").arg(setup.index + 1).arg(setup.steps.length)
+                    Accessible.name: I18n.tr("Step %1 of %2").arg(setup.index + 1).arg(setup.steps.length)
                     Repeater {
                         model: setup.steps.length
                         Rectangle {
@@ -476,7 +452,7 @@ ShellRoot {
                     font.weight: Font.DemiBold
                     font.letterSpacing: window.compact ? -0.72 : -0.96
                     font.hintingPreference: Font.PreferNoHinting
-                    text: setup.titles[setup.current] ?? qsTr("Set up Yu OS")
+                    text: setup.titles[setup.current] ?? I18n.tr("Set up Yu OS")
                 }
                 Flickable {
                     id: scroll
@@ -522,10 +498,10 @@ ShellRoot {
                             text: {
                                                 if (setup.phase === "signIn")
                                                     return setup.state.restartFailed
-                                                        ? qsTr("Couldn't restart. Sign in to continue setup.")
-                                                        : qsTr("Your account is ready, but automatic sign-in didn't finish. Sign in with your password.");
+                                                        ? I18n.tr("Couldn't restart. Sign in to continue setup.")
+                                                        : I18n.tr("Your account is ready, but automatic sign-in didn't finish. Sign in with your password.");
                                 if (setup.state.backendUnavailable)
-                                    return qsTr("Setup is unavailable. Restart this computer to try again.");
+                                    return I18n.tr("Setup is unavailable. Restart this computer to try again.");
                                 return "";
                             }
                         }
@@ -546,7 +522,7 @@ ShellRoot {
                     enabled: !setup.busy
                     kind: "back"
                     symbol: "left"
-                    text: qsTr("Back")
+                    text: I18n.tr("Back")
                     onClicked: {
                         if (setup.current === "models")
                             setup.send("discardModels");
@@ -565,15 +541,15 @@ ShellRoot {
                         if (!error || setup.accountFieldError)
                             return "";
                         if (error === "updatesPending")
-                            return setup.zh ? "请先安装启动桌面所需的驱动。" : qsTr("Install required drivers before continuing.");
-                        return setup.local ? qsTr("Couldn't create your account. Try again.")
-                                           : qsTr("Couldn't finish setup. Try again.");
+                            return I18n.tr("Install required drivers before continuing.");
+                        return setup.local ? I18n.tr("Couldn't create your account. Try again.")
+                                           : I18n.tr("Couldn't finish setup. Try again.");
                     }
                 }
                 SetupButton {
                     visible: setup.current === "models" && setup.phase !== "signIn"
                     enabled: !setup.busy && !setup.state.backendUnavailable
-                    text: qsTr("Set up later")
+                    text: I18n.tr("Set up later")
                     onClicked: {
                         setup.send("discardModels");
                         setup.advance();
@@ -593,11 +569,11 @@ ShellRoot {
                         && (setup.current !== "account" || setup.validAccount)
                         && (setup.current !== "location" || !!setup.zone)
                         && (!setup.finishHere || (setup.canFinish && (!setup.local || setup.validAccount))))
-                    text: setup.phase === "signIn" ? qsTr("Go to sign-in")
-                        : setup.state.agentState === "saving" ? qsTr("Saving…")
-                        : setup.current === "network" && !setup.connected ? qsTr("Continue offline")
-                        : setup.finishHere && setup.current !== "models" ? qsTr("Finish setup")
-                        : qsTr("Continue")
+                    text: setup.phase === "signIn" ? I18n.tr("Go to sign-in")
+                        : setup.state.agentState === "saving" ? I18n.tr("Saving…")
+                        : setup.current === "network" && !setup.connected ? I18n.tr("Continue offline")
+                        : setup.finishHere && setup.current !== "models" ? I18n.tr("Finish setup")
+                        : I18n.tr("Continue")
                     onClicked: setup.phase === "signIn" ? Qt.quit() : setup.continueSetup()
                 }
             }
@@ -619,12 +595,10 @@ ShellRoot {
 
     Component {
         id: languagePage
-        SetupLanguage {
-            installed: setup.languageChoices
+        SetupChoices {
+            items: setup.languageChoices
             selected: setup.language
-            availableHeight: scroll.height
             onChoose: value => setup.pickLanguage(value)
-            onSearchEdited: scroll.pinWork()
         }
     }
     Component {
@@ -709,7 +683,6 @@ ShellRoot {
             driverPhase: setup.state.driverPhase
             softwarePhase: setup.state.softwarePhase
             unavailable: !!setup.state.updateError
-            zh: setup.zh
             canConnect: setup.networkIssue && setup.state.networkState !== "online" && !setup.state.updateRequest
             canRetry: setup.retryUpdate && !setup.state.updateRequest && setup.phase === "setup"
             reduceMotion: setup.reduced

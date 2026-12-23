@@ -14,12 +14,12 @@ Column {
     property var keys: ({})
     property string opened: "text"
     readonly property var roles: [
-        ["text", qsTr("Conversation"), ""],
-        ["stt", qsTr("Speech to text"), ""],
-        ["tts", qsTr("Text to speech"), ""],
-        ["imagegen", qsTr("Image generation"), ""],
-        ["embed", qsTr("Embedding"), qsTr("Memory search")],
-        ["decision", qsTr("Decision"), qsTr("Quick choices and scoring")]
+        ["text", I18n.tr("Conversation"), ""],
+        ["stt", I18n.tr("Speech to text"), ""],
+        ["tts", I18n.tr("Text to speech"), ""],
+        ["imagegen", I18n.tr("Image generation"), ""],
+        ["embed", I18n.tr("Embedding"), I18n.tr("Memory search")],
+        ["decision", I18n.tr("Decision"), I18n.tr("Quick choices and scoring")]
     ]
     readonly property var providerOrder: ({
         text: ["openai", "anthropic", "gemini", "copilot", "ollama", "azure", "bedrock", "deepseek", "kimi", "kimi-cn", "minimax", "minimax-cn", "zhipu", "zhipu-cn", "openrouter", "xai"],
@@ -57,11 +57,11 @@ Column {
     }
     function providerLabel(provider) {
         return ({
-            azure: qsTr("Azure OpenAI"), copilot: qsTr("GitHub Copilot"), openai: "OpenAI",
+            azure: "Azure OpenAI", copilot: "GitHub Copilot", openai: "OpenAI",
             anthropic: "Anthropic", gemini: "Google Gemini", ollama: "Ollama", edge: "Microsoft Edge",
             bedrock: "Amazon Bedrock", deepseek: "DeepSeek", openrouter: "OpenRouter", xai: "xAI",
             groq: "Groq", mistral: "Mistral", elevenlabs: "ElevenLabs", fal: "fal.ai",
-            local: qsTr("Local")
+            local: I18n.tr("Local")
         })[provider.name] ?? provider.label ?? provider.name;
     }
     function providerFor(role) {
@@ -115,7 +115,7 @@ Column {
         const saved = snapshot.savedModels[role];
         const value = ready(role) ? {provider: providerFor(role).name, model: draft(role).model} : saved;
         if (!value)
-            return qsTr("Not set up");
+            return I18n.tr("Not set up");
         const provider = providers(role).find(item => item.name === value.provider);
         return role === "decision" ? value.model
             : (provider ? providerLabel(provider) : value.provider) + " · " + value.model;
@@ -186,14 +186,14 @@ Column {
             || (models.snapshot.agentState === "saveFailed" && !models.snapshot.modelErrorModality)
         Controls.Label {
             Layout.fillWidth: true
-            text: models.snapshot.agentState === "loading" ? qsTr("Loading providers…") : models.snapshot.agentState === "unavailable"
-                ? qsTr("Model settings are unavailable. You can set them up later.") : qsTr("Couldn't apply model settings. Try again.")
+            text: models.snapshot.agentState === "loading" ? I18n.tr("Loading providers…") : models.snapshot.agentState === "unavailable"
+                ? I18n.tr("Model settings are unavailable. You can set them up later.") : I18n.tr("Couldn't apply model settings. Try again.")
             wrapMode: Text.Wrap
             color: models.snapshot.agentState === "loading" ? "#667085" : "#c0321f"
         }
         SetupButton {
             visible: models.snapshot.agentState === "unavailable"
-            text: qsTr("Try again")
+            text: I18n.tr("Try again")
             onClicked: models.request("models")
         }
     }
@@ -220,8 +220,8 @@ Column {
                     readonly property string failure: models.snapshot.agentState === "saveFailed"
                         && models.snapshot.modelErrorModality === role ? models.snapshot.modelError : ""
                     readonly property var specifications: provider?.extra_fields ?? []
-                    readonly property string modelLabel: provider?.name === "azure" ? qsTr("Deployment")
-                        : provider?.name === "edge" ? qsTr("Voice") : qsTr("Model")
+                    readonly property string modelLabel: provider?.name === "azure" ? I18n.tr("Deployment")
+                        : provider?.name === "edge" ? I18n.tr("Voice") : I18n.tr("Model")
                     function focusError() {
                         fields.item?.focusError();
                     }
@@ -240,7 +240,7 @@ Column {
                             roundBottom: card.index + 1 === models.roles.length && !card.expanded
                             interactive: !card.expanded
                             arrow: card.expanded ? "" : "down"
-                            trailing: card.expanded ? (card.role === "decision" ? qsTr("Local") : "") : models.summary(card.role)
+                            trailing: card.expanded ? (card.role === "decision" ? I18n.tr("Local") : "") : models.summary(card.role)
                             trailingInk: !card.expanded && (models.ready(card.role) || models.snapshot.savedModels[card.role])
                                 ? "#4b5566" : "#667085"
                             onClicked: {
@@ -263,7 +263,7 @@ Column {
                             symbol: "down"
                             menuOpen: providerMenu.opened
                             text: card.provider ? models.providerLabel(card.provider) : ""
-                            Accessible.name: qsTr("%1 provider: %2").arg(card.modelData[1]).arg(text)
+                            Accessible.name: I18n.tr("%1 provider: %2").arg(card.modelData[1]).arg(text)
                             onClicked: providerMenu.opened ? providerMenu.close() : providerMenu.open()
                             Controls.Popup {
                                 id: providerMenu
@@ -296,10 +296,10 @@ Column {
                                     items: models.menuProviders(card.role).map(item => ({
                                         id: item.name, title: models.providerLabel(item),
                                         disabled: item.available === false,
-                                        detail: item.available === false ? qsTr("Needs 64 GB of memory") : "",
-                                        meta: item.auth_kind === "oauth_device" ? qsTr("GitHub sign-in")
-                                            : item.name === "ollama" ? qsTr("Local")
-                                            : ["edge", "local"].includes(item.name) ? qsTr("Free") : ""
+                                        detail: item.available === false ? I18n.tr("Needs 64 GB of memory") : "",
+                                        meta: item.auth_kind === "oauth_device" ? I18n.tr("GitHub sign-in")
+                                            : item.name === "ollama" ? I18n.tr("Local")
+                                            : ["edge", "local"].includes(item.name) ? I18n.tr("Free") : ""
                                     }))
                                     selected: card.provider?.name ?? ""
                                     onChoose: value => {
@@ -365,16 +365,16 @@ Column {
                                         Layout.preferredWidth: !card.ollama && index % 2 === 0 ? 2 : 1
                                         Layout.row: card.ollama ? (parent.columns === 1 ? 1 : 0) : -1
                                         Layout.column: card.ollama ? parent.columns - 1 : -1
-                                        label: modelData.key === "base_url" ? qsTr("Endpoint")
-                                            : modelData.key === "api_version" ? qsTr("API version") : modelData.label
+                                        label: modelData.key === "base_url" ? I18n.tr("Endpoint")
+                                            : modelData.key === "api_version" ? I18n.tr("API version") : modelData.label
                                         placeholder: modelData.key === "base_url" && card.provider?.name === "azure"
                                             ? "https://name.openai.azure.com"
-                                            : card.ollama || modelData.required ? modelData.placeholder : qsTr("Optional")
+                                            : card.ollama || modelData.required ? modelData.placeholder : I18n.tr("Optional")
                                         text: card.draft.extra[modelData.key] ?? ""
                                         errorText: card.failure !== modelData.key ? "" : modelData.key === "api_version"
-                                            ? qsTr("Check the API version.") : card.provider?.name === "azure"
-                                                ? qsTr("Enter the HTTPS resource endpoint, without a deployment path.")
-                                                : qsTr("Enter a valid endpoint.")
+                                            ? I18n.tr("Check the API version.") : card.provider?.name === "azure"
+                                                ? I18n.tr("Enter the HTTPS resource endpoint, without a deployment path.")
+                                                : I18n.tr("Enter a valid endpoint.")
                                         maxLength: 256
                                         onEdited: models.editExtra(card.role, modelData.key, text)
                                         onEditingChanged: if (modelData.key === "base_url" && !editing) models.bindPendingKey(card.role)
@@ -386,12 +386,12 @@ Column {
                                     Layout.fillWidth: true
                                     Layout.alignment: Qt.AlignTop
                                     Layout.preferredWidth: 2
-                                    label: qsTr("API key")
+                                    label: I18n.tr("API key")
                                     secret: true
                                     revealScope: models.scope(card.role)
                                     text: models.keyFor(card.role)
                                     errorText: card.failure === "apiKey" || (card.failure === "write" && visible)
-                                        ? qsTr("Couldn't save the model. Check the details.") : ""
+                                        ? I18n.tr("Couldn't save the model. Check the details.") : ""
                                     maxLength: 4096
                                     onEdited: models.editKey(card.role, text)
                                 }
@@ -401,7 +401,7 @@ Column {
                                     Layout.preferredWidth: 2
                                     spacing: 6
                                     Controls.Label {
-                                        text: qsTr("GitHub")
+                                        text: "GitHub"
                                         color: "#4b5566"
                                         font.pixelSize: 13
                                         font.weight: Font.Medium
@@ -420,7 +420,7 @@ Column {
                                         }
                                         Controls.Label {
                                             anchors.verticalCenter: parent.verticalCenter
-                                            text: qsTr("Signed in")
+                                            text: I18n.tr("Signed in")
                                             color: "#0d7a53"
                                         }
                                     }
@@ -440,8 +440,8 @@ Column {
                                     selected: text
                                     text: card.draft.model
                                     placeholder: card.provider?.name === "openrouter" ? "provider/model"
-                                        : card.provider?.name === "bedrock" ? qsTr("Model ID") : ""
-                                    errorText: card.failure === "model" ? qsTr("Check the model name.") : ""
+                                        : card.provider?.name === "bedrock" ? I18n.tr("Model ID") : ""
+                                    errorText: card.failure === "model" ? I18n.tr("Check the model name.") : ""
                                     maxLength: card.role === "decision" ? 128 : 256
                                     onEdited: models.edit(card.role, {model: text})
                                     onChosen: value => models.edit(card.role, {model: value})
@@ -449,7 +449,7 @@ Column {
                             }
                             Controls.Label {
                                 visible: card.role === "decision"
-                                text: qsTr("Only the name is saved. Nothing is downloaded or started.")
+                                text: I18n.tr("Only the name is saved. Nothing is downloaded or started.")
                                 width: parent.width
                                 topPadding: 2
                                 wrapMode: Text.Wrap
@@ -460,7 +460,7 @@ Column {
                                 visible: card.oauth && !models.snapshot.signedIn && models.snapshot.userCode === ""
                                 kind: "secondary"
                                 enabled: ["idle", "failed"].includes(models.snapshot.oauthState)
-                                text: enabled ? qsTr("Sign in with GitHub") : qsTr("Starting sign-in…")
+                                text: enabled ? I18n.tr("Sign in with GitHub") : I18n.tr("Starting sign-in…")
                                 onClicked: models.request("signIn")
                             }
                             Column {
@@ -470,7 +470,7 @@ Column {
                                 Controls.Label {
                                     width: parent.width
                                     wrapMode: Text.Wrap
-                                    text: qsTr("Enter this code at github.com/login/device")
+                                    text: I18n.tr("Enter this code at github.com/login/device")
                                     color: "#4b5566"
                                     font.pixelSize: 13
                                     font.weight: Font.Medium
@@ -491,7 +491,7 @@ Column {
                                     SetupButton {
                                         kind: "square"
                                         symbol: "copy"
-                                        Accessible.name: qsTr("Copy code")
+                                        Accessible.name: I18n.tr("Copy code")
                                         onClicked: {
                                             clipboard.stdinEnabled = true;
                                             clipboard.running = true;
@@ -502,13 +502,13 @@ Column {
                                         kind: "secondary"
                                         symbol: "external"
                                         trailingSymbol: true
-                                        text: qsTr("Open GitHub")
+                                        text: I18n.tr("Open GitHub")
                                         onClicked: Qt.openUrlExternally("https://github.com/login/device")
                                     }
                                 }
                                 SetupHint {
                                     width: parent.width
-                                    text: qsTr("Waiting for sign-in…")
+                                    text: I18n.tr("Waiting for sign-in…")
                                     busy: true
                                     reduceMotion: models.reduceMotion
                                 }
@@ -516,10 +516,10 @@ Column {
                             SetupHint {
                                 width: parent.width
                                 error: true
-                                text: card.oauth && models.snapshot.oauthState === "failed" ? qsTr("Couldn't sign in. Try again.")
+                                text: card.oauth && models.snapshot.oauthState === "failed" ? I18n.tr("Couldn't sign in. Try again.")
                                     : ["", "base_url", "api_version", "apiKey", "model"].includes(card.failure) || apiKey.errorText ? ""
-                                    : card.role === "decision" ? qsTr("Couldn't save this System One model name.")
-                                    : qsTr("Couldn't save the model. Check the details.")
+                                    : card.role === "decision" ? I18n.tr("Couldn't save this System One model name.")
+                                    : I18n.tr("Couldn't save the model. Check the details.")
                             }
                             Item { width: 1; height: 8 }
                         }

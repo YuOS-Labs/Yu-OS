@@ -85,6 +85,10 @@ Singleton {
         apply(input ? "input-mute" : "output-mute", "--value", value ? "on" : "off");
     }
 
+    function deviceName(device: var): string {
+        return device.description === "Yu OS Echo-Cancelled Microphone" ? Tr.tr("Yu OS Echo-Cancelled Microphone") : device.description;
+    }
+
     function getStreamName(stream: var): string {
         return stream.application_name || stream.description || stream.name || Tr.tr("Unknown audio stream");
     }

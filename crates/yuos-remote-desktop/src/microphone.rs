@@ -171,13 +171,16 @@ const BACKLOG: usize = 10;
 
 impl Source {
     pub fn open(rate: u32, channels: u32) -> Result<Self> {
+        let name = if crate::chinese(|name| std::env::var(name).ok()) { "远程麦克风" } else { "Remote Microphone" };
         let mut child = Command::new("pw-play")
             .args(["-v", "--raw", "--format", "s16", "--latency", "10ms"])
             .args(["--rate", &rate.to_string(), "--channels", &channels.to_string()])
             .args([
                 "-P",
-                "{ media.class = Audio/Source node.name = yuos-remote-microphone \
-                 node.description = \"Remote Microphone\" priority.session = 3000 priority.driver = 3000 }",
+                &format!(
+                    "{{ media.class = Audio/Source node.name = yuos-remote-microphone \
+                     node.description = \"{name}\" priority.session = 3000 priority.driver = 3000 }}",
+                ),
                 "-",
             ])
             .stdin(Stdio::piped())

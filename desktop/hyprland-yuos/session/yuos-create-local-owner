@@ -83,8 +83,7 @@ def request():
     locales = system("locale", "-a").stdout.decode().splitlines()
     locale = data["locale"]
     method = data["inputMethod"]
-    if (data["keyboard"] not in layouts or "_" not in locale
-            or not locale.endswith(".utf8") or locale not in locales
+    if (data["keyboard"] not in layouts or locale not in {"en_US.utf8", "zh_CN.utf8"} or locale not in locales
             or method and (method not in INPUT_METHODS or data["keyboard"] != "us"
                            or not Path(f"/usr/share/fcitx5/inputmethod/{method}.conf").is_file())
             or data["zone"] not in available_timezones()):

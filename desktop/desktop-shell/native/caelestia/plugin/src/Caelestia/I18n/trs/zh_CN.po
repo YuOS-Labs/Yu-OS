@@ -1495,7 +1495,7 @@ msgstr "允许 %1 更新日历？"
 #: modules/review/PermissionReview.qml
 #, qt-format
 msgid "Allow %1 to use %2?"
-msgstr "允许 %1 使用 %2？"
+msgstr "允许 %1 使用“%2”？"
 
 #: modules/review/PermissionReview.qml
 #, qt-format
@@ -2680,3 +2680,17 @@ msgstr "小组件数量已达上限"
 #: services/WidgetHub.qml
 msgid "Remove a widget before adding another."
 msgstr "请先移除一个小组件，再添加新的。"
+
+#: services/Audio.qml
+msgid "Yu OS Echo-Cancelled Microphone"
+msgstr "Yu OS 回声消除麦克风"
+
+#: services/Time.qml services/Weather.qml
+msgctxt "time format"
+msgid "h:mm A"
+msgstr "Ah:mm"
+
+#: services/Time.qml
+msgctxt "time format"
+msgid "h:mm:ss A"
+msgstr "Ah:mm:ss"

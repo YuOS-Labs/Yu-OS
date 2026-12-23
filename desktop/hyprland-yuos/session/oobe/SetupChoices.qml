@@ -8,7 +8,6 @@ SetupGroup {
     property var items: []
     property string selected: ""
     property int maxHeight: 452
-    property bool showOverflowCue: false
     property bool floating: false
     property int activeIndex: -1
     signal choose(string value)
@@ -76,33 +75,9 @@ SetupGroup {
             onClicked: choices.choose(modelData.id)
         }
     }
-    Canvas {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        height: 32
-        visible: choices.showOverflowCue && !list.atYEnd
-        onWidthChanged: requestPaint()
-        onPaint: {
-            const c = getContext("2d");
-            const radius = 11;
-            c.reset();
-            const shade = c.createLinearGradient(0, 0, 0, height);
-            shade.addColorStop(0, "#00ffffff");
-            shade.addColorStop(0.9, "white");
-            c.fillStyle = shade;
-            c.beginPath();
-            c.moveTo(0, 0);
-            c.lineTo(width, 0);
-            c.arcTo(width, height, width - radius, height, radius);
-            c.arcTo(0, height, 0, height - radius, radius);
-            c.closePath();
-            c.fill();
-        }
-    }
     Controls.Label {
         visible: choices.items.length === 0
-        text: qsTr("No results")
+        text: I18n.tr("No results")
         x: 16
         anchors.verticalCenter: parent.verticalCenter
         color: "#667085"

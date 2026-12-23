@@ -1,6 +1,7 @@
 [Desktop Entry]
 Name=Yu OS
 Comment=Yu OS desktop
+Comment[zh_CN]=Yu OS 桌面
 Exec=/usr/local/bin/yuos-display-session --desktop
 TryExec=/usr/local/bin/yuos-display-session
 Type=Application

@@ -152,13 +152,16 @@ pub struct Sink {
 
 impl Sink {
     pub fn open(rate: u32, channels: u32) -> Result<Self> {
+        let name = if crate::chinese(|name| std::env::var(name).ok()) { "远程音频" } else { "Remote Audio" };
         let mut child = Command::new("pw-record")
             .args(["--raw", "--format", "s16", "--latency", "10ms"])
             .args(["--rate", &rate.to_string(), "--channels", &channels.to_string()])
             .args([
                 "-P",
-                "{ media.class = Audio/Sink node.name = yuos-remote-audio node.description = \"Remote Audio\" \
-                 priority.session = 2000 priority.driver = 2000 }",
+                &format!(
+                    "{{ media.class = Audio/Sink node.name = yuos-remote-audio \
+                     node.description = \"{name}\" priority.session = 2000 priority.driver = 2000 }}",
+                ),
                 "-",
             ])
             .stdin(Stdio::null())

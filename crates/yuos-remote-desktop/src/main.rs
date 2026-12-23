@@ -16,6 +16,15 @@ mod session;
 mod sound;
 mod tls;
 
+/// Whether the session shows Simplified Chinese; `variable` reads its environment.
+fn chinese(variable: impl Fn(&str) -> Option<String>) -> bool {
+    ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(variable)
+        .find(|value| !value.is_empty())
+        .is_some_and(|value| value.starts_with("zh"))
+}
+
 fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(

@@ -70,6 +70,89 @@ RESOURCE_COPY = {
         "This lets the requester dismiss notifications, use their buttons, and change popup settings.",
     ),
 }
+CHINESE = {
+    "Open {name}?": "打开 {name}？",
+    "Open app": "打开 App",
+    "This lets the app start without granting any new access to your data or devices.":
+        "这会允许该 App 启动，但不会授予访问你的数据或设备的新权限。",
+    "Install {name}?": "安装 {name}？",
+    "Install app": "安装 App",
+    "This lets Yu OS install the app. It does not grant the app permissions.":
+        "这会允许 Yu OS 安装该 App，但不会授予该 App 权限。",
+    "Update {name}?": "更新 {name}？",
+    "Update app": "更新 App",
+    "This lets Yu OS update the app. It does not grant new permissions.":
+        "这会允许 Yu OS 更新该 App，但不会授予新的权限。",
+    "Close all apps?": "关闭所有 App？",
+    "Close all apps": "关闭所有 App",
+    "This system change needs to close apps for every user. Unsaved work may be lost.":
+        "此系统更改需要关闭所有用户的 App。未存储的工作可能会丢失。",
+    "Let {name} approve requests?": "让 {name} 批准请求？",
+    "Allow phone": "允许手机",
+    "It can then approve Yu Agent requests for you. Allow it only if your phone shows this code.":
+        "之后它可以替你批准 Yu Agent 的请求。仅当你的手机显示此代码时才允许。",
+    "Allow once": "仅此一次",
+    "Allow for this session": "本次会话允许",
+    "Allow repeated use": "允许重复使用",
+    "Remove block": "移除阻止",
+    "Show a desktop panel?": "显示桌面面板？",
+    "This lets the requester show a panel above other windows. It does not grant access to your typing, clipboard, or screen.":
+        "这会允许请求方在其他窗口上方显示面板，但不会授予访问你的键盘输入、剪贴板或屏幕的权限。",
+    "All resources": "所有资源",
+    "Lock this desktop?": "锁定此桌面？",
+    "This lets the requester lock the desktop, but not unlock it.": "这会允许请求方锁定桌面，但不能解锁。",
+    "Read your notifications?": "读取你的通知？",
+    "This lets the requester see notifications shown on your desktop.": "这会允许请求方查看桌面上显示的通知。",
+    "Manage desktop notifications?": "管理桌面通知？",
+    "This lets the requester dismiss notifications, use their buttons, and change popup settings.":
+        "这会允许请求方关闭通知、使用通知中的按钮以及更改弹出设置。",
+    "{label}?": "{label}？",
+    "This applies only to the power action you selected. Save any open work first.":
+        "这仅适用于你选择的电源操作。请先存储未完成的工作。",
+    "This lets Yu OS open the selected app once. It does not grant the app permissions.":
+        "这会允许 Yu OS 打开所选 App 一次，但不会授予该 App 权限。",
+    "Remove this block for {name}?": "移除对 {name} 的此项阻止？",
+    "This removes your block on \"{effect}\". It doesn't give the app new access.":
+        "这会移除你对“{effect}”的阻止，但不会授予该 App 新的权限。",
+    "Allow {name} to access {effect}?": "允许 {name} 访问“{effect}”？",
+    "{blurb} You can change this anytime in Settings › Privacy & Security.":
+        "{blurb} 你可以随时在“设置”›“隐私与安全性”中更改。",
+    "Requested by {name}. {summary}": "由 {name} 请求。{summary}",
+    "An administrator must approve this system permission. {summary}": "此系统权限必须由管理员批准。{summary}",
+    "Yu OS - Permission request": "Yu OS - 权限请求",
+    "Permission request": "权限请求",
+    "What this affects": "影响范围",
+    "Reason from the requester": "请求方给出的原因",
+    "More choices": "更多选项",
+    "Request details": "请求详情",
+    "Don't allow": "不允许",
+    "Always allow": "始终允许",
+    "Allow": "允许",
+    "Open once": "打开一次",
+    "Keep apps open": "保持 App 打开",
+    "Don't open": "不打开",
+    "Don't install": "不安装",
+    "Don't update": "不更新",
+    "{count} more waiting": "还有 {count} 个等待处理",
+    "Choose what this app may access. You can change these choices later in Settings.":
+        "选择此 App 可以访问的内容。你稍后可以在“设置”中更改这些选择。",
+    "Declining this request...": "正在拒绝此请求…",
+    "Enter an administrator password in the system dialog to confirm.": "请在系统对话框中输入管理员密码以确认。",
+    "Enter your sign-in password in the system dialog to confirm.": "请在系统对话框中输入你的登录密码以确认。",
+    "This request changed. Review it before deciding.": "此请求已更改。请查看后再决定。",
+    "This request is still waiting for a decision.": "此请求仍在等待决定。",
+    "Couldn't check this request. Close this window and try again.": "无法检查此请求。请关闭此窗口，然后重试。",
+}
+if not next(
+    (value for name in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG") if (value := os.environ.get(name))), ""
+).startswith("zh"):
+    CHINESE = {}
+
+
+def tr(text, **values):
+    return CHINESE.get(text, text).format(**values)
+
+
 STYLE = b"""
 .approval, .approval-header {
     background: mix(@theme_bg_color, @theme_selected_bg_color, 0.055);
@@ -172,7 +255,7 @@ def copy_for(review, action, permission):
         scope = literal(review["changes"]["summary"]) if review["changes"] else ""
         if action == "confirm_phone":
             scope = f"{context['Code']}\n{context['Unlock method']}"
-        return question.format(name=name), summary, scope, ""
+        return tr(question, name=name), tr(summary), scope, ""
 
     verb = permission["verb"]
     target = permission["scope"]["description"]
@@ -181,40 +264,41 @@ def copy_for(review, action, permission):
     if requested_action or any(row["label"] in {"Single launch", "Single power action"}
                                for row in review["disclosures"]):
         if verb == "sys.power":
-            summary = "This applies only to the power action you selected. Save any open work first."
+            summary = tr("This applies only to the power action you selected. Save any open work first.")
         else:
-            summary = "This lets Yu OS open the selected app once. It does not grant the app permissions."
-        return requested_action or literal(permission["label"]) + "?", summary, (
+            summary = tr("This lets Yu OS open the selected app once. It does not grant the app permissions.")
+        return requested_action or tr("{label}?", label=literal(permission["label"])), summary, (
             "" if requested_action else reason or literal(target)
         ), ""
     if "restore" in permission["supported_choices"]:
-        effect = literal(permission["label"]).rstrip(".?")
-        summary = f"This removes your block on \"{effect}\". It doesn't give the app new access."
-        return f"Remove this block for {name}?", summary, literal(target), ""
+        effect = literal(permission["label"]).rstrip(".?。？")
+        summary = tr("This removes your block on \"{effect}\". It doesn't give the app new access.", effect=effect)
+        return tr("Remove this block for {name}?", name=name), summary, literal(target), ""
 
     session = context.get("Session", "")
     if session.startswith("app-coarse:"):
-        effect = literal(permission["label"]).rstrip(".?")
-        question = f"Allow {name} to access {effect}?"
-        summary = f"{literal(permission['blurb'])} You can change this anytime in Settings › Privacy & Security."
+        effect = literal(permission["label"]).rstrip(".?。？")
+        question = tr("Allow {name} to access {effect}?", name=name, effect=effect)
+        summary = tr("{blurb} You can change this anytime in Settings › Privacy & Security.",
+                     blurb=literal(permission["blurb"]))
         return question, summary, "", ""
 
+    if target == "所有资源":
+        target = "All resources"
     specific = RESOURCE_COPY.get((verb, target))
     if specific:
-        question, summary = specific
+        question, summary = map(tr, specific)
         target = ""
     else:
-        question = literal(permission["label"]).rstrip(".?") + "?"
+        question = tr("{label}?", label=literal(permission["label"]).rstrip(".?。？"))
         summary = literal(permission["blurb"])
     if subject["app_id"] or "Execution consent context" in context:
-        summary = f"Requested by {name}. {summary}"
+        summary = tr("Requested by {name}. {summary}", name=name, summary=summary)
     if review.get("requires_administrator"):
-        summary = f"An administrator must approve this system permission. {summary}"
-    if reason.startswith("App launch requires "):
-        reason = ""
+        summary = tr("An administrator must approve this system permission. {summary}", summary=summary)
     if target == "All resources" and verb == "sys.power":
         target = ""
-    return question, summary, literal(target), reason
+    return question, summary, literal(CHINESE.get(target, target)), reason
 
 
 class Reviews:
@@ -228,13 +312,13 @@ class Reviews:
         style.load_from_data(STYLE)
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
-        self.window = Gtk.Window(title="Yu OS - Permission request")
+        self.window = Gtk.Window(title=tr("Yu OS - Permission request"))
         self.window.get_style_context().add_class("approval")
         self.window.set_default_size(510, -1)
         self.window.set_resizable(False)
         self.window.connect("delete-event", self.dismiss)
         self.window.connect("key-press-event", self.key_pressed)
-        header = Gtk.HeaderBar(title="Yu OS", subtitle="Permission request", show_close_button=True)
+        header = Gtk.HeaderBar(title="Yu OS", subtitle=tr("Permission request"), show_close_button=True)
         header.get_style_context().add_class("approval-header")
         self.queue = label("approval-count")
         header.pack_end(self.queue)
@@ -253,16 +337,16 @@ class Reviews:
         body_box.pack_start(self.title, False, False, 0)
         self.summary = label()
         body_box.pack_start(self.summary, False, False, 0)
-        self.scope_box, self.scope = section(body_box, "What this affects", "approval-card")
-        self.reason_box, self.reason = section(body_box, "Reason from the requester")
+        self.scope_box, self.scope = section(body_box, tr("What this affects"), "approval-card")
+        self.reason_box, self.reason = section(body_box, tr("Reason from the requester"))
         self.app_choices = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         body_box.pack_start(self.app_choices, False, False, 0)
         self.selections = {}
-        self.options = Gtk.Expander(label="More choices")
+        self.options = Gtk.Expander(label=tr("More choices"))
         self.options_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=8)
         self.options.add(self.options_box)
         body_box.pack_start(self.options, False, False, 0)
-        self.details = Gtk.Expander(label="Request details")
+        self.details = Gtk.Expander(label=tr("Request details"))
         scroll = Gtk.ScrolledWindow(min_content_height=138, margin_top=8, overlay_scrolling=False)
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.text = Gtk.TextView(editable=False, cursor_visible=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
@@ -277,7 +361,7 @@ class Reviews:
         buttons = Gtk.Box(spacing=10)
         buttons.get_style_context().add_class("approval-footer")
         box.pack_start(buttons, False, False, 0)
-        self.deny = Gtk.Button(label="Don't allow")
+        self.deny = Gtk.Button(label=tr("Don't allow"))
         self.deny.connect("clicked", lambda *_: self.decide("cancel"))
         buttons.pack_start(self.deny, False, False, 0)
         self.confirm = Gtk.Button()
@@ -346,7 +430,7 @@ class Reviews:
                 if "allow_always" not in entry["supported_choices"]:
                     continue
                 if not self.selections:
-                    summary = "Choose what this app may access. You can change these choices later in Settings."
+                    summary = tr("Choose what this app may access. You can change these choices later in Settings.")
                 key = entry["id"]
                 self.selections[key] = None
                 card, target = section(self.app_choices, literal(entry["label"]), "approval-card")
@@ -354,7 +438,7 @@ class Reviews:
                 row = Gtk.Box(spacing=8)
                 card.pack_start(row, False, False, 0)
                 for choice, caption in (("allow_always", "Always allow"), ("deny", "Don't allow")):
-                    button = Gtk.Button(label=caption)
+                    button = Gtk.Button(label=tr(caption))
                     button.connect("clicked", lambda _, k=key, v=choice, r=row: self.select(k, v, r))
                     row.pack_start(button, False, False, 0)
         exact_action = any(row["label"] == "Requested action" for row in review["context"])
@@ -362,7 +446,7 @@ class Reviews:
         self.summary.set_text(summary)
         self.scope.set_text(scope)
         self.reason.set_text(reason)
-        self.queue.set_text(f"{self.remaining} more waiting")
+        self.queue.set_text(tr("{count} more waiting", count=self.remaining))
         self.text.get_buffer().set_text(disclosure)
         self.details.set_expanded(False)
         self.options.set_expanded(False)
@@ -378,7 +462,7 @@ class Reviews:
             choices = ["allow_forever"]
         for choice in choices[1:]:
             limit = limits.get(LIMIT_LABELS.get(choice))
-            button = Gtk.Button(label=CHOICES[choice], halign=Gtk.Align.START)
+            button = Gtk.Button(label=tr(CHOICES[choice]), halign=Gtk.Align.START)
             button.connect("clicked", lambda _, value=choice: self.decide("apply_choices", value))
             self.options_box.pack_start(button, False, False, 0)
             if limit:
@@ -393,7 +477,7 @@ class Reviews:
         if (self.primary_choice == "allow_once" and self.permission["verb"] == "desktop.launch"
                 and exact_action):
             confirm_label = "Open once"
-        self.confirm.set_label(confirm_label)
+        self.confirm.set_label(tr(confirm_label))
         destructive = self.action == "confirm_global_app_stop"
         destructive |= self.permission is not None and (
             self.permission["verb"] == "fs.delete"
@@ -402,12 +486,12 @@ class Reviews:
         style = self.confirm.get_style_context()
         style.remove_class("suggested-action" if destructive else "destructive-action")
         style.add_class("destructive-action" if destructive else "suggested-action")
-        self.deny.set_label({
+        self.deny.set_label(tr({
             "confirm_global_app_stop": "Keep apps open",
             "confirm_activation": "Don't open",
             "confirm_install": "Don't install",
             "confirm_update": "Don't update",
-        }.get(self.action, "Don't allow"))
+        }.get(self.action, "Don't allow")))
         self.window.show_all()
         self.queue.set_visible(self.remaining > 0)
         self.scope_box.set_visible(bool(scope))
@@ -473,14 +557,14 @@ class Reviews:
                      lambda latest, text: self.settle(decision["revision"], latest, text))
 
         if action == "cancel":
-            self.message("Declining this request...")
+            self.message(tr("Declining this request..."))
             self.run([YU, "--json", "review", "deny", review_id, str(decision["revision"])], refresh)
         elif self.pending.get("requires_administrator"):
-            self.message("Enter an administrator password in the system dialog to confirm.")
+            self.message(tr("Enter an administrator password in the system dialog to confirm."))
             self.run(["/usr/bin/pkexec", "--disable-internal-agent", ADMIN_APPROVAL_HELPER,
                       "--system-review-json"], refresh, json.dumps(payload))
         else:
-            self.message("Enter your sign-in password in the system dialog to confirm.")
+            self.message(tr("Enter your sign-in password in the system dialog to confirm."))
             self.run(["/usr/bin/pkexec", "--disable-internal-agent", APPROVAL_HELPER,
                       "--system-review-json"], refresh, json.dumps(payload))
         self.buttons()
@@ -491,11 +575,11 @@ class Reviews:
             self.window.hide()
             return
         if self.present(latest, disclosure):
-            self.message("This request changed. Review it before deciding."
-                         if self.pending["revision"] != revision else "This request is still waiting for a decision.")
+            self.message(tr("This request changed. Review it before deciding."
+                            if self.pending["revision"] != revision else "This request is still waiting for a decision."))
         else:
             self.can_decide = False
-            self.message("Couldn't check this request. Close this window and try again.")
+            self.message(tr("Couldn't check this request. Close this window and try again."))
         self.buttons()
 
 
