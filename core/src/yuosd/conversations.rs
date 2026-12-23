@@ -29,6 +29,7 @@ use super::client_identity::ClientIdentity;
 const PRESENTATION_NAMESPACE: &str = "conversation";
 const DEFAULT_TITLE: &str = "New conversation";
 pub(super) const BACKGROUND_PURPOSE_PREFIX: &str = "background task: ";
+pub(super) const TASK_PURPOSE_PREFIX: &str = "agent task: ";
 const DEFAULT_HISTORY_LIMIT: usize = 1_000;
 const MAX_HISTORY_LIMIT: usize = 10_000;
 const DEFAULT_LIST_LIMIT: usize = 100;
@@ -174,7 +175,7 @@ fn visible_conversations(
 
     let mut conversations = Vec::with_capacity(sessions.len());
     for (meta, summary) in sessions.into_iter().zip(summaries) {
-        if meta.purpose.starts_with("agent task: ")
+        if meta.purpose.starts_with(TASK_PURPOSE_PREFIX)
             && summary.metadata.updated_at_ms.is_none()
             && jobs::load(&meta.id, owner_uid)
                 .map(|j| j.job_count == 0)
@@ -491,6 +492,7 @@ fn presentation_metadata(
         validate_title(
             meta.purpose
                 .strip_prefix(BACKGROUND_PURPOSE_PREFIX)
+                .or_else(|| meta.purpose.strip_prefix(TASK_PURPOSE_PREFIX))
                 .unwrap_or(&meta.purpose)
                 .to_string(),
         )?

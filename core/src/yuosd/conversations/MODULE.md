@@ -47,8 +47,8 @@ conversation metadata. Creating or branching a conversation never loads a model.
 - `state.json["conversation"]` contains presentation only: a manual title
   override, archive/delete flags, a parent display reference, a presentation
   UUID, and the time of a presentation edit. Existing generated memory titles
-  remain the fallback. None of these fields supplies capabilities or a
-  lifecycle authority.
+  remain the fallback, then the task purpose without its internal prefix. None
+  of these fields supplies capabilities or a lifecycle authority.
 - `update` persists rename, archive/unarchive and soft delete/restore. Soft
   delete hides an entry from lists, but its exact ID remains readable for
   restoration. Neither delete nor archive purges evidence or undoes effects.

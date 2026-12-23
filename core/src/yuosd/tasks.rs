@@ -338,7 +338,7 @@ fn create_task_session_with_client(
     owner_home: &std::path::Path,
     client: SessionClient,
 ) -> Result<String, String> {
-    let purpose = format!("agent task: {}", preview(prompt, 80));
+    let purpose = format!("{}{}", super::conversations::TASK_PURPOSE_PREFIX, preview(prompt, 80));
     create_agent_session_with_client(purpose, owner_uid, owner_home, client, None, |_| Ok(()))
         .map(|(id, ())| id)
 }
