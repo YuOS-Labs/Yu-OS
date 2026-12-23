@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
+use crate::agent::service::{Job, JobStatus, Store};
 use crate::agent::tools::agents::ExternalRequest;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -152,7 +153,39 @@ fn title(message: &str) -> String {
     title
 }
 
-pub(crate) fn handle(uid: u32, parent: &str, request: ExternalRequest) -> Result<Value, String> {
+/// Queue `message` in `session`; the bridge reports the outcome back.
+fn prompt(uid: u32, session: &str, message: &str, images: &Value) -> Result<(), String> {
+    call(
+        uid,
+        "POST",
+        &format!("/external-agents/sessions/{session}/prompt"),
+        Some(&json!({ "text": message, "attachments": images, "report": true })),
+    )
+    .map(drop)
+}
+
+/// The images the user attached to this turn, or else to the conversation's
+/// latest earlier message that had some.
+fn conversation_images(store: &Store, job: &Job) -> Result<Value, String> {
+    let mut images = job.attachments.clone();
+    if images.is_empty() {
+        images = store
+            .list_bucket_for_owner(JobStatus::Ok, None, job.owner_uid)
+            .map_err(|error| error.to_string())?
+            .into_iter()
+            .find(|earlier| earlier.session_id == job.session_id && !earlier.attachments.is_empty())
+            .map(|earlier| earlier.attachments)
+            .ok_or("the user has not attached an image in this conversation")?;
+    }
+    Ok(images
+        .iter()
+        .map(|image| json!({ "name": image.name, "media_type": image.media_type, "data": image.data }))
+        .collect())
+}
+
+pub(super) fn handle(store: &Store, job: &Job, parent: &str, request: ExternalRequest) -> Result<Value, String> {
+    let uid = job.owner_uid.ok_or("the task has no owner")?;
+    let images = |include: bool| if include { conversation_images(store, job) } else { Ok(json!([])) };
     match request {
         ExternalRequest::List => {
             let agents = call(uid, "GET", "/external-agents", None)?;
@@ -172,8 +205,9 @@ pub(crate) fn handle(uid: u32, parent: &str, request: ExternalRequest) -> Result
                 .collect();
             Ok(json!({ "agents": agents, "sessions": sessions }))
         }
-        ExternalRequest::Start { agent, message, cwd } => {
+        ExternalRequest::Start { agent, message, cwd, include_images } => {
             crate::agent::tools::agents::validate_message(&message)?;
+            let images = images(include_images)?;
             let created = call(
                 uid,
                 "POST",
@@ -181,13 +215,13 @@ pub(crate) fn handle(uid: u32, parent: &str, request: ExternalRequest) -> Result
                 Some(&json!({ "agent": agent, "cwd": cwd, "parent_id": parent, "title": title(&message) })),
             )?;
             let session = created["id"].as_str().ok_or("the desktop Agent bridge omitted the session")?.to_string();
-            call(uid, "POST", &format!("/external-agents/sessions/{session}/prompt"), Some(&json!({ "text": message })))?;
+            prompt(uid, &session, &message, &images)?;
             Ok(json!({ "session": session, "agent": created["agent"], "cwd": created["cwd"] }))
         }
-        ExternalRequest::Send { session, message } => {
+        ExternalRequest::Send { session, message, include_images } => {
             crate::agent::tools::agents::validate_message(&message)?;
             owned_session(uid, parent, &session)?;
-            call(uid, "POST", &format!("/external-agents/sessions/{session}/prompt"), Some(&json!({ "text": message })))?;
+            prompt(uid, &session, &message, &images(include_images)?)?;
             Ok(json!({ "session": session, "queued": true }))
         }
         ExternalRequest::Status { session } => {

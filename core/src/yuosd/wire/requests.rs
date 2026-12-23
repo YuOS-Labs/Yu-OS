@@ -709,6 +709,29 @@ pub struct AgentConversationRevert {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct AgentExternalReport {
+    /// The external agent's session in the desktop Agent bridge.
+    pub session: Token<128>,
+    pub agent: Token<128>,
+    /// The conversation that delegated the prompt.
+    pub parent: Token<128>,
+    pub kind: ExternalReportKind,
+    pub text: Text<{ 32 * 1024 }>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExternalReportKind {
+    /// The turn ended or failed.
+    Finished,
+    /// The user or the delegating agent stopped it.
+    Stopped,
+    /// It waits for the user to answer a permission request.
+    Permission,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TaskAttachment {
     pub name: Text<{ crate::agent::attachments::MAX_NAME_BYTES }>,
     pub media_type: Text<64>,

@@ -1302,7 +1302,14 @@ async fn inject_agent_mail(deps: &RuntimeDeps, messages: &mut Vec<Message>) -> V
     let seal = trust::envelope::process_seal();
     let ids = items.iter().map(|mail| mail.id.clone()).collect();
     for mail in &items {
-        let segment = trust::LabeledSegment::of(trust::SourceKind::AgentMessage, mail.render());
+        let segment = match &mail.external {
+            Some(agent) => trust::LabeledSegment::from_locator(
+                trust::SourceKind::AppToolResult,
+                &format!("{}{agent}", crate::agent::tools::agents::EXTERNAL_LOCATOR),
+                mail.render(),
+            ),
+            None => trust::LabeledSegment::of(trust::SourceKind::AgentMessage, mail.render()),
+        };
         messages.push(Message::user_text(segment.render_fenced(seal)));
     }
     ids

@@ -120,7 +120,7 @@ pub async fn prompt(
     Json(request): Json<ExternalPromptRequest>,
 ) -> Result<Json<Queued>, ApiError> {
     validate_prompt(&request)?;
-    let id = live(&state, &id)?.enqueue(request.text, request.attachments);
+    let id = state.external.prompt(&id, request).ok_or_else(not_found)?;
     Ok(Json(Queued { id }))
 }
 

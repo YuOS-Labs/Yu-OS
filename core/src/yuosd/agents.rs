@@ -6,6 +6,7 @@
 //! mailbox per agent, and wakeups: trigger mail for an idle agent starts
 //! a turn, and every finished child turn mails its final answer to its
 //! parent, so an idle parent is woken instead of waiting for the user.
+//! External coding agents report the prompts delegated to them the same way.
 //!
 //! Layout under `<agent jobs>/agents/`:
 //! - `trees/<root>/<child>.json` — a child agent's record;
@@ -20,6 +21,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 
 use crate::agent::service::{Job, JobStatus, Store};
 use crate::agent::tools::agents::{
@@ -28,6 +30,9 @@ use crate::agent::tools::agents::{
 };
 use crate::caps::CapSet;
 use crate::session::{SessionClient, SessionSource};
+
+use super::client_identity::ClientIdentity;
+use super::wire::requests::{AgentExternalReport, ExternalReportKind};
 
 /// Serialises tree changes and turn starts inside `yuosd`. Lock order is
 /// always this mutex, then the job store's context admission lock.
@@ -338,8 +343,7 @@ fn dispatch(
     let registry = Registry::open(store);
     match request {
         AgentRequest::External { request } => {
-            let uid = job.owner_uid.ok_or("the task has no owner")?;
-            super::external_agents::handle(uid, session_id, request)
+            super::external_agents::handle(store, job, session_id, request)
                 .map(|value| AgentReply::External { value })
         }
         AgentRequest::Peek => {
@@ -698,6 +702,58 @@ pub(crate) fn task_event(store: &Store, job: &Job, phase: &str) {
     });
 }
 
+/// Mail a conversation what an external coding agent did with the prompt it
+/// delegated, and wake the conversation unless the agent was stopped.
+pub(super) fn external_report(params: Value, client: &ClientIdentity) -> Result<Value, String> {
+    let report: AgentExternalReport = serde_json::from_value(params)
+        .map_err(|error| format!("invalid external agent report: {error}"))?;
+    let store = Store::open_default().map_err(|error| error.to_string())?;
+    let registry = Registry::open(&store);
+    let parent = report.parent.as_str();
+    if registry
+        .state(parent)
+        .is_none_or(|state| Some(state.template.owner_uid) != client.uid)
+    {
+        return Err("unknown parent conversation".into());
+    }
+    let agent = report.agent.as_str();
+    let text = report.text.as_str();
+    let (kind, payload) = match report.kind {
+        ExternalReportKind::Finished | ExternalReportKind::Stopped => {
+            (MailKind::FinalAnswer, text.to_string())
+        }
+        ExternalReportKind::Permission => (
+            MailKind::Message,
+            format!("Waiting for the user to allow or decline: {text}"),
+        ),
+    };
+    let trigger = report.kind != ExternalReportKind::Stopped;
+    registry
+        .deliver(
+            parent,
+            &AgentMail {
+                id: uuid::Uuid::new_v4().simple().to_string(),
+                kind,
+                recipient: Caller::of(&registry, parent)?.path.to_string(),
+                sender: format!("{agent} session {}", report.session.as_str()),
+                payload,
+                trigger,
+                created_at_ms: now_ms(),
+                external: Some(agent.to_string()),
+            },
+        )
+        .map_err(|error| format!("deliver external agent report: {error}"))?;
+    if trigger {
+        let parent = parent.to_string();
+        std::thread::spawn(move || {
+            if let Err(error) = wake_idle(&store, &parent) {
+                tracing::warn!(session = %parent, %error, "agents: could not wake agent");
+            }
+        });
+    }
+    Ok(json!({}))
+}
+
 /// Start turns for idle agents with trigger mail, e.g. after a restart.
 pub(crate) fn wake_pending(store: &Store) {
     let registry = Registry::open(store);
@@ -883,6 +939,7 @@ fn mail(
         payload,
         trigger,
         created_at_ms: now_ms(),
+        external: None,
     }
 }
 

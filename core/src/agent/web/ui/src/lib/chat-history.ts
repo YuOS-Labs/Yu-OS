@@ -137,7 +137,7 @@ export function restoreForActiveTask(
   const promptRetained = rows.some(
     (row) => row?.task_id === task.id && row?.is_user_prompt === true,
   );
-  if (!promptRetained) {
+  if (!promptRetained && !task.prompt.startsWith("[Agent mailbox delivery]\n")) {
     restored.push({
       id: `task-user-${task.id}`,
       role: "user",

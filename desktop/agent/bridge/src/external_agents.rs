@@ -8,6 +8,9 @@
 //!
 //! The bridge keeps only each session's identity and placement on disk; the
 //! agent owns the transcript.
+//!
+//! A prompt the system Agent delegated is reported to its conversation through
+//! `yuosd` when the turn ends or first needs the user's permission.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -21,8 +24,8 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{Notify, broadcast, mpsc, oneshot, watch};
 use yuos_agent_protocol::{
-    ChatAttachment, ExternalAgentInfo, ExternalChoice, ExternalEvent, ExternalPermissionOption,
-    ExternalPlanEntry, ExternalPrompt, ExternalSession,
+    ExternalAgentInfo, ExternalChoice, ExternalEvent, ExternalPermissionOption,
+    ExternalPlanEntry, ExternalPrompt, ExternalPromptRequest, ExternalSession,
 };
 
 const IDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
@@ -173,6 +176,9 @@ struct Record {
     updated_ms: i64,
     #[serde(default)]
     archived: bool,
+    /// A delegated prompt has not been reported yet.
+    #[serde(default)]
+    report: bool,
 }
 
 fn state_path() -> PathBuf {
@@ -318,6 +324,7 @@ impl Manager {
             created_ms: now,
             updated_ms: now,
             archived: false,
+            report: false,
         };
         let mut records = self.records.lock().unwrap();
         records.push(record.clone());
@@ -366,31 +373,96 @@ impl Manager {
         if let Some(live) = map.get(id) {
             return Some(live.clone());
         }
-        let live = Arc::new(Live::new(id.to_string(), self.changes.clone()));
+        let live = Arc::new(Live::new(record, self.changes.clone()));
         map.insert(id.to_string(), live.clone());
         drop(map);
         let manager = self.clone();
         let task_live = live.clone();
         tokio::spawn(async move {
-            if let Err(message) = drive(&manager, &task_live, record).await {
-                task_live.emit(ExternalEvent::Error { message });
+            let result = drive(&manager, &task_live).await;
+            if let Err(message) = &result {
+                task_live.emit(ExternalEvent::Error { message: message.clone() });
             }
             task_live.shutdown();
+            if task_live.has_delegated_prompt() {
+                let reason = result.err().unwrap_or_else(|| "the session was closed".into());
+                task_live.report("finished", &format!("The task did not start: {reason}"));
+            }
+            manager.set_report(&task_live.record.id, false);
             let mut map = manager.live.lock().unwrap();
-            if map.get(&task_live.id).is_some_and(|current| Arc::ptr_eq(current, &task_live)) {
-                map.remove(&task_live.id);
+            if map.get(&task_live.record.id).is_some_and(|current| Arc::ptr_eq(current, &task_live)) {
+                map.remove(&task_live.record.id);
             }
         });
         Some(live)
     }
+
+    pub fn prompt(self: &Arc<Self>, id: &str, request: ExternalPromptRequest) -> Option<String> {
+        if request.report {
+            self.set_report(id, true);
+        }
+        Some(self.live(id)?.enqueue(request))
+    }
+
+    fn set_report(&self, id: &str, report: bool) {
+        if self.record(id).is_some_and(|record| record.report != report) {
+            self.update_record(id, |record| record.report = report);
+        }
+    }
+
+    /// Report the delegated prompts that a previous bridge process left open.
+    pub fn report_interrupted(&self) {
+        let records = self.records.lock().unwrap().clone();
+        for record in records.iter().filter(|record| record.report) {
+            self.set_report(&record.id, false);
+            report(record, "finished", "The Agent bridge restarted before the task finished.");
+        }
+    }
+}
+
+// ----------------------------------------------------------------- reports
+
+const MAX_REPLY_BYTES: usize = 32 * 1024;
+
+/// The end of `text` that fits in one report or status reply.
+fn tail(text: &str) -> &str {
+    let mut start = text.len().saturating_sub(MAX_REPLY_BYTES);
+    while !text.is_char_boundary(start) {
+        start += 1;
+    }
+    &text[start..]
+}
+
+/// Tell a session's parent conversation what happened to a delegated prompt.
+fn report(record: &Record, kind: &str, text: &str) {
+    let text: String = tail(text)
+        .chars()
+        .filter(|ch| !ch.is_control() || matches!(ch, '\t' | '\n' | '\r'))
+        .collect();
+    let params = json!({
+        "session": record.id,
+        "agent": record.agent,
+        "parent": record.parent_id,
+        "kind": kind,
+        "text": text,
+    });
+    tokio::spawn(async move {
+        let sent = async {
+            yuosd_client::Client::from_env()?
+                .call(yuosd_client::Command::AgentExternalReport, params)
+                .await
+        };
+        if let Err(error) = sent.await {
+            tracing::warn!(%error, "external agent report was not delivered");
+        }
+    });
 }
 
 // --------------------------------------------------------------- live state
 
 struct Queued {
     id: String,
-    text: String,
-    attachments: Vec<ChatAttachment>,
+    request: ExternalPromptRequest,
 }
 
 #[derive(Default)]
@@ -412,6 +484,8 @@ struct LiveState {
     error: Option<String>,
     pending_permissions: HashMap<String, PendingPermission>,
     user_message_id: Option<String>,
+    /// The running prompt is delegated and has not asked for permission yet.
+    report_permission: bool,
 }
 
 /// A session's progress as seen by a delegating agent.
@@ -432,10 +506,8 @@ pub struct PendingPermission {
     pub options: Vec<ExternalPermissionOption>,
 }
 
-const MAX_STATUS_REPLY_BYTES: usize = 32 * 1024;
-
 pub struct Live {
-    id: String,
+    record: Record,
     state: Mutex<LiveState>,
     events: broadcast::Sender<ExternalEvent>,
     wake: Notify,
@@ -443,9 +515,9 @@ pub struct Live {
 }
 
 impl Live {
-    fn new(id: String, changes: Arc<watch::Sender<u64>>) -> Self {
+    fn new(record: Record, changes: Arc<watch::Sender<u64>>) -> Self {
         Self {
-            id,
+            record,
             state: Mutex::new(LiveState::default()),
             events: broadcast::channel(4096).0,
             wake: Notify::new(),
@@ -456,6 +528,14 @@ impl Live {
     fn is_busy(&self) -> bool {
         let state = self.state.lock().unwrap();
         state.running || !state.queue.is_empty()
+    }
+
+    fn has_delegated_prompt(&self) -> bool {
+        self.state.lock().unwrap().queue.iter().any(|prompt| prompt.request.report)
+    }
+
+    fn report(&self, kind: &str, text: &str) {
+        report(&self.record, kind, text);
     }
 
     /// The retained log plus a receiver for everything after it.
@@ -528,51 +608,59 @@ impl Live {
             .unwrap()
             .queue
             .iter()
-            .map(|prompt| ExternalPrompt { id: prompt.id.clone(), text: prompt.text.clone() })
+            .map(|prompt| ExternalPrompt { id: prompt.id.clone(), text: prompt.request.text.clone() })
             .collect();
         self.emit(ExternalEvent::Queue { prompts });
     }
 
     pub fn status(&self) -> Status {
         let state = self.state.lock().unwrap();
-        let mut start = state.reply.len().saturating_sub(MAX_STATUS_REPLY_BYTES);
-        while !state.reply.is_char_boundary(start) {
-            start += 1;
-        }
         Status {
             running: state.running || !state.queue.is_empty() || (!state.ready && !state.closed),
             ready: state.ready,
-            reply: state.reply[start..].to_string(),
+            reply: tail(&state.reply).to_string(),
             stop_reason: state.stop_reason.clone(),
             error: state.error.clone(),
             pending_permissions: state.pending_permissions.values().cloned().collect(),
         }
     }
 
-    pub fn enqueue(&self, text: String, attachments: Vec<ChatAttachment>) -> String {
+    fn enqueue(&self, request: ExternalPromptRequest) -> String {
         let id = random_id();
-        self.state.lock().unwrap().queue.push_back(Queued { id: id.clone(), text, attachments });
+        self.state.lock().unwrap().queue.push_back(Queued { id: id.clone(), request });
         self.emit_queue();
         self.wake.notify_one();
         id
     }
 
     pub fn remove_queued(&self, prompt_id: &str) {
-        self.state.lock().unwrap().queue.retain(|prompt| prompt.id != prompt_id);
+        let removed = {
+            let mut state = self.state.lock().unwrap();
+            let index = state.queue.iter().position(|prompt| prompt.id == prompt_id);
+            index.and_then(|index| state.queue.remove(index))
+        };
         self.emit_queue();
+        self.report_dropped(removed);
+    }
+
+    fn report_dropped(&self, prompts: impl IntoIterator<Item = Queued>) {
+        if prompts.into_iter().any(|prompt| prompt.request.report) {
+            self.report("stopped", "The task was removed from the queue before it started.");
+        }
     }
 
     pub fn cancel(&self) {
-        let (conn, session, permissions) = {
+        let (dropped, conn, session, permissions) = {
             let mut state = self.state.lock().unwrap();
-            state.queue.clear();
             (
+                std::mem::take(&mut state.queue),
                 state.conn.clone(),
                 state.provider_session_id.clone(),
                 std::mem::take(&mut state.permissions),
             )
         };
         self.emit_queue();
+        self.report_dropped(dropped);
         if let (Some(conn), Some(session)) = (conn, session) {
             for (request_id, rpc_id) in permissions {
                 conn.respond(rpc_id, json!({"outcome": {"outcome": "cancelled"}}));
@@ -681,7 +769,7 @@ impl Live {
                 })
             })
             .collect();
-        {
+        let delegated = {
             let mut state = self.state.lock().unwrap();
             if !state.running {
                 drop(state);
@@ -689,6 +777,10 @@ impl Live {
                 return;
             }
             state.permissions.insert(request_id.clone(), id);
+            std::mem::take(&mut state.report_permission)
+        };
+        if delegated {
+            self.report("permission", &title);
         }
         if let Some(tool_id) = call["toolCallId"].as_str() {
             self.emit(tool_call_event(tool_id, call));
@@ -741,7 +833,7 @@ impl Live {
             },
             "session_info_update" => {
                 if let Some(title) = update["title"].as_str().filter(|title| !title.trim().is_empty()) {
-                    manager.update_record(&self.id, |record| record.title = title.to_string());
+                    manager.update_record(&self.record.id, |record| record.title = title.to_string());
                 }
                 return;
             }
@@ -759,6 +851,7 @@ impl Live {
                 }
                 if let Some(prompt) = state.queue.pop_front() {
                     state.running = true;
+                    state.report_permission = prompt.request.report;
                     drop(state);
                     self.emit_queue();
                     self.emit_status();
@@ -837,7 +930,8 @@ fn choices(list: &Value, id_key: &str) -> Vec<ExternalChoice> {
         .collect()
 }
 
-async fn drive(manager: &Arc<Manager>, live: &Arc<Live>, record: Record) -> Result<(), String> {
+async fn drive(manager: &Arc<Manager>, live: &Arc<Live>) -> Result<(), String> {
+    let record = &live.record;
     let spec = find_agent(&record.agent).ok_or_else(|| format!("Unknown agent `{}`", record.agent))?;
     let command = resolve_command(&spec.command).ok_or_else(|| format!("{} is not installed", spec.name))?;
     live.emit(ExternalEvent::Reset);
@@ -850,7 +944,14 @@ async fn drive(manager: &Arc<Manager>, live: &Arc<Live>, record: Record) -> Resu
         let conn = conn.clone();
         let manager = manager.clone();
         tokio::spawn(async move {
-            while let Some(message) = incoming.recv().await {
+            while let Some(incoming) = incoming.recv().await {
+                let message = match incoming {
+                    Incoming::Message(message) => message,
+                    Incoming::Response(sender, result) => {
+                        let _ = sender.send(result);
+                        continue;
+                    }
+                };
                 let method = message["method"].as_str().unwrap_or_default();
                 match message.get("id").cloned() {
                     Some(id) => live.handle_request(&conn, id, method, &message["params"]),
@@ -936,7 +1037,7 @@ async fn drive(manager: &Arc<Manager>, live: &Arc<Live>, record: Record) -> Resu
     }
     live.emit_status();
 
-    while let Some(prompt) = live.next_prompt(&conn).await {
+    while let Some(Queued { request: prompt, .. }) = live.next_prompt(&conn).await {
         live.emit(ExternalEvent::UserMessage { text: prompt.text.clone(), images: prompt.attachments.len() });
         manager.update_record(&record.id, |record| record.has_prompted = Some(true));
         let mut blocks = Vec::new();
@@ -949,19 +1050,36 @@ async fn drive(manager: &Arc<Manager>, live: &Arc<Live>, record: Record) -> Resu
         let result = conn
             .request_unbounded("session/prompt", json!({"sessionId": session, "prompt": blocks}))
             .await;
-        {
+        let mut reply = {
             let mut state = live.state.lock().unwrap();
             state.running = false;
             state.permissions.clear();
             state.pending_permissions.clear();
+            state.reply.clone()
+        };
+        let waiting = live.has_delegated_prompt();
+        manager.update_record(&record.id, |record| record.report = waiting);
+        let mut kind = "finished";
+        let event = match result {
+            Ok(result) => {
+                let stop_reason = result["stopReason"].as_str().unwrap_or("end_turn").to_string();
+                if stop_reason == "cancelled" {
+                    kind = "stopped";
+                }
+                if stop_reason != "end_turn" {
+                    reply.push_str(&format!("\n\n[Turn ended: {stop_reason}]"));
+                }
+                ExternalEvent::TurnEnded { stop_reason }
+            }
+            Err(message) => {
+                reply.push_str(&format!("\n\n[Turn failed: {message}]"));
+                ExternalEvent::Error { message }
+            }
+        };
+        if prompt.report {
+            live.report(kind, if reply.trim().is_empty() { "[No reply]" } else { reply.trim() });
         }
-        manager.update_record(&record.id, |_| {});
-        match result {
-            Ok(result) => live.emit(ExternalEvent::TurnEnded {
-                stop_reason: result["stopReason"].as_str().unwrap_or("end_turn").to_string(),
-            }),
-            Err(message) => live.emit(ExternalEvent::Error { message }),
-        }
+        live.emit(event);
         live.emit_status();
     }
     Ok(())
@@ -969,7 +1087,15 @@ async fn drive(manager: &Arc<Manager>, live: &Arc<Live>, record: Record) -> Resu
 
 // ------------------------------------------------------------- connection
 
-type Pending = Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>;
+type Reply = oneshot::Sender<Result<Value, String>>;
+type Pending = Mutex<HashMap<u64, Reply>>;
+
+/// What the agent sent, in order, so a turn's updates are handled before the
+/// response that ends it.
+enum Incoming {
+    Message(Value),
+    Response(Reply, Result<Value, String>),
+}
 
 struct Conn {
     writer: mpsc::UnboundedSender<Value>,
@@ -980,7 +1106,7 @@ struct Conn {
 }
 
 impl Conn {
-    fn spawn(command: &Path, args: &[String], cwd: &Path) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Value>), String> {
+    fn spawn(command: &Path, args: &[String], cwd: &Path) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Incoming>), String> {
         let mut child = Command::new(command)
             .args(args)
             .current_dir(cwd)
@@ -1022,7 +1148,7 @@ impl Conn {
                     continue;
                 };
                 if message.get("method").is_some() {
-                    let _ = incoming_tx.send(message);
+                    let _ = incoming_tx.send(Incoming::Message(message));
                 } else if let Some(id) = message["id"].as_u64() {
                     let sender = reader_pending.lock().unwrap().remove(&id);
                     if let Some(sender) = sender {
@@ -1036,7 +1162,7 @@ impl Conn {
                             }
                             None => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
                         };
-                        let _ = sender.send(result);
+                        let _ = incoming_tx.send(Incoming::Response(sender, result));
                     }
                 }
             }

@@ -102,6 +102,7 @@ fn activity_commands_have_stable_names_and_round_trip() {
             Command::AgentConversationRevert,
             "agent.conversation.revert",
         ),
+        (Command::AgentExternalReport, "agent.external.report"),
         (Command::TaskGet, "task.get"),
         (Command::TaskRetry, "task.retry"),
     ] {
@@ -253,6 +254,7 @@ fn main_routes_survive_activity_inventory_merge() {
             Command::AgentConversationRevert,
             "agent.conversation.revert",
         ),
+        (Command::AgentExternalReport, "agent.external.report"),
         (Command::TaskSubmit, "task.submit"),
         (Command::TaskStream, "task.stream"),
         (Command::TaskCancel, "task.cancel"),

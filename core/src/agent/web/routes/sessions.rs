@@ -166,23 +166,34 @@ pub async fn history(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     match get_conversation(&id, 500).await {
-        Ok(conversation) => Ok(Json(json!({
-            "session_id": conversation.metadata.id,
-            "workspace_id": conversation.metadata.workspace_id,
-            "activity_id": conversation.metadata.activity_id,
-            "n": conversation.messages.len(),
-            "message_count": conversation.message_count,
-            "messages_truncated": conversation.messages_truncated,
-            "messages": conversation.messages,
-            "jobs": conversation.jobs,
-            "job_count": conversation.job_count,
-            "jobs_truncated": conversation.jobs_truncated,
-            "task_bindings_complete": conversation.task_bindings_complete,
-            "task_bindings_error": conversation.task_bindings_error,
-            "presentation_error": conversation.presentation_error,
-        }))),
+        Ok(mut conversation) => {
+            conversation.messages.retain(|message| !is_agent_mail(message));
+            Ok(Json(json!({
+                "session_id": conversation.metadata.id,
+                "workspace_id": conversation.metadata.workspace_id,
+                "activity_id": conversation.metadata.activity_id,
+                "n": conversation.messages.len(),
+                "message_count": conversation.message_count,
+                "messages_truncated": conversation.messages_truncated,
+                "messages": conversation.messages,
+                "jobs": conversation.jobs,
+                "job_count": conversation.job_count,
+                "jobs_truncated": conversation.jobs_truncated,
+                "task_bindings_complete": conversation.task_bindings_complete,
+                "task_bindings_error": conversation.task_bindings_error,
+                "presentation_error": conversation.presentation_error,
+            })))
+        }
         Err(error) => legacy_history(&id).await.or(Err(error)),
     }
+}
+
+/// Mail from other agents enters the history as user rows the user never wrote.
+fn is_agent_mail(message: &Value) -> bool {
+    let text = message["text"].as_str().unwrap_or_default();
+    message["role"] == "user"
+        && (text.starts_with("[Agent mailbox delivery]\n")
+            || (message["is_user_prompt"] != true && text.starts_with("Message Type: ")))
 }
 
 pub async fn update(

@@ -59,6 +59,9 @@ pub struct ExternalPromptRequest {
     pub text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<ChatAttachment>,
+    /// Tell the parent conversation how this prompt's turn ends.
+    #[serde(default)]
+    pub report: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

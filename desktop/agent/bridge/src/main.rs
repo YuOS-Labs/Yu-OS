@@ -61,6 +61,7 @@ async fn main() -> anyhow::Result<()> {
     info!(%bound, "yuos-agent-bridge listening");
 
     state::publish_endpoint(bound.port(), &state.auth_token)?;
+    state.external.report_interrupted();
 
     axum::serve(listener, app).await?;
     Ok(())

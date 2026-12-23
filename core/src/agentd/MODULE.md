@@ -25,7 +25,7 @@ executes neither.
 
 ## Key Files
 
-Private worker protocol v26 carries the [desktop visual tool](../../../docs/desktop-vision.md)
+Private worker protocol v27 carries the [desktop visual tool](../../../docs/desktop-vision.md)
 and the bounded multi-agent registry/mailbox exchange.
 Root binds the authenticated display before exposing the route. Its per-window
 review and one-use observation stay in the current task; only the authorized

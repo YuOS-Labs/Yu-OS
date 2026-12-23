@@ -111,10 +111,12 @@ pub fn load_history(
 /// The `Message Type: ...` text of a stored agent-mail row, unwrapped
 /// from its data envelope so chat surfaces can render it.
 pub fn agent_message_payload(text: &str) -> Option<String> {
+    use crate::agent::tools::agents::EXTERNAL_LOCATOR;
     use crate::agent::trust::{envelope, SourceKind};
 
     let parsed = envelope::parse(text)?;
-    (parsed.source.kind() == SourceKind::AgentMessage).then_some(parsed.payload)
+    let external = parsed.source.locator().is_some_and(|locator| locator.starts_with(EXTERNAL_LOCATOR));
+    (parsed.source.kind() == SourceKind::AgentMessage || external).then_some(parsed.payload)
 }
 
 /// Parse a stored memory row back into structured text + tool calls +

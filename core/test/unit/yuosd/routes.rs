@@ -71,6 +71,7 @@ const EXPECTED_USER_COMMANDS: &[&str] = &[
     "agent.conversation.update",
     "agent.conversation.fork",
     "agent.conversation.revert",
+    "agent.external.report",
     "task.submit",
     "task.workspace.resolve",
     "task.list",

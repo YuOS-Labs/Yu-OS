@@ -100,6 +100,8 @@ pub enum Command {
     AgentConversationFork,
     #[serde(rename = "agent.conversation.revert")]
     AgentConversationRevert,
+    #[serde(rename = "agent.external.report")]
+    AgentExternalReport,
     #[serde(rename = "task.submit")]
     TaskSubmit,
     #[serde(rename = "task.workspace.resolve")]
@@ -242,6 +244,7 @@ impl Command {
         Self::AgentConversationUpdate,
         Self::AgentConversationFork,
         Self::AgentConversationRevert,
+        Self::AgentExternalReport,
         Self::TaskSubmit,
         Self::TaskWorkspaceResolve,
         Self::TaskGet,
@@ -328,6 +331,7 @@ impl Command {
             Self::AgentConversationUpdate => "agent.conversation.update",
             Self::AgentConversationFork => "agent.conversation.fork",
             Self::AgentConversationRevert => "agent.conversation.revert",
+            Self::AgentExternalReport => "agent.external.report",
             Self::TaskSubmit => "task.submit",
             Self::TaskWorkspaceResolve => "task.workspace.resolve",
             Self::TaskGet => "task.get",

@@ -51,8 +51,10 @@ which tool calls are exposed and executed.
 - Expose `external_agent` on the same route to delegate to ACP coding agents
   served by the owner's desktop Agent bridge. Root forwards only to the
   owner's private bridge endpoint and only for sessions started from the
-  calling conversation; replies are fenced as untrusted data, and the agents'
-  permission requests are answered only by the user in the Agent UI.
+  calling conversation, and can attach the images the user sent there. The
+  outcome of each delegated prompt and its first permission request arrive as
+  agent mail; replies are fenced as untrusted data, and the agents' permission
+  requests are answered only by the user in the Agent UI.
 
 ## Key Files
 

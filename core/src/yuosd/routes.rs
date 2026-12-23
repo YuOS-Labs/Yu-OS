@@ -45,7 +45,7 @@ use super::wire::requests as body;
 use super::wire::{Fault, RequestId};
 use super::{
     activities, activity_attention, activity_object_state, activity_objects, activity_receipts,
-    agent_account, agent_hooks, app_events, app_services, app_sessions, browser, channels,
+    agent_account, agent_hooks, agents, app_events, app_services, app_sessions, browser, channels,
     clipboard, context, context_events, conversations, credentials, desktop,
     journal as journal_ops, memory, notifications, operation_previews, packages, permissions,
     process, scheduler, system_journal, systemd, tasks, transactions, usage, widgets, workspaces,
@@ -990,6 +990,22 @@ routes! {
             ("user_turns", FieldRule::Count),
         ],
         run: |c| conversations::revert(c.params, c.client).map_err(BrokerError::from),
+    }
+    AgentExternalReport {
+        name: "agent.external.report",
+        access: Access::User,
+        kind: Kind::Mutation,
+        budget: Budget::mutation(),
+        authority: peer(Audience::Task),
+        body: body::AgentExternalReport,
+        audit: &[
+            ("session", FieldRule::Token),
+            ("agent", FieldRule::Token),
+            ("parent", FieldRule::Token),
+            ("kind", FieldRule::Enum(&["finished", "stopped", "permission"])),
+            ("text", FieldRule::Size),
+        ],
+        run: |c| agents::external_report(c.params, c.client).map_err(BrokerError::from),
     }
     TaskSubmit {
         name: "task.submit",
