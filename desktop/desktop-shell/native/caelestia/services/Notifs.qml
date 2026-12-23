@@ -94,7 +94,9 @@ Singleton {
         }
         const n = list.find(entry => entry.handle === command.handle && entry.token === command.token);
         if (command.kind === "present" && !n) {
-            if (!root.isError(command) && root.isSourceAppOpen(command)) {
+            Quiet.rememberNotificationApp(command.app_name,
+                command.source.startsWith("app:") ? command.source.slice(4) : command.icon ?? "", command.icon ?? "");
+            if (root.isMuted(command.app_name) || (!root.isError(command) && root.isSourceAppFocused(command))) {
                 enqueue({
                     kind: "closed", handle: command.handle, token: command.token,
                     reason: "dismissed"
@@ -175,6 +177,10 @@ Singleton {
         actionsSupported: true
         persistenceSupported: true
         onNotification: n => {
+            const appName = n.appName || Quiet.title(n.desktopEntry);
+            Quiet.rememberNotificationApp(appName, n.desktopEntry || n.appName, n.appIcon);
+            if (root.isMuted(appName) || (!n.lastGeneration && root.isFocused([appName, n.desktopEntry, n.appIcon])))
+                return;
             const popup = !n.lastGeneration && root.mayPopup();
             if (n.transient && !popup)
                 return;
@@ -279,7 +285,27 @@ Singleton {
             .replace(/\.desktop$/, "");
     }
 
-    function isSourceAppOpen(command: var): bool {
+    function isMuted(appName: string): bool {
+        return Quiet.mutedNotificationApps.includes(appName);
+    }
+
+    // An app's notification does not pop up over its own focused window.
+    function isFocused(names: var): bool {
+        const rawCls = `${ToplevelManager.activeToplevel?.appId ?? ""}`;
+        if (!rawCls)
+            return false;
+        const cls = root.normalizeAppToken(rawCls);
+        const dockId = root.normalizeAppToken(Quiet.dockId(rawCls));
+        const title = root.normalizeAppToken(Quiet.title(Quiet.dockId(rawCls)));
+        const shortId = dockId.startsWith("com.yuos.") ? dockId.slice("com.yuos.".length) : cls;
+        const yuosHyphen = shortId ? `yuos-${shortId}` : "";
+        return names.some(raw => {
+            const name = root.normalizeAppToken(raw);
+            return name && [cls, dockId, title, shortId, yuosHyphen].includes(name);
+        });
+    }
+
+    function isSourceAppFocused(command: var): bool {
         if (!command)
             return false;
         // Only the Agent and apps show their own notifications in a window;
@@ -298,29 +324,10 @@ Singleton {
         const isAgentNotif = appName === "agent" || appName === "yu os agent" || appName === "yu agent"
             || appName === "com.yuos.agent" || iconName === "com.yuos.agent" || sourceName === "agent"
             || /^agent task /i.test(summaryText);
-
-        const list = ToplevelManager.toplevels?.values ?? [];
-        return list.some(tl => {
-            const rawCls = `${tl.appId ?? ""}`;
-            if (!rawCls)
-                return false;
-            const cls = root.normalizeAppToken(rawCls);
-            const dockId = root.normalizeAppToken(Quiet.dockId(rawCls));
-            const title = root.normalizeAppToken(Quiet.title(Quiet.dockId(rawCls)));
-            const shortId = dockId.startsWith("com.yuos.") ? dockId.slice("com.yuos.".length) : cls;
-            const yuosHyphen = shortId ? `yuos-${shortId}` : "";
-
-            if (isAgentNotif && (cls === "com.yuos.agent" || cls === "yuos-agent" || cls === "yuos-agent-ui" || dockId === "com.yuos.agent"))
-                return true;
-
-            for (const candidate of [appName, iconName, sourceName]) {
-                if (!candidate)
-                    continue;
-                if (candidate === cls || candidate === dockId || candidate === title || candidate === shortId || (yuosHyphen && candidate === yuosHyphen))
-                    return true;
-            }
-            return false;
-        });
+        const cls = root.normalizeAppToken(ToplevelManager.activeToplevel?.appId);
+        if (isAgentNotif && ["com.yuos.agent", "yuos-agent", "yuos-agent-ui"].includes(cls))
+            return true;
+        return root.isFocused([appName, iconName, sourceName]);
     }
 
     // Offers a Yu OS bug report, so not for other apps.

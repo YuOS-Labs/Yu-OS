@@ -89,6 +89,17 @@ Singleton {
     readonly property string longRightPress: preferences.longRightPress || "translate"
     readonly property string longRightPressLanguage: preferences.longRightPressLanguage || "Simplified Chinese"
     readonly property string longRightPressPrompt: preferences.longRightPressPrompt || ""
+    // Apps that have notified, listed under Notifications in Settings, which mutes them here.
+    readonly property var notificationApps: preferences.notificationApps ?? []
+    readonly property list<string> mutedNotificationApps: preferences.mutedNotificationApps
+
+    function rememberNotificationApp(name: string, desktopId: string, icon: string): void {
+        if (!name || notificationApps.some(app => app.name === name))
+            return;
+        const entry = desktopId ? desktopEntry(dockId(desktopId)) : null;
+        preferences.notificationApps = [...notificationApps, { name, icon: entry?.icon || icon || "" }];
+    }
+
     readonly property bool barLiveIsland: preferences.barLiveIsland !== false
     readonly property bool barLiquidGlass: preferences.barLiquidGlass !== false
     readonly property bool barGenie: preferences.barGenie !== false
@@ -1258,6 +1269,8 @@ Singleton {
             property string longRightPress: "translate"
             property string longRightPressLanguage: "Simplified Chinese"
             property string longRightPressPrompt: ""
+            property var notificationApps: []
+            property list<string> mutedNotificationApps: []
         }
     }
 }

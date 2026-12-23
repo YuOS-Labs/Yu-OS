@@ -153,7 +153,11 @@ notifications of ordinary Linux apps are only kept in memory. Error toasts of
 the Shell itself are stored with `yu __error-notify --silent`, so they appear
 there without a second popup. Agent activity that never popped up is left out.
 A notification from the Agent or an app is dismissed at once while its own
-window is open; reminders, automations and system notifications never are.
+window is focused; reminders, automations and system notifications never are.
+Every app that notifies is remembered in `quiet-desktop.json`
+(`notificationApps`); Settings lists them under Notifications and turning one
+off adds it to `mutedNotificationApps`, whose notifications are dismissed
+without appearing.
 Dismiss and default acknowledgement are separate broker effects; hiding a
 popup does not acknowledge the OS notification. Popup mute is a presentation
 preference separate from the OS delivery policy.
