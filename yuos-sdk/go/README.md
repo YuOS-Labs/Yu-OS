@@ -29,6 +29,7 @@ Live calls require the [Yu OS runtime](../quickstart.html#install).
 | Tools         | `CallTool`, `Catalog`, their `Context` variants, and `ForChat`     | `yu ai tool <name> --app <id>`   |
 | MCP service   | `LoadMCPApp`, `(*MCPApp).Bind`, `Serve`, `ServeStdio`               | App Host private stdio transport  |
 | GUI           | `Context`, `(*GuiContext).OpenAgentOverlay`                        | launched via `yu app <id> --gui` |
+| Languages     | `Localized`, `Language`, `PreferredLanguages`                      | —                                 |
 | Objects       | `FormatReference`, `ParseReference`                               | Pure identifiers; no transport |
 | Manifest      | Manifest path helpers                                              | —                              |
 | Transport     | `YuBinary`, error types (advanced)                                | —                                 |

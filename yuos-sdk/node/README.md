@@ -30,6 +30,7 @@ Live calls require the [Yu OS runtime](../quickstart.html#install).
 | `ai`         | `chat`, `embed`, `tts`, `stt`, `imagegen`, and `decide` | `yu ai chat` / `yu ai infer` |
 | `tools`      | Explicit catalog operations (`call`, `catalog`)               | `yu ai tool <name> --app <id>`      |
 | `gui`        | Desktop GUI bootstrap (kernel context, agent overlay)          | launched via `yu app <id> --gui`    |
+| `i18n`       | Translated text in the system language (`localized`, `preferredLanguages`) | —                       |
 | `objects`    | Pure canonical App object identifiers                        | No transport or dispatch           |
 | `manifest`   | Pure manifest path validation and preview                        | No transport or grants             |
 | `transport`  | The subprocess transport + error types (advanced)              | —                                    |

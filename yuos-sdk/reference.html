@@ -54,7 +54,7 @@
         <tbody>
           <tr><td><code>id</code></td><td><code>string</code></td><td>Yes</td><td>Unique App ID matching <code>[a-z][a-z0-9_-]*</code>.</td></tr>
           <tr><td><code>version</code></td><td><code>string</code></td><td>Yes</td><td>SemVer version string (e.g. <code>"0.1.0"</code>).</td></tr>
-          <tr><td><code>name</code></td><td><code>{"en": string, ...}</code></td><td>Yes</td><td>Localized display name.</td></tr>
+          <tr><td><code>name</code></td><td><code>{"en": string, ...}</code></td><td>Yes</td><td>Display name per language. Every text in <code>app.json</code> can carry translations (<code>{"en": "Files", "zh-CN": "文件"}</code>); see <a href="api.html#python-mod-i18n">translated text</a>.</td></tr>
           <tr><td><code>runtime</code></td><td><code>"python" | "node" | "binary" | "shell"</code></td><td>No (default <code>"python"</code>)</td><td>How Yu OS launches the App entry point.</td></tr>
           <tr><td><code>entry</code></td><td><code>string</code></td><td>No</td><td>Entry file relative to the App directory.</td></tr>
           <tr><td><code>permissions</code></td><td><code>string[]</code></td><td>No</td><td>Coarse App permissions (e.g. <code>"calendar-write"</code>, <code>"notifications"</code>, <code>"files"</code>, <code>"network"</code>, <code>"ai"</code>).</td></tr>

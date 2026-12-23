@@ -1,5 +1,6 @@
 //! Shared static App lint for directory installation and the CLI.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde_json::{json, Value};
@@ -9,7 +10,48 @@ use super::App;
 pub(crate) fn app_lint_violations(app: &App) -> Vec<Value> {
     let mut violations = scan_app_for_ai_imports(&app.dir);
     violations.extend(scan_mcp_block(app));
+    violations.extend(scan_translations(&app.dir));
     violations
+}
+
+/// Check the translations the SDK reads: `locales/<language>.json` for the
+/// App's processes and `web/locales/` for its Web page.
+fn scan_translations(app_dir: &Path) -> Vec<Value> {
+    let placeholder = regex::Regex::new(r"\{\w+\}").expect("valid placeholder pattern");
+    let placeholders = |text: &str| -> BTreeSet<String> {
+        placeholder.find_iter(text).map(|found| found.as_str().to_string()).collect()
+    };
+    let mut hits = Vec::new();
+    for directory in ["locales", "web/locales"] {
+        let Ok(files) = std::fs::read_dir(app_dir.join(directory)) else {
+            continue;
+        };
+        for path in files.flatten().map(|entry| entry.path()) {
+            let table = std::fs::read(&path)
+                .map_err(|error| error.to_string())
+                .and_then(|bytes| {
+                    serde_json::from_slice::<BTreeMap<String, String>>(&bytes)
+                        .map_err(|error| error.to_string())
+                });
+            let problem = match table {
+                Ok(table) => table
+                    .iter()
+                    .find(|(text, translation)| placeholders(text) != placeholders(translation))
+                    .map(|(text, _)| format!("The translation of {text:?} changes its placeholders.")),
+                Err(error) => Some(format!(
+                    "A translation file maps English text to its translation: {error}"
+                )),
+            };
+            if let Some(hint) = problem {
+                hits.push(json!({
+                    "kind": "translation.invalid",
+                    "file": path.display().to_string(),
+                    "hint": hint,
+                }));
+            }
+        }
+    }
+    hits
 }
 
 /// On-disk lint checks for an app's `mcp` block. The manifest parser

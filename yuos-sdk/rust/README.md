@@ -25,6 +25,7 @@ Live calls require the [Yu OS runtime](../quickstart.html#install).
 | `calendar`  | Write-only local Calendar events & Todo tasks (`create_event`, `create_task`).   |
 | `tools`     | `yu ai tool <name>` — explicitly call a catalog operation.                   |
 | `gui`       | Desktop GUI bootstrap and kernel-provided launch context.                       |
+| `i18n`      | Translated text in the system language (`localized!`, `preferred_languages`).    |
 | `objects`   | Format and parse canonical App object references. |
 | `manifest`  | Manifest path validation. |
 | `envelope`  | Strict CLI wire-v1 envelope decoder. |

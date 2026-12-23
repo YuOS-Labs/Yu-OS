@@ -218,6 +218,56 @@ Input is at most 1008 KiB of serialized JSON (including escapes and base64), or
 a lower `YUOS_APP_STDIN_MAX_BYTES`. This leaves 16 KiB for the unchanged 1 MiB
 broker request envelope. Canonical arguments must also fit this budget.
 
+### Translating your App
+
+Languages work as on macOS. The user picks the language in Settings, the App
+ships its translations, and the SDK shows the right one. An App has no language
+setting of its own.
+
+The English text in your code is the key. Translations are files beside
+`app.json`:
+
+```text
+my-app/
+  app.json                 # name, summary, permission texts: {"en": "…", "zh-CN": "…"}
+  locales/zh-CN.json       # the App's own text
+  web/locales/zh-CN.json   # text of its Web page, if it has one
+```
+
+```json
+{
+  "Save": "保存",
+  "{count} files selected": "已选择 {count} 个文件"
+}
+```
+
+```python
+from yuos_sdk.i18n import localized
+
+localized("Save")
+localized("{count} files selected", count=3)
+```
+
+| | Text | The user's languages |
+|---|---|---|
+| Python | `yuos_sdk.i18n.localized(text, **values)` | `preferred_languages()` |
+| Rust | `yuos_sdk::i18n::localized!(text, name = value)` | `preferred_languages()` |
+| Node | `i18n.localized(text, values)` | `i18n.preferredLanguages()` |
+| Go | `yuossdk.Localized(text, "name", value)` | `yuossdk.PreferredLanguages()` |
+| Web page | `YuOsApp.localized(text, values)` after `YuOsApp.ready` | `YuOsApp.language` |
+
+The SDK uses the first of the user's languages the App has a file for, otherwise
+English. Text without a translation stays in English. The HTML of a Web page is
+translated without code. A new language applies the next time the App starts.
+
+The system passes the language in the standard `LANGUAGE`, `LC_ALL`,
+`LC_MESSAGES` and `LANG` variables, so an App that uses the catalogs of its
+toolkit (Qt, GTK, Fluent) follows it too. In Settings → Region & language the
+user can choose another language for a single App; it arrives the same way.
+
+Keep ids, logs and results for the Agent in English. `yu app lint` checks the
+translation files.
+
 ### Calling another App
 
 An App may call one exact MCP tool of another App only when both sides
@@ -912,7 +962,7 @@ and ship an app
 | `yu app dev <dir> <op> [args…]` | Run a local App directory during development (use `YUOS_DEV_AI_URL` for a local or OpenAI-compatible AI endpoint). |
 | `yu app pack <dir> [--out <file.deb>] [--arch all\|amd64\|arm64]` | Validate and package an App directory into a `.deb` archive. |
 | `yu app submit <file.deb> [--repo <owner/repo>]` | Submit a packaged `.deb` archive to the Store review queue (`YuOS-Labs/yuos-app/submissions/incoming/`). |
-| `yu app lint [<id>]` | Check declared MCP entrypoints and look for blocked model-provider imports in Python files. Run on every discovered App if no ID is given. |
+| `yu app lint [<id>]` | Check declared MCP entrypoints and translation files, and look for blocked model-provider imports in Python files. Run on every discovered App if no ID is given. |
 | `yu app tool list [<id>]` | Show the manifest-declared MCP tools this App exposes through the private Gateway. |
 | `yu app install <dir> --review` | Verify the package and return its requested permissions, scopes, conditions, AI policy and execution surfaces as JSON, without installing or granting anything. |
 | `sudo yu app install <dir> [--force] [--no-consent] [--yes]` | Ask Root to publish a signed App into its configured App root after protected review. `--yes` cannot replace first review. `--no-consent` defers the separate legacy AI prompt. Installing an unsigned directory with `--dev-trust` is not supported. |
@@ -1073,6 +1123,8 @@ Set explicitly only when overriding defaults
 | `YUOS_OWNER_HOME` | Verified home path of the user the App service represents. Use it only to resolve a manifest-approved `~/...` resource; the path grants no access by itself, and `$HOME` remains private App state. | (auto) |
 | `YUOS_APPLICATIONS_DIR` | Where `yu app install` writes generated desktop launchers. | `/usr/share/applications` |
 | `YUOS_SDK_PYTHON_DIR` | SDK import search directory for the one-shot Python bridge. It must contain the package the entrypoint imports; third-party Apps only need `yuos_sdk/`. | unset → bridge checks its installed and development paths |
+| `LANGUAGE` | The user's language for this App, read by [`yuos_sdk.i18n`](#translating-your-app). Commands the App starts still answer in English, because `LC_ALL` is `C.UTF-8` in services and operations. | (auto) |
+| `YUOS_APP_MANIFEST` | Path of the App's `app.json`. The SDK looks for `locales/` beside it. | (auto) |
 | `YUOS_APP_ID` | The id of the calling app. **Auto-set by the bridge** from `app.json`; do not override. | (auto) |
 | `YUOS_KERNEL_BIN` | Override the public SDK's default CLI executable for development. Does not select caller identity; explicit installed-binary clients do not use it. | `yu` (from `$PATH`) |
 | `YUOS_SESSION` | Session id for grouped multi-call audit. | unset |

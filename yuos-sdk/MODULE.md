@@ -41,6 +41,8 @@ Rust, Python, Node, and Go bindings.
   alongside the synchronous facade.
 - Generate opt-in TypeScript/Rust handler types in the SDK (`yuos-tool-types`,
   `mcp::rust_tool_bindings`); the MCP runtime still validates the live manifest.
+- Show App text in the system language from the App's own `locales/` files with
+  the same rules in every binding. The App has no language setting.
 - Publish bounded App-owned events through the same live session and named IPC
   capability. Root derives identity/source; reported events never delegate work.
 - Define pure, canonical App object references without discovery, authority,
@@ -63,6 +65,7 @@ Rust, Python, Node, and Go bindings.
 | --- | --- |
 | `README.md`, `quickstart.html`, `api.html`, `reference.html`, `linux-app-integration.html`, `llms.txt` | SDK entry points for developers and coding agents, PyTorch-style API reference, runnable examples, and shared reference |
 | `python/src/yuos_sdk/app.py`, `node/src/app.ts`, `go/app.go`, `rust/src/app.rs` | Command-line and desktop functions; Python `main.py` without `run` dispatches through `app.py` |
+| `python/src/yuos_sdk/i18n.py`, `node/src/i18n.ts`, `go/i18n.go`, `rust/src/i18n.rs` | Language choice and `localized` text; see [Translating your App](../docs/app-development.md#translating-your-app) |
 | `wire/` | Versioned contract and code generation |
 | `wire/v1/contract.json` | Generated decoder set, stable validation errors, and JSON-RPC codes |
 | `wire/v1/ai_chat_request.schema.json` | Bounded App model input and optional App-owned function rounds, with no tool dispatch authority |

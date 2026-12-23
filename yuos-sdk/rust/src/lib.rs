@@ -26,6 +26,7 @@
 //! |---------------|-------------|---------------------------------|
 //! | [`app`]       | —           | `yu app <id> <command>` and `--gui` |
 //! | [`ai`]        | `ai`        | stable `yu ai chat`            |
+//! | [`i18n`]      | —           | the App's language and translated text |
 //! | [`mcp`]       | MCP         | App-hosted tools over JSON-RPC  |
 //! | [`tools`]     | `tool`      | `yu ai tool <name> --app <id>` |
 //! | [`envelope`]  | shared      | the common reply envelope       |
@@ -70,6 +71,7 @@ pub mod envelope;
 pub mod events;
 pub mod generated;
 pub mod gui;
+pub mod i18n;
 pub mod manifest;
 pub mod mcp;
 pub mod objects;

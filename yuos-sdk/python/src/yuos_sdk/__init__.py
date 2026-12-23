@@ -14,6 +14,7 @@ Public modules
   (``tools.call``, ``tools.catalog``, ``tools.for_chat``), not other Apps.
 - :mod:`yuos_sdk.gui`      — desktop GUI bootstrap: the kernel context
   handed to an app launched via ``yu app <id> --gui`` (toolkit-agnostic).
+- :mod:`yuos_sdk.i18n`     — the App's language and its translated text.
 - :mod:`yuos_sdk.mcp`      — manifest-bound MCP App service runtime.
 - :mod:`yuos_sdk.kernel`   — cancellable installed-CLI primitive transport.
 - :mod:`yuos_sdk.objects`  — pure App object identifiers, without discovery,
@@ -45,6 +46,7 @@ from . import (
     app_calls,
     calendar,
     gui,
+    i18n,
     manifest,
     mcp,
     objects,
@@ -58,6 +60,7 @@ __all__ = [
     "app_calls",
     "calendar",
     "gui",
+    "i18n",
     "manifest",
     "mcp",
     "objects",

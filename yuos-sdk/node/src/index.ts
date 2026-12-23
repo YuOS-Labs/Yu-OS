@@ -16,6 +16,8 @@ export * as appCalls from "./appCalls";
 export * as calendar from "./calendar";
 export * as tools from "./tools";
 export * as gui from "./gui";
+export * as i18n from "./i18n";
+export { localized } from "./i18n";
 export * as manifest from "./manifest";
 export * as mcp from "./mcp";
 export * as objects from "./objects";
