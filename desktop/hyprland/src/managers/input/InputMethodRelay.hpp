@@ -42,10 +42,13 @@ class CInputMethodRelay {
     WP<CInputMethodV2> m_inputMethod;
 
   private:
-    std::vector<UP<CTextInput>>  m_textInputs;
-    std::vector<UP<CInputPopup>> m_inputMethodPopups;
+    void                            registerWaitingIME();
 
-    WP<CWLSurfaceResource>       m_lastKbFocus;
+    std::vector<UP<CTextInput>>     m_textInputs;
+    std::vector<UP<CInputPopup>>    m_inputMethodPopups;
+    std::vector<WP<CInputMethodV2>> m_waitingIMEs;
+
+    WP<CWLSurfaceResource>          m_lastKbFocus;
 
     struct {
         CHyprSignalListener newTIV3;

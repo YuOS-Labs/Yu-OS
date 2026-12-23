@@ -16,10 +16,9 @@ CInputMethodRelay::CInputMethodRelay() {
 
 void CInputMethodRelay::onNewIME(SP<CInputMethodV2> pIME) {
     if (!m_inputMethod.expired()) {
-        LOG(Log::ERR, "Cannot register 2 IMEs at once!");
-
-        pIME->unavailable();
-
+        // A replacement IME connects before the old one exits. `unavailable` would leave it inert forever.
+        LOG(Log::DEBUG, "An IME is already registered, the new one waits for it to exit");
+        m_waitingIMEs.emplace_back(pIME);
         return;
     }
 
@@ -45,6 +44,7 @@ void CInputMethodRelay::onNewIME(SP<CInputMethodV2> pIME) {
             PTI->leave();
 
         m_inputMethod.reset();
+        registerWaitingIME();
     });
 
     m_listeners.newPopup = pIME->m_events.newPopup.listen([this](const SP<CInputMethodPopupV2>& popup) {
@@ -64,6 +64,17 @@ void CInputMethodRelay::onNewIME(SP<CInputMethodV2> pIME) {
         else
             ti->onEnabled(Desktop::focusState()->surface());
     }
+}
+
+void CInputMethodRelay::registerWaitingIME() {
+    std::erase_if(m_waitingIMEs, [](const auto& ime) { return ime.expired(); });
+
+    if (m_waitingIMEs.empty())
+        return;
+
+    const auto NEWEST = m_waitingIMEs.back().lock();
+    m_waitingIMEs.pop_back();
+    onNewIME(NEWEST);
 }
 
 void CInputMethodRelay::removePopup(CInputPopup* pPopup) {

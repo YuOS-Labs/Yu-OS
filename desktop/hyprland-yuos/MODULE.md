@@ -56,6 +56,8 @@ Wayland dialogs. Managed modal and transient dialogs stay within the reserved
 work area even after client configure requests; oversized floating windows are
 resized when fully-on-screen placement is requested. Override-redirect menus
 retain their client-owned coordinates.
+A second input method waits for the registered one to exit instead of being
+refused, so replacing or restarting Fcitx keeps input working.
 Ordinary XWayland windows and Wayland windows that ask for server-side XDG
 decorations receive a compositor title bar with minimize, maximize/restore and
 close controls; double-clicking its title area toggles maximize and restore.
