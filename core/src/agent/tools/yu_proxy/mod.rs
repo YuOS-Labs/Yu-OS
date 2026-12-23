@@ -549,7 +549,9 @@ const PRIMITIVES: &[PrimitiveSpec] = &[
                       --order, --limit in args); `operations` queries the system \
                       operation journal, for debugging and past activity \
                       (--source, --operation, --text, --failed, --since, \
-                      --until, --limit). A non-null `next_until` in its result \
+                      --until, --limit). A failed operation has its error \
+                      message in `error.text`, except for sign-in and \
+                      credential requests. A non-null `next_until` in its result \
                       means older records remain: pass it as --until. To search \
                       that journal by meaning, use `yu_recall_semantic` with \
                       namespace `log`.",

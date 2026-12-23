@@ -7,6 +7,7 @@
 //! Subcommands:
 //! - `search  {query, limit?, session_id?}`  → FTS5 search ranked by bm25
 //! - `recent  {session_id, limit?}`          → most-recent N messages of session
+//! - `tools   {session_id, failed?, limit?}` → a session's tool calls, with input and error
 //! - `show    {message_id, session_id?}`     → one complete source message
 //! - `sessions {limit?}`                     → list distinct sessions
 //! - `stats   {session_id?}`                 → row counts
@@ -50,6 +51,9 @@ impl Tool for YuRecallTool {
          prefer `yu_app_memory`. Distinct from `yu_memory`, which is for \
          durable Markdown notes you write deliberately. Use 'show' with a \
          returned message_id to expand one source without replaying a whole session. \
+         Use 'tools' with a session_id for the input and error of its tool calls, and \
+         failed true for only those that failed; a call that is not complete shows more \
+         with a smaller limit. \
          Search/recent return bounded excerpts, not complete evidence. Follow \
          next_offset with show offset/max_chars and the returned revision. \
          If results are insufficient, off-topic, stale or conflicting, refine the \
@@ -64,7 +68,7 @@ impl Tool for YuRecallTool {
             "properties": {
                 "command": {
                     "type": "string",
-                    "enum": ["search", "recent", "show", "sessions", "stats"],
+                    "enum": ["search", "recent", "tools", "show", "sessions", "stats"],
                 },
                 "query": {
                     "type": "string",
@@ -72,7 +76,11 @@ impl Tool for YuRecallTool {
                 },
                 "session_id": {
                     "type": "string",
-                    "description": "Constrain to a specific session id."
+                    "description": "Constrain to a specific session id. Required for 'recent' and 'tools'."
+                },
+                "failed": {
+                    "type": "boolean", "default": false,
+                    "description": "For tools: only calls that failed."
                 },
                 "message_id": {
                     "type": "integer",
@@ -117,7 +125,7 @@ impl Tool for YuRecallTool {
             Some(s) if !s.is_empty() => s.to_string(),
             _ => {
                 return ToolResult::err(
-                    "missing 'command' (search|recent|show|sessions|stats)".to_string(),
+                    "missing 'command' (search|recent|tools|show|sessions|stats)".to_string(),
                 );
             }
         };
@@ -167,9 +175,9 @@ impl Tool for YuRecallTool {
                     None => crate::agent::tools::MemoryScope::SystemAgent,
                 }
             }
-            "recent" => {
+            "recent" | "tools" => {
                 let Some(session_id) = session_id.as_deref() else {
-                    return ToolResult::err("'recent' requires 'session_id'");
+                    return ToolResult::err(format!("'{command}' requires 'session_id'"));
                 };
                 crate::agent::tools::MemoryScope::Session(session_id)
             }
@@ -180,7 +188,7 @@ impl Tool for YuRecallTool {
             },
             other => {
                 return ToolResult::err(format!(
-                    "unknown command '{other}'. valid: search|recent|show|sessions|stats"
+                    "unknown command '{other}'. valid: search|recent|tools|show|sessions|stats"
                 ))
             }
         };
@@ -258,6 +266,12 @@ impl Tool for YuRecallTool {
                         "has_more": has_more,
                         "messages": rows.iter().map(|row| row_to_json(row, preview_chars)).collect::<Vec<_>>(),
                     }), class))
+                }
+                "tools" => {
+                    let input = serde_json::from_value(input)
+                        .map_err(|error| format!("invalid bounded recall: {error}"))?;
+                    let calls = crate::agent::memory::scoped::recall(&db, input)?;
+                    Ok((calls, TrustClass::LegacyUnknown))
                 }
                 "sessions" => {
                     let mut summaries = db.sessions(limit + 1).map_err(|e| e.to_string())?;

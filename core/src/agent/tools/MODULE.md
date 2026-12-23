@@ -85,7 +85,8 @@ Exact and semantic session recall both check the canonical active-replay
 projection; an excluded or missing source row is never returned through a
 stale FTS or embedding hit. `yu_recall_semantic` reads the system log's daily
 summaries only when namespace `log` or `log/<date>` is asked for; they live in
-a separate store and never enter unfiltered recall.
+a separate store and never enter unfiltered recall. `yu_recall tools` reads the
+input and error of one session's tool calls, which those summaries point to.
 
 Runtime dispatch depends on the registry plus one trusted
 `ToolExposureContext`, never on concrete tools directly. Composition resolves

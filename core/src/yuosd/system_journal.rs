@@ -14,6 +14,7 @@ use crate::audit_policy::{self, ProtocolFailureFacts, RequestFacts, ResponseFact
 
 use super::client_identity::ClientIdentity;
 use super::context_events::{optional_string, optional_timestamp};
+use super::routes::Command;
 
 /// How much of a journal file one read holds in memory.
 const BLOCK: u64 = 1024 * 1024;
@@ -58,7 +59,8 @@ impl Filter {
 ///
 /// This journal is a user-visible projection that also feeds agent
 /// context, so it is handed exactly the [`RequestFacts`] the broker
-/// audit log receives. Neither sink can see the raw `params`.
+/// audit log receives. Neither sink can see the raw `params`. Only this
+/// one stores the text of a failure.
 pub fn record_yuosd_request(
     request: &RequestFacts,
     outcome: &ResponseFacts,
@@ -74,6 +76,8 @@ fn yuosd_request_record(
     duration: Duration,
     client: &ClientIdentity,
 ) -> Value {
+    let quotable =
+        Command::parse(request.command).is_some_and(|command| !command.route().private_errors);
     json!({
         "ts": Utc::now(),
         "event": "system.operation",
@@ -83,8 +87,17 @@ fn yuosd_request_record(
         "duration_ms": duration.as_millis(),
         "client": client,
         "request": request,
-        "error": outcome.error,
+        "error": error_value(outcome, quotable),
     })
+}
+
+/// The stored facts of a failure, and its text where that may be stored.
+fn error_value(outcome: &ResponseFacts, quotable: bool) -> Value {
+    let mut value = json!(outcome.error);
+    if let (true, Some(error)) = (quotable, &outcome.error) {
+        value["text"] = json!(error.text);
+    }
+    value
 }
 
 pub fn record_protocol_failure(
@@ -111,7 +124,7 @@ fn protocol_failure_record(
         "duration_ms": duration.as_millis(),
         "client": client,
         "request": request,
-        "error": outcome.error,
+        "error": error_value(outcome, true),
     })
 }
 
@@ -262,7 +275,22 @@ pub fn record_notification_event(
     let _ = append(record);
 }
 
+/// Put one event of the root-only audit log on the owner's timeline too.
+pub fn record_audited(mut record: Value) {
+    record["ts"] = json!(Utc::now());
+    record["event"] = json!("system.operation");
+    if let Err(error) = append(record) {
+        tracing::error!(%error, "failed to journal an audited event");
+    }
+}
+
 fn task_event_record(event: &'static str, job: &Job) -> Value {
+    let mut error = json!(audit_policy::optional_text_digest(job.error.as_deref()));
+    // Worker failures can quote the prompt, which stays inside its Workspace
+    // or temporary chat.
+    if let (Some(message), None, false) = (&job.error, &job.workspace_id, job.temporary) {
+        error["text"] = json!(audit_policy::error_text(message));
+    }
     json!({
         "ts": Utc::now(),
         "event": "system.operation",
@@ -280,8 +308,7 @@ fn task_event_record(event: &'static str, job: &Job) -> Value {
         "provider": job.provider.as_deref().map(audit_policy::safe_identity),
         "requested_model": job.requested_model.as_deref().map(audit_policy::safe_identity),
         "model": job.model.as_deref().map(audit_policy::safe_identity),
-        // Worker failures quote provider responses and prompt text.
-        "error": audit_policy::optional_text_digest(job.error.as_deref()),
+        "error": error,
         "owner_uid": job.owner_uid,
         "client_source": job.client.source.as_str(),
         "attended": job.client.attended,

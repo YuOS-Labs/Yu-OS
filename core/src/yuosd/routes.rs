@@ -300,6 +300,9 @@ pub struct Route {
     /// Parameter fields this route has classified as safe to persist.
     /// Omitted fields are never written to an audit sink.
     pub audit_fields: &'static [(&'static str, FieldRule)],
+    /// The route handles login, credential or approval material, so the
+    /// text of its failures is never stored.
+    pub private_errors: bool,
     pub decode: RouteDecoder,
     pub handler: RouteHandler,
 }
@@ -389,6 +392,7 @@ macro_rules! routes {
                 authority: $authority:expr,
                 body: $body:ty,
                 $( audit: $audit:expr, )?
+                $( private_errors: $private_errors:expr, )?
                 run: |$call:ident| $run:expr,
             }
         )*
@@ -435,6 +439,7 @@ macro_rules! routes {
                     errors: ErrorPolicy::Typed,
                     authority: $authority,
                     audit_fields: routes!(@audit $( $audit )?),
+                    private_errors: false $( || $private_errors )?,
                     decode: {
                         fn decode(params: Value) -> Result<Value, Fault> {
                             decode_body::<$body>(params)
@@ -1229,6 +1234,7 @@ routes! {
         budget: Budget::query(),
         authority: peer(Audience::Credential),
         body: body::NoBody,
+        private_errors: true,
         run: |c| agent_account::status(c.params, c.client).await.map_err(BrokerError::from),
     }
     AgentAccountLogout {
@@ -1239,6 +1245,7 @@ routes! {
         authority: peer(Audience::Credential),
         body: body::AgentAccountLogout,
         audit: &[("confirm", FieldRule::Flag)],
+        private_errors: true,
         run: |c| agent_account::logout(c.params, c.client).await.map_err(BrokerError::from),
     }
     AgentUsage {
@@ -1360,6 +1367,7 @@ routes! {
         authority: peer(Audience::Scheduler),
         body: body::ChannelConfigure,
         audit: &[("platform", FieldRule::Token), ("trigger_id", FieldRule::Identifier)],
+        private_errors: true,
         run: |c| channels::configure(c.params, c.client).await,
     }
     ChannelManage {
@@ -1370,6 +1378,7 @@ routes! {
         authority: peer(Audience::Scheduler),
         body: body::ChannelManage,
         audit: &[("platform", FieldRule::Token), ("action", FieldRule::Token)],
+        private_errors: true,
         run: |c| channels::manage(c.params, c.client).await,
     }
     SystemChannelControl {
@@ -1620,6 +1629,7 @@ routes! {
         authority: peer(Audience::Permission),
         body: body::NoBody,
         audit: &[],
+        private_errors: true,
         run: |c| super::phone_approvals::list(c.params, c.client).await,
     }
     PhoneApprovalEnroll {
@@ -1630,6 +1640,7 @@ routes! {
         authority: peer(Audience::Permission),
         body: body::PhoneApprovalEnroll,
         audit: &[("name", FieldRule::Size), ("public_key", FieldRule::Size), ("method", FieldRule::Token)],
+        private_errors: true,
         run: |c| super::phone_approvals::enroll(c.params, c.client).await,
     }
     PhoneApprovalRemove {
@@ -1640,6 +1651,7 @@ routes! {
         authority: peer(Audience::Permission),
         body: body::SystemReviewId,
         audit: &[("id", FieldRule::Token)],
+        private_errors: true,
         run: |c| super::phone_approvals::remove(c.params, c.client).await,
     }
     PhoneApprovalChallenge {
@@ -1650,6 +1662,7 @@ routes! {
         authority: peer(Audience::Permission),
         body: body::PhoneApprovalChallenge,
         audit: &[("id", FieldRule::Token), ("revision", FieldRule::Count), ("choice", FieldRule::Token), ("phone", FieldRule::Token)],
+        private_errors: true,
         run: |c| super::phone_approvals::challenge(c.params, c.client).await,
     }
     PhoneApprovalChallengeAgent {
@@ -1670,6 +1683,7 @@ routes! {
         authority: peer(Audience::Permission),
         body: body::PhoneApprovalSign,
         audit: &[("challenge", FieldRule::Token), ("signature", FieldRule::Size)],
+        private_errors: true,
         run: |c| super::phone_approvals::sign(c.params, c.client).await,
     }
     PermissionPending {
@@ -2180,6 +2194,7 @@ routes! {
                 FieldRule::Enum(&["GOOGLE_ACCESS_TOKEN", "MICROSOFT_ACCESS_TOKEN"]),
             ),
         ],
+        private_errors: true,
         run: |c| {
             let authority = c.authority()?;
         credentials::oauth_refresh(c.params, c.client, authority).await
@@ -2376,6 +2391,7 @@ routes! {
             ("device_id", FieldRule::Token),
             ("label", FieldRule::Size),
         ],
+        private_errors: true,
         run: |c| super::unlock::devices(c.params, c.client),
     }
     SystemUnlockChallenge {
@@ -2391,6 +2407,7 @@ routes! {
             ("ttl_secs", FieldRule::Count),
             ("reason", FieldRule::Size),
         ],
+        private_errors: true,
         run: |c| super::unlock::challenge(c.params, c.client),
     }
     SystemUnlockVerify {
@@ -2404,6 +2421,7 @@ routes! {
             ("challenge_id", FieldRule::Token),
             ("device_id", FieldRule::Token),
         ],
+        private_errors: true,
         run: |c| super::unlock::verify(c.params, c.client).await,
     }
     GuiDesktopEvents {
@@ -2425,6 +2443,7 @@ routes! {
         authority: peer(Audience::GuiResource),
         body: body::SystemSettings,
         audit: &[("session", FieldRule::Token), ("action", FieldRule::Token)],
+        private_errors: true,
         run: |c| super::gui::host_system_settings(c.params, c.client).await,
     }
     SystemDesktopControl {

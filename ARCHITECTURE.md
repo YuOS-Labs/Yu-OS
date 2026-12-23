@@ -973,10 +973,11 @@ pages reject changed sources rather than combine versions. Search relevance
 is not factual confidence; semantic timestamps describe indexing rather than
 event time. `yu_memory search` executes the model's literal note query, while
 `yu_recall show` and `yu_recall_semantic read` expand identified sources.
-The system operation journal is embedded as per-day summaries by
-`yuosd/log_index.rs` into the owner's separate `log-index.db`;
-`yu_recall_semantic` searches it only under namespace `log`, and exact records
-stay with `yu_app_activity operations`.
+The system operation journal and failed Agent tool calls are embedded as
+per-day summaries by `yuosd/log_index.rs` into the owner's separate
+`log-index.db`; `yu_recall_semantic` searches it only under namespace `log`.
+Exact records stay with `yu_app_activity operations`, and the input and error
+of a tool call with `yu_recall tools`.
 The terminal exposes `yu agent notes search <query> [name] [limit]` and
 `yu agent recall --message <id>`.
 
@@ -1768,7 +1769,8 @@ these references and safe tool metrics through the supervised process seam.
 
 The terminal equivalent is
 `yu agent notes search <query> [name] [limit]`. `yu_recall show` expands one
-recorded message (`yu agent recall --message <id>` in the terminal).
+recorded message (`yu agent recall --message <id>` in the terminal), and
+`yu_recall tools` the tool calls of one session.
 `yu_recall_semantic read` expands a namespace/key and supplies an original
 conversation/App read handle where that identity is known. Model-backed
 semantic searches reject incompatible models/dimensions or damaged vectors.

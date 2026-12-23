@@ -654,6 +654,7 @@ impl MemoryDb {
         &self,
         session_id: &str,
         limit: usize,
+        failed_only: bool,
     ) -> Result<Vec<ToolInvocationRow>, MemoryError> {
         let conn = self.lock_conn()?;
         let mut stmt = conn.prepare(
@@ -662,11 +663,12 @@ impl MemoryDb {
              FROM tool_invocations
              WHERE session_id = ?1
                AND (?3 IS NULL OR ((session_id IN (SELECT value FROM json_each(?3))) != ?4))
+               AND (NOT ?5 OR success = 0)
              ORDER BY started_at_ms DESC
              LIMIT ?2",
         )?;
         let mut rows = stmt
-            .query_map(params![session_id, limit as i64, self.read_scope(), self.exclude_sessions], |row| {
+            .query_map(params![session_id, limit as i64, self.read_scope(), self.exclude_sessions, failed_only], |row| {
                 Ok(ToolInvocationRow {
                     session_id: row.get(0)?,
                     tool_call_id: row.get(1)?,
@@ -683,6 +685,29 @@ impl MemoryDb {
             })?
             .collect::<Result<Vec<_>, _>>()?;
         rows.reverse();
+        Ok(rows)
+    }
+
+    /// Tool name, session and start of every call that failed in
+    /// `from_ms..to_ms`, newest first.
+    pub fn failed_tool_calls(
+        &self,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<Vec<(String, String, i64)>, MemoryError> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT tool_name, session_id, started_at_ms
+             FROM tool_invocations
+             WHERE success = 0 AND started_at_ms >= ?1 AND started_at_ms < ?2
+               AND (?3 IS NULL OR ((session_id IN (SELECT value FROM json_each(?3))) != ?4))
+             ORDER BY started_at_ms DESC",
+        )?;
+        let rows = stmt
+            .query_map(params![from_ms, to_ms, self.read_scope(), self.exclude_sessions], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
     }
 

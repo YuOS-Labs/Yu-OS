@@ -86,7 +86,8 @@ maximum 16384). Nonzero offsets also require the returned `revision`; changed
 content rejects the read and requires a restart. `next_offset` continues the
 same source. `source_complete` is true only for a full first-page read, not a
 suffix ending at EOF. Search/list snippets are bounded collectively as well as
-per entry, and carry follow-up handles. Semantic timestamps describe indexing,
+per entry, and carry follow-up handles. `yu_recall tools` divides one page among
+the tool calls of a session and marks each that it had to cut. Semantic timestamps describe indexing,
 not event time; its original-source handle is a location, not proof.
 
 The system prompt and tool descriptions require continued retrieval/refinement

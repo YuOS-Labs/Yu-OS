@@ -17,10 +17,10 @@ fn tool_invocations_are_separate_from_messages_and_clear_with_session() {
     db.record_tool_start("s", "call-1", "yu_sysinfo", r#"{"command":"info"}"#)
         .unwrap();
     assert_eq!(db.count_total().unwrap(), 0);
-    assert_eq!(db.recent_tool_invocations("s", 10).unwrap().len(), 1);
+    assert_eq!(db.recent_tool_invocations("s", 10, false).unwrap().len(), 1);
 
     assert_eq!(db.clear_session("s").unwrap(), 0);
-    assert!(db.recent_tool_invocations("s", 10).unwrap().is_empty());
+    assert!(db.recent_tool_invocations("s", 10, false).unwrap().is_empty());
 }
 
 #[test]
@@ -41,7 +41,7 @@ fn scoped_recent_messages_and_tools_enforce_visibility_before_limits() {
             .unwrap();
         for session in ["visible", "hidden"] {
             let rows = scoped.recent(session, 1).unwrap();
-            let tools = scoped.recent_tool_invocations(session, 1).unwrap();
+            let tools = scoped.recent_tool_invocations(session, 1, false).unwrap();
             if session == allowed {
                 assert_eq!(rows.len(), 1);
                 assert_eq!(rows[0].content, "last");
@@ -55,7 +55,7 @@ fn scoped_recent_messages_and_tools_enforce_visibility_before_limits() {
     let empty = db.with_session_scope(&[], false).unwrap();
     assert!(empty.recent("visible", 10).unwrap().is_empty());
     assert!(empty
-        .recent_tool_invocations("visible", 10)
+        .recent_tool_invocations("visible", 10, false)
         .unwrap()
         .is_empty());
 }

@@ -115,8 +115,8 @@ and agent tasks.
 | `client_identity.rs` | Peer/owner identity and synchronous thread-local filesystem credentials; trusted owner primary/supplementary groups, distinct from extension execution GID, with restoration on every exit |
 | `packages.rs`, `packages/query.rs` | System-wide package effects under Critical `sys.package`; separate bounded catalog/installed-state/update and named package/command availability reads under exact `sys.observe` scopes, with no fixed client identity, raw bus, package-state mount or requested-command execution |
 | `packages/catalog_reader.py` | Bounded, revision-paged standard system AppStream metadata under `sys.observe:packages`; unprivileged Metadata parsing preserves XML/YAML/localization for product-owned UI conversion, without Pool refresh, persistent cache writes, caller paths or authority-bearing cursors |
-| `system_journal.rs` | Weekly system operation journal: appends, and owner-scoped reads by source, operation, text, failure and time that go backward from the newest record in bounded blocks |
-| `log_index.rs` | Hourly per-owner summaries of that journal, one namespace per UTC day, embedded with the owner's model into `log-index.db`; `yu_recall_semantic` reads them under namespace `log`. The index is derived and rebuilt when the model changes |
+| `system_journal.rs` | Weekly system operation journal: appends, including the outcomes `audit.rs` records that no request carries (approvals, root commands, extension host, nearby transfers), and owner-scoped reads by source, operation, text, failure and time that go backward from the newest record in bounded blocks |
+| `log_index.rs` | Hourly per-owner summaries of that journal and of failed Agent tool calls, one namespace per UTC day, embedded with the owner's model into `log-index.db`; `yu_recall_semantic` reads them under namespace `log`. A tool-failure entry holds only the tool, count, times and session ids to read with `yu_recall tools`, because this index is not divided by Workspace. The index is derived and rebuilt when the model changes |
 | `system_caps.rs` | System capability derivation |
 | `session_scope.rs` | Trusted-session override and its owner-policy clamp |
 
@@ -661,7 +661,11 @@ the allowlist of fields it has classified as safe; an empty list records the
 registry-owned command name and outcome but no arguments. There is no second
 command-keyed policy table. Handler messages are caller-derived and are stored
 as a length plus a keyed digest; a route that wants its failure named uses
-`BrokerError::classified` or a typed `BrokerError` constructor.
+`BrokerError::classified` or a typed `BrokerError` constructor. Only the
+journal also stores the message itself, as `error.text`: redacted and cut to
+300 characters, so that the owner can find why something failed. A route whose
+messages may quote a credential or a sign-in declares `private_errors: true`
+and keeps the digest alone, and so does a task in a Workspace or temporary chat.
 
 A request refused before dispatch is recorded differently and more narrowly: a
 stable class from `wire::Fault`, the byte count the daemon had accepted, and —

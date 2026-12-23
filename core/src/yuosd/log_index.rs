@@ -1,7 +1,7 @@
 //! @agent-file
-//! Responsibility: summarize the system operation journal by day and embed it for semantic recall.
-//! Key dependencies: system_journal reads, the owner's embedding model and SemanticStore.
-//! Constraints: an owner sees only their own records; the journal stays the source, this index is rebuilt from it.
+//! Responsibility: summarize the system operation journal and failed Agent tool calls by day and embed them for semantic recall.
+//! Key dependencies: system_journal reads, the owner's memory database, embedding model and SemanticStore.
+//! Constraints: an owner sees only their own records; the sources keep the details, an entry says where to read them.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -27,6 +27,7 @@ const MAX_ROWS: usize = 8192;
 const MAX_KEY_CHARS: usize = 128;
 const MAX_DETAILS: usize = 8;
 const MAX_DETAIL_CHARS: usize = 160;
+const MAX_SESSIONS: usize = 10;
 
 /// Record fields worth searching for, besides the request parameters.
 const DETAIL_FIELDS: &[&str] = &[
@@ -289,7 +290,56 @@ fn describe(owner: u32, day: NaiveDate) -> Result<Vec<Entry>, String> {
             meaning,
         }
     }));
+    entries.extend(failed_tools(owner, day)?);
     Ok(entries)
+}
+
+/// One entry per Agent tool that failed. It names the sessions and quotes
+/// nothing, because this index is not divided by Workspace and
+/// `yu_recall` is.
+fn failed_tools(owner: u32, day: NaiveDate) -> Result<Vec<Entry>, String> {
+    let calls = super::memory::run_as_owner(owner, move |path| {
+        let Some(db) = super::memory::open_owner_db(&path, owner)? else {
+            return Ok(Vec::new());
+        };
+        db.failed_tool_calls(
+            start_of(day).timestamp_millis(),
+            end_of(day).timestamp_millis(),
+        )
+        .map_err(|error| error.to_string())
+    })?;
+    let mut tools = BTreeMap::<String, Vec<(String, i64)>>::new();
+    for (tool, session, at) in calls {
+        tools.entry(tool).or_default().push((session, at));
+    }
+    let at = |call: Option<&(String, i64)>| {
+        call.and_then(|(_, at)| DateTime::from_timestamp_millis(*at))
+            .map(stamp)
+            .unwrap_or_default()
+    };
+    Ok(tools
+        .into_iter()
+        .map(|(tool, calls)| {
+            let mut sessions = Vec::<&str>::new();
+            for (session, _) in &calls {
+                if sessions.len() < MAX_SESSIONS && !sessions.contains(&session.as_str()) {
+                    sessions.push(session);
+                }
+            }
+            Entry {
+                key: format!("tool/{tool}").chars().take(MAX_KEY_CHARS).collect(),
+                seen: format!(
+                    "{} times, from {} to {}. Read input and error with yu_recall tools, \
+                     failed true, session_id {}.",
+                    calls.len(),
+                    at(calls.last()),
+                    at(calls.first()),
+                    sessions.join(" or ")
+                ),
+                meaning: format!("{day} Agent tool {tool} failed."),
+            }
+        })
+        .collect())
 }
 
 /// Successful reads and journal pointers: most of the volume, and nothing
@@ -301,7 +351,8 @@ fn routine(source: &str, operation: &str) -> bool {
 }
 
 fn details(record: &Value) -> String {
-    let fields = DETAIL_FIELDS.iter().map(|field| (*field, &record[*field]));
+    let fields = std::iter::once(("error", &record["error"]["text"]))
+        .chain(DETAIL_FIELDS.iter().map(|field| (*field, &record[*field])));
     let params = record
         .pointer("/request/params")
         .and_then(Value::as_object)

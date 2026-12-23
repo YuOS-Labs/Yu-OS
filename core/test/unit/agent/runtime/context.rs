@@ -317,7 +317,7 @@ async fn history_is_loaded_only_after_the_model_calls_a_guarded_tool() {
             matches!(block, ContentBlock::ToolResult { content, is_error: false, .. }
             if content.contains("MAGENTA_HISTORY_SENTINEL"))
         })));
-    let invocations = db.recent_tool_invocations("current", 10).unwrap();
+    let invocations = db.recent_tool_invocations("current", 10, false).unwrap();
     assert!(invocations
         .iter()
         .any(|call| call.tool_name == "yu_recall" && call.success == Some(true)));
@@ -386,7 +386,7 @@ async fn model_can_refine_an_empty_lookup_then_read_the_original_note() {
     assert!(results[1].contains("TARGET_SENTINEL"));
     assert!(results[2].contains("\"source_complete\":true"));
     assert_eq!(
-        db.recent_tool_invocations("refinement", 10).unwrap().len(),
+        db.recent_tool_invocations("refinement", 10, false).unwrap().len(),
         3
     );
 }

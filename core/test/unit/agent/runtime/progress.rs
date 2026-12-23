@@ -11,7 +11,7 @@ fn recording_progress_persists_tool_start_before_result() {
         &serde_json::json!({"provider": "local"}),
     );
 
-    let rows = db.recent_tool_invocations("session-1", 10).unwrap();
+    let rows = db.recent_tool_invocations("session-1", 10, false).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].session_id, "session-1");
     assert_eq!(rows[0].tool_call_id, "call-1");
@@ -33,7 +33,7 @@ fn recording_progress_completes_tool_invocation() {
     );
     sink.on_tool_result("call-1", "yu_proc", false, 42, 128, "permission denied");
 
-    let rows = db.recent_tool_invocations("session-1", 10).unwrap();
+    let rows = db.recent_tool_invocations("session-1", 10, false).unwrap();
     assert_eq!(rows.len(), 1);
     assert!(rows[0].completed_at_ms.is_some());
     assert_eq!(rows[0].success, Some(false));

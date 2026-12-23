@@ -49,6 +49,31 @@ pub(crate) fn recall(db: &MemoryDb, input: RecallInput) -> Result<Value, String>
                 json!({"session_id":sid,"limit":input.limit,"has_more":has_more,"messages":preview(&rows)?}),
             )
         }
+        "tools" => {
+            let sid = input
+                .session_id
+                .as_deref()
+                .ok_or("tools requires a session")?;
+            let mut calls = db
+                .recent_tool_invocations(sid, input.limit + 1, input.failed)
+                .map_err(|e| e.to_string())?;
+            let has_more = calls.len() > input.limit;
+            if has_more {
+                calls.remove(0);
+            }
+            let chars = super::history::MAX_READ_CHARS / calls.len().max(1);
+            let excerpt = |text: &str| text.chars().take(chars).collect::<String>();
+            let calls = calls
+                .iter()
+                .map(|call| {
+                    let error = call.error.as_deref().unwrap_or_default();
+                    json!({"tool":call.tool_name,"input":excerpt(&call.input),"error":excerpt(error),
+                        "success":call.success,"started_at_ms":call.started_at_ms,"latency_ms":call.latency_ms,
+                        "complete":call.input.chars().count().max(error.chars().count()) <= chars})
+                })
+                .collect::<Vec<_>>();
+            Ok(json!({"session_id":sid,"limit":input.limit,"has_more":has_more,"calls":calls}))
+        }
         "show" => {
             let row = db
                 .replayable_message(input.message_id.ok_or("show requires a message")?)

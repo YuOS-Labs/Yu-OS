@@ -195,8 +195,8 @@ fn approval_reasons_are_journalled_as_metadata() {
 }
 
 #[test]
-fn worker_failures_are_journalled_as_metadata() {
-    let error = "provider rejected key hunter2-password";
+fn worker_failures_are_journalled_without_secrets_or_prompts() {
+    let error = "provider rejected key sk-live-0123456789abcdefghij";
     let job: Job = serde_json::from_value(json!({
         "id": "job-1",
         "prompt": "summarise ya29.oauth-access-token",
@@ -217,6 +217,10 @@ fn worker_failures_are_journalled_as_metadata() {
     assert_eq!(record["provider"], json!("anthropic"));
     assert_eq!(record["requested_model"], json!("claude-sonnet"));
     assert_eq!(record["error"]["bytes"], json!(error.len()));
+    assert_eq!(
+        record["error"]["text"],
+        json!("provider rejected key [REDACTED:api_key]")
+    );
     assert_eq!(record["client_source"], json!("unknown"));
     assert_eq!(record["attended"], json!(false));
     assert!(

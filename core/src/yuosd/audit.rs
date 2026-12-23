@@ -188,7 +188,15 @@ pub fn record_nearby_transfer(
 )->Result<(),String> {
     append_jsonl(&NearbyAudit{ts:Utc::now(),event:"yuosd.nearby.transfer",action:"terminal",owner_uid:owner,
         window_id:Some(window),peer_id:None,offer_id:None,transfer_id:Some(&transfer.id),accepted:None,
-        file_count:transfer.files.len(),session_phase:None,transfer_phase:Some(transfer.phase),request:None})
+        file_count:transfer.files.len(),session_phase:None,transfer_phase:Some(transfer.phase),request:None})?;
+    use yuosd_client::nearby::TransferPhase;
+    let ok=!matches!(transfer.phase,TransferPhase::Failed|TransferPhase::Expired|TransferPhase::Interrupted);
+    let message=transfer.message.as_deref().filter(|_|!ok).map(audit_policy::error_text);
+    super::system_journal::record_audited(json!({"source":"nearby.transfer","ok":ok,
+        "operation":if transfer.incoming {"receive"} else {"send"},
+        "phase":transfer.phase,"transfer_id":&transfer.id,"file_count":transfer.files.len(),
+        "error":{"text":message},"owner_uid":owner}));
+    Ok(())
 }
 
 pub fn record_protocol_failure(
@@ -305,6 +313,14 @@ pub fn record_extension_host_event(
     if let Err(error) = append_jsonl(&record) {
         tracing::error!(%error, "failed to write extension-host audit record");
     }
+    super::system_journal::record_audited(json!({
+        "source": "agent.extension-host",
+        "operation": action,
+        "ok": success,
+        "job_id": record.job_id,
+        "session_id": record.session_id,
+        "owner_uid": owner_uid,
+    }));
     if let Some(session_id) = session_id {
         record_extension_mutation(
             session_id,
@@ -599,6 +615,21 @@ pub fn record_worker_approval(
     if let Err(err) = append_jsonl(&record) {
         tracing::error!(error = %err, "failed to write agentd approval audit record");
     }
+    // A request is journalled where it is filed.
+    if action != "requested" {
+        super::system_journal::record_audited(json!({
+            "source": "agent.approval",
+            "operation": record.verb,
+            "ok": action != "refused",
+            "decision": action,
+            "scope": record.scope,
+            "risk": record.risk,
+            "consent_context": record.context,
+            "job_id": record.job_id,
+            "session_id": record.session_id,
+            "owner_uid": owner_uid,
+        }));
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -630,6 +661,17 @@ pub(crate) fn record_worker_root_exec(
     };
     if let Err(error) = append_jsonl(&record) {
         tracing::error!(%error, "failed to write root command audit record");
+    }
+    // One journal record per command, once its outcome is known.
+    if action != "started" {
+        super::system_journal::record_audited(json!({
+            "source": "agent.root-exec",
+            "operation": "root-exec",
+            "ok": action == "completed",
+            "job_id": record.job_id,
+            "operation_digest": record.operation_digest,
+            "owner_uid": owner_uid,
+        }));
     }
 }
 
@@ -712,6 +754,15 @@ pub fn record_approval_revocation(
     if let Err(err) = append_jsonl(&record) {
         tracing::error!(error = %err, "failed to write approval revocation audit record");
     }
+    super::system_journal::record_audited(json!({
+        "source": "permission.revocation",
+        "operation": "revoke",
+        "ok": true,
+        "scope": record.scope,
+        "session": record.session,
+        "generation": generation,
+        "owner_uid": record.owner_uid,
+    }));
 }
 
 #[derive(Debug, Serialize)]

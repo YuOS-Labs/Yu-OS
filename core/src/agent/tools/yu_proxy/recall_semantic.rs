@@ -65,7 +65,9 @@ impl Tool for YuRecallSemanticTool {
          activity: per-day summaries of what the system and Apps did and what \
          failed. It is never part of an unfiltered search. From a hit, read the \
          exact records with `yu_app_activity operations` and its source, \
-         operation and times. \
+         operation and times; a hit about a failed Agent tool names the sessions \
+         to read with `yu_recall tools`, which returns nothing for a session \
+         outside your Workspace. \
          Use when the user paraphrases something they said or did earlier. \
          For exact-word search prefer `yu_recall`; for source-filtered \
          structured app-fact queries prefer `yu_app_memory`; for durable \

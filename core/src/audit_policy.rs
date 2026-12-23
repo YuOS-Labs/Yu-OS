@@ -21,6 +21,12 @@
 //! stored — a byte length plus a per-process keyed digest so repeats
 //! can be correlated without the text being recoverable.
 //!
+//! A failure's message is the one exception. [`ErrorFacts::text`] keeps
+//! it redacted and shortened, never serialized with the other facts, so
+//! only a sink that asks for it stores it. The system operations journal
+//! does, for routes that do not declare `private_errors`, because the
+//! owner debugs from that journal.
+//!
 //! Consumers: [`crate::yuosd::audit`], [`crate::yuosd::system_journal`],
 //! [`crate::agent::runtime::hooks`]. They must project through this
 //! module rather than reimplement masking, so no sink can sanitize one
@@ -30,6 +36,8 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
+
+use crate::agent::safety::redact::Redactor;
 
 /// Recorded in place of a command the policy does not recognise.
 pub const UNRECOGNIZED: &str = "<unrecognized>";
@@ -42,6 +50,8 @@ pub const OTHER: &str = "<other>";
 /// meaning the message itself must not be persisted.
 pub const UNCLASSIFIED: &str = "unclassified";
 
+/// Characters of a failure message that [`error_text`] keeps.
+const MAX_ERROR_CHARS: usize = 300;
 /// Longest value accepted by [`FieldRule::Token`].
 const MAX_TOKEN_BYTES: usize = 64;
 /// Longest value accepted by [`FieldRule::Identifier`].
@@ -324,12 +334,15 @@ pub fn protocol_failure_facts(
 /// classification of the failure, set through
 /// [`crate::yuosd::protocol::BrokerError::classified`]; without one the
 /// message is treated as caller-derived and only its size and keyed
-/// digest survive.
+/// digest are serialized.
 #[derive(Debug, Clone, Serialize)]
 pub struct ErrorFacts {
     pub code: String,
     pub class: &'static str,
     pub message: TextDigest,
+    /// [`error_text`] of the message, for the system operations journal.
+    #[serde(skip)]
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -344,7 +357,21 @@ pub fn error_facts(code: &str, class: Option<&'static str>, message: &str) -> Er
         code: token_or_unloggable(code),
         class: class.unwrap_or(UNCLASSIFIED),
         message: text_digest(message),
+        text: error_text(message),
     }
+}
+
+/// A failure message without recognisable secrets, short enough for one
+/// record. Redacted before it is cut, so that no secret loses the part
+/// it is recognised by.
+pub fn error_text(message: &str) -> String {
+    static REDACTOR: OnceLock<Redactor> = OnceLock::new();
+    REDACTOR
+        .get_or_init(Redactor::default_set)
+        .redact(message)
+        .chars()
+        .take(MAX_ERROR_CHARS)
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -452,6 +479,7 @@ const TOOL_POLICIES: &[ToolPolicy] = &[
         fields: &[
             ("command", FieldRule::Token),
             ("session_id", FieldRule::Token),
+            ("failed", FieldRule::Flag),
             ("limit", FieldRule::Count),
         ],
     },

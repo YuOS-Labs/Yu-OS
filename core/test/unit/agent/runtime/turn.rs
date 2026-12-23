@@ -1401,7 +1401,7 @@ async fn bridged_parallel_tools_resolve_before_planning_and_hooks() {
     let mut seen = seen.lock().unwrap().clone();
     seen.sort();
     assert_eq!(seen, vec!["mcp_test_r1", "mcp_test_r2", "mcp_test_r3"]);
-    let recorded = db.recent_tool_invocations("bridged-session", 10).unwrap();
+    let recorded = db.recent_tool_invocations("bridged-session", 10, false).unwrap();
     assert_eq!(recorded.len(), 3);
     assert!(recorded
         .iter()
@@ -1728,7 +1728,7 @@ async fn rejected_bridge_call_keeps_underlying_identity_for_hooks_and_progress()
         ContentBlock::ToolResult { is_error: true, .. }
     ));
     assert_eq!(seen.lock().unwrap().as_slice(), ["mcp_missing_lookup"]);
-    let recorded = db.recent_tool_invocations("rejected-session", 10).unwrap();
+    let recorded = db.recent_tool_invocations("rejected-session", 10, false).unwrap();
     assert_eq!(recorded[0].tool_name, "mcp_missing_lookup");
     assert_eq!(recorded[0].success, Some(false));
 }

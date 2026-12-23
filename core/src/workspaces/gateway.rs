@@ -35,6 +35,8 @@ pub struct RecallInput {
     #[serde(default)]
     pub session_id: Option<String>,
     #[serde(default)]
+    pub failed: bool,
+    #[serde(default)]
     pub message_id: Option<i64>,
     #[serde(default = "read_limit")]
     pub limit: usize,
@@ -57,7 +59,7 @@ impl RecallInput {
     pub fn validate(&self) -> Result<(), String> {
         if !matches!(
             self.command.as_str(),
-            "search" | "recent" | "show" | "sessions" | "stats"
+            "search" | "recent" | "tools" | "show" | "sessions" | "stats"
         ) || !(1..=200).contains(&self.limit)
             || self.query.len() > 2048
             || self
@@ -65,7 +67,7 @@ impl RecallInput {
                 .as_ref()
                 .is_some_and(|id| id.is_empty() || id.len() > 128)
             || (self.command == "search" && self.query.trim().is_empty())
-            || (self.command == "recent" && self.session_id.is_none())
+            || (matches!(self.command.as_str(), "recent" | "tools") && self.session_id.is_none())
             || (self.command == "show" && self.message_id.is_none_or(|id| id <= 0))
         {
             return Err("invalid bounded recall request".into());
