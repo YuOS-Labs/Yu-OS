@@ -3231,7 +3231,6 @@ impl App {
     fn create_workspace() -> Message {
         Message::Workspaces(crate::workspaces::Message::Open(crate::workspaces::Dialog::Create {
             name: String::new(),
-            folder: None,
         }))
     }
 

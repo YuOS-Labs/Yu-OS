@@ -37,7 +37,7 @@ pub enum Tab {
 
 #[derive(Debug, Clone)]
 pub enum Dialog {
-    Create { name: String, folder: Option<String> },
+    Create { name: String },
     Rename { id: String, name: String },
     Delete { id: String },
 }
@@ -53,7 +53,6 @@ pub enum Message {
     Open(Dialog),
     Dismiss,
     DialogName(String),
-    DropFolder,
     Confirm,
     TagPath(String),
     PickTag(bool),
@@ -319,15 +318,10 @@ impl Workspaces {
                 self.error = None;
             }
             Message::DialogName(value) => {
-                if let Some(Dialog::Create { name, .. } | Dialog::Rename { name, .. }) =
+                if let Some(Dialog::Create { name } | Dialog::Rename { name, .. }) =
                     &mut self.dialog
                 {
                     *name = value;
-                }
-            }
-            Message::DropFolder => {
-                if let Some(Dialog::Create { folder, .. }) = &mut self.dialog {
-                    *folder = None;
                 }
             }
             Message::TagPath(value) => self.tag_path = value,
@@ -340,12 +334,8 @@ impl Workspaces {
                 self.busy = false;
                 match result {
                     Ok(Some(path)) => {
-                        if let Some(Dialog::Create { folder, .. }) = &mut self.dialog {
-                            *folder = Some(path);
-                        } else {
-                            self.tag_path = path;
-                            return self.update(Message::Tag, connected);
-                        }
+                        self.tag_path = path;
+                        return self.update(Message::Tag, connected);
                     }
                     Ok(None) => {}
                     Err(error) => self.error = Some(error),
@@ -376,7 +366,7 @@ impl Workspaces {
                                 }
                             }
                             let dialog = confirmed.then(|| self.dialog.take()).flatten();
-                            return self.settle(dialog, view, connected);
+                            self.settle(dialog, view);
                         }
                     },
                     Err(error) => self.error = Some(error),
@@ -391,18 +381,11 @@ impl Workspaces {
         None
     }
 
-    fn settle(
-        &mut self,
-        dialog: Option<Dialog>,
-        view: WorkspaceView,
-        connected: bool,
-    ) -> Option<Request> {
+    fn settle(&mut self, dialog: Option<Dialog>, view: WorkspaceView) {
         match dialog {
-            Some(Dialog::Create { folder, .. }) => {
+            Some(Dialog::Create { .. }) => {
                 self.open(view.workspace.id.clone());
                 self.store(view);
-                self.tag_path = folder?;
-                self.update(Message::Tag, connected)
             }
             Some(Dialog::Delete { id }) => {
                 self.records.retain(|record| record.id != id);
@@ -412,19 +395,15 @@ impl Workspaces {
                     self.view = None;
                 }
                 self.archived = Some(id);
-                None
             }
-            _ => {
-                self.store(view);
-                None
-            }
+            _ => self.store(view),
         }
     }
 
     fn mutation(&mut self, message: Message) -> Option<Action> {
         if let Message::Confirm = message {
             return Some(Action::Control(match self.dialog.as_ref()? {
-                Dialog::Create { name, .. } => WorkspaceAction::Create {
+                Dialog::Create { name } => WorkspaceAction::Create {
                     draft: WorkspaceDraft {
                         name: name.trim().into(),
                         description: String::new(),
@@ -578,7 +557,6 @@ impl Workspaces {
                     Btn::Outline,
                     Some(AppMessage::Workspaces(Message::Open(Dialog::Create {
                         name: String::new(),
-                        folder: None,
                     }))),
                 ))
                 .align_y(Alignment::Center),
@@ -827,39 +805,13 @@ impl Workspaces {
     pub(crate) fn dialog_view(&self) -> Option<Element<'_, AppMessage>> {
         let name_of = |id: &str| self.get(id).map(|w| w.name.as_str()).unwrap_or_default();
         let (title, mut body, confirm, kind, ready) = match self.dialog.as_ref()? {
-            Dialog::Create { name, folder } => {
-                let mut body = Column::new().spacing(12).push(self.name_field(name));
-                if let Some(folder) = folder {
-                    body = body.push(
-                        Row::new()
-                            .push(lucide(icons::FOLDER, 16))
-                            .push(text(basename(folder)).size(14.0).width(Length::Fill))
-                            .push(icon_button(
-                                icons::X,
-                                14,
-                                28.0,
-                                Btn::Ghost,
-                                self.send(Message::DropFolder),
-                            ))
-                            .spacing(8)
-                            .align_y(Alignment::Center),
-                    );
-                } else if !self.offered {
-                    body = body.push(md_button(
-                        Some(icons::FOLDER),
-                        "Add folder",
-                        Btn::Outline,
-                        self.send(Message::PickTag(true)),
-                    ));
-                }
-                (
-                    "New workspace".to_string(),
-                    body,
-                    "Create",
-                    Btn::Primary,
-                    !name.trim().is_empty(),
-                )
-            }
+            Dialog::Create { name } => (
+                "New workspace".to_string(),
+                Column::new().spacing(12).push(self.name_field(name)),
+                "Create",
+                Btn::Primary,
+                !name.trim().is_empty(),
+            ),
             Dialog::Rename { name, .. } => (
                 "Rename workspace".to_string(),
                 Column::new().spacing(12).push(self.name_field(name)),
