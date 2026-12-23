@@ -267,6 +267,7 @@ class CInputManager {
 
     void               processMouseDownNormal(const IPointer::SButtonEvent& e, SP<IPointer>);
     void               processMouseDownKill(const IPointer::SButtonEvent& e);
+    bool               clickMovesLayerFocus();
 
     // Holds the right button back while a Lua `input.mouse.longpress` handler exists:
     // a short click is replayed on release, a long hold fires the handler and is swallowed.

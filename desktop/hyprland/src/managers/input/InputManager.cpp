@@ -732,7 +732,12 @@ void CInputManager::mouseMoveUnified(uint32_t time, bool refocus, bool mouse, st
             Pointer::Cursor::overrideController->unsetOverride(Pointer::Cursor::CURSOR_OVERRIDE_WINDOW_EDGE);
         }
 
+        // The desktop lies below every window, so the pointer crosses it all the time. Only a click may move the keyboard there.
+        const bool CROSSESDESKTOP = FOLLOWMOUSE != 1 && !refocus && pFoundLayerSurface && pFoundLayerSurface->m_layer < ZWLR_LAYER_SHELL_V1_LAYER_TOP &&
+            pFoundLayerSurface->m_layerSurface->m_current.keyboardInteractivity == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND && Desktop::focusState()->surface();
+
         if (pFoundLayerSurface && (pFoundLayerSurface->m_layerSurface->m_current.keyboardInteractivity != ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE) && FOLLOWMOUSE != 3 &&
+            !CROSSESDESKTOP &&
             (allowKeyboardRefocus || pFoundLayerSurface->m_layerSurface->m_current.keyboardInteractivity == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE)) {
             Desktop::focusState()->rawSurfaceFocus(foundSurface);
         }
@@ -932,6 +937,22 @@ void CInputManager::setClickMode(eClickBehaviorMode mode) {
     }
 }
 
+// A layer can hold the keyboard while the focused window stays the same, so comparing windows is not enough.
+bool CInputManager::clickMovesLayerFocus() {
+    if (g_pSeatManager->m_seatGrab || !m_exclusiveKeyboardLSes.empty())
+        return false;
+
+    const auto layerFrom = [](SP<CWLSurfaceResource> surface) -> PHLLS {
+        return surface ? Desktop::viewState()->query().type(Desktop::View::VIEW_TYPE_LAYER_SURFACE).surface(surface).runLayer() : nullptr;
+    };
+
+    const auto FOCUSED = layerFrom(Desktop::focusState()->surface());
+    const auto CLICKED = layerFrom(g_pSeatManager->m_state.pointerFocus.lock());
+
+    return FOCUSED != CLICKED &&
+        (FOCUSED || CLICKED->m_layerSurface->m_current.keyboardInteractivity == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND);
+}
+
 void CInputManager::processMouseDownNormal(const IPointer::SButtonEvent& e, SP<IPointer> mouse) {
 
     // notify the keybind manager
@@ -975,8 +996,10 @@ void CInputManager::processMouseDownNormal(const IPointer::SButtonEvent& e, SP<I
             if (*PFOLLOWMOUSE == 3) // don't refocus on full loose
                 break;
 
+            const bool WINDOWCHANGES = w && Desktop::focusState()->window() != w;
+
             if ((g_pSeatManager->m_mouse.expired() || !isConstrained()) /* No constraints */
-                && (w && Desktop::focusState()->window() != w) /* window should change */) {
+                && (WINDOWCHANGES || clickMovesLayerFocus())) {
                 // a bit hacky
                 // if we only pressed one button, allow us to refocus. m_lCurrentlyHeldButtons.size() > 0 will stick the focus
                 if (m_currentlyHeldButtons.size() == 1) {
@@ -987,7 +1010,7 @@ void CInputManager::processMouseDownNormal(const IPointer::SButtonEvent& e, SP<I
                 } else
                     refocus();
 
-                if (*PSWALLOWFOCUSCLICK && Desktop::focusState()->window() == w)
+                if (*PSWALLOWFOCUSCLICK && WINDOWCHANGES && Desktop::focusState()->window() == w)
                     m_swallowedFocusButtons.emplace_back(e.button, mouse);
             }
 
