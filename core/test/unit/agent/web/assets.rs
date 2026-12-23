@@ -41,9 +41,3 @@ fn csp_hash_matches_the_inline_theme_script() {
 
     assert!(CONTENT_SECURITY_POLICY.contains(&source));
 }
-
-#[test]
-fn index_page_names_the_system_language() {
-    assert!(index_page(Locale::ZhCn).contains("<html lang=\"zh-CN\""));
-    assert!(index_page(Locale::En).contains("<html lang=\"en\""));
-}

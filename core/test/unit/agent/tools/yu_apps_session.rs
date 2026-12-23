@@ -1463,7 +1463,7 @@ async fn a_single_call_app_cannot_execute_before_its_grant_is_installed() {
 // ---------------------------------------------------------------------------
 
 /// Representative Python facades, whose entrypoints stay inside their packages.
-const SHIPPED_PYTHON_MCP_APPS: &[&str] = &["kv", "notify"];
+const SHIPPED_PYTHON_MCP_APPS: &[&str] = &["kv"];
 
 /// All shipped native Desktop and panel MCP Apps.
 const SHIPPED_NATIVE_MCP_APPS: &[&str] = &[

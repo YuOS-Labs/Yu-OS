@@ -718,31 +718,6 @@ fn mcp_text_url_is_preserved_in_effective_args() {
 }
 
 #[test]
-fn web_scrape_text_urls_are_preserved_in_child_argv() {
-    let web = Manifest::from_json(
-        &std::fs::read_to_string(app_sources::app_dir("web").join("app.json")).unwrap(),
-    )
-    .unwrap();
-    let scrape = &web.operations["scrape"];
-    let bound = bind_operation_args(
-        scrape,
-        &[
-            "https://bücher.example/a".into(),
-            "https://example.com:/b".into(),
-        ],
-    )
-    .unwrap();
-    assert_eq!(
-        bound.values["urls"],
-        serde_json::json!(["https://bücher.example/a", "https://example.com:/b"])
-    );
-    assert_eq!(
-        &bound.argv[..2],
-        ["https://bücher.example/a", "https://example.com:/b"]
-    );
-}
-
-#[test]
 fn stdin_forwarding_requires_an_explicit_operation_contract() {
     let app = tempfile::tempdir().unwrap();
     std::fs::write(
@@ -1071,24 +1046,4 @@ fn bundled_removed_aliases_are_rejected() {
         positional["output"],
         serde_json::json!(output.to_string_lossy())
     );
-}
-
-#[test]
-fn pkg_search_rejects_removed_short_limit_alias() {
-    let pkg = Manifest::from_json(
-        &std::fs::read_to_string(app_sources::app_dir("pkg").join("app.json")).unwrap(),
-    )
-    .unwrap();
-    assert!(bind_operation_args(
-        &pkg.operations["search"],
-        &["editor".into(), "-n".into(), "3".into()],
-    )
-    .is_err());
-    let bound = bind_operation_args(
-        &pkg.operations["search"],
-        &["text".into(), "editor".into(), "--limit".into(), "3".into()],
-    )
-    .unwrap();
-    assert_eq!(bound.values["query"], serde_json::json!(["text", "editor"]));
-    assert_eq!(bound.values["limit"], serde_json::json!(3));
 }

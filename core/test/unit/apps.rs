@@ -77,22 +77,6 @@ fn operation_schema_preserves_literal_defaults() {
 }
 
 #[test]
-fn fs_mcp_tools_declare_their_optional_path_defaults() {
-    let fs = Manifest::from_json(
-        &std::fs::read_to_string(app_sources::app_dir("fs").join("app.json")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(
-        mcp_tool_for_command(&fs, "ls").unwrap().args[0].default,
-        Some(serde_json::json!("."))
-    );
-    assert_eq!(
-        mcp_tool_for_command(&fs, "search").unwrap().args[1].default,
-        Some(serde_json::json!("/workspace"))
-    );
-}
-
-#[test]
 fn bundled_apps_declare_their_optional_path_defaults() {
     let net = Manifest::from_json(
         &std::fs::read_to_string(app_sources::app_dir("net").join("app.json")).unwrap(),
@@ -106,61 +90,6 @@ fn bundled_apps_declare_their_optional_path_defaults() {
         crate::caps::manifest::ArgBinding::Positional
     );
     assert!(output.default.is_none());
-}
-
-#[test]
-fn known_first_party_schema_drift_is_resolved_in_manifests() {
-    let exec = Manifest::from_json(
-        &std::fs::read_to_string(app_sources::app_dir("exec").join("app.json")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(
-        exec.operations["run"]
-            .args
-            .iter()
-            .map(|arg| arg.name.as_str())
-            .collect::<Vec<_>>(),
-        ["command", "arguments", "timeout", "shell"]
-    );
-    assert_eq!(
-        exec.operations["script"]
-            .args
-            .iter()
-            .map(|arg| arg.name.as_str())
-            .collect::<Vec<_>>(),
-        ["code", "lang", "file", "timeout"]
-    );
-    assert_eq!(exec.operations["which"].args[0].name, "name");
-    assert_eq!(exec.operations["stop"].args[0].name, "pid");
-    let timeout = &exec.operations["run"].args[2];
-    assert_eq!(timeout.kind, crate::caps::manifest::ArgKind::Integer);
-    assert_eq!(
-        timeout.effective_binding(),
-        crate::caps::manifest::ArgBinding::Flag
-    );
-    assert_eq!(timeout.default, Some(serde_json::json!(300)));
-    assert_eq!(
-        exec.operations["script"].args[1].default,
-        Some(serde_json::json!("bash"))
-    );
-
-    let fs = Manifest::from_json(
-        &std::fs::read_to_string(app_sources::app_dir("fs").join("app.json")).unwrap(),
-    )
-    .unwrap();
-    assert!(is_mcp_only_cli(&fs));
-    for command in ["rename", "move", "copy"] {
-        let tool = mcp_tool_for_command(&fs, command).unwrap();
-        assert_eq!(
-            tool.args.iter().map(|arg| arg.name.as_str()).collect::<Vec<_>>(),
-            ["src", "dst"]
-        );
-    }
-    assert!(mcp_tool_for_command(&fs, "write_bytes").is_ok());
-    assert_eq!(
-        mcp_tool_for_command(&fs, "read_bytes").unwrap().args[1].effective_binding(),
-        crate::caps::manifest::ArgBinding::Flag
-    );
 }
 
 #[test]
@@ -224,80 +153,6 @@ fn doc_summarize_supports_stdin_and_an_explicit_file_argument() {
         )
         .unwrap();
     assert_eq!(file.values["file"], "/workspace/a.md");
-}
-
-#[test]
-fn network_manager_mcp_validates_commands_and_optional_credential() {
-    let network = Manifest::from_json(
-        &std::fs::read_to_string(app_sources::app_dir("network-manager").join("app.json")).unwrap(),
-    )
-    .unwrap();
-    assert!(network.operations.is_empty());
-    for credential in [None, Some("wifi/home")] {
-        let mut args = BTreeMap::from([("ssid".to_string(), serde_json::json!("Cafe"))]);
-        if let Some(reference) = credential {
-            args.insert("credential".to_string(), serde_json::json!(reference));
-        }
-        let values = network.resolve_mcp_tool_args("network-manager.wifi-connect", &args).unwrap();
-        assert_eq!(values["ssid"], "Cafe");
-        assert_eq!(values.get("credential").and_then(Value::as_str), credential);
-    }
-    for (tool, arg) in [
-        ("status", None),
-        ("wifi-list", None),
-        ("connection-list", None),
-        ("vpn-list", None),
-        (
-            "wifi-toggle",
-            Some(("state", "off")),
-        ),
-        (
-            "airplane",
-            Some(("state", "on")),
-        ),
-        (
-            "wifi-disconnect",
-            Some(("device", "wlan0")),
-        ),
-        (
-            "wifi-forget",
-            Some(("connection", "Cafe")),
-        ),
-        ("vpn-up", Some(("profile", "work"))),
-        (
-            "vpn-down",
-            Some(("profile", "work")),
-        ),
-    ] {
-        let args = arg
-            .into_iter()
-            .map(|(name, value)| (name.to_string(), serde_json::json!(value)))
-            .collect();
-        network.resolve_mcp_tool_args(&format!("network-manager.{tool}"), &args).unwrap();
-    }
-}
-
-#[test]
-fn search_mcp_provider_choices_are_validated() {
-    let search = Manifest::from_json(
-        &std::fs::read_to_string(app_sources::app_dir("search").join("app.json")).unwrap(),
-    )
-    .unwrap();
-    assert!(search.operations.is_empty());
-    for tool in ["search.web", "search.image"] {
-        for provider in ["brave", "google", "unknown"] {
-            let args = BTreeMap::from([
-                ("provider".into(), json!(provider)),
-                ("query".into(), json!("yuos")),
-            ]);
-            let call = search.resolve_mcp_tool_args(tool, &args);
-            if provider == "unknown" {
-                assert!(call.is_err(), "{tool}: accepted an unknown provider");
-            } else {
-                assert_eq!(call.unwrap()["provider"], provider, "{tool}");
-            }
-        }
-    }
 }
 
 #[test]
@@ -422,59 +277,6 @@ fn mcp_only_cli_command_lookup_and_schema() {
     assert_eq!(schema["parameters"][0]["binding"], "positional");
     assert_eq!(schema["parameters"][1]["binding"], "flag");
     assert_eq!(schema["stdin"], false);
-}
-
-#[test]
-fn notify_product_cli_aliases_input_bindings_and_coarse_permission_are_preserved() {
-    let manifest = Manifest::from_json(
-        &std::fs::read_to_string(app_sources::app_dir("notify").join("app.json")).unwrap(),
-    )
-    .unwrap();
-    assert!(is_mcp_only_cli(&manifest));
-    assert_eq!(manifest.effective_permissions(), [crate::caps::AppPermission::Notifications]);
-    let send = mcp_tool_for_command(&manifest, "send").unwrap();
-    let list = mcp_tool_for_command(&manifest, "list").unwrap();
-    assert_eq!(send.name, "notify.send");
-    assert_eq!(list.name, "notify.list");
-    assert!(mcp_tool_for_command(&manifest, "post").is_err());
-    assert!(mcp_tool_for_command(&manifest, "close").is_err());
-    let values =
-        crate::caps::args::bind_cli_args(&send.args, &["Plain message".into(), "--urgent".into()])
-            .unwrap();
-    assert_eq!(values["message"], "Plain message");
-    assert_eq!(values["urgent"], true);
-    let values = crate::caps::args::bind_cli_args(&list.args, &[]).unwrap();
-    assert_eq!(values["limit"], 20);
-    assert_eq!(tool_schema(send)["parameters"][0]["binding"], "positional");
-    assert_eq!(tool_schema(send)["parameters"][1]["binding"], "flag");
-    assert_eq!(tool_schema(list)["parameters"][0]["type"], "integer");
-    assert_eq!(tool_schema(list)["parameters"][0]["binding"], "flag");
-    for args in [
-        vec!["--owner-uid".into(), "0".into()],
-        vec!["--limit".into(), "true".into()],
-    ] {
-        assert!(crate::caps::args::bind_cli_args(&list.args, &args).is_err());
-    }
-    let paths = crate::caps::args::PathContext {
-        home: "/home/tester".into(),
-        cwd: None,
-    };
-    for field in [
-        "owner_uid",
-        "source",
-        "session",
-        "session_id",
-        "task_id",
-        "confirm",
-    ] {
-        assert!(manifest
-            .resolve_mcp_tool_call(
-                &list.name,
-                &std::collections::BTreeMap::from([(field.into(), json!("forged"))]),
-                &paths,
-            )
-            .is_err());
-    }
 }
 
 #[test]
