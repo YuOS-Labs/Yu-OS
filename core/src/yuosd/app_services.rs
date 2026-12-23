@@ -1634,7 +1634,12 @@ async fn spawn_official_app_native(
         .env("YUOS_CREDENTIALS_DIR", owner.home.join(".local/share/yuos/credentials"))
         .env("YUOS_APP_MANIFEST", app.dir.join("app.json"))
         .env("YUOS_MCP_SERVER", "1")
-        .env("YUOS_CALL_CONTEXT", &call_context_json);
+        .env("YUOS_CALL_CONTEXT", &call_context_json)
+        .env("LC_ALL", "C.UTF-8")
+        .envs(
+            yuos_display_control::locale::app_language(&owner.home, &prepared.app_id)
+                .map(|language| ("LANGUAGE", language)),
+        );
 
     #[cfg(unix)]
     unsafe {

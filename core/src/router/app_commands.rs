@@ -1070,9 +1070,8 @@ fn write_desktop_entry(manifest: &apps::AppManifest) -> Result<Option<String>, S
     let name = desktop
         .name
         .as_ref()
-        .map(|n| n.en_str())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| manifest.name.en_str());
+        .filter(|name| name.has_english())
+        .unwrap_or(&manifest.name);
     let icon = desktop
         .icon
         .as_deref()
@@ -1097,10 +1096,8 @@ fn write_desktop_entry(manifest: &apps::AppManifest) -> Result<Option<String>, S
     entry.push_str("[Desktop Entry]\n");
     entry.push_str("Type=Application\n");
     entry.push_str("Version=1.0\n");
-    entry.push_str(&format!("Name={name}\n"));
-    if !manifest.summary.en_str().is_empty() {
-        entry.push_str(&format!("Comment={}\n", manifest.summary.en_str()));
-    }
+    entry.push_str(&desktop_text("Name", name));
+    entry.push_str(&desktop_text("Comment", &manifest.summary));
     entry.push_str(&format!("Exec={exec_line}\n"));
     entry.push_str(&format!("Icon={icon}\n"));
     entry.push_str("Terminal=false\n");
@@ -1129,6 +1126,16 @@ fn write_desktop_entry(manifest: &apps::AppManifest) -> Result<Option<String>, S
         .status();
 
     Ok(Some(file.display().to_string()))
+}
+
+/// `Name=…`, and `Name[zh_CN]=…` for each translation.
+fn desktop_text(key: &str, text: &crate::i18n::LocalizedText) -> String {
+    text.iter()
+        .map(|(language, value)| match language {
+            "en" => format!("{key}={value}\n"),
+            _ => format!("{key}[{}]={value}\n", language.replace('-', "_")),
+        })
+        .collect()
 }
 
 /// `yu app consent <sub> [...]` — review / grant / revoke the user's

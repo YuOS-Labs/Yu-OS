@@ -31,10 +31,24 @@ pub(crate) fn launch(
     if !super::use_yuosd_app_session_backend()? {
         return Err("GUI launch requires an authenticated login and Root GUI custody; local execution is unavailable".to_string());
     }
-    let presentation = read_presentation()?;
+    let mut presentation = read_presentation()?;
+    #[cfg(target_os = "linux")]
+    if let Some(language) = app_language(launch.app_id()) {
+        presentation.insert(
+            crate::yuosd::gui::inputs::PresentationKey::Language,
+            crate::yuosd::wire::bounded::Text::parse(&language)
+                .map_err(|error| format!("invalid App language: {error}"))?,
+        );
+    }
     let session =
         super::AppIdentitySession::for_gui_entry(launch, launch.app_id(), gui_entry, selector)?;
     run_session(session, args, presentation, launch.app_id(), Some(data_dir))
+}
+
+#[cfg(target_os = "linux")]
+fn app_language(app_id: &str) -> Option<String> {
+    let home = std::env::var_os("HOME")?;
+    yuos_display_control::locale::app_language(Path::new(&home), app_id)
 }
 
 #[cfg(target_os = "linux")]
@@ -93,7 +107,11 @@ fn launch_host_official(
         .env("YUOS_DATA_DIR", &app_data_dir)
         .env("YUOS_OWNER_HOME", &home)
         .env("YUOS_USER_CONFIG_DIR", home.join(".config/yuos"))
-        .env("YUOS_CREDENTIALS_DIR", home.join(".local/share/yuos/credentials"));
+        .env("YUOS_CREDENTIALS_DIR", home.join(".local/share/yuos/credentials"))
+        .env("YUOS_APP_MANIFEST", manifest_path(launch));
+    if let Some(language) = app_language(launch.app_id()) {
+        cmd.env("LANGUAGE", language);
+    }
     if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
         if let Ok(runtime) = std::env::var("XDG_RUNTIME_DIR") {
             cmd.env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={runtime}/bus"));
@@ -138,6 +156,11 @@ pub(crate) fn launch_system_desktop() -> Result<(), String> {
     let presentation = read_presentation()?;
     let session = super::AppIdentitySession::for_system_desktop()?;
     run_session(session, &[], presentation, "desktop-shell", None)
+}
+
+/// `app.json` as the App sees it; the SDK finds the App's `locales/` beside it.
+fn manifest_path(launch: &AppLaunch) -> std::path::PathBuf {
+    launch.dir().join(launch.package().manifest_path())
 }
 
 fn read_presentation() -> Result<Presentation, String> {
@@ -347,6 +370,10 @@ pub(crate) fn plan(
         ("YUOS_APP_GUI".to_string(), "1".to_string()),
         ("YUOS_COMMAND".to_string(), selector.to_string()),
         ("YUOS_ARGS_JSON".to_string(), arguments.user_args_json),
+        (
+            "YUOS_APP_MANIFEST".to_string(),
+            manifest_path(launch).to_string_lossy().into_owned(),
+        ),
     ]);
     for (key, value) in presentation {
         if panel || !key.is_panel() {

@@ -1559,9 +1559,16 @@ fn spawn_desktop_process(
         DesktopProcess::App { uri, .. } => uri.clone(),
         _ => None,
     };
+    let app_language = match &process {
+        DesktopProcess::App { target, .. } => {
+            yuos_display_control::locale::app_language(&home, &target.app_id)
+        }
+        _ => None,
+    };
     command
         .env_clear()
         .envs(controllers.locale.iter())
+        .envs(app_language.map(|language| ("LANGUAGE", language)))
         .env("HOME", &home)
         .env("USER", username)
         .env("LOGNAME", username)
@@ -1626,6 +1633,10 @@ fn spawn_desktop_process(
                 )
                 .env("YUOS_PERMS_MODE", "permissive")
                 .env("YUOS_APP_ID", &target.app_id)
+                .env(
+                    "YUOS_APP_MANIFEST",
+                    format!("/usr/lib/yuos/apps/{}/app.json", target.app_id),
+                )
                 .env("YUOS_APP_GUI", "1")
                 .env("YUOS_APP_OPTIONAL_NEEDS_UNGRANTED_JSON", "[]")
                 .env("YUOS_COMMAND", "--gui")

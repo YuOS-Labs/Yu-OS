@@ -1,6 +1,7 @@
 //! Bounded PAM presentation values. These never identify a display or grant access.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -60,6 +61,27 @@ impl LocaleEnvironment {
             .iter()
             .map(|(key, value)| (key.as_str(), value.as_str()))
     }
+}
+
+/// The system language, such as `zh_CN.UTF-8`: `LANG` in `/etc/locale.conf`.
+pub fn system_language() -> Option<String> {
+    std::fs::read_to_string("/etc/locale.conf")
+        .ok()?
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("LANG="))
+        .map(|value| value.trim_matches(['"', '\'']).to_string())
+        .rfind(|value| !value.is_empty())
+}
+
+/// `LANGUAGE` for an App that starts now: the owner's choice for this App in
+/// Settings, otherwise the system language. As on macOS, an App has a new
+/// language when it is opened again, without another sign-in.
+pub fn app_language(home: &Path, app_id: &str) -> Option<String> {
+    std::fs::read(home.join(".config/yuos/app-languages.json"))
+        .ok()
+        .and_then(|file| serde_json::from_slice::<BTreeMap<String, String>>(&file).ok())
+        .and_then(|choices| choices.get(app_id).map(|tag| tag.replace('-', "_")))
+        .or_else(system_language)
 }
 
 #[cfg(test)]

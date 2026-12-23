@@ -291,6 +291,10 @@ fn app_operation_with_egress(
         data_dir.to_string_lossy().into_owned(),
     );
     env.insert("YUOS_APPS_DIR".to_string(), input.apps_dir.to_string());
+    #[cfg(target_os = "linux")]
+    if let Some(language) = app_language(input.extra_env.get("YUOS_OWNER_HOME"), input.app_id) {
+        env.insert("LANGUAGE".to_string(), language);
+    }
     for (name, value) in input.extra_env {
         env.insert(name, value);
     }
@@ -541,6 +545,10 @@ pub fn app_session(input: AppSessionInput<'_>) -> Result<LaunchPolicy, String> {
         data_dir.to_string_lossy().into_owned(),
     );
     env.insert("YUOS_APPS_DIR".to_string(), input.apps_dir.to_string());
+    #[cfg(target_os = "linux")]
+    if let Some(language) = app_language(input.extra_env.get("YUOS_OWNER_HOME"), input.app_id) {
+        env.insert("LANGUAGE".to_string(), language);
+    }
     for (name, value) in input.extra_env {
         env.insert(name, value);
     }
@@ -718,6 +726,16 @@ fn sdk_roots() -> Vec<PathBuf> {
         .filter_map(|path| path.canonicalize().ok())
         .filter(|path| path.is_dir())
         .collect()
+}
+
+/// `LANGUAGE` of an App service or operation. `yuos_sdk.i18n` reads it; commands
+/// the App starts still answer in English, because `LC_ALL` stays `C.UTF-8`.
+#[cfg(target_os = "linux")]
+fn app_language(owner_home: Option<&String>, app_id: &str) -> Option<String> {
+    use yuos_display_control::locale;
+    owner_home.map_or_else(locale::system_language, |home| {
+        locale::app_language(Path::new(home), app_id)
+    })
 }
 
 /// Environment shared by every tier. Deliberately tiny: a hostile
