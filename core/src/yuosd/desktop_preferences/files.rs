@@ -623,6 +623,8 @@ impl OwnerFiles {
                 .flatten(),
         )
         .unwrap_or(Some(1_800_000));
+        let lock_delay = parse_ron_ms(self.read_key(directory, "lock_delay").ok().flatten())
+            .unwrap_or(Some(0));
 
         let seconds = |ms: Option<u64>| match ms {
             Some(ms) if ms > 0 => (true, (ms / 1000).max(60)),
@@ -631,11 +633,13 @@ impl OwnerFiles {
         let (screen_enabled, screen_sec) = seconds(screen_off);
         let (ac_enabled, ac_sec) = seconds(suspend_ac);
         let (bat_enabled, bat_sec) = seconds(suspend_bat);
+        let lock_enabled = screen_enabled && lock_delay.is_some();
+        let lock_sec = screen_sec + lock_delay.unwrap_or(0) / 1000;
 
         let timeouts = serde_json::json!([
             {
-                "enabled": screen_enabled,
-                "timeout": screen_sec,
+                "enabled": lock_enabled,
+                "timeout": lock_sec,
                 "idleAction": "lock"
             },
             {
