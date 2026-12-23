@@ -75,7 +75,11 @@ def stamp_packages(display_version: str, semver_version: str) -> None:
         encoding="utf-8",
     )
 
-    for cargo_lock in (ROOT / "Cargo.lock", ROOT / "desktop/agent/Cargo.lock"):
+    for cargo_lock in (
+        ROOT / "Cargo.lock",
+        ROOT / "desktop/agent/Cargo.lock",
+        ROOT / "crates/yuos-display-login/test/headless/Cargo.lock",
+    ):
         cargo_lock.write_text(
             re.sub(
                 r'(name = "yuos-sdk"\nversion = )"[^"]+"',
