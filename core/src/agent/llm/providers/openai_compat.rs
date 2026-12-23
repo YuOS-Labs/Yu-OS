@@ -601,6 +601,9 @@ fn map_copilot_error(error: super::copilot_auth::CopilotAuthError) -> LlmError {
         CopilotAuthError::Http {
             status: 401 | 403, ..
         } => LlmError::Auth,
+        CopilotAuthError::Http { status: 429, .. } => LlmError::RateLimited {
+            retry_after_ms: 1_000,
+        },
         CopilotAuthError::Http { status, body } => LlmError::Provider {
             status,
             message: crate::agent::llm::redact_body_for_error(&body),
