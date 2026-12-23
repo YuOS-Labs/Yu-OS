@@ -139,8 +139,8 @@ fn sign_app(directory: &Path, version: &str, key: &sign::SigningKeyFile) {
         "name": {"en": "Ordinary custody fixture"},
         "summary": {"en": "Isolated signed App"},
         "operations": {
-            "hold": {"label": {"en": "Hold"}, "needs": [], "args": []},
-            "grandchild": {"label": {"en": "Grandchild"}, "needs": [], "args": []}
+            "hold": {"label": {"en": "Hold"}, "args": []},
+            "grandchild": {"label": {"en": "Grandchild"}, "args": []}
         }
     }).to_string()).unwrap();
     std::fs::write(directory.join("web-ui.json"), json!({

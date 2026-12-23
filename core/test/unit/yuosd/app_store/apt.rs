@@ -204,7 +204,7 @@ for line in sys.stdin:
                 "entry": "server.py", "transport": "stdio", "lifecycle": "lazy",
                 "access": {"system_agent": true},
                 "tools": [
-                    {"name": "fixture.probe", "summary": {"en": "Probe"}, "args": [], "needs": []},
+                    {"name": "fixture.probe", "summary": {"en": "Probe"}, "args": []},
                     {
                         "name": "fixture.remove", "summary": {"en": "Remove own package"},
                         "args": [], "needs": [{
@@ -216,8 +216,8 @@ for line in sys.stdin:
                 ]
             },
             "operations": {
-                "probe": {"label": {"en": "Probe"}, "needs": [], "args": []},
-                "hold": {"label": {"en": "Hold"}, "needs": [], "args": []},
+                "probe": {"label": {"en": "Probe"}, "args": []},
+                "hold": {"label": {"en": "Hold"}, "args": []},
                 "catalog": {
                     "label": {"en": "Read private package metadata"},
                     "needs": [
@@ -2996,7 +2996,7 @@ async fn private_apt_global_stop_is_separate_and_unreviewed_effect_is_not_applie
             "schema_version": 2, "id": "apt-preexisting-quarantine",
             "version": "1.0.0", "runtime": "python",
             "name": {"en": "Private quarantine"}, "summary": {"en": "Impact change"},
-            "operations": {"probe": {"label": {"en": "Probe"}, "needs": [], "args": []}},
+            "operations": {"probe": {"label": {"en": "Probe"}, "args": []}},
         })
         .to_string(),
     )

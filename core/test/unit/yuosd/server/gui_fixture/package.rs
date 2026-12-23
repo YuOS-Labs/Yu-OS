@@ -207,11 +207,11 @@ if __name__ == "__main__":
     std::fs::write(directory.join("app.json"), json!({
         "id": DENIED_APP, "schema_version": 2, "version": "1.0.0", "runtime": "python",
         "name": {"en": "Private package route refusal"},
-        "operations": {"probe": {"label": {"en": "Reject ordinary GUI intent"}, "args": [], "needs": []}},
+        "operations": {"probe": {"label": {"en": "Reject ordinary GUI intent"}, "args": []}},
         "mcp": {"entry": "main.py", "transport": "stdio", "lifecycle": "lazy",
             "access": {"system_agent": true},
             "tools": [{"name": "gui-package-denied.intent-probe", "summary": {"en": "Reject MCP GUI intent"},
-                "args": [], "needs": []}]},
+                "args": []}]},
     }).to_string()).unwrap();
     for name in ["main.py", "app.json"] {
         std::fs::set_permissions(directory.join(name), std::fs::Permissions::from_mode(0o644)).unwrap();

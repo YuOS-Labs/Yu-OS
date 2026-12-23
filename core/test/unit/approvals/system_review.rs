@@ -113,7 +113,6 @@ fn install_ai_is_hidden_without_an_optional_request_and_bound_to_verified_delive
 
     manifest["ai"].as_object_mut().unwrap().remove("budget");
     manifest["desktop"] = serde_json::json!({
-        "needs": [],
         "optional_needs": [
             {"verb": "ai.chat.untrusted"},
             {"verb": "ai.decide"}

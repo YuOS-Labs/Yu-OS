@@ -114,6 +114,8 @@ jobs:
         run: bash scripts/ci/test-boundaries.sh extensions
 
       - name: Run Yu OS core tests
+        # A failed boundary check above must not hide the result of these.
+        if: ${{ !cancelled() }}
         # `--test-threads=1` because many tests in `yu` mutate process-wide
         # env vars (`YUOS_DATA_DIR`, `YUOS_SESSION`, `YUOS_PERMS_MODE`, …).
         # Each module guards its own state with a per-module `Mutex<()>`,
@@ -128,7 +130,7 @@ jobs:
         env:
           YUOS_WORKER_SANDBOX_REQUIRED: "1"
         run: |
-          cd core && cargo test -- --test-threads=1
+          cd core && cargo test --no-fail-fast -- --test-threads=1
 
       - name: Test ordinary App bind gate
         run: bash scripts/ci/test-boundaries.sh app-bind

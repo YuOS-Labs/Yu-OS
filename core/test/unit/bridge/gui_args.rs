@@ -58,7 +58,7 @@ fn named_manifest_selection_preserves_default_and_literal_user_arguments() {
     let manifest = crate::caps::Manifest::from_json(r#"{
         "id":"independent-widget","version":"1","name":{"en":"Widget"},"runtime":"binary",
         "entry":"bin/window","desktop":{"exec":"open","entries":{
-            "applet":{"entry":"bin/widget","exec":"panel open","name":{"en":"Widget panel"},"needs":[]}
+            "applet":{"entry":"bin/widget","exec":"panel open","name":{"en":"Widget panel"}}
         }}
     }"#).unwrap();
     for selector in ["--gui", "open"] {

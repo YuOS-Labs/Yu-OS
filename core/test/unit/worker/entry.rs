@@ -67,8 +67,8 @@ impl EntryFixture {
         std::fs::write(dir.join("app.json"), serde_json::json!({
             "id":id, "version":"1.0.0", "schema_version":2, "name":{"en":"Independent workbench"},
             "runtime":"binary", "entry":"command",
-            "desktop":{"entry":"window","exec":"open","needs":[],"entries":{
-                "applet":{"entry":"widget","exec":"panel","name":{"en":"Workbench widget"},"needs":[]}
+            "desktop":{"entry":"window","exec":"open","entries":{
+                "applet":{"entry":"widget","exec":"panel","name":{"en":"Workbench widget"}}
             }},
             "mcp":{"entry":"service","tools":[{"name":"independent-workbench.get","summary":{"en":"Get"}}]}
         }).to_string()).unwrap();

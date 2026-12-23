@@ -483,8 +483,7 @@ fn write_echo_app(root: &std::path::Path) {
             "runtime": "python",
             "operations": {
                 "echo": {
-                    "label": {"en": "Echo"},
-                    "needs": []
+                    "label": {"en": "Echo"}
                 }
             },
             "mcp": {
@@ -493,8 +492,7 @@ fn write_echo_app(root: &std::path::Path) {
                 "tools": [{
                     "name": "ping",
                     "summary": {"en": "Return pong."},
-                    "args": [],
-                    "needs": []
+                    "args": []
                 }]
             }
         })

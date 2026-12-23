@@ -824,7 +824,6 @@ fn prepare_task_host_preserves_repeatable_alias_boolean_and_literal_arguments() 
             {"name": "count", "kind": "integer", "binding": "flag", "default": 2},
             {"name": "ratio", "kind": "number", "binding": "flag", "default": 2},
         ],
-        "needs": [],
     });
     let app = fixture.signed_app_with_manifest(&manifest.to_string());
     let host = HostProcess::spawn(true);
@@ -921,7 +920,6 @@ fn prepare_task_host_requires_explicit_runtime_selected_arguments() {
                         "name": "provider", "kind": "name", "binding": "flag",
                         "trusted_resolver": "calendar-provider", "choices": ["local", "google"],
                     }],
-                    "needs": [],
                 },
             },
         })
@@ -983,7 +981,6 @@ fn prepare_task_host_refuses_defaults_that_exceed_registration_bounds() {
             "name": format!("value_{index}"), "kind": "text",
             "binding": "flag", "default": "value",
         })).collect::<Vec<_>>(),
-        "needs": [],
     });
     let app = fixture.signed_app_with_manifest(&manifest.to_string());
     let host = HostProcess::spawn(true);

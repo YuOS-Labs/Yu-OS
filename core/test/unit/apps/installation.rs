@@ -30,7 +30,7 @@ fn reviewed_install_exposes_the_signed_web_interface_and_mcp_declaration() {
     manifest["mcp"] = serde_json::json!({
         "entry": "server.py", "transport": "stdio", "tools": [{
             "name": "installed-web.echo", "summary": {"en": "Echo an explicit message"},
-            "args": [{"name": "message", "kind": "text", "required": true}], "needs": [],
+            "args": [{"name": "message", "kind": "text", "required": true}],
         }],
     });
     fs::write(

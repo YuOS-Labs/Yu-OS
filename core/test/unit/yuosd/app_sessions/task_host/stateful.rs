@@ -143,7 +143,7 @@ fn an_operation_only_package_does_not_become_an_app_owned_session() {
     let app = fixture.signed_app_with_manifest(
         &json!({
             "id":APP,"version":"0.1.0","name":"No session",
-            "operations":{"read":{"label":"Read","args":[],"needs":[]}},
+            "operations":{"read":{"label":"Read","args":[]}},
         })
         .to_string(),
     );

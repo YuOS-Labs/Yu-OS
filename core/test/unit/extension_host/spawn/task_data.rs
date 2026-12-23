@@ -254,7 +254,7 @@ async fn task_app_registration_binds_persistent_data_after_authorization() {
         "schema_version": 2, "id": APP, "version": "0.1.0", "runtime": "python",
         "name": {"en": "Task storage fixture"},
         "operations": {
-            "bump": {"label": {"en": "Bump"}, "args": [], "needs": []},
+            "bump": {"label": {"en": "Bump"}, "args": []},
             "denied": {"label": {"en": "Denied"}, "args": [], "needs": [{
                 "verb": "sys.package",
                 "scope": {"kind": "fixed", "scope": {"kind": "name", "value": "fixture"}},

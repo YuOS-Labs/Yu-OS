@@ -76,7 +76,7 @@ impl Fixture {
                 "id": APP, "version": "1.0.0", "name": {"en": "Independent stdio"},
                 "runtime": runtime, "entry": entry,
                 "operations": {
-                    OPERATION: {"label": {"en": "Host"}, "stdin": stdin, "needs": []}
+                    OPERATION: {"label": {"en": "Host"}, "stdin": stdin}
                 }
             })
             .to_string(),
@@ -249,7 +249,7 @@ fn explicit_developer_trust_retains_the_long_lived_channel_ceiling() {
     manifest["schema_version"] = serde_json::json!(2);
     manifest["mcp"] = serde_json::json!({
         "transport": "stdio", "entry": "host.py",
-        "tools": [{"name": tool, "summary": {"en": "Probe"}, "needs": []}]
+        "tools": [{"name": tool, "summary": {"en": "Probe"}}]
     });
     fs::write(&manifest_path, manifest.to_string()).unwrap();
     let body = crate::provenance::sign::build_body(

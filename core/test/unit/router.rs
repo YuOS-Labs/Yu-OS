@@ -13,7 +13,7 @@ fn ordinary_app_cli_preflight_spends_no_local_consent() {
     let app = apps::App {
         manifest: caps::Manifest::from_json(r#"{
             "id":"ordinary-reference-test","version":"1.0.0","name":{"en":"Reference fixture"},
-            "operations":{"probe":{"label":{"en":"Probe"},"args":[],"needs":[]}}
+            "operations":{"probe":{"label":{"en":"Probe"},"args":[]}}
         }"#).unwrap(),
         dir: root.path().join("not-an-installed-app"),
         provenance: Err("unverified fixture must not execute".into()),
@@ -1713,7 +1713,7 @@ fn mixed_stdio_app_preserves_exact_mcp_commands_without_execution_fallback() {
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         manifest["entry"] = json!("server.py");
         manifest["operations"] = json!({
-            "host": {"label": {"en": "Opaque host"}, "stdin": true, "needs": []},
+            "host": {"label": {"en": "Opaque host"}, "stdin": true},
         });
         std::fs::write(&path, manifest.to_string()).unwrap();
         reseal_app(&directory, id);

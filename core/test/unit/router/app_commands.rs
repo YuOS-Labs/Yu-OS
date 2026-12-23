@@ -58,7 +58,7 @@ fn invalid_named_gui_selection_is_refused_before_any_app_execution() {
     write_min_app(&source, "independent-widget", r#"{
         "id":"independent-widget","version":"1","name":{"en":"Widget"},
         "desktop":{"entries":{"applet":{
-            "entry":"main.py","exec":"panel open","name":{"en":"Widget panel"},"needs":[]
+            "entry":"main.py","exec":"panel open","name":{"en":"Widget panel"}
         }}}
     }"#);
     for selector in ["--gui:", "--gui:unknown", "--gui:../main.py", "--gui:Applet"] {

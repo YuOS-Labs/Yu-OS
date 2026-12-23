@@ -9,7 +9,7 @@ fn metadata_app(paths: &[&str], panel: bool) -> crate::apps::App {
     let manifest = crate::caps::manifest::Manifest::from_json(&json!({
         "id":"generic-directory-window", "version":"1", "name":{"en":"Directory window"},
         "desktop":{"needs":needs,"panel_applet":panel},
-        "operations":{"inspect":{"label":{"en":"Inspect"},"needs":[]}}
+        "operations":{"inspect":{"label":{"en":"Inspect"}}}
     }).to_string()).unwrap();
     crate::apps::App {
         manifest,

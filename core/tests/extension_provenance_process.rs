@@ -1598,7 +1598,7 @@ fn capability_derivation_and_execution_share_one_snapshot() {
     write(
         &dir.join("app.json"),
         r#"{"id":"notes","version":"1.0.0","name":{"en":"notes"},
-             "operations":{"go":{"label":{"en":"Go"},"args":[],"needs":[]}}}"#,
+             "operations":{"go":{"label":{"en":"Go"},"args":[]}}}"#,
     );
     write(
         &dir.join("main.py"),

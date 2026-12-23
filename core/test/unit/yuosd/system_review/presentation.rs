@@ -96,7 +96,7 @@ fn system_review_named_gui_targets_require_fresh_protected_confirmation() {
         std::fs::create_dir(&source).unwrap();
         let mut manifest = json!({
             "id":"review-gui","version":"1.0.0","name":{"en":"Independent GUI"},
-            "entry":"command.py","desktop":{"entry":"window.py","exec":"open","needs":[],"entries":{
+            "entry":"command.py","desktop":{"entry":"window.py","exec":"open","entries":{
                 "applet":{"entry":"widget.py","exec":"panel","name":{"en":"Independent widget"},"needs":[{
                     "verb":"device.audio","scope":{"kind":"fixed","scope":{"kind":"name","value":"output"}},
                     "why":{"en":"Change the widget's own audio volume"}
