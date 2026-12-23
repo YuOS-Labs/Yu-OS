@@ -1219,7 +1219,7 @@ StyledWindow {
 
                                 Text {
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                    text: Time.format(Quiet.barShowSeconds ? "hh:mm:ss" : "hh:mm")
+                                    text: Time.time(Time.date, Quiet.barShowSeconds, true)
                                     color: Quiet.barInk
                                     font.pixelSize: Math.max(root.minimumTextSize, Quiet.barShowSeconds ? 9 : 10)
                                     font.weight: Font.Medium
@@ -1706,7 +1706,7 @@ StyledWindow {
                                     id: clockTime
                                     width: parent.width
                                     horizontalAlignment: Quiet.barShowDate ? Text.AlignRight : Text.AlignHCenter
-                                    text: Time.format(Quiet.barShowSeconds ? "hh:mm:ss" : "hh:mm")
+                                    text: Time.time(Time.date, Quiet.barShowSeconds)
                                     color: Quiet.barInk
                                     font.pixelSize: Math.max(root.minimumTextSize, Quiet.barShowDate
                                         ? (root.barThickness <= 38 ? 10 : (root.barThickness >= 50 ? 12 : 11))

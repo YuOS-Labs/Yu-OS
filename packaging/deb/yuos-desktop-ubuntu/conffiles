@@ -6,4 +6,5 @@
 /etc/xdg/fcitx5/conf/waylandim.conf
 /etc/pam.d/yuos-desktop
 /etc/pam.d/yuos-desktop-lock
+/etc/pam.d/yuos-desktop-lock-fingerprint
 /etc/greetd/yuos-desktop.toml

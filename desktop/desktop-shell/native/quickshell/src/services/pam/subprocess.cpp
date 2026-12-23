@@ -13,6 +13,10 @@
 #include <security/_pam_types.h>
 #endif
 #include <security/pam_appl.h>
+#ifdef __linux__
+#include <csignal>
+#include <sys/prctl.h>
+#endif
 #include <unistd.h>
 
 #include "conversation.hpp"
@@ -44,6 +48,11 @@ pid_t PamConversation::createSubprocess(
 	} else if (pid == 0) {
 		close(toSubprocess[1]);   // close w
 		close(fromSubprocess[0]); // close r
+
+#ifdef __linux__
+		// A module that waits for hardware must not hold it after a crash.
+		prctl(PR_SET_PDEATHSIG, SIGKILL);
+#endif
 
 		{
 			auto subprocess = PamSubprocess(log, toSubprocess[0], fromSubprocess[1]);

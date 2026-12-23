@@ -17,6 +17,13 @@ Singleton {
     readonly property string minuteStr: timeComponents[1] ?? ""
     readonly property string amPmStr: timeComponents[2] ?? ""
 
+    // The time of day as chosen in Settings; narrow places leave out AM or PM.
+    function time(date: date, seconds = false, narrow = false): string {
+        const rest = seconds ? "mm:ss" : "mm";
+        const text = Tr.formatDateTime(date, Units.twelveHourClock ? `h:${rest} A` : `hh:${rest}`);
+        return narrow ? text.split(" ")[0] : text;
+    }
+
     function format(fmt: string): string {
         return Tr.formatDateTime(clock.date, fmt);
     }

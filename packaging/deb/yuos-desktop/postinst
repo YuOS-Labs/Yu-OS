@@ -259,7 +259,7 @@ if [ "$1" = "configure" ]; then
                 # The next login screen should already show this account's picture.
                 install -d -o "$uid" -m 0755 "/var/lib/yuos/sign-in/$uid"
                 /usr/sbin/runuser -u "$uname" -- env XDG_RUNTIME_DIR="$user_rt" DBUS_SESSION_BUS_ADDRESS="unix:path=$user_rt/bus" \
-                    systemctl --user start yuos-sign-in-wallpaper.path yuos-sign-in-wallpaper.service >/dev/null 2>&1 || true
+                    systemctl --user start yuos-sign-in-profile.path yuos-sign-in-profile.service >/dev/null 2>&1 || true
             done
         fi
         if [ -x /usr/lib/systemd/systemd-sysctl ] && [ -f /usr/lib/sysctl.d/60-yuos-desktop-responsiveness.conf ]; then

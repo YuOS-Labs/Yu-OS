@@ -15,7 +15,7 @@ QuietPopup {
     readonly property bool isZh: UpdateRestart.isZh
 
     function time(at: real): string {
-        return Tr.formatDateTime(new Date(at), "hh:mm");
+        return Time.time(new Date(at));
     }
 
     function day(at: real): string {

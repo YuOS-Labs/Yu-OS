@@ -15,7 +15,6 @@ FocusScope {
     // Sizes are laid out at this scale. A transform would leave rough corners.
     readonly property real unit: Math.min(density, Math.max(1, width) / 384, Math.max(1, height) / 440)
     readonly property real pixelRatio: Window.window?.devicePixelRatio ?? 1
-    readonly property int wallpaperUid: signIn.locked ? signIn.lockedUid : signIn.selectedAccount?.uid ?? -1
     // The Yu OS wallpaper is light; a chosen picture gets a scrim and light text.
     property bool light: true
     // Black until the wallpaper is known, so the wrong one never flashes.
@@ -30,10 +29,10 @@ FocusScope {
     }
 
     function settle(): void {
-        const waiting = wallpaperUid >= 0 && chosen.status !== Image.Ready && chosen.status !== Image.Error;
+        const waiting = signIn.published !== "" && chosen.status !== Image.Ready && chosen.status !== Image.Error;
         if (!signIn.ready || waiting)
             return;
-        light = wallpaperUid < 0 || chosen.status === Image.Error;
+        light = signIn.published === "" || chosen.status === Image.Error;
         settled = true;
     }
 
@@ -58,7 +57,6 @@ FocusScope {
         focusEntry();
         settle();
     }
-    onWallpaperUidChanged: settle()
     Keys.onPressed: event => {
         if (event.key === Qt.Key_F10)
             togglePower();
@@ -94,8 +92,7 @@ FocusScope {
     Wallpaper {
         id: chosen
         visible: !root.light
-        // yuos-sign-in-wallpaper publishes each account's lock screen picture here.
-        source: root.wallpaperUid < 0 ? "" : `file:///var/lib/yuos/sign-in/${root.wallpaperUid}/wallpaper`
+        source: root.signIn.published && `file://${root.signIn.published}/wallpaper`
         retainWhileLoading: true
         onStatusChanged: root.settle()
     }
@@ -137,7 +134,7 @@ FocusScope {
             Caption {
                 anchors.horizontalCenter: parent.horizontalCenter
                 height: font.pixelSize
-                text: Qt.formatTime(root.signIn.now, "hh:mm")
+                text: root.signIn.time
                 font.pixelSize: Math.min(root.dp(108), Math.round(scene.height * 0.135))
                 font.weight: Font.DemiBold
                 font.letterSpacing: root.dp(-3)
@@ -230,7 +227,8 @@ FocusScope {
                     readOnly: root.signIn.busy
                     rejected: root.signIn.rejected && text === ""
                     rightPadding: submit.width + root.dp(2)
-                    placeholderText: shown ? qsTr("Response") : qsTr("Password")
+                    placeholderText: shown ? qsTr("Response")
+                        : root.signIn.fingerprint ? qsTr("Fingerprint or password") : qsTr("Password")
                     echoMode: shown ? TextInput.Normal : TextInput.Password
                     inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
                     text: root.signIn.password

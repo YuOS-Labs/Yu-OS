@@ -1,4 +1,7 @@
 #%PAM-1.0
 auth requisite pam_succeed_if.so user != root quiet_success
-@include common-auth
+# A local account's typed password never waits for the fingerprint reader.
+auth [success=ignore default=1] pam_localuser.so
+auth [success=1 default=die] pam_unix.so
+auth substack common-auth
 @include common-account

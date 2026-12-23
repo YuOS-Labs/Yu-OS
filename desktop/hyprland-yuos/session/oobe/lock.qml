@@ -40,9 +40,45 @@ ShellRoot {
         onError: shared.fail(qsTr("The password couldn't be checked. Try again."), false)
     }
 
+    // Like Touch ID, the reader works beside the password field.
+    PamContext {
+        id: finger
+        property double startedAt
+        config: "yuos-desktop-lock-fingerprint"
+        onActiveChanged: shared.fingerprint = active
+        onPamMessage: {
+            if (messageIsError && !shared.busy)
+                shared.notice = qsTr("Fingerprint not recognized.");
+        }
+        onCompleted: result => {
+            if (result === PamResult.Success)
+                root.unlock();
+            else
+                shared.notice = qsTr("Enter your password.");
+        }
+        // It ends at once without a reader or an enrolled finger, but late when
+        // the reader disappeared for a while, as it does during sleep.
+        onError: {
+            if (Date.now() - startedAt > 5000)
+                readerReturn.start();
+        }
+        function listen(): void {
+            startedAt = Date.now();
+            start();
+        }
+    }
+    Timer {
+        id: readerReturn
+        interval: 3000
+        onTriggered: finger.listen()
+    }
+
     Process {
         id: handover
         onExited: exitCode => {
+            // The next account may need the reader.
+            if (exitCode === 0)
+                finger.abort();
             shared.reset(shared.accounts.find(account => account.uid === shared.lockedUid)?.username ?? "");
             if (exitCode !== 0)
                 shared.fail(qsTr("That account couldn't be opened. Try again."), false);
@@ -65,6 +101,10 @@ ShellRoot {
     WlSessionLock {
         id: lock
         locked: true
+        onSecureStateChanged: {
+            if (secure)
+                finger.listen();
+        }
 
         WlSessionLockSurface {
             color: "black"

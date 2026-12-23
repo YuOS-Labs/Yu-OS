@@ -32,6 +32,8 @@ ShellRoot {
         }
     }
 
+    DisplaySleep {}
+
     // logind shuts down when the power button is pressed here. That would end
     // the desktops left open, so sleep instead while there are any.
     Process {

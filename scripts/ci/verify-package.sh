@@ -169,12 +169,13 @@ case "$component" in
             usr/lib/systemd/system/yuos-automatic-timezone.service
             usr/lib/systemd/user/yuos-location-agent.service
             usr/libexec/yuos-automatic-timezone
-            usr/libexec/yuos-sign-in-wallpaper
-            usr/lib/systemd/user/yuos-sign-in-wallpaper.service
-            usr/lib/systemd/user/yuos-sign-in-wallpaper.path
+            usr/libexec/yuos-sign-in-profile
+            usr/lib/systemd/user/yuos-sign-in-profile.service
+            usr/lib/systemd/user/yuos-sign-in-profile.path
             usr/share/yuos/flatpak/flathub.flatpakrepo
             usr/share/yuos/oobe/greeter.qml
             usr/share/yuos/oobe/lock.qml
+            usr/share/yuos/oobe/DisplaySleep.qml
             usr/share/yuos/oobe/SignIn.qml
             usr/share/yuos/oobe/SignInScene.qml
             usr/share/yuos/oobe/shell.qml
@@ -205,6 +206,7 @@ case "$component" in
             usr/share/wayland-sessions/yuos.desktop
             etc/pam.d/yuos-desktop
             etc/pam.d/yuos-desktop-lock
+            etc/pam.d/yuos-desktop-lock-fingerprint
             etc/greetd/yuos-desktop.toml
         )
         if grep -Eq '^\./usr/(local/bin/yuos-(agent-ui|agent-bridge|ask-launcher)|share/applications/com\.yuos\.Agent\.desktop)$' "$files"; then

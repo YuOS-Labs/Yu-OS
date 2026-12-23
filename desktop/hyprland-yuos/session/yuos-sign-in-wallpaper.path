@@ -1,6 +1,0 @@
-[Unit]
-Description=Yu OS — watch the lock screen picture chosen in Settings
-PartOf=yuos-desktop-session.target
-
-[Path]
-PathChanged=%h/.config/cosmic/com.yuos.LockScreen/v1/wallpaper

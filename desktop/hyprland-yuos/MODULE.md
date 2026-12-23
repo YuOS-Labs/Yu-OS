@@ -154,10 +154,13 @@ through greetd; [`lock.qml`](session/oobe/lock.qml) checks them through PAM and
 holds the session lock. Change what people see only in the shared files.
 Both show the account's lock screen picture, with a scrim and light captions, or
 the light Yu OS wallpaper with dark captions. The login screen runs before anyone
-can open a home folder, so `yuos-sign-in-wallpaper.path` copies the picture chosen
-in Settings (`~/.config/cosmic/com.yuos.LockScreen/v1/wallpaper`) to
-`/var/lib/yuos/sign-in/<uid>/`, which each account owns. Both screens read only
-that copy.
+can open a home folder, so [`yuos-sign-in-profile`](session/yuos-sign-in-profile)
+publishes what it shows to `/var/lib/yuos/sign-in/<uid>/`, which each account owns:
+the picture chosen in Settings (`~/.config/cosmic/com.yuos.LockScreen/v1/wallpaper`)
+or else the desktop wallpaper, and `profile.json` with the clock format. A user
+path unit runs it when a choice changes. Both screens read only that folder.
+[`DisplaySleep.qml`](session/oobe/DisplaySleep.qml) turns the displays off after
+five unused minutes at the login screen and, on battery, sleeps after thirty.
 Cage does not scale displays and spreads one window across all of them, so the
 greeter places a scene on each display and sizes it from the pixel density.
 Qt Quick renders both screens in software; the authenticated desktop retains
@@ -219,7 +222,9 @@ Neither the greeter nor the wizard grants App permissions. `stage-desktop.sh`
 installs the session wiring and compiled compositor into the Desktop package.
 The private `yuos-lockscreen` starts `lock.qml` in the Shell's bundled Quickshell
 engine, with mandatory PAM through the dedicated `yuos-desktop-lock` service.
-It is not a lock or display authorization. The engine rejects empty passwords and
+It is not a lock or display authorization. A fingerprint reader works beside the
+password field through `yuos-desktop-lock-fingerprint`; a typed password never
+waits for it. Signing in takes the password, which also opens the keyring. The engine rejects empty passwords and
 expired accounts, and passwords never reach the desktop Shell or the input method.
 Authentication feedback and Caps Lock status stay on the lock surface.
 Other accounts appear beside the locked one; choosing one hands the screen over

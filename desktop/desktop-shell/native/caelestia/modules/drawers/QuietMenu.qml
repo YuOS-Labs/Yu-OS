@@ -2317,7 +2317,7 @@ StyledWindow {
                                 font.weight: Font.DemiBold
                                 horizontalAlignment: mediaCard.hasPlayer ? Text.AlignLeft : Text.AlignHCenter
                                 elide: Text.ElideRight
-                                text: Time.format("hh:mm")
+                                text: Time.time(Time.date)
                             }
                             Text {
                                 Layout.fillWidth: true
@@ -2733,8 +2733,8 @@ StyledWindow {
                                 body: past.modelData.body
 
                                 Text {
-                                    text: Tr.formatDateTime(past.time,
-                                        past.time.toDateString() === Time.date.toDateString() ? "hh:mm" : "M/d hh:mm")
+                                    text: (past.time.toDateString() === Time.date.toDateString() ? ""
+                                        : Tr.formatDateTime(past.time, "M/d ")) + Time.time(past.time)
                                     color: Quiet.dim
                                     font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
                                 }

@@ -10,7 +10,7 @@ Breaks: yuos-framework, yuos-agent (<< __VERSION__)
 Replaces: yuos-framework, yuos-agent (<< __VERSION__)
 Depends: yuos-core (>= __MIN_CORE__), yuos-base (>= __MIN_BASE__), yuos-abi-__ABI__, adduser, libpam0g,
  __APP_DEPS__, __NATIVE_DEPS__,
- greetd, cage, gir1.2-gtk-3.0, kbd, gnome-keyring, libpam-gnome-keyring, libsecret-tools, polkitd, mokutil, nftables, librime-bin, pkexec, dbus,
+ greetd, cage, wlr-randr, gir1.2-gtk-3.0, kbd, gnome-keyring, libpam-gnome-keyring, libsecret-tools, polkitd, mokutil, nftables, librime-bin, pkexec, dbus,
  pipewire, pipewire-pulse, pulseaudio-utils, rtkit, pipewire-alsa, wireplumber, libspa-0.2-libcamera, libspa-0.2-bluetooth, libcamera-ipa, alsa-utils, alsa-ucm-conf, alsa-topology-conf,
  brightnessctl, playerctl,
  network-manager, wpasupplicant, hostapd, iw, bluez, bluez-tools, rfkill, udev,
@@ -23,7 +23,7 @@ Depends: yuos-core (>= __MIN_CORE__), yuos-base (>= __MIN_BASE__), yuos-abi-__AB
  mesa-utils, mesa-vulkan-drivers, libvulkan1, libseat1, seatd, xwayland,
  libfontconfig1, libfreetype6, libexpat1, libpixman-1-0, libgtk-4-1, libgtk-4-bin,
  libpulse0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good,
- gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly, gstreamer1.0-libav,
+ gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly, gstreamer1.0-libav, gstreamer1.0-tools,
  appstream, flatpak, gir1.2-flatpak-1.0, packagekit, fonts-inter, fonts-jetbrains-mono, fonts-noto-core, fonts-noto-cjk,
  fonts-noto-color-emoji, adwaita-icon-theme, hicolor-icon-theme,
  bibata-cursor-theme, xkb-data, locales, plymouth, plymouth-themes,

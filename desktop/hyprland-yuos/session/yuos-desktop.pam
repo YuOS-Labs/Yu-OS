@@ -1,7 +1,11 @@
 #%PAM-1.0
 auth requisite pam_nologin.so
 auth required pam_succeed_if.so user != root quiet_success
-@include common-auth
+# A local account's typed password never waits for the fingerprint reader. The
+# password also opens the keyring, so signing in takes it and not a finger.
+auth [success=ignore default=1] pam_localuser.so
+auth [success=1 default=die] pam_unix.so
+auth substack common-auth
 auth optional pam_gnome_keyring.so
 @include common-account
 session [success=ok ignore=ignore module_unknown=ignore default=bad] pam_selinux.so close

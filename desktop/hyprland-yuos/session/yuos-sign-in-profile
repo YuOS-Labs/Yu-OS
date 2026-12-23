@@ -1,0 +1,55 @@
+#!/usr/bin/python3 -I
+"""Publish what the lock and login screens show of this account.
+
+The login screen runs before anyone has signed in and cannot open a home folder.
+"""
+
+import filecmp
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+
+HOME = Path.home()
+PUBLISHED = Path("/var/lib/yuos/sign-in") / str(os.getuid())
+SYSTEM_WALLPAPER = "/usr/share/backgrounds/yuos/yuos-default.jpg"
+VIDEOS = {".mp4", ".webm", ".mkv", ".mov", ".avi"}
+
+
+def preference(name):
+    path = HOME / ".config/cosmic" / name
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def wallpaper():
+    chosen = preference("com.yuos.LockScreen/v1/wallpaper")
+    desktop = HOME / ".local/state/caelestia/wallpaper/path.txt"
+    if not chosen and desktop.exists():
+        chosen = desktop.read_text().strip()
+    return chosen or SYSTEM_WALLPAPER
+
+
+def publish(name, write):
+    draft = PUBLISHED / f"{name}.new"
+    write(draft)
+    draft.chmod(0o644)
+    draft.replace(PUBLISHED / name)
+
+
+publish("profile.json", lambda draft: draft.write_text(json.dumps({
+    "twentyFourHour": preference("com.yuos.AppletTime/v1/military_time"),
+})))
+
+picture = wallpaper()
+if Path(picture).suffix.lower() in VIDEOS:
+    publish("wallpaper", lambda draft: subprocess.run(
+        ("/usr/bin/gst-launch-1.0", "-q", "uridecodebin", "uri=" + Path(picture).as_uri(), "!",
+         "videoconvert", "!", "jpegenc", "quality=95", "snapshot=true", "!", "filesink", f"location={draft}"),
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, timeout=30, check=True))
+elif filecmp.cmp(picture, SYSTEM_WALLPAPER, shallow=False):
+    # The screens draw this one themselves, with dark text.
+    (PUBLISHED / "wallpaper").unlink(missing_ok=True)
+else:
+    publish("wallpaper", lambda draft: shutil.copyfile(picture, draft))

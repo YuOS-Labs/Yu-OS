@@ -185,8 +185,9 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
     install -Dm0755 "$session/yuos-greeter" "$stage/usr/libexec/yuos-greeter"
     install -Dm0755 "$session/yuos-lockscreen" "$native/yuos-lockscreen"
     install -Dm0644 "$session/yuos-desktop-lock.pam" "$stage/etc/pam.d/yuos-desktop-lock"
-    install -Dm0755 "$session/yuos-sign-in-wallpaper" "$stage/usr/libexec/yuos-sign-in-wallpaper"
-    for unit in yuos-sign-in-wallpaper.service yuos-sign-in-wallpaper.path; do
+    install -Dm0644 "$session/yuos-desktop-lock-fingerprint.pam" "$stage/etc/pam.d/yuos-desktop-lock-fingerprint"
+    install -Dm0755 "$session/yuos-sign-in-profile" "$stage/usr/libexec/yuos-sign-in-profile"
+    for unit in yuos-sign-in-profile.service yuos-sign-in-profile.path; do
         install -Dm0644 "$session/$unit" "$stage/usr/lib/systemd/user/$unit"
     done
     install -Dm0755 "$session/yuos-switch-user" "$stage/usr/libexec/yuos-switch-user"
@@ -350,8 +351,9 @@ install -Dm0644 "$session/desktop-session.env" "$stage/usr/share/yuos/desktop-se
 install -Dm0755 "$session/yuos-greeter" "$stage/usr/libexec/yuos-greeter"
 install -Dm0755 "$session/yuos-lockscreen" "$native/yuos-lockscreen"
 install -Dm0644 "$session/yuos-desktop-lock.pam" "$stage/etc/pam.d/yuos-desktop-lock"
-install -Dm0755 "$session/yuos-sign-in-wallpaper" "$stage/usr/libexec/yuos-sign-in-wallpaper"
-for unit in yuos-sign-in-wallpaper.service yuos-sign-in-wallpaper.path; do
+install -Dm0644 "$session/yuos-desktop-lock-fingerprint.pam" "$stage/etc/pam.d/yuos-desktop-lock-fingerprint"
+install -Dm0755 "$session/yuos-sign-in-profile" "$stage/usr/libexec/yuos-sign-in-profile"
+for unit in yuos-sign-in-profile.service yuos-sign-in-profile.path; do
     install -Dm0644 "$session/$unit" "$stage/usr/lib/systemd/user/$unit"
 done
 install -Dm0755 "$session/yuos-switch-user" "$stage/usr/libexec/yuos-switch-user"

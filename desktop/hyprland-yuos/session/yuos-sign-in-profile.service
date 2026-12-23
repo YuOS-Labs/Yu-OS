@@ -1,8 +1,8 @@
 [Unit]
-Description=Yu OS — publish the lock screen picture
+Description=Yu OS — publish what the login screen shows of this account
 # Trying several pictures in a row must not stop later choices.
 StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
-ExecStart=/usr/libexec/yuos-sign-in-wallpaper
+ExecStart=/usr/libexec/yuos-sign-in-profile

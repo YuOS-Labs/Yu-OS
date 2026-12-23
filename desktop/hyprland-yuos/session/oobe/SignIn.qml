@@ -25,8 +25,20 @@ Scope {
     property string submitted: ""
     // Whether the password service can take a new attempt.
     property bool available: true
-    property bool ready: locked
+    property bool listed: locked
+    // What the account shows here, published by yuos-sign-in-profile.
+    readonly property int shownUid: locked ? lockedUid : selectedAccount?.uid ?? -1
+    readonly property string published: shownUid < 0 ? "" : `/var/lib/yuos/sign-in/${shownUid}`
+    property var profile: ({})
+    property int profileUid: -1
+    readonly property bool ready: listed && profileUid === shownUid
+    readonly property bool twentyFourHour: typeof profile.twentyFourHour === "boolean" ? profile.twentyFourHour
+        : !/a/i.test(Qt.locale().timeFormat(Locale.ShortFormat))
+    readonly property string time: (twentyFourHour ? `${now.getHours()}`.padStart(2, "0") : now.getHours() % 12 || 12)
+        + ":" + `${now.getMinutes()}`.padStart(2, "0")
     property string powerError: ""
+    // Whether the reader accepts a finger instead of the password.
+    property bool fingerprint: false
     readonly property bool powerPending: power.running
     readonly property bool locked: lockedUid >= 0
     readonly property date now: clock.date
@@ -66,7 +78,16 @@ Scope {
             reset((accounts.find(account => account.username === state.select)
                    ?? accounts.find(account => !account.session))?.username ?? "", accounts.length === 0);
         }
-        ready = true;
+        listed = true;
+    }
+
+    function readProfile(text: string): void {
+        try {
+            profile = JSON.parse(text) ?? {};
+        } catch (error) {
+            profile = {};
+        }
+        profileUid = shownUid;
     }
 
     function reset(username: string, other = false): void {
@@ -157,6 +178,19 @@ Scope {
     SystemClock {
         id: clock
         precision: SystemClock.Minutes
+    }
+
+    FileView {
+        path: root.published && `${root.published}/profile.json`
+        // The lock covers the desktop with its first frame.
+        blockLoading: root.locked
+        printErrors: false
+        onLoaded: root.readProfile(text())
+        onLoadFailed: root.readProfile("{}")
+        onPathChanged: {
+            if (path === "")
+                root.readProfile("{}");
+        }
     }
 
     Process {

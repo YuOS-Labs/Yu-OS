@@ -1,0 +1,4 @@
+#%PAM-1.0
+auth requisite pam_succeed_if.so user != root quiet_success
+auth required pam_fprintd.so max-tries=5 timeout=-1
+@include common-account
