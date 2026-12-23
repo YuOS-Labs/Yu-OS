@@ -8,6 +8,7 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+use crate::apps::desktop_index;
 use crate::caps::{Cap, Scope, Verb};
 
 use super::authority::{Authorized, Decision};
@@ -396,11 +397,8 @@ async fn open_store(
     let args = store_launch_args(uris)?;
     let _authorized = authorize_native_launch(authority, NativeLaunchTarget::Store, None)?;
     let environment = DesktopEnvironment::for_user(uid, gid, home, peer_pid)?;
-    let program = PathBuf::from("/usr/bin/yuos-store");
-    let status = run_user_launch_command(program.clone(), args, environment, LAUNCH_TIMEOUT).await?;
-    if !status.success() {
-        return Err(format!("native Store launcher failed: {status}"));
-    }
+    let program = "/usr/bin/yuos-store";
+    open_app(&[], program, args, &environment).await?;
     Ok(json!({"launched": true, "app_id": "com.yuos.Store", "launcher": program}))
 }
 
@@ -439,11 +437,8 @@ async fn open_terminal(
         terminal_launch_args(uris)?
     };
     let environment = DesktopEnvironment::for_user(uid, gid, home, peer_pid)?;
-    let program = PathBuf::from("/usr/bin/yuos-term");
-    let status = run_user_launch_command(program.clone(), args, environment, LAUNCH_TIMEOUT).await?;
-    if !status.success() {
-        return Err(format!("native Terminal launcher failed: {status}"));
-    }
+    let program = "/usr/bin/yuos-term";
+    open_app(&[], program, args, &environment).await?;
     Ok(json!({"launched": true, "app_id": "com.yuos.Term", "launcher": program}))
 }
 
@@ -520,13 +515,9 @@ async fn launch_desktop_app(
     app_id: &str,
     uris: &[String],
 ) -> Result<Value, String> {
-    let program = PathBuf::from("/usr/bin/gtk4-launch");
-    let args = gtk4_launch_args(app_id, uris);
-    let status =
-        run_user_launch_command(program.clone(), args, environment.clone(), LAUNCH_TIMEOUT).await?;
-    if !status.success() {
-        return Err(launch_exit_error(status));
-    }
+    let program = "/usr/bin/gtk4-launch";
+    // It exits once the App has started, so its exit status is the answer.
+    open_app(&["--wait"], program, gtk4_launch_args(app_id, uris), environment).await?;
     Ok(json!({
         "launched": true,
         "app_id": app_id,
@@ -550,11 +541,33 @@ fn gtk4_launch_args(app_id: &str, uris: &[String]) -> Vec<String> {
     args
 }
 
-fn launch_exit_error(status: ExitStatus) -> String {
-    match status.code() {
-        Some(code) => format!("gtk4-launch exited {code}"),
-        None => "gtk4-launch was terminated by a signal".to_string(),
+/// `yuosd` only passes the request on: the owner's service manager starts the
+/// App, so it is never a child of this service.
+async fn open_app(
+    options: &[&str],
+    program: &str,
+    args: Vec<String>,
+    environment: &DesktopEnvironment,
+) -> Result<(), String> {
+    let argv: Vec<String> = std::iter::once(program.to_string()).chain(args).collect();
+    let mut launch: Vec<String> = options.iter().map(ToString::to_string).collect();
+    launch.extend(desktop_index::launch_args(
+        &argv,
+        [("WAYLAND_DISPLAY", environment.wayland_display.as_str())],
+    ));
+    let output = run_user_command(
+        PathBuf::from(desktop_index::SYSTEMD_RUN),
+        launch,
+        environment.clone(),
+        LAUNCH_TIMEOUT,
+    )
+    .await?;
+    if !output.status.success() {
+        return Err(format!("`{program}` did not start. {}", tail(&output.stderr))
+            .trim_end()
+            .into());
     }
+    Ok(())
 }
 
 #[derive(Clone)]
@@ -807,57 +820,6 @@ async fn run_user_command(
     tokio::task::spawn_blocking(move || run_user_command_sync(program, args, environment, timeout))
         .await
         .map_err(|error| format!("desktop command worker failed: {error}"))?
-}
-
-async fn run_user_launch_command(
-    program: PathBuf,
-    args: Vec<String>,
-    environment: DesktopEnvironment,
-    timeout: Duration,
-) -> Result<ExitStatus, String> {
-    tokio::task::spawn_blocking(move || {
-        run_user_launch_command_sync(program, args, environment, timeout)
-    })
-    .await
-    .map_err(|error| format!("desktop launch worker failed: {error}"))?
-}
-
-fn run_user_launch_command_sync(
-    program: PathBuf,
-    args: Vec<String>,
-    environment: DesktopEnvironment,
-    timeout: Duration,
-) -> Result<ExitStatus, String> {
-    let mut command = configured_user_command(&program, &args, &environment);
-    command.stdout(Stdio::null()).stderr(Stdio::null());
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("failed to launch {}: {error}", program.display()))?;
-    let deadline = Instant::now() + timeout;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Ok(status),
-            Ok(None) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(25));
-            }
-            Ok(None) => {
-                let _ = child.kill();
-                child.wait().map_err(|error| {
-                    format!("wait for timed-out {}: {error}", program.display())
-                })?;
-                return Err(format!(
-                    "{} timed out after {}s",
-                    program.display(),
-                    timeout.as_secs()
-                ));
-            }
-            Err(error) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!("wait for {}: {error}", program.display()));
-            }
-        }
-    }
 }
 
 fn run_user_command_sync(

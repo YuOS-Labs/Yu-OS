@@ -108,7 +108,7 @@ and agent tasks.
 | `capture.rs`, `capture/` | Exact-output non-interactive screenshots and Root-held per-GUI interactive portal custody; authenticated OS helpers, live screen spend, metadata-only GUI results and checked portal/helper retirement; no App program or raw App bus |
 | `process.rs` | Process list and signals. Official tools see the whole machine; any other App sees only its own process tree. A standard account gets no program path, working directory or open files of another account's process |
 | `clipboard.rs`, `clipboard/history.rs` | Independent selection/history capabilities; owner/session-bound legacy selection and private CopyQ data relay, with no App-name entitlement. History Restore extracts the matched standard MIME data and writes through the authenticated Root display, not CopyQ's unverified clipboard target |
-| `desktop.rs` | Owner desktop service; Files reveals only its fixed target; Terminal, Store and Settings open only their fixed binaries with an optional directory/package/page under their original independent process-spawn grants |
+| `desktop.rs` | Owner desktop service. The owner's service manager starts every App it opens, through the Dock's `yuos-app-launch`, so no App inherits the daemon's sandbox, cgroup or lifetime; Files reveals only its fixed target; Terminal, Store and Settings open only their fixed binaries with an optional directory/package/page under their original independent process-spawn grants |
 | `desktop/windows.rs` | Capability-gated window, output and workspace state and closed actions through the authenticated Root display channel; epoch-bound window IDs and read-only effect observation, with no owner compositor socket |
 | `desktop/settings.rs` | Fixed Settings user-service activation; authenticated owner manager, closed GUI environment, independent lifetime and startup acknowledgement without weakening daemon/worker NoNewPrivileges |
 | `desktop/helper.rs` | Descriptor-pinned protected installed `yuosd` launcher and authenticated pre-fork Root-parent helper socket, shared by owner portal adapters; no caller executable or runtime test override |
@@ -801,10 +801,9 @@ canonical local paths, requiring exact
 the typed `system.desktop.control` `launch` provider. The provider independently
 requires the `launcher` App identity, exact `desktop.launch:name:<app-id>`
 authority, and exact `fs.read:path:<path>` authority for every local file URI,
-then reconstructs the owner's desktop environment and invokes the
-image-provided `gtk4-launch` outside the sandbox without accepting an
-executable path from the App. The other desktop actions remain restricted to
-`desktop-manager`.
+then asks the owner's service manager to run the image-provided `gtk4-launch`
+outside the sandbox without accepting an executable path from the App. The
+other desktop actions remain restricted to `desktop-manager`.
 
 The System Desktop widget catalog and call routes likewise require the
 authenticated `desktop-shell` session. The catalog contains only current

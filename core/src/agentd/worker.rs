@@ -119,9 +119,7 @@ fn run() -> Result<(), String> {
             move |command: &[String],
                   workdir: &str,
                   timeout_secs: u64,
-                  as_root: bool,
-                  detach: bool,
-                  env: &std::collections::BTreeMap<String, String>| {
+                  as_root: bool| {
                 if exec_state.cancelled.load(Ordering::SeqCst) {
                     return Err("agent task was cancelled".to_string());
                 }
@@ -139,8 +137,6 @@ fn run() -> Result<(), String> {
                         workdir: workdir.to_string(),
                         timeout_secs,
                         as_root,
-                        detach,
-                        env: env.clone(),
                     })))
                     .is_err()
                 {

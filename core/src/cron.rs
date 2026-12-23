@@ -1838,10 +1838,9 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
                 argv.push(session);
             }
         }
-        let env = std::collections::BTreeMap::new();
         // The owner may first have to approve the saved credentials of a job.
         let timeout = crate::router::SCHEDULER_APPROVAL_WAIT.as_secs() + 30;
-        let value = crate::sandbox::exec_via_host_hook(&argv, "/", timeout, false, false, &env)?;
+        let value = crate::sandbox::exec_via_host_hook(&argv, "/", timeout, false)?;
         let stdout = value.get("stdout").and_then(Value::as_str).unwrap_or("");
         let stderr = value.get("stderr").and_then(Value::as_str).unwrap_or("");
         let exit_code = value.get("exit_code").and_then(Value::as_i64).unwrap_or(-1);

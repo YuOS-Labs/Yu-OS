@@ -58,8 +58,6 @@ fn root_host_exec_refuses_unattended_work() {
         workdir: workdir.path().to_string_lossy().into_owned(),
         timeout_secs: 30,
         as_root: true,
-        detach: false,
-        env: std::collections::BTreeMap::new(),
     };
 
     assert!(authorize_root_exec(&lease, &request)
@@ -78,8 +76,6 @@ fn root_host_exec_requires_and_consumes_an_exact_one_time_approval() {
         workdir: workdir.path().to_string_lossy().into_owned(),
         timeout_secs: 30,
         as_root: true,
-        detach: false,
-        env: std::collections::BTreeMap::new(),
     };
     let approval = crate::sandbox::root_exec_approval(
         &request.command,

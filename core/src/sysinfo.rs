@@ -2114,8 +2114,7 @@ fn run_cmd(cmd: &str, args: &[&str]) -> Result<String, String> {
         let mut argv = Vec::with_capacity(args.len() + 1);
         argv.push(cmd.to_string());
         argv.extend(args.iter().map(|a| (*a).to_string()));
-        let env = std::collections::BTreeMap::new();
-        let value = crate::sandbox::exec_via_host_hook(&argv, "/", 15, false, false, &env)?;
+        let value = crate::sandbox::exec_via_host_hook(&argv, "/", 15, false)?;
         let exit_code = value.get("exit_code").and_then(Value::as_i64).unwrap_or(-1);
         if exit_code != 0 {
             let stderr = value.get("stderr").and_then(Value::as_str).unwrap_or("");

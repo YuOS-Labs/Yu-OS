@@ -458,8 +458,7 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
         argv.push("triggers".to_string());
         argv.push(command.to_string());
         argv.extend(args.iter().cloned());
-        let env = std::collections::BTreeMap::new();
-        let value = crate::sandbox::exec_via_host_hook(&argv, "/", 30, false, false, &env)?;
+        let value = crate::sandbox::exec_via_host_hook(&argv, "/", 30, false)?;
         let stdout = value.get("stdout").and_then(Value::as_str).unwrap_or("");
         let stderr = value.get("stderr").and_then(Value::as_str).unwrap_or("");
         let exit_code = value.get("exit_code").and_then(Value::as_i64).unwrap_or(-1);

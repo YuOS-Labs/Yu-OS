@@ -35,8 +35,6 @@ pub type HostExecHook = dyn Fn(
         &str,
         u64,
         bool,
-        bool,
-        &std::collections::BTreeMap<String, String>,
     ) -> Result<Value, String>
     + Send
     + Sync;
@@ -58,8 +56,6 @@ pub fn exec_via_host_hook(
     workdir: &str,
     timeout_secs: u64,
     as_root: bool,
-    detach: bool,
-    env: &std::collections::BTreeMap<String, String>,
 ) -> Result<Value, String> {
     let hook = HOST_EXEC_HOOK
         .get()
@@ -67,7 +63,7 @@ pub fn exec_via_host_hook(
     let _guard = HOST_EXEC_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    hook(command, workdir, timeout_secs, as_root, detach, env)
+    hook(command, workdir, timeout_secs, as_root)
 }
 
 pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
@@ -336,15 +332,7 @@ fn exec_host(mut request: ExecRequest) -> Result<Value, String> {
         .map_err(|denial| denial.to_string())?;
     }
     if let Some(hook) = HOST_EXEC_HOOK.get() {
-        let empty_env = std::collections::BTreeMap::new();
-        return hook(
-            &command,
-            &request.workspace,
-            timeout_secs,
-            as_root,
-            false,
-            &empty_env,
-        );
+        return hook(&command, &request.workspace, timeout_secs, as_root);
     }
     exec_host_direct(&command, &request.workspace, timeout_secs, as_root)
 }

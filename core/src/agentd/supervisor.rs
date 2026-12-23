@@ -1651,8 +1651,6 @@ async fn pump(
                                         request.workdir,
                                         request.timeout_secs,
                                         request.as_root,
-                                        request.detach,
-                                        request.env,
                                     )
                                     .await;
                                     if let Some(digest) = root_exec_digest.as_deref() {
@@ -2344,11 +2342,6 @@ fn authorize_root_exec(
     if lease.consent_context != ConsentContext::Attended {
         return Err("root commands require an attended session with an explicit approval".into());
     }
-    if request.detach || !request.env.is_empty() {
-        return Err(
-            "root commands cannot detach or accept worker-provided environment variables".into(),
-        );
-    }
     let approval = crate::sandbox::root_exec_approval(
         &request.command,
         &request.workdir,
@@ -2503,8 +2496,6 @@ async fn execute_host_command(
     workdir: String,
     timeout_secs: u64,
     as_root: bool,
-    detach: bool,
-    extra_env: std::collections::BTreeMap<String, String>,
 ) -> protocol::HostExecReply {
     use std::ffi::CString;
     use std::process::Stdio;
@@ -2528,8 +2519,8 @@ async fn execute_host_command(
         .args(&command[1..])
         .current_dir(&resolved_dir)
         .stdin(Stdio::null())
-        .stdout(if detach { Stdio::null() } else { Stdio::piped() })
-        .stderr(if detach { Stdio::null() } else { Stdio::piped() });
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     if !as_root {
         let desktop_env =
             crate::apps::desktop_index::collect_owner_desktop_env(owner.uid, &owner.home);
@@ -2544,9 +2535,6 @@ async fn execute_host_command(
             owner.home.display()
         )
     };
-    if !as_root {
-        std_cmd.envs(&extra_env);
-    }
     std_cmd
         .env(
             "HOME",
@@ -2575,9 +2563,6 @@ async fn execute_host_command(
             libc::umask(0o022);
             // Reset OOM score so user shell commands never inherit yuosd's -900 protection.
             super::spawn::set_oom_score_adj(b"0");
-            if detach {
-                libc::setsid();
-            }
             if !as_root && euid == 0 {
                 if let Some(ref user_c) = username_c {
                     let _ = libc::initgroups(user_c.as_ptr(), gid);
@@ -2588,29 +2573,6 @@ async fn execute_host_command(
             }
             Ok(())
         });
-    }
-
-    if detach {
-        let mut child = match std_cmd.spawn() {
-            Ok(child) => child,
-            Err(error) => {
-                return protocol::HostExecReply::Refused {
-                    message: format!("spawn detached `{}`: {error}", command[0]),
-                };
-            }
-        };
-        let pid = child.id();
-        tokio::task::spawn_blocking(move || {
-            let _ = child.wait();
-        });
-        return protocol::HostExecReply::Output {
-            value: serde_json::json!({
-                "exit_code": 0,
-                "status": "launched",
-                "pid": pid,
-                "command": command,
-            }),
-        };
     }
 
     let mut cmd = tokio::process::Command::from(std_cmd);

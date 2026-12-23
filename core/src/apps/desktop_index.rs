@@ -2,8 +2,8 @@
 //!
 //! Scans built-in Yu OS Apps (`/usr/lib/yuos/apps`) and standard XDG / Flatpak
 //! `.desktop` directories, caches the index in memory and `~/.cache/yuos/app-index.json`
-//! keyed by directory `mtime`, and launches matched GUI apps detached in the
-//! user's active Wayland/Hyprland session.
+//! keyed by directory `mtime`, and opens matched GUI apps through the user's
+//! service manager.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -13,6 +13,10 @@ use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+
+pub(crate) const SYSTEMD_RUN: &str = "/usr/bin/systemd-run";
+/// Gives each App its own scope and memory limit.
+const APP_LAUNCHER: &str = "/usr/libexec/yuos-app-launch";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DesktopAppEntry {
@@ -630,6 +634,36 @@ fn build_exec_argv(entry: &DesktopAppEntry, extra_args: &[String]) -> Vec<String
     argv
 }
 
+/// `systemd-run` arguments that open `argv` the way the Dock does.
+///
+/// The user's service manager starts the App, so it belongs to the desktop
+/// session. An App that `yuosd` started itself would inherit the service's
+/// sandbox and stop with it.
+pub(crate) fn launch_args<'a>(
+    argv: &[String],
+    env: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Vec<String> {
+    let mut args = [
+        "--user",
+        "--quiet",
+        "--collect",
+        "--service-type=exec",
+        "--expand-environment=no",
+        "--property=StandardOutput=null",
+        // Long enough to report an App that cannot start.
+        "--property=ExecStartPost=/usr/bin/sleep 0.2",
+    ]
+    .map(String::from)
+    .to_vec();
+    args.extend(
+        env.into_iter()
+            .map(|(name, value)| format!("--setenv={name}={value}")),
+    );
+    args.extend(["--", APP_LAUNCHER, "--"].map(String::from));
+    args.extend_from_slice(argv);
+    args
+}
+
 pub(crate) fn collect_owner_desktop_env(uid: u32, home: &Path) -> BTreeMap<String, String> {
     let mut env = BTreeMap::new();
     let runtime_dir = format!("/run/user/{uid}");
@@ -857,49 +891,41 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
                 }
             }
 
-            if crate::sandbox::has_host_exec_hook() {
+            let mut launch = vec![SYSTEMD_RUN.to_string()];
+            launch.extend(launch_args(
+                &argv,
+                env.iter().map(|(name, value)| (name.as_str(), value.as_str())),
+            ));
+            let (launched, detail) = if crate::sandbox::has_host_exec_hook() {
                 let value = crate::sandbox::exec_via_host_hook(
-                    &argv,
+                    &launch,
                     &home.display().to_string(),
                     10,
                     false,
-                    true,
-                    &env,
                 )?;
-                return Ok(json!({
-                    "status": "launched",
-                    "app_id": entry.app_id,
-                    "name": entry.name,
-                    "name_zh": entry.name_zh,
-                    "command": argv,
-                    "host": value,
-                }));
+                (
+                    value["exit_code"] == 0,
+                    value["stderr"].as_str().unwrap_or_default().to_string(),
+                )
+            } else {
+                let output = std::process::Command::new(&launch[0])
+                    .args(&launch[1..])
+                    .envs(&env)
+                    .output()
+                    .map_err(|error| format!("failed to launch `{}`: {error}", argv[0]))?;
+                (
+                    output.status.success(),
+                    String::from_utf8_lossy(&output.stderr).into_owned(),
+                )
+            };
+            if !launched {
+                return Err(format!("`{}` did not start. {detail}", argv[0]).trim_end().into());
             }
-
-            let mut cmd = std::process::Command::new(&argv[0]);
-            cmd.args(&argv[1..])
-                .current_dir(&home)
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .envs(&env);
-            #[cfg(unix)]
-            unsafe {
-                use std::os::unix::process::CommandExt;
-                cmd.pre_exec(|| {
-                    libc::setsid();
-                    Ok(())
-                });
-            }
-            let child = cmd
-                .spawn()
-                .map_err(|e| format!("failed to launch `{}`: {e}", argv[0]))?;
             Ok(json!({
                 "status": "launched",
                 "app_id": entry.app_id,
                 "name": entry.name,
                 "name_zh": entry.name_zh,
-                "pid": child.id(),
                 "command": argv,
             }))
         }

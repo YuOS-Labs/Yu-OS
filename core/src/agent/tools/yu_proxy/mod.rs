@@ -274,7 +274,8 @@ const PRIMITIVES: &[PrimitiveSpec] = &[
         description: "Run host shell commands as the logged-in user (full internet access and \
                       read/write access to home files; pass `--root` before `--` only \
                       for system administration like `apt` or `systemctl`, never for `npm`, `pip`, \
-                      or `cargo`). Prefer `rg` or exclude `target/`, `node_modules/`, and `.git/` \
+                      or `cargo`). Open desktop apps only with `yu_open_app`, never from a command. \
+                      Prefer `rg` or exclude `target/`, `node_modules/`, and `.git/` \
                       when searching. For Hyprland window commands, Yu OS uses Hyprland-Lua \
                       (`hyprctl dispatch \"hl.dsp.focus({ window = 'address:<addr>' })\"`).",
         primitive: crate::sandbox::run_shell,
