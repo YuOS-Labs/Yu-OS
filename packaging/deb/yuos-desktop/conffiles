@@ -9,6 +9,7 @@ remove-on-upgrade /etc/polkit-1/rules.d/40-yuos.rules
 /etc/xdg/fcitx5/profile
 /etc/xdg/fcitx5/conf/classicui.conf
 /etc/xdg/fcitx5/conf/pinyin.conf
+/etc/xdg/fcitx5/conf/waylandim.conf
 /etc/xdg/mimeapps.list
 /etc/pam.d/yuos-desktop
 /etc/pam.d/yuos-desktop-lock

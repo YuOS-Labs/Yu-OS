@@ -192,6 +192,7 @@ case "$component" in
             etc/xdg/fcitx5/profile
             etc/xdg/fcitx5/conf/classicui.conf
             etc/xdg/fcitx5/conf/pinyin.conf
+            etc/xdg/fcitx5/conf/waylandim.conf
             usr/share/wayland-sessions/yuos.desktop
             etc/pam.d/yuos-desktop
             etc/greetd/yuos-desktop.toml
