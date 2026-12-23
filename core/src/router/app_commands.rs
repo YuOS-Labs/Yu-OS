@@ -992,8 +992,7 @@ fn scaffold_app_json(id: &str, want_ops: bool, want_desktop: bool) -> String {
       "label": { "en": "Print a friendly greeting" },
       "args": [
         { "name": "name", "kind": "text", "required": false }
-      ],
-      "needs": []
+      ]
     }
   }"#
             .to_string(),
@@ -1010,7 +1009,6 @@ fn scaffold_app_json(id: &str, want_ops: bool, want_desktop: bool) -> String {
         } else {
             r#"  "desktop": {
     "exec": "--gui",
-    "needs": [],
     "categories": ["Utility"],
     "single_instance": true
   }"#
