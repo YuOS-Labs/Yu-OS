@@ -45,8 +45,11 @@ class CHyprServerTitlebarDecoration : public IHyprWindowDecoration {
     int                           m_hoveredButton    = -1;
     uint32_t                      m_lastClickTimeMs   = 0;
     Vector2D                      m_lastClickPosition;
+    Vector2D                      m_pendingMovePosition;
     bool                          m_hasLastClick      = false;
+    bool                          m_pendingMove       = false;
     CHyprSignalListener           m_mouseMove;
+    CHyprSignalListener           m_mouseButton;
     SP<Render::ITexture>          m_titleTexture;
     std::array<SP<Render::ITexture>, 3> m_buttonTextures;
     SP<Render::ITexture>          m_closeHoverTexture;

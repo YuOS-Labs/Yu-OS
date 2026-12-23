@@ -88,12 +88,27 @@ static bool isMaximized(PHLWINDOW window) {
 
 CHyprServerTitlebarDecoration::CHyprServerTitlebarDecoration(PHLWINDOW window) : IHyprWindowDecoration(window), m_window(window) {
     m_mouseMove = Event::bus()->m_events.input.mouse.move.listen([this](Vector2D pos, Event::SCallbackInfo&) {
+        if (m_hasLastClick && pos.distance(m_lastClickPosition) > DOUBLE_CLICK_DISTANCE)
+            m_hasLastClick = false;
+
+        if (m_pendingMove && pos.distance(m_pendingMovePosition) > DOUBLE_CLICK_DISTANCE) {
+            m_pendingMove = false;
+            m_hasLastClick = false;
+
+            if (const auto window = m_window.lock(); window && !Fullscreen::controller()->isFullscreen(window))
+                g_layoutManager->dragController()->dragBegin(window->layoutTarget(), MBIND_MOVE);
+        }
+
         const int hovered = buttonAt(pos);
         if (hovered == m_hoveredButton)
             return;
 
         m_hoveredButton = hovered;
         damageEntire();
+    });
+    m_mouseButton = Event::bus()->m_events.input.mouse.button.listen([this](IPointer::SButtonEvent event, Event::SCallbackInfo&) {
+        if (event.button == 272 && event.state == WL_POINTER_BUTTON_STATE_RELEASED)
+            m_pendingMove = false;
     });
 }
 
@@ -333,5 +348,8 @@ bool CHyprServerTitlebarDecoration::onButton(const Vector2D& coordinates, const 
     m_lastClickTimeMs = event.timeMs;
     m_lastClickPosition = coordinates;
     m_hasLastClick = true;
+    m_pendingMove = !Fullscreen::controller()->isFullscreen(window);
+    m_pendingMovePosition = coordinates;
+
     return true;
 }
