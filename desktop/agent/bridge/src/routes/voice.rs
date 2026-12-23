@@ -515,6 +515,8 @@ fn parse_transcript_json(stdout: &[u8]) -> Result<String, TranscriptParseError> 
         text: Option<String>,
         #[serde(default)]
         result: Option<TranscriptResult>,
+        #[serde(default)]
+        transcribe: Option<TranscriptResult>,
     }
 
     #[derive(Deserialize)]
@@ -528,6 +530,7 @@ fn parse_transcript_json(stdout: &[u8]) -> Result<String, TranscriptParseError> 
     response
         .text
         .or_else(|| response.result.and_then(|result| result.text))
+        .or_else(|| response.transcribe.and_then(|result| result.text))
         .ok_or(TranscriptParseError::MissingText)
 }
 
@@ -807,9 +810,10 @@ async fn transcribe_local_resident(body: &[u8], format: &AudioFormat) -> io::Res
         },
         "priority": "realtime",
         "request": {
-            "kind": "transcribe",
-            "audio_base64": encode_base64(body),
-            "filename": format!("voice.{}", format.extension)
+            "transcribe": {
+                "audio_base64": encode_base64(body),
+                "filename": format!("voice.{}", format.extension)
+            }
         }
     });
     let payload = serde_json::to_vec(&envelope)
