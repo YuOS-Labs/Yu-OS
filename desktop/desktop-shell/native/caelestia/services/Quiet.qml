@@ -168,7 +168,7 @@ Singleton {
     }
     readonly property int barIconPx: barIconSize === "small" ? 24 : (barIconSize === "large" ? 36 : 30)
     readonly property bool barAutoHide: Boolean(preferences.barAutoHide)
-    readonly property bool barShowAllDisplays: Boolean(preferences.barShowAllDisplays)
+    readonly property bool barShowAllDisplays: preferences.barAllDisplays
     readonly property real barOpacity: {
         const v = Number(preferences.barOpacity);
         return isFinite(v) && v > 0 ? Math.max(0.5, Math.min(1.0, v)) : 0.94;
@@ -860,7 +860,7 @@ Singleton {
     }
 
     function setBarShowAllDisplays(enabled: bool): void {
-        preferences.barShowAllDisplays = enabled;
+        preferences.barAllDisplays = enabled;
     }
 
     function setBarPosition(pos: string): void {
@@ -1270,7 +1270,8 @@ Singleton {
             property int barHeight: 48
             property string barIconSize: "medium"
             property bool barAutoHide: false
-            property bool barShowAllDisplays: false
+            // Not "barShowAllDisplays": an old default of true was persisted for every user.
+            property bool barAllDisplays: false
             property real barOpacity: 0.94
             property string barAppearance: "match"
             property bool barShowAgent: true
