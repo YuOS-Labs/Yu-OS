@@ -105,7 +105,7 @@ fn continuity_audit_records_only_bounded_metadata_and_result() {
         &peer(2000),
     )
     .unwrap();
-    let audit = std::fs::read_to_string(dir.0.join("yuosd").join("audit.jsonl")).unwrap();
+    let audit = std::fs::read_to_string(crate::paths::yuosd_audit_log_path()).unwrap();
     assert!(!audit.contains(private));
     let records: Vec<serde_json::Value> = audit
         .lines()

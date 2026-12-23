@@ -44,7 +44,8 @@
 //!   sessions/<sid>/events.jsonl   the chain
 //!   sessions/<sid>/anchor.json    committed head, signed
 //!   sessions/<sid>/archive/       rotated segments
-//!   owners/<uid>/...              same shape, no session
+//!   owners/<uid>-<week>/...       same shape, no session
+//!   owners/<uid>/...              the same from before the split by week
 //! ```
 //!
 //! ## Reading order for a change here
@@ -637,14 +638,23 @@ fn push_field(out: &mut Vec<u8>, value: &[u8]) {
 use std::collections::HashSet;
 use std::sync::Mutex;
 
-/// (partition key, route, idempotency digest) of every bracket this
+/// ([`replay_scope`], route, idempotency digest) of every bracket this
 /// machine has started and not resolved.
 static UNRESOLVED: Mutex<Option<HashSet<(String, String, String)>>> = Mutex::new(None);
+
+/// Where a replay is looked for: a session's chain, or everything of an owner,
+/// so that a new week does not end a refusal.
+fn replay_scope(partition: &Partition) -> String {
+    match partition.owner_uid() {
+        Some(uid) => Partition::Owner(uid).key(),
+        None => partition.key(),
+    }
+}
 
 fn remember_unresolved(partition: &Partition, route: &str, digest: &str) {
     if let Ok(mut guard) = UNRESOLVED.lock() {
         guard.get_or_insert_with(HashSet::new).insert((
-            partition.key(),
+            replay_scope(partition),
             route.to_string(),
             digest.to_string(),
         ));
@@ -654,7 +664,7 @@ fn remember_unresolved(partition: &Partition, route: &str, digest: &str) {
 fn forget_unresolved(partition: &Partition, route: &str, digest: &str) {
     if let Ok(mut guard) = UNRESOLVED.lock() {
         if let Some(set) = guard.as_mut() {
-            set.remove(&(partition.key(), route.to_string(), digest.to_string()));
+            set.remove(&(replay_scope(partition), route.to_string(), digest.to_string()));
         }
     }
 }
@@ -667,8 +677,11 @@ pub fn register_unresolved(report: &recovery::Report) {
     };
     let set = guard.get_or_insert_with(HashSet::new);
     for entry in &report.orphans {
+        let Some(partition) = Partition::parse(&entry.partition) else {
+            continue;
+        };
         set.insert((
-            entry.partition.clone(),
+            replay_scope(&partition),
             entry.route.clone(),
             entry.idempotency.clone(),
         ));
@@ -696,18 +709,22 @@ pub fn replays_unresolved(partition: &Partition, route: &str, request_key: &str)
         .ok()
         .and_then(|guard| {
             guard.as_ref().map(|set| {
-                set.contains(&(partition.key(), route.to_string(), identity.digest.clone()))
+                set.contains(&(
+                    replay_scope(partition),
+                    route.to_string(),
+                    identity.digest.clone(),
+                ))
             })
         })
         .unwrap_or(false)
 }
 
 fn owner_of(partition: &Partition) -> Result<u32, JournalError> {
-    match partition {
-        Partition::Owner(uid) => Ok(*uid),
+    match partition.owner_uid() {
+        Some(uid) => Ok(uid),
         // The signed anchor, not a UID-zero hint, owns an existing
         // session's operation identities. A fresh partition has no replay.
-        Partition::Session(_) => Ok(lease()?.load_anchor(partition, 0)?.owner_uid),
+        None => Ok(lease()?.load_anchor(partition, 0)?.owner_uid),
     }
 }
 
@@ -795,6 +812,14 @@ pub fn unresolved_mutations(
     let chain = reader::read(lease.root(), partition, owner_uid, lease.keyring())?;
     Ok(recovery::unresolved_in(partition, &chain.records))
 }
+
+/// Every chain of this owner's work outside a session, old weeks included.
+pub fn owner_partitions(owner_uid: u32) -> Result<Vec<Partition>, JournalError> {
+    let mut partitions = partition::list(&root())?;
+    partitions.retain(|partition| partition.owner_uid() == Some(owner_uid));
+    Ok(partitions)
+}
+
 // ---------------------------------------------------------------------------
 // Rotation and retention
 // ---------------------------------------------------------------------------

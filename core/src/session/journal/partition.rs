@@ -8,8 +8,11 @@
 //!
 //! The on-disk name is derived, never taken from a caller: a session
 //! partition is named by an already-validated [`SessionId`] and an owner
-//! partition by an integer uid, so nothing here can traverse out of the
-//! journal root.
+//! partition by an integer uid and an ISO week, so nothing here can
+//! traverse out of the journal root.
+//!
+//! An owner's work never ends the way a session does, so it gets a chain
+//! per week. Each chain has its own quota and stays small enough to verify.
 //!
 //! ## Segments make rotation a single atomic step
 //!
@@ -30,6 +33,8 @@
 
 use std::path::{Path, PathBuf};
 
+use chrono::NaiveDate;
+
 use super::event::{ContentRef, SCHEMA_VERSION};
 use super::record::GENESIS_MAC;
 use super::JournalError;
@@ -40,15 +45,25 @@ use crate::session::SessionId;
 pub enum Partition {
     /// A durable session's own chain.
     Session(SessionId),
-    /// Privileged work an owner drove without a durable session.
+    /// Privileged work an owner drove in one ISO week without a durable
+    /// session.
+    OwnerWeek(u32, String),
+    /// The owner chain from before the split by week. Still verified and
+    /// resolved, no longer written by the broker.
     Owner(u32),
 }
 
 impl Partition {
+    /// The chain for what this owner does now.
+    pub fn this_week(uid: u32) -> Self {
+        Self::OwnerWeek(uid, crate::paths::log_week())
+    }
+
     /// Stable key recorded in every record and bound into its MAC.
     pub fn key(&self) -> String {
         match self {
             Self::Session(sid) => format!("session/{}", sid.as_str()),
+            Self::OwnerWeek(uid, week) => format!("owner/{uid}/{week}"),
             Self::Owner(uid) => format!("owner/{uid}"),
         }
     }
@@ -59,15 +74,14 @@ impl Partition {
         if let Some(sid) = key.strip_prefix("session/") {
             return sid.parse::<SessionId>().ok().map(Self::Session);
         }
-        key.strip_prefix("owner/")
-            .and_then(|uid| uid.parse::<u32>().ok())
-            .map(Self::Owner)
+        parse_owner(key.strip_prefix("owner/")?, '/')
     }
 
     /// Directory holding this partition's chain, under `root`.
     pub fn dir(&self, root: &Path) -> PathBuf {
         match self {
             Self::Session(sid) => root.join("sessions").join(sid.as_str()),
+            Self::OwnerWeek(uid, week) => root.join("owners").join(format!("{uid}-{week}")),
             Self::Owner(uid) => root.join("owners").join(uid.to_string()),
         }
     }
@@ -141,7 +155,15 @@ impl Partition {
     pub fn session(&self) -> Option<&SessionId> {
         match self {
             Self::Session(sid) => Some(sid),
-            Self::Owner(_) => None,
+            Self::OwnerWeek(..) | Self::Owner(_) => None,
+        }
+    }
+
+    /// Owner this partition is named after. A session's owner is in its anchor.
+    pub fn owner_uid(&self) -> Option<u32> {
+        match self {
+            Self::Session(_) => None,
+            Self::OwnerWeek(uid, _) | Self::Owner(uid) => Some(*uid),
         }
     }
 }
@@ -152,6 +174,18 @@ impl std::fmt::Display for Partition {
     }
 }
 
+/// Parse `<uid>` or `<uid><separator><week>`.
+fn parse_owner(name: &str, separator: char) -> Option<Partition> {
+    let Some((uid, week)) = name.split_once(separator) else {
+        return name.parse().ok().map(Partition::Owner);
+    };
+    let uid = uid.parse::<u32>().ok()?;
+    let monday = NaiveDate::parse_from_str(&format!("{week}-1"), "%G-W%V-%u").ok()?;
+    // Written back, so that only the exact form `log_week` produces is accepted.
+    (monday.format("%G-W%V").to_string() == week)
+        .then(|| Partition::OwnerWeek(uid, week.to_string()))
+}
+
 /// Enumerate every partition that has a chain on disk.
 pub fn list(root: &Path) -> Result<Vec<Partition>, JournalError> {
     let mut out = Vec::new();
@@ -159,7 +193,7 @@ pub fn list(root: &Path) -> Result<Vec<Partition>, JournalError> {
         name.parse::<SessionId>().ok().map(Partition::Session)
     })?;
     collect(&root.join("owners"), &mut out, |name| {
-        name.parse::<u32>().ok().map(Partition::Owner)
+        parse_owner(name, '-')
     })?;
     out.sort_by_key(|partition| partition.key());
     Ok(out)

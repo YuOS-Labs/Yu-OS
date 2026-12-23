@@ -63,7 +63,7 @@ mod calendar_popup {
         let file = std::fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(crate::paths::data_dir().join("yuosd/audit.jsonl"))
+            .open(crate::paths::yuosd_audit_log_path())
             .unwrap();
         let metadata = file.metadata().unwrap();
         assert!(

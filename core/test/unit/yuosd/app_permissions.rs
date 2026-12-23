@@ -388,7 +388,7 @@ async fn verified_app_request_trusted_approval_and_revocation_share_owner_policy
     assert!(control(json!({"action":"approve"}), &owner, None)
         .await
         .is_err());
-    let audit = crate::paths::data_dir().join("yuosd/audit.jsonl");
+    let audit = crate::paths::yuosd_audit_log_path();
     std::fs::remove_file(&audit).unwrap();
     std::fs::create_dir(&audit).unwrap();
     let error = control(revoke, &owner, None).await.unwrap_err();

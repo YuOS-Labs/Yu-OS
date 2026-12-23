@@ -2692,7 +2692,7 @@ async fn standalone_worker_hook_registry_records_runtime_audit() {
         .await
         .unwrap();
 
-    let audit = std::fs::read_to_string(temp.path().join("yuosd").join("audit.jsonl")).unwrap();
+    let audit = std::fs::read_to_string(crate::paths::yuosd_audit_log_path()).unwrap();
     assert!(audit.contains("\"event\":\"yuosd.agent.tool.started\""));
     assert!(audit.contains("\"event\":\"yuosd.agent.tool.finished\""));
     assert!(audit.contains("\"event\":\"yuosd.agent.turn.finished\""));

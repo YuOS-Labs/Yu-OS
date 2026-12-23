@@ -96,6 +96,16 @@ mutations fail closed, and recovery quarantines it. Nothing truncates or
 adopts it, because unlinking one small file must not be a way to make
 the daemon erase a committed chain.
 
+### An owner's chain is split by week
+
+Work outside a session goes to `owner/<uid>/<ISO week>` in UTC. Every quota
+counter lives in a partition's anchor, so each week starts from zero and a
+busy week cannot silence the next one. A bracket closes in the week it was
+opened in. Replays are matched across all of an owner's chains, and
+`journal.status` lists what is unresolved in every one of them. The chain
+`owner/<uid>` from before the split stays readable and resolvable. Old weeks
+are kept.
+
 ### Only closure records may use the reserve
 
 Capacity is split by *event kind first*: records that retire, flag or

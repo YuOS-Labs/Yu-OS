@@ -47,7 +47,8 @@ use super::JournalError;
 /// Records one partition may ever hold.
 pub const MAX_EVENTS_PER_PARTITION: u64 = 262_144;
 
-/// Records `Control` traffic may contribute over a partition's life.
+/// Records `Control` traffic may contribute over a partition's life: a
+/// session's, or one week of an owner's.
 pub const MAX_CONTROL_EVENTS: u64 = 96_000;
 
 /// Records the `agentd` worker channel may contribute.
@@ -80,7 +81,7 @@ pub const ROTATE_BYTES: u64 = 4 * 1024;
 /// Bytes one partition may hold across every retained segment.
 pub const MAX_PARTITION_BYTES: u64 = 64 * 1024 * 1024;
 
-/// Partitions that may exist at once.
+/// Partitions that may exist before no new session gets one.
 pub const MAX_PARTITIONS: usize = 4_096;
 
 /// Records accepted per second for one partition, and the burst each

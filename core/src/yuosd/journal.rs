@@ -72,7 +72,7 @@ impl MutationGuard {
 /// Which chain a route's evidence belongs to.
 ///
 /// A route that resolved a session grant writes into that session's
-/// chain; anything else writes into the calling owner's. Both are
+/// chain; anything else writes into the calling owner's for this week. Both are
 /// derived from the authorization decision or the kernel-supplied
 /// credentials, never from request parameters.
 pub fn partition_for(decision: Option<&Decision>, client: &ClientIdentity) -> (Partition, u32) {
@@ -85,7 +85,7 @@ pub fn partition_for(decision: Option<&Decision>, client: &ClientIdentity) -> (P
         .and_then(|id| id.parse::<SessionId>().ok());
     match session {
         Some(sid) => (Partition::Session(sid), owner_uid),
-        None => (Partition::Owner(owner_uid), owner_uid),
+        None => (Partition::this_week(owner_uid), owner_uid),
     }
 }
 
@@ -300,8 +300,9 @@ fn authorized_session(raw: &str, caller_uid: u32) -> Result<Partition, String> {
 /// What the journal has to say about the calling owner's own work.
 ///
 /// Read-only, and scoped by the uid the kernel stamped on the message.
-/// With no `session_id` the caller gets its own owner partition, which
-/// is bound to that uid by construction; with one, the session must be
+/// With no `session_id` the caller gets its own owner partition of this
+/// week, which is bound to that uid by construction, with what is unresolved
+/// from every week; with one, the session must be
 /// owned by the same uid. Root is not special here — reading another
 /// account's session evidence would be an administrative act and would
 /// need a route of its own.
@@ -311,16 +312,26 @@ fn authorized_session(raw: &str, caller_uid: u32) -> Result<Partition, String> {
 /// already failing closed on.
 pub fn status(params: &serde_json::Value, client: &ClientIdentity) -> Result<Value, String> {
     let uid = client.require_uid()?;
-    let partition = match params.get("session_id").and_then(Value::as_str) {
-        Some(raw) => authorized_session(raw, uid)?,
-        None => Partition::Owner(uid),
+    let (partition, chains) = match params.get("session_id").and_then(Value::as_str) {
+        Some(raw) => {
+            let session = authorized_session(raw, uid)?;
+            (session.clone(), vec![session])
+        }
+        None => (
+            Partition::this_week(uid),
+            journal::owner_partitions(uid)
+                .map_err(|error| format!("failed to list the journal: {}", error.class()))?,
+        ),
     };
-    let unresolved = journal::unresolved_mutations(&partition, uid).map_err(|error| {
-        format!(
-            "failed to read the session journal for {partition}: {}",
-            error.class()
-        )
-    })?;
+    let mut unresolved = Vec::new();
+    for chain in &chains {
+        unresolved.extend(journal::unresolved_mutations(chain, uid).map_err(|error| {
+            format!(
+                "failed to read the session journal for {chain}: {}",
+                error.class()
+            )
+        })?);
+    }
     let projection = journal::projection::build(&partition, uid)
         .map_err(|error| format!("failed to project {partition}: {}", error.class()))?;
     Ok(serde_json::json!({
@@ -359,10 +370,7 @@ pub fn resolve(params: &serde_json::Value, client: &ClientIdentity) -> Result<Va
         Some("rolled-back") => Resolution::RolledBack,
         _ => return Err("outcome must be abandoned, committed or rolled-back".to_string()),
     };
-    let owner_uid = match &partition {
-        Partition::Owner(owner) => *owner,
-        Partition::Session(_) => 0,
-    };
+    let owner_uid = partition.owner_uid().unwrap_or(0);
     let appended = journal::resolve_mutation(&partition, owner_uid, operation, outcome, uid)
         .map_err(|error| error.class().to_string())?;
     Ok(serde_json::json!({

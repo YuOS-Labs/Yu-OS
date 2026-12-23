@@ -1917,7 +1917,7 @@ mod tests {
 #[serde(deny_unknown_fields)]
 pub struct JournalStatus {
     /// Restrict the answer to one durable session. Omitted means the
-    /// caller's own owner partition.
+    /// caller's own owner partition of this week.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<Token>,
 }
@@ -1932,7 +1932,7 @@ pub struct JournalStatus {
 #[serde(deny_unknown_fields)]
 pub struct JournalResolveMutation {
     /// Partition key exactly as the journal renders it, e.g.
-    /// `owner/1000` or `session/ses_…`.
+    /// `owner/1000/2026-W52` or `session/ses_…`.
     pub partition: Name,
     /// The operation id the journal minted when the bracket opened.
     pub operation: Token,

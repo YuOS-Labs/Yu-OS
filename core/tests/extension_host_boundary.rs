@@ -1190,8 +1190,12 @@ async fn hosted_app_and_mcp_lifecycle_is_isolated_and_fail_closed() {
         .await
         .expect("worker boundary timed out")
         .expect("wait worker boundary");
-    let audit =
-        std::fs::read_to_string(env._data.path().join("yuosd/audit.jsonl")).unwrap_or_default();
+    let audit = std::fs::read_to_string(
+        env._data
+            .path()
+            .join(format!("yuosd/audit-{}.jsonl", yu::paths::log_week())),
+    )
+    .unwrap_or_default();
     assert!(
         output.status.success(),
         "worker stdout:\n{}\nworker stderr:\n{}\naudit:\n{}",

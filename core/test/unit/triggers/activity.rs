@@ -310,8 +310,7 @@ fn manual_refusal_records_diagnostic_before_spending_capability_authorization() 
         current.last_delivery.unwrap().status,
         TriggerDeliveryStatus::Blocked
     );
-    let recorded =
-        fs::read_to_string(crate::paths::data_dir().join("yuosd").join("audit.jsonl")).unwrap();
+    let recorded = fs::read_to_string(crate::paths::yuosd_audit_log_path()).unwrap();
     assert!(recorded.contains("yuosd.trigger.delivery"));
     assert!(!recorded.contains("Inspect the reported change."));
     if state.uid != 0 {

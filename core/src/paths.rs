@@ -594,28 +594,43 @@ pub fn agent_audit_log_path() -> PathBuf {
     log_dir().join("agent.jsonl")
 }
 
-/// Path to the structured capability-decision log. JSONL — one
+/// The current ISO week in UTC, e.g. `2026-W52`. Logs without a natural end
+/// are split by it.
+pub fn log_week() -> String {
+    chrono::Utc::now().format("%G-W%V").to_string()
+}
+
+/// Path to this week's structured capability-decision log. JSONL — one
 /// record per `caps::require` call (both allows and denials), with
 /// session id, agent label, verb, scope, decision, reason, and the
 /// resolved target resource. Powers Agent-facing permission history.
 ///
-/// Lives at `log_dir()/caps.jsonl`. Recording is unconditional and
+/// Lives at `log_dir()/caps-<week>.jsonl`. Recording is unconditional and
 /// cannot be suppressed. The destination is not fixed here: it
 /// follows the deployment-controlled `YUOS_LOG_DIR`/[`log_dir`]
 /// configuration, which a trusted deployment is responsible for
 /// setting.
 pub fn caps_audit_log_path() -> PathBuf {
-    log_dir().join("caps.jsonl")
+    log_dir().join(format!("caps-{}.jsonl", log_week()))
 }
 
-/// Central system-operation journal owned by `yuosd`.
+/// This week's request audit log of `yuosd`.
+pub fn yuosd_audit_log_path() -> PathBuf {
+    data_dir()
+        .join("yuosd")
+        .join(format!("audit-{}.jsonl", log_week()))
+}
+
+/// This week's part of the central system-operation journal owned by `yuosd`.
 ///
 /// This is the persistent machine-level timeline AI and system UIs read
 /// when they need to understand what happened recently. It receives
 /// normalized events from the daemon API, capability enforcement, and
 /// other system integration points as they are wired in.
 pub fn system_operations_log_path() -> PathBuf {
-    data_dir().join("yuosd").join("system-operations.jsonl")
+    data_dir()
+        .join("yuosd")
+        .join(format!("system-operations-{}.jsonl", log_week()))
 }
 
 /// Append-only context-event journal owned by `yuosd`.

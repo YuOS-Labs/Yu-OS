@@ -1018,7 +1018,7 @@ fn record_tool_mutation(
 }
 
 pub(crate) fn append_jsonl<T: Serialize>(record: &T) -> Result<(), String> {
-    let path = crate::paths::data_dir().join("yuosd").join("audit.jsonl");
+    let path = crate::paths::yuosd_audit_log_path();
     let line = serde_json::to_string(record).map_err(|err| err.to_string())?;
     crate::filelock::append_locked(&path, &line)
         .map_err(|err| format!("failed to write yuosd audit log {}: {err}", path.display()))

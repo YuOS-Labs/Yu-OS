@@ -314,7 +314,7 @@ fn collect_system_audit_sources(state: &DaemonState) -> Result<(), BrokerError> 
             "operation_journal": path_info(crate::paths::system_operations_log_path()),
             "capability_audit": path_info(crate::paths::caps_audit_log_path()),
             "agent_audit": path_info(crate::paths::agent_audit_log_path()),
-            "yuosd_audit": path_info(crate::paths::data_dir().join("yuosd").join("audit.jsonl")),
+            "yuosd_audit": path_info(crate::paths::yuosd_audit_log_path()),
         }),
         json!({
             "kind": "builtin",

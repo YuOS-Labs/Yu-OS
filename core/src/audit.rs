@@ -1302,7 +1302,7 @@ fn valid_token(value: &str) -> bool {
 // Capability-decision audit
 // ---------------------------------------------------------------------------
 
-/// Append a capability-decision record to `${log_dir}/caps.jsonl`.
+/// Append a capability-decision record to `${log_dir}/caps-<week>.jsonl`.
 ///
 /// Called by [`crate::caps::require`] on every check — both allows
 /// and denials. The shape is intentionally stable so log consumers

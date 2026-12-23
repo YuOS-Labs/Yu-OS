@@ -309,10 +309,10 @@ fn private_audit_tail() -> String {
 
     let mut output = String::new();
     for path in [
-        "/var/lib/yuos/yuosd/audit.jsonl",
-        "/run/display-home/.local/share/yuos/logs/audit.jsonl",
+        format!("/var/lib/yuos/yuosd/audit-{}.jsonl", crate::paths::log_week()),
+        "/run/display-home/.local/share/yuos/logs/audit.jsonl".to_string(),
     ] {
-        if let Ok(mut file) = std::fs::File::open(path) {
+        if let Ok(mut file) = std::fs::File::open(&path) {
             let size = file.metadata().map(|value| value.len()).unwrap_or(0);
             if file.seek(SeekFrom::Start(size.saturating_sub(8192))).is_ok() {
                 let mut bytes = Vec::new();

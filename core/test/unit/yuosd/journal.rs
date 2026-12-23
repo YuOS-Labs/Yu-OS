@@ -33,10 +33,10 @@ fn a_mutation_route_is_bracketed_before_dispatch() {
         .expect("a mutation is bracketed");
 
     let (partition, _operation, start_seq) = guard.reference();
-    assert_eq!(partition, Partition::Owner(harness.owner_uid()).key());
+    assert_eq!(partition, Partition::this_week(harness.owner_uid()).key());
     assert_eq!(start_seq, 1);
 
-    let projection = projection::build(&Partition::Owner(harness.owner_uid()), harness.owner_uid())
+    let projection = projection::build(&Partition::this_week(harness.owner_uid()), harness.owner_uid())
         .expect("projection");
     assert_eq!(projection.mutations.len(), 1);
     assert_eq!(projection.mutations[0].status, "started");
@@ -75,7 +75,7 @@ fn a_handler_failure_is_recorded_as_failed() {
     );
     assert!(finish(guard, &request_id(), &failure).is_none());
 
-    let projection = projection::build(&Partition::Owner(harness.owner_uid()), harness.owner_uid())
+    let projection = projection::build(&Partition::this_week(harness.owner_uid()), harness.owner_uid())
         .expect("projection");
     assert_eq!(projection.mutations[0].status, "failed");
     assert_eq!(
@@ -85,7 +85,7 @@ fn a_handler_failure_is_recorded_as_failed() {
 
     // The handler's message quotes caller input, so only its digest is
     // stored.
-    let partition = Partition::Owner(harness.owner_uid());
+    let partition = Partition::this_week(harness.owner_uid());
     let anchor = crate::session::journal::lease()
         .unwrap()
         .load_anchor(&partition, harness.owner_uid())
@@ -103,7 +103,7 @@ fn a_handler_indeterminate_stays_unresolved_and_replay_is_not_journaled() {
     let response = Response::indeterminate(request_id(), "package_apply_indeterminate", "package transaction outcome unknown");
     let replacement = finish(guard, &request_id(), &response).unwrap();
     assert_eq!(replacement.error.unwrap().code, "indeterminate");
-    let partition = Partition::Owner(harness.owner_uid());
+    let partition = Partition::this_week(harness.owner_uid());
     let view = projection::build(&partition, harness.owner_uid()).unwrap();
     assert_eq!(view.mutations[0].status, "indeterminate");
     assert!(begin(route, &request_id(), None, &peer).unwrap().is_none());
@@ -218,7 +218,7 @@ fn an_operator_resolution_allows_a_new_journal_bracket() {
 
     resolve(
         &serde_json::json!({
-            "partition": Partition::Owner(harness.owner_uid()).key(),
+            "partition": Partition::this_week(harness.owner_uid()).key(),
             "operation": operation,
             "outcome": "abandoned",
         }),
@@ -238,7 +238,7 @@ fn resolution_is_refused_for_a_non_root_peer() {
     let harness = Harness::new();
     let error = resolve(
         &serde_json::json!({
-            "partition": Partition::Owner(harness.owner_uid()).key(),
+            "partition": Partition::this_week(harness.owner_uid()).key(),
             "operation": "0123456789abcdef",
             "outcome": "abandoned",
         }),
@@ -280,7 +280,7 @@ fn status_reports_unresolved_work_for_the_calling_owner() {
     );
     assert_eq!(
         value.get("partition").and_then(|v| v.as_str()),
-        Some(Partition::Owner(harness.owner_uid()).key().as_str()),
+        Some(Partition::this_week(harness.owner_uid()).key().as_str()),
         "an omitted session id means the caller's own owner partition"
     );
 }
@@ -436,7 +436,7 @@ fn context_event_append_is_charged_to_the_ingest_budget() {
 
     let lease = harness.lease();
     let anchor = lease
-        .load_anchor(&Partition::Owner(harness.owner_uid()), harness.owner_uid())
+        .load_anchor(&Partition::this_week(harness.owner_uid()), harness.owner_uid())
         .unwrap();
     assert_eq!(
         anchor.ingest_events, 1,
@@ -455,7 +455,7 @@ fn a_session_grant_selects_the_session_partition() {
     // Without a decision the owner's own partition is used; the session
     // form is exercised through the authority in the broker tests.
     let (partition, owner) = partition_for(None, &client(4242));
-    assert_eq!(partition, Partition::Owner(4242));
+    assert_eq!(partition, Partition::this_week(4242));
     assert_eq!(owner, 4242);
 }
 
@@ -463,7 +463,7 @@ fn a_session_grant_selects_the_session_partition() {
 fn capability_use_is_journalled_as_a_reference() {
     let harness = Harness::new();
     record_approval(
-        &Partition::Owner(harness.owner_uid()),
+        &Partition::this_week(harness.owner_uid()),
         harness.owner_uid(),
         JournalEvent::ApprovalConsumed {
             approval: None,
@@ -472,7 +472,7 @@ fn capability_use_is_journalled_as_a_reference() {
             generation: 3,
         },
     );
-    let projection = projection::build(&Partition::Owner(harness.owner_uid()), harness.owner_uid())
+    let projection = projection::build(&Partition::this_week(harness.owner_uid()), harness.owner_uid())
         .expect("projection");
     assert!(projection.health.is_verified());
 }

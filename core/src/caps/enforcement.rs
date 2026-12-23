@@ -309,7 +309,7 @@ fn app_session_process_is_current(session: &SessionRow) -> bool {
 /// otherwise — callers can re-raise it as a JSON error or feed it into
 /// the approval UI.
 ///
-/// Every call emits one structured record to `${log_dir}/caps.jsonl`
+/// Every call emits one structured record to `${log_dir}/caps-<week>.jsonl`
 /// via [`crate::audit::log_cap_decision`]. Emission is unconditional
 /// and covers allows and denials alike; the process being checked has
 /// no switch that suppresses either class.

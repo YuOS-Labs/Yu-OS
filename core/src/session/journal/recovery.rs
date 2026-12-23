@@ -229,10 +229,7 @@ fn recover_partition(
 }
 
 fn owner_hint(partition: &Partition) -> u32 {
-    match partition {
-        Partition::Owner(uid) => *uid,
-        Partition::Session(_) => 0,
-    }
+    partition.owner_uid().unwrap_or(0)
 }
 
 // ---------------------------------------------------------------------------

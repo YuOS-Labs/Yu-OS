@@ -41,7 +41,7 @@ use super::store::{AuthorityError, GrantView};
 fn journal(session_id: Option<&str>, owner_uid: u32, event: JournalEvent) {
     let partition = match session_id.and_then(|id| id.parse::<SessionId>().ok()) {
         Some(sid) => Partition::Session(sid),
-        None => Partition::Owner(owner_uid),
+        None => Partition::this_week(owner_uid),
     };
     journal::record_best_effort(&partition, owner_uid, journal::EventSource::Kernel, event);
 }

@@ -1918,8 +1918,8 @@ cron / triggers / Agent task lifecycle / heartbeat / due nudges
 Notification delivery is deterministic system behavior and never depends on
 the model deciding to call a notification tool. The service stores no full
 prompt, tool arguments, credentials, or raw task result. `context.event`
-remains an automation input and `system-operations.jsonl` remains immutable
-audit evidence; notification read, acknowledgement, dismissal, retry, and DND
+remains an automation input and `system-operations-<week>.jsonl` remains
+immutable audit evidence; notification read, acknowledgement, dismissal, retry, and DND
 state live independently in `notifications.db`.
 
 Queue/start/resume/recovery progress remains in task streams and audit, not the

@@ -179,11 +179,14 @@ impl WriterLease {
 
         let dir = request.partition.dir(&self.root);
         if !dir.exists() {
-            let existing = super::partition::list(&self.root)?.len();
-            if existing >= quota::MAX_PARTITIONS {
-                return Err(JournalError::Quota(format!(
-                    "the journal already holds {existing} partitions"
-                )));
+            // An owner gains one chain a week; only sessions can be driven to pile up.
+            if request.partition.session().is_some() {
+                let existing = super::partition::list(&self.root)?.len();
+                if existing >= quota::MAX_PARTITIONS {
+                    return Err(JournalError::Quota(format!(
+                        "the journal already holds {existing} partitions"
+                    )));
+                }
             }
             crate::storage::ensure_private_dir(&dir)
                 .map_err(|error| JournalError::io(&dir, error))?;

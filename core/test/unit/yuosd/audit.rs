@@ -55,7 +55,7 @@ fn activity_boundary_audit_does_not_replace_execution_bound_consent_evidence() {
         &scope,
         crate::activities::CapabilityBoundaryDecision::RequireApproval,
     );
-    let text = std::fs::read_to_string(root.path().join("yuosd/audit.jsonl")).unwrap();
+    let text = std::fs::read_to_string(crate::paths::yuosd_audit_log_path()).unwrap();
     assert!(!text.contains("private-lease-nonce"));
     let rows: Vec<Value> = text
         .lines()

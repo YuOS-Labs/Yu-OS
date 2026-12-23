@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 use std::fs;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use chrono::Utc;
@@ -370,36 +371,55 @@ fn recent_operations(
     source: Option<&str>,
     owner_uid: Option<u32>,
 ) -> Result<Vec<Value>, String> {
-    let path = crate::paths::system_operations_log_path();
-    let data = match fs::read_to_string(&path) {
-        Ok(data) => data,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) => {
-            return Err(format!(
-                "failed to read system operation journal {}: {err}",
-                path.display()
-            ));
-        }
-    };
     let mut out = VecDeque::with_capacity(limit);
-    for line in data.lines().filter(|line| !line.trim().is_empty()) {
-        let Ok(value) = serde_json::from_str::<Value>(line) else {
-            continue;
+    for path in journal_files()? {
+        let data = match fs::read_to_string(&path) {
+            Ok(data) => data,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => {
+                return Err(format!(
+                    "failed to read system operation journal {}: {err}",
+                    path.display()
+                ));
+            }
         };
-        if let Some(source) = source {
-            if value.get("source").and_then(Value::as_str) != Some(source) {
+        for line in data.lines().rev() {
+            let Ok(value) = serde_json::from_str::<Value>(line) else {
+                continue;
+            };
+            if let Some(source) = source {
+                if value.get("source").and_then(Value::as_str) != Some(source) {
+                    continue;
+                }
+            }
+            if !operation_visible_to(&value, owner_uid) {
                 continue;
             }
+            out.push_front(value);
+            if out.len() == limit {
+                return Ok(out.into());
+            }
         }
-        if !operation_visible_to(&value, owner_uid) {
-            continue;
-        }
-        if out.len() == limit {
-            out.pop_front();
-        }
-        out.push_back(value);
     }
-    Ok(out.into_iter().collect())
+    Ok(out.into())
+}
+
+/// Every weekly file, newest first, then the one from before the split.
+fn journal_files() -> Result<Vec<PathBuf>, String> {
+    let dir = crate::paths::data_dir().join("yuosd");
+    let entries = match fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(format!("failed to list {}: {err}", dir.display())),
+    };
+    let mut names = entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name.starts_with("system-operations-") && name.ends_with(".jsonl"))
+        .collect::<Vec<_>>();
+    names.sort_unstable_by(|a, b| b.cmp(a));
+    names.push("system-operations.jsonl".to_string());
+    Ok(names.into_iter().map(|name| dir.join(name)).collect())
 }
 
 fn operation_visible_to(value: &Value, owner_uid: Option<u32>) -> bool {
