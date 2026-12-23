@@ -274,6 +274,12 @@ global inbox, bus endpoint or capability. Renderer acceptance is not user
 acknowledgement. Only exact active handles admit dismiss/default-ack actions;
 ordinary expiry, eviction and checked retirement never acknowledge.
 
+`gui.notification.wait` answers once an exchange has something to do, or after
+a minute so that an abandoned wait ends. It is a query: it carries no
+notification data, changes nothing and leaves no journal record. An exchange
+is a journalled mutation, so the Shell makes one only when it has feedback to
+send or the wait says so.
+
 The existing shell descriptor terminates in the Agent-owned
 `yuos-notification-panel`, which proxies public cards and App-owned popup mute,
 not private product libraries or owner configuration. The actual original

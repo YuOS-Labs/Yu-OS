@@ -10,8 +10,10 @@ mod sqlite;
 mod visibility;
 
 use std::path::Path;
+use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
 
 pub use ntfy::{DeliveryAdapter, DeliveryError, NtfyAdapter, NtfyTarget};
 pub use sqlite::SqliteNotificationService;
@@ -657,6 +659,14 @@ pub trait NotificationService: Send + Sync {
         preferences: NotificationPreferences,
     ) -> Result<NotificationPreferences, NotificationError>;
 
+    /// When [`Self::claim_deliveries`] next has something for this owner; a
+    /// time that has passed means now.
+    fn next_delivery(
+        &self,
+        owner_uid: u32,
+        channel: DeliveryChannel,
+    ) -> Result<Option<i64>, NotificationError>;
+
     fn claim_deliveries(
         &self,
         owner_uid: Option<u32>,
@@ -687,6 +697,19 @@ pub trait NotificationService: Send + Sync {
     ) -> Result<Option<Notification>, NotificationError>;
 
     fn known_owner_uids(&self) -> Result<Vec<u32>, NotificationError>;
+}
+
+/// Every writer of the store runs in `yuosd`, so one signal reaches every waiter.
+static CHANGED: LazyLock<watch::Sender<()>> = LazyLock::new(|| watch::Sender::new(()));
+
+/// Wake everyone who waits for something to deliver. They look again
+/// themselves, so waking them for nothing is harmless.
+pub(crate) fn wake() {
+    CHANGED.send_replace(());
+}
+
+pub(crate) fn wakes() -> watch::Receiver<()> {
+    CHANGED.subscribe()
 }
 
 pub fn open_default() -> Result<SqliteNotificationService, NotificationError> {

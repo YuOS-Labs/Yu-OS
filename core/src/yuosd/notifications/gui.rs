@@ -27,6 +27,8 @@ const HANDLES: usize = 200;
 const CARD_BYTES: usize = 512 * 1024;
 const RETAINED_BYTES: usize = 16 * 1024 * 1024;
 const LEASE_MS: i64 = 30_000;
+/// The server cannot see a waiter leave, so each wait ends within this time.
+const WAIT_MS: i64 = 60_000;
 
 static PRESENTERS: OnceLock<Mutex<HashMap<u32, Weak<Window>>>> = OnceLock::new();
 tokio::task_local! { static WINDOW: Arc<Window>; }
@@ -788,6 +790,43 @@ fn next_command(
     Ok(Value::Null)
 }
 
+/// When [`next_command`] next has something for the presenter.
+fn next_due(
+    state: &State,
+    owner: u32,
+    service: &dyn NotificationService,
+) -> Result<Option<i64>, BrokerError> {
+    if !state.commands.is_empty()
+        || state.preference_request.is_some()
+        || state.entries.len() >= HANDLES
+        || state
+            .entries
+            .values()
+            .any(|entry| entry.closing || !entry.accepted)
+    {
+        return Ok(Some(0));
+    }
+    let mut due = service
+        .next_delivery(owner, DeliveryChannel::Desktop)
+        .map_err(storage)?;
+    for entry in state.entries.values() {
+        let closes = match service.get(owner, &entry.record.id) {
+            Ok(record)
+                if !matches!(
+                    record.state,
+                    NotificationState::Dismissed | NotificationState::Acknowledged
+                ) =>
+            {
+                record.expires_at_ms
+            }
+            Ok(_) | Err(notifications::NotificationError::NotFound) => Some(0),
+            Err(error) => return Err(storage(error)),
+        };
+        due = [due, closes].into_iter().flatten().min();
+    }
+    Ok(due)
+}
+
 fn present(handle: u32, entry: &Entry) -> Value {
     let record = &entry.record;
     let presentation = record.presentation.as_ref();
@@ -864,6 +903,43 @@ pub(crate) async fn control(
     Err(BrokerError::authorization(
         "notification presentation requires the exact Root-held private GUI endpoint",
     ))
+}
+
+/// Answers once an exchange has something for the presenter, so an idle
+/// desktop sends nothing.
+pub(crate) async fn wait(client: &ClientIdentity) -> Result<Value, BrokerError> {
+    if !crate::yuosd::authority::is_official_caller(client) {
+        return Err(BrokerError::authorization(
+            "only the system Shell presents notifications",
+        ));
+    }
+    let owner = client.require_uid().map_err(BrokerError::authorization)?;
+    let service = notifications::open_default().map_err(storage)?;
+    let window = presenter(owner).ok();
+    let (_, host) = host_presenter_for(owner)?;
+    let state = window.as_ref().map_or(&*host, |window| &window.state);
+    let until = notifications::now_ms() + WAIT_MS;
+    let mut changed = notifications::wakes();
+    loop {
+        let due = {
+            let state = state.lock().map_err(|_| {
+                BrokerError::unavailable("notification presentation state is poisoned")
+            })?;
+            next_due(&state, owner, &service)?
+        };
+        let now = notifications::now_ms();
+        if due.is_some_and(|due| due <= now) {
+            return Ok(json!({"ready": true}));
+        }
+        if now >= until {
+            return Ok(json!({"ready": false}));
+        }
+        let idle = due.map_or(until, |due| due.min(until)) - now;
+        tokio::select! {
+            _ = changed.changed() => {}
+            _ = tokio::time::sleep(std::time::Duration::from_millis(idle as u64)) => {}
+        }
+    }
 }
 
 pub(crate) fn cli(mut params: serde_json::Map<String, Value>) -> Result<Value, String> {
@@ -1038,6 +1114,7 @@ pub(crate) async fn panel_control(
                     muted: preferences.muted,
                     result,
                 });
+                notifications::wake();
                 completion
             }
         }
@@ -1076,6 +1153,7 @@ fn enqueue_action(state: &mut State, handle: u32, action: Option<&str>) -> Resul
         json!({"kind":"dismiss","handle":handle,"token":entry.token})
     };
     state.commands.push_back(command);
+    notifications::wake();
     Ok(())
 }
 

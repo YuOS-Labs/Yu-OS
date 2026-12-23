@@ -920,6 +920,14 @@ fn dispatch_with_stdin_impl(
         return Ok(Some(value.to_string()));
     }
 
+    if name == "__notification-wait" {
+        if args.len() != 1 {
+            return Err("notification wait takes no arguments".into());
+        }
+        while request_gui_resource(Command::GuiNotificationWait, json!({}))?["ready"] != true {}
+        return Ok(None);
+    }
+
     if name == "__gui-file-picker" {
         if args.len() != 3 || args[2] != "--request-stdin" {
             return Err("GUI file picker requires open|status|cancel --request-stdin".into());

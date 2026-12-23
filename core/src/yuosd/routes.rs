@@ -2254,6 +2254,15 @@ routes! {
             super::notifications::gui::control(c.params, c.client, authority).await
         },
     }
+    GuiNotificationWait {
+        name: "gui.notification.wait",
+        access: Access::User,
+        kind: Kind::Query,
+        budget: Budget::poll(),
+        authority: peer(Audience::GuiResource),
+        body: body::NoBody,
+        run: |c| super::notifications::gui::wait(c.client).await,
+    }
     NotificationPresentationControl {
         name: "notification.presentation.control",
         access: Access::User,

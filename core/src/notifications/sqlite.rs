@@ -281,6 +281,7 @@ impl SqliteNotificationService {
         insert_change_tx(&tx, owner_uid, &id, change_kind, now)?;
         prune_tx(&tx, owner_uid, preferences.retention_days, now)?;
         tx.commit()?;
+        super::wake();
         load_notification(&conn, owner_uid, &id).map(Some)
     }
 }
@@ -582,6 +583,7 @@ impl NotificationService for SqliteNotificationService {
         }
         insert_change_tx(&tx, owner_uid, id, change, now)?;
         tx.commit()?;
+        super::wake();
         load_notification(&conn, owner_uid, id).map(Some)
     }
 
@@ -683,7 +685,37 @@ impl NotificationService for SqliteNotificationService {
         )?;
         reconcile_preferences_tx(&tx, owner_uid, &preferences, super::now_ms())?;
         tx.commit()?;
+        super::wake();
         Ok(preferences)
+    }
+
+    fn next_delivery(
+        &self,
+        owner_uid: u32,
+        channel: DeliveryChannel,
+    ) -> Result<Option<i64>, NotificationError> {
+        let conn = self.lock()?;
+        Ok(conn.query_row(
+            "SELECT MIN(COALESCE(d.next_attempt_at_ms, 0))
+             FROM notification_deliveries d
+             JOIN notifications n ON n.id = d.notification_id
+             WHERE n.owner_uid = ?1 AND d.channel = ?2
+               AND (d.state IN (?3, ?4)
+                    OR (d.state = ?5 AND d.next_attempt_at_ms IS NOT NULL))
+               AND n.state NOT IN (?6, ?7)
+               AND (n.expires_at_ms IS NULL OR n.expires_at_ms > ?8)",
+            params![
+                owner_uid,
+                delivery_channel_code(channel),
+                delivery_state_code(DeliveryState::Queued),
+                delivery_state_code(DeliveryState::Failed),
+                delivery_state_code(DeliveryState::Delivering),
+                notification_state_code(NotificationState::Dismissed),
+                notification_state_code(NotificationState::Acknowledged),
+                super::now_ms()
+            ],
+            |row| row.get(0),
+        )?)
     }
 
     fn claim_deliveries(
@@ -917,6 +949,7 @@ impl NotificationService for SqliteNotificationService {
         }
         insert_change_tx(&tx, owner_uid, id, change, now)?;
         tx.commit()?;
+        super::wake();
         load_notification(&conn, owner_uid, id).map(Some)
     }
 

@@ -142,7 +142,9 @@ model request. A submission does not prove a window appeared. Denial or
 uncertainty has no raw-execution fallback or automatic repeat.
 
 The notification drawer and popups consume the common Host's leased
-`notifications.presentation` resource through the fixed SDK client. For
+`notifications.presentation` resource through the fixed SDK client. Between
+notifications the Shell only keeps `yu __notification-wait` running, which exits
+when the Host has something to show; it does not poll. For
 ordinary Linux apps the Shell is also the session's
 `org.freedesktop.Notifications` server; those notifications share the drawer
 and popups, live only as long as the Shell and never reach the broker. A popup

@@ -76,12 +76,31 @@ Singleton {
 
     function failed(): void {
         exchange = null;
+        retry.start();
+    }
+
+    // Send what is queued, or wait until the Host has something to show.
+    function next(): void {
+        if (events.length > 0)
+            Qt.callLater(pump);
+        else
+            waiter.running = true;
+    }
+
+    function presented(n: NotifData): void {
+        enqueue({
+            kind: "presented", handle: n.handle, token: n.token,
+            card: n.ephemeral ? null : JSON.stringify({
+                version: 1, id: n.handle, source_label: Array.from(n.appName).slice(0, 256).join(""),
+                title: Array.from(n.summary).slice(0, 2048).join(""),
+                body: [{ text: Array.from(n.body).slice(0, 16384).join("") }],
+                activation: "default", icon: null, group_icon: null
+            })
+        }, true);
     }
 
     function accept(reply: var): void {
         exchange = null;
-        if (events.length > 0)
-            Qt.callLater(pump);
         const command = reply.command;
         if (!command)
             return;
@@ -93,7 +112,10 @@ Singleton {
             return;
         }
         const n = list.find(entry => entry.handle === command.handle && entry.token === command.token);
-        if (command.kind === "present" && !n) {
+        if (command.kind === "present" && n) {
+            // The Host asks again when the first answer was lost.
+            presented(n);
+        } else if (command.kind === "present") {
             Quiet.rememberNotificationApp(command.app_name,
                 command.source.startsWith("app:") ? command.source.slice(4) : command.icon ?? "", command.icon ?? "");
             if (root.isMuted(command.app_name) || (!root.isError(command) && root.isSourceAppFocused(command))) {
@@ -120,15 +142,7 @@ Singleton {
             list = [entry, ...list];
             if (popup)
                 Sounds.play(root.isError(command) ? "error" : "notification");
-            enqueue({
-                kind: "presented", handle: entry.handle, token: entry.token,
-                card: entry.ephemeral ? null : JSON.stringify({
-                    version: 1, id: entry.handle, source_label: Array.from(entry.appName).slice(0, 256).join(""),
-                    title: Array.from(entry.summary).slice(0, 2048).join(""),
-                    body: [{ text: Array.from(entry.body).slice(0, 16384).join("") }],
-                    activation: "default", icon: null, group_icon: null
-                })
-            }, true);
+            presented(entry);
             if (entry.ephemeral && !popup)
                 entry.expire();
         } else if (command.kind === "close" || command.kind === "dismiss") {
@@ -192,10 +206,17 @@ Singleton {
     }
 
     Timer {
-        running: !root.unavailable
-        repeat: true
-        interval: 1000
+        id: retry
+
+        interval: 5000
         onTriggered: root.pump()
+    }
+
+    Process {
+        id: waiter
+
+        command: ["/usr/local/bin/yu", "__notification-wait"]
+        onExited: exitCode => exitCode === 0 ? root.pump() : retry.start()
     }
 
     Process {
@@ -218,6 +239,7 @@ Singleton {
                 if (reply.version !== 1)
                     throw new Error("Unsupported notification presentation version");
                 root.accept(reply);
+                root.next();
             } catch (error) {
                 root.failed();
             }

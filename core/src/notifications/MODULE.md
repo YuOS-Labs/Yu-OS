@@ -77,6 +77,11 @@ acknowledge a newer deduplicated publication, change a terminal record or
 settle another retry. Replacements receive fresh handles while the original
 UI swaps the displayed card without a transient duplicate or blank surface.
 
+The presenter does not poll. Every committed change calls `wake()`, which
+wakes the waiting `gui.notification.wait` requests; `next_delivery` tells them
+when a retry or lease falls due without a change. The signal is in-process,
+so the store may only be written from `yuosd`.
+
 The OS-owned `yuos-notification-panel` terminates the existing shell descriptor
 and relays the public bounded rendering/preferences contract. It owns neither
 App configuration nor a user bus. The native App keeps its original popup UI,

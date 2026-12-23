@@ -11,6 +11,7 @@ const EXPECTED_USER_COMMANDS: &[&str] = &[
     "gui.capture.control",
     "gui.file.picker",
     "gui.notification.exchange",
+    "gui.notification.wait",
     "gui.desktop.events",
     "gui.desktop.launch",
     "gui.desktop.lock",
@@ -258,6 +259,7 @@ fn every_route_owns_its_audit_metadata() {
     let payload_free: std::collections::BTreeSet<_> = [
         "daemon.health",
         "daemon.status",
+        "gui.notification.wait",
         "agent.account.get",
         "agent.hooks.get",
         "app_store.list",
