@@ -4,9 +4,11 @@
 // Keeps all of its own pages locked in physical RAM (mlockall) inside
 // session.slice and monitors concrete numeric MiB watermarks of MemAvailable,
 // SwapFree, and memory PSI. When available RAM drops below the fixed desktop
-// safety floor, it immediately SIGKILLs the single heaviest build/compiler or
-// runaway app process — never throttling healthy sibling apps via MemoryHigh
-// and never touching the compositor or session infrastructure.
+// safety floor, it immediately SIGKILLs a single process: a local model server
+// first (it holds gigabytes while idle and reloads by itself), then the heaviest
+// build/compiler, then the heaviest app — never throttling healthy sibling apps
+// via MemoryHigh and never touching the compositor or session infrastructure.
+// The shell tells the owner when an app was stopped.
 
 #define _GNU_SOURCE
 #include <ctype.h>
@@ -55,6 +57,12 @@ struct victim {
     uint64_t footprint_mib;
     char     comm[64];
 };
+
+#define TIER_APP          1
+#define TIER_COMPILER     2
+#define TIER_MODEL        3
+#define MODEL_MIN_MIB     512
+#define MAX_PARENTS       8
 
 static bool compute_thresholds(uint64_t total_mib, struct thresholds *out) {
     if (total_mib < 2048) {
@@ -164,6 +172,55 @@ static bool is_batch_compiler(const char *comm) {
     return false;
 }
 
+// Graphics memory is ordinary RAM on integrated GPUs, but no process counts it
+// in its RSS.
+static uint64_t gpu_memory_mib(long pid) {
+    char path[320];
+    snprintf(path, sizeof(path), "/proc/%ld/fdinfo", pid);
+    DIR *dir = opendir(path);
+    if (dir == NULL) {
+        return 0;
+    }
+    unsigned long  clients[32];
+    size_t         client_count = 0;
+    uint64_t       total_kib    = 0;
+    struct dirent *ent          = NULL;
+    char           buf[4096];
+    while ((ent = readdir(dir)) != NULL) {
+        snprintf(path, sizeof(path), "/proc/%ld/fdinfo/%s", pid, ent->d_name);
+        if (!isdigit((unsigned char)ent->d_name[0]) || read_path_once(path, buf, sizeof(buf)) <= 0) {
+            continue;
+        }
+        const char *id = strstr(buf, "drm-client-id:");
+        if (id == NULL) {
+            continue;
+        }
+        // Duplicated descriptors report the same client again.
+        unsigned long client = strtoul(id + strlen("drm-client-id:"), NULL, 10);
+        size_t        seen   = 0;
+        while (seen < client_count && clients[seen] != client) {
+            ++seen;
+        }
+        if (seen < client_count || client_count == sizeof(clients) / sizeof(clients[0])) {
+            continue;
+        }
+        clients[client_count++] = client;
+
+        char *save = NULL;
+        for (char *line = strtok_r(buf, "\n", &save); line != NULL; line = strtok_r(NULL, "\n", &save)) {
+            unsigned long long value   = 0;
+            char               unit[8] = {0};
+            if (strncmp(line, "drm-resident-", 13) != 0 ||
+                sscanf(line, "%*[^:]: %llu %7s", &value, unit) < 1) {
+                continue;
+            }
+            total_kib += strcmp(unit, "MiB") == 0 ? value * 1024 : strcmp(unit, "KiB") == 0 ? value : value / 1024;
+        }
+    }
+    closedir(dir);
+    return total_kib / 1024;
+}
+
 static bool is_protected_cgroup(const char *cg) {
     return strstr(cg, "/compositor") != NULL ||
            strstr(cg, "/session.slice/") != NULL ||
@@ -240,12 +297,18 @@ static bool select_victim(uid_t my_uid, pid_t my_pid, struct victim *best) {
             continue;
         }
 
-        uint64_t footprint_mib = (rss_kb + swap_kb) / 1024;
+        uint64_t footprint_mib = (rss_kb + swap_kb) / 1024 + gpu_memory_mib(pid);
         if (footprint_mib < 192) {
             continue;
         }
 
-        int tier    = is_batch_compiler(comm) ? 2 : 1;
+        int tier = is_batch_compiler(comm) ? TIER_COMPILER : TIER_APP;
+        if (strcmp(comm, "llama-server") == 0) {
+            if (footprint_mib < MODEL_MIN_MIB) {
+                continue;
+            }
+            tier = TIER_MODEL;
+        }
         int subtier = (oom_adj >= 100) ? 1 : 0;
 
         bool better = false;
@@ -279,6 +342,38 @@ static void sleep_ms(long ms) {
     nanosleep(&ts, NULL);
 }
 
+// Writes the victim and its parents, so the shell can find the window it belongs to.
+static void format_pids(const struct victim *v, char *out, size_t cap) {
+    char   path[64];
+    char   buf[4096];
+    pid_t  pid  = v->pid;
+    size_t used = 0;
+    out[0]      = '\0';
+    for (int i = 0; i < MAX_PARENTS && pid > 1; ++i) {
+        int n = snprintf(out + used, cap - used, "%s%d", i ? "," : "", (int)pid);
+        if (n <= 0 || (size_t)n >= cap - used) {
+            out[used] = '\0';
+            return;
+        }
+        used += (size_t)n;
+        snprintf(path, sizeof(path), "/proc/%d/status", (int)pid);
+        if (read_path_once(path, buf, sizeof(buf)) <= 0) {
+            return;
+        }
+        const char *parent = strstr(buf, "\nPPid:\t");
+        pid                = parent == NULL ? 0 : (pid_t)atoi(parent + 7);
+    }
+}
+
+// Chromium shows its own "Aw, Snap!" page when one of its renderers goes away.
+static bool is_chromium_renderer(pid_t pid) {
+    char path[64];
+    char buf[4096];
+    snprintf(path, sizeof(path), "/proc/%d/cmdline", (int)pid);
+    ssize_t n = read_path_once(path, buf, sizeof(buf));
+    return n > 0 && memmem(buf, (size_t)n, "--type=renderer", 15) != NULL;
+}
+
 static void notify_shell_kill(const struct victim *v) {
     const char *rt = getenv("XDG_RUNTIME_DIR");
     char        fallback[64];
@@ -310,14 +405,17 @@ static void notify_shell_kill(const struct victim *v) {
         }
         safe_name[j] = '\0';
 
-        char payload[256];
+        char pids[128];
+        format_pids(v, pids, sizeof(pids));
+        char payload[320];
         int  len = snprintf(
             payload,
             sizeof(payload),
-            "{\"event\":\"memory_kill\",\"name\":\"%s\",\"pid\":%d,\"freed_mib\":%llu}\n",
+            "{\"event\":\"memory_kill\",\"name\":\"%s\",\"pids\":[%s],\"freed_mib\":%llu,\"recovers\":%s}\n",
             safe_name,
-            (int)v->pid,
-            (unsigned long long)v->footprint_mib
+            pids,
+            (unsigned long long)v->footprint_mib,
+            is_chromium_renderer(v->pid) ? "true" : "false"
         );
         if (len > 0 && (size_t)len < sizeof(payload)) {
             ssize_t ignored = send(fd, payload, (size_t)len, MSG_NOSIGNAL | MSG_DONTWAIT);
@@ -401,8 +499,12 @@ int main(int argc, char **argv) {
                         (int)v.pid,
                         (unsigned long long)v.footprint_mib
                     );
-                    if (kill(v.pid, SIGKILL) == 0) {
+                    if (v.tier != TIER_MODEL) {
+                        // The shell names the app from its window, which goes away with it.
                         notify_shell_kill(&v);
+                        sleep_ms(50);
+                    }
+                    if (kill(v.pid, SIGKILL) == 0) {
                         for (int i = 0; i < 24 && !g_stop; ++i) {
                             sleep_ms(25);
                             if (kill(v.pid, 0) != 0) {

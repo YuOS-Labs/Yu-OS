@@ -60,6 +60,15 @@ Scope {
             return;
         const item = current;
         queue = queue.slice(1);
+        if (item.stopped) {
+            // What is left of the app can't draw its window any more.
+            const relaunch = choice === "reopen" ? item.dockId : "";
+            if (Hypr.toplevels.values.some(window => window.pid === item.pid))
+                quitProc.createObject(root, { pid: item.pid, relaunch }).running = true;
+            else if (relaunch)
+                DesktopMenu.launch(relaunch);
+            return;
+        }
         try {
             if (item.conn && item.conn.connected) {
                 item.conn.write(JSON.stringify({ choice }) + "\n");
@@ -82,11 +91,26 @@ Scope {
             return;
 
         if (msg.event === "memory_kill") {
-            const procName = `${msg.name || "process"}`;
+            const window = Hypr.toplevels.values.find(w => w.pid > 0 && msg.pids?.includes(w.pid));
+            const appClass = window?.lastIpcObject.class ?? "";
+            const procName = window ? displayNameFor(appClass, window.title) : `${msg.name || "process"}`;
             const mib = Number(msg.freed_mib) || 0;
             const sizeLabel = mib >= 1024
                 ? `${(mib / 1024).toFixed(1)} GB`
                 : `${Math.round(mib)} MB`;
+            if (window && !msg.recovers) {
+                const item = {
+                    conn: null,
+                    pid: window.pid,
+                    appClass,
+                    appTitle: window.title,
+                    label: procName,
+                    stopped: sizeLabel,
+                    dockId: Quiet.dockId(appClass)
+                };
+                queue = queue.filter(other => other.pid !== item.pid).concat([item]);
+                return;
+            }
             const title = root.isZh
                 ? `已强制终止 ${procName}`
                 : Tr.tr("Force-quit %1").arg(procName);
@@ -110,6 +134,25 @@ Scope {
                 label: displayNameFor(appClass, appTitle)
             });
             queue = filtered;
+        }
+    }
+
+    Component {
+        id: quitProc
+
+        Process {
+            id: quit
+
+            required property int pid
+            required property string relaunch
+
+            command: ["/usr/bin/timeout", "4", "/bin/sh", "-c",
+                "kill $0; for i in 1 2 3 4 5; do sleep 0.2; kill -0 $0 || exit; done; kill -9 $0; sleep 0.2", `${pid}`]
+            onExited: {
+                if (relaunch)
+                    DesktopMenu.launch(relaunch);
+                quit.destroy();
+            }
         }
     }
 
@@ -139,6 +182,10 @@ Scope {
 
             required property ShellScreen modelData
 
+            readonly property string stopped: root.current?.stopped ?? ""
+            readonly property bool canReopen: !!Quiet.desktopEntry(root.current?.dockId ?? "")
+            readonly property string mainChoice: !stopped ? "terminate" : canReopen ? "reopen" : "close"
+            readonly property string otherChoice: stopped ? "close" : "wait"
             readonly property bool isLight: Quiet.light
             readonly property real fontScale: GlobalConfig.appearance.font.scale
             readonly property string fontFamily: "Inter"
@@ -197,9 +244,9 @@ Scope {
                 id: keyFocusItem
 
                 focus: true
-                Keys.onReturnPressed: root.respond("terminate")
-                Keys.onEnterPressed: root.respond("terminate")
-                Keys.onEscapePressed: root.respond("wait")
+                Keys.onReturnPressed: root.respond(overlay.mainChoice)
+                Keys.onEnterPressed: root.respond(overlay.mainChoice)
+                Keys.onEscapePressed: root.respond(overlay.otherChoice)
             }
 
             Item {
@@ -307,9 +354,12 @@ Scope {
                         Text {
                             Layout.fillWidth: true
                             Layout.topMargin: 12
-                            text: root.isZh
-                                ? `“${root.current?.label ?? ""}”未响应`
-                                : Tr.tr("“%1” is not responding").arg(root.current?.label ?? "")
+                            text: {
+                                const label = root.current?.label ?? "";
+                                if (overlay.stopped)
+                                    return root.isZh ? `“${label}”已被系统关闭` : Tr.tr("“%1” was closed by the system").arg(label);
+                                return root.isZh ? `“${label}”未响应` : Tr.tr("“%1” is not responding").arg(label);
+                            }
                             color: overlay.ink
                             font.family: overlay.fontFamily
                             font.pixelSize: Math.round(14 * overlay.fontScale)
@@ -319,6 +369,20 @@ Scope {
                             wrapMode: Text.WordWrap
                             maximumLineCount: 2
                             elide: Text.ElideRight
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 4
+                            visible: overlay.stopped !== ""
+                            text: root.isZh
+                                ? `内存不足，它占用了 ${overlay.stopped}`
+                                : Tr.tr("Memory ran out. It was using %1.").arg(overlay.stopped)
+                            color: Qt.alpha(overlay.ink, 0.62)
+                            font.family: overlay.fontFamily
+                            font.pixelSize: Math.round(12 * overlay.fontScale)
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.WordWrap
                         }
 
                         ColumnLayout {
@@ -337,11 +401,15 @@ Scope {
                                 gradient: Gradient {
                                     GradientStop {
                                         position: 0
-                                        color: forceQuitArea.pressed ? "#D7261E" : (forceQuitArea.containsMouse ? "#FF5449" : "#FF3B30")
+                                        color: overlay.stopped
+                                            ? (forceQuitArea.pressed ? "#0062CC" : (forceQuitArea.containsMouse ? "#3395FF" : "#0A84FF"))
+                                            : (forceQuitArea.pressed ? "#D7261E" : (forceQuitArea.containsMouse ? "#FF5449" : "#FF3B30"))
                                     }
                                     GradientStop {
                                         position: 1
-                                        color: forceQuitArea.pressed ? "#B81D15" : (forceQuitArea.containsMouse ? "#E8352B" : "#E0281E")
+                                        color: overlay.stopped
+                                            ? (forceQuitArea.pressed ? "#0056B3" : (forceQuitArea.containsMouse ? "#1C86F5" : "#0074E8"))
+                                            : (forceQuitArea.pressed ? "#B81D15" : (forceQuitArea.containsMouse ? "#E8352B" : "#E0281E"))
                                     }
                                 }
 
@@ -356,7 +424,13 @@ Scope {
 
                                 Text {
                                     anchors.centerIn: parent
-                                    text: root.isZh ? "强制退出" : Tr.tr("Force Quit")
+                                    text: {
+                                        if (overlay.mainChoice === "reopen")
+                                            return root.isZh ? "重新打开" : Tr.tr("Reopen");
+                                        if (overlay.mainChoice === "close")
+                                            return root.isZh ? "好" : Tr.tr("OK");
+                                        return root.isZh ? "强制退出" : Tr.tr("Force Quit");
+                                    }
                                     color: "white"
                                     font.family: overlay.fontFamily
                                     font.pixelSize: Math.round(13 * overlay.fontScale)
@@ -369,7 +443,7 @@ Scope {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.respond("terminate")
+                                    onClicked: root.respond(overlay.mainChoice)
                                 }
                             }
 
@@ -377,6 +451,7 @@ Scope {
                                 id: waitBtn
 
                                 Layout.fillWidth: true
+                                visible: overlay.mainChoice !== overlay.otherChoice
                                 implicitHeight: 30
                                 radius: 7.5
                                 color: overlay.isLight
@@ -393,7 +468,9 @@ Scope {
 
                                 Text {
                                     anchors.centerIn: parent
-                                    text: root.isZh ? "等待" : Tr.tr("Wait")
+                                    text: overlay.stopped
+                                        ? (root.isZh ? "退出" : Tr.tr("Quit"))
+                                        : (root.isZh ? "等待" : Tr.tr("Wait"))
                                     color: overlay.ink
                                     font.family: overlay.fontFamily
                                     font.pixelSize: Math.round(13 * overlay.fontScale)
@@ -406,7 +483,7 @@ Scope {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.respond("wait")
+                                    onClicked: root.respond(overlay.otherChoice)
                                 }
                             }
                         }

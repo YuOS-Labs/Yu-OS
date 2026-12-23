@@ -47,6 +47,7 @@ Singleton {
             const geometry = window.geometry[0];
             const entry = {
                 identifier: window.identifier,
+                pid: window.pid,
                 title: window.title,
                 active: window.states.includes("activated"),
                 workspace: workspaces.find(ws => ws.selector === window.workspace) ?? null,
