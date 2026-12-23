@@ -217,7 +217,7 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
     done
     install -Dm0644 "$session/background-default" "$stage/usr/share/cosmic/com.yuos.Background/v1/all"
     install -Dm0644 "$project/assets/brand/wallpaper/yuos-default-blurred.jpg" "$stage/usr/share/yuos/oobe/wallpaper-blurred.jpg"
-    for name in yuos-app-launch yuos-anr-dialog yuos-system-settings yuos-updates yuos-setup-update yuos-error-notify yuos-bug-report; do
+    for name in yuos-app-launch yuos-anr-dialog yuos-permission-dialog yuos-system-settings yuos-updates yuos-setup-update yuos-error-notify yuos-bug-report; do
         install -Dm0755 "$session/$name" "$stage/usr/libexec/$name"
     done
     install -Dm0644 "$session/org.yuos.desktop.settings.policy" \
@@ -363,7 +363,7 @@ for unit in yuos-switch-user@.service yuos-greetd@.service; do
     install -Dm0644 "$session/$unit" "$stage/usr/lib/systemd/system/$unit"
 done
 install -Dm0755 "$session/yuos-desktop-login" "$stage/usr/libexec/yuos-desktop-login"
-for name in yuos-app-launch yuos-anr-dialog yuos-system-settings yuos-updates yuos-setup-update yuos-error-notify yuos-bug-report; do
+for name in yuos-app-launch yuos-anr-dialog yuos-permission-dialog yuos-system-settings yuos-updates yuos-setup-update yuos-error-notify yuos-bug-report; do
     install -Dm0755 "$session/$name" "$stage/usr/libexec/$name"
 done
 install -Dm0644 "$session/org.yuos.desktop.settings.policy" \

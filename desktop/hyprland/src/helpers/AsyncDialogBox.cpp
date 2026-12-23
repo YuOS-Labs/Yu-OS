@@ -21,13 +21,14 @@ static std::string resolveDialogBinary() {
 }
 
 //
-SP<CAsyncDialogBox> CAsyncDialogBox::create(const std::string& title, const std::string& description, std::vector<std::string> buttons) {
-    if (resolveDialogBinary().empty()) {
+SP<CAsyncDialogBox> CAsyncDialogBox::create(const std::string& title, const std::string& description, std::vector<std::string> buttons, const std::string& helper) {
+    const auto BINARY = helper.empty() ? resolveDialogBinary() : helper;
+    if (BINARY.empty()) {
         LOG(Log::ERR, "CAsyncDialogBox: cannot create, no dialog helper available");
         return nullptr;
     }
 
-    auto dialog = SP<CAsyncDialogBox>(new CAsyncDialogBox(title, description, buttons));
+    auto dialog = SP<CAsyncDialogBox>(new CAsyncDialogBox(title, description, buttons, BINARY));
 
     dialog->m_selfWeakReference = dialog;
 
@@ -49,8 +50,8 @@ bool CAsyncDialogBox::isPriorityDialogBox(pid_t pid) {
     return false;
 }
 
-CAsyncDialogBox::CAsyncDialogBox(const std::string& title, const std::string& description, std::vector<std::string> buttons) :
-    m_title(title), m_description(description), m_buttons(buttons) {
+CAsyncDialogBox::CAsyncDialogBox(const std::string& title, const std::string& description, std::vector<std::string> buttons, const std::string& binary) :
+    m_title(title), m_description(description), m_buttons(buttons), m_binary(binary) {
     ;
 }
 
@@ -109,11 +110,7 @@ SP<CPromise<std::string>> CAsyncDialogBox::open() {
     if (!buttonsString.empty())
         buttonsString.pop_back();
 
-    const auto dialogBin = resolveDialogBinary();
-    if (dialogBin.empty())
-        return nullptr;
-
-    CProcess proc(dialogBin, std::vector<std::string>{"--title", m_title, "--text", m_description, "--buttons", buttonsString});
+    CProcess proc(m_binary, std::vector<std::string>{"--title", m_title, "--text", m_description, "--buttons", buttonsString});
 
     int      outPipe[2];
     if (pipe(outPipe)) {

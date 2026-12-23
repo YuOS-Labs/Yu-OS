@@ -261,19 +261,13 @@ void CDynamicPermissionManager::askForPermission(wl_client* client, const std::s
         case PERMISSION_TYPE_INPUT_CAPTURE: description = I18n::i18nEngine()->localize(I18n::TXT_KEY_PERMISSION_REQUEST_INPUT_CAPTURE, {{"app", appName}}); break;
     }
 
-    std::vector<std::string> options;
-    const auto               ALLOW              = I18n::i18nEngine()->localize(I18n::TXT_KEY_PERMISSION_ALLOW);
-    const auto               ALLOW_AND_REMEMBER = I18n::i18nEngine()->localize(I18n::TXT_KEY_PERMISSION_ALLOW_AND_REMEMBER);
-    const auto               ALLOW_ONCE         = I18n::i18nEngine()->localize(I18n::TXT_KEY_PERMISSION_ALLOW_ONCE);
-    const auto               DENY               = I18n::i18nEngine()->localize(I18n::TXT_KEY_PERMISSION_DENY);
+    const auto ALLOW = I18n::i18nEngine()->localize(I18n::TXT_KEY_PERMISSION_ALLOW);
+    const auto DENY  = I18n::i18nEngine()->localize(I18n::TXT_KEY_PERMISSION_DENY);
 
-    if (!binaryPath.empty() && client) {
-        description += std::format("<br/><br/><i>{}</i>", I18n::i18nEngine()->localize(I18n::TXT_KEY_PERMISSION_PERSISTENCE_HINT));
-        options = {DENY, ALLOW_AND_REMEMBER, ALLOW_ONCE};
-    } else
-        options = {DENY, ALLOW};
-
-    rule->m_dialogBox = CAsyncDialogBox::create(I18n::i18nEngine()->localize(I18n::TXT_KEY_PERMISSION_TITLE), description, options);
+    // The Yu OS helper remembers answers per binary where Settings can change them,
+    // so nothing is kept here beyond the client's lifetime.
+    rule->m_dialogBox = CAsyncDialogBox::create(I18n::i18nEngine()->localize(I18n::TXT_KEY_PERMISSION_TITLE), description, {DENY, ALLOW},
+                                                client ? "/usr/libexec/yuos-permission-dialog" : "");
 
     if (!rule->m_dialogBox) {
         LOG(Log::ERR, "CDynamicPermissionManager::askForPermission: hyprland-guiutils likely missing, cannot ask! Disabling permission control...");
@@ -282,8 +276,9 @@ void CDynamicPermissionManager::askForPermission(wl_client* client, const std::s
     }
 
     rule->m_dialogBox->m_priority = true;
+    rule->m_dialogBox->addEnv("YUOS_PERMISSION_APP", binaryPath);
     rule->m_promise               = rule->m_dialogBox->open();
-    rule->m_promise->then([r = WP<CDynamicPermissionRule>(rule), binaryPath, ALLOW, ALLOW_AND_REMEMBER, ALLOW_ONCE, DENY](SP<CPromiseResult<std::string>> pr) {
+    rule->m_promise->then([r = WP<CDynamicPermissionRule>(rule), ALLOW, DENY](SP<CPromiseResult<std::string>> pr) {
         if (!r)
             return;
 
@@ -300,15 +295,9 @@ void CDynamicPermissionManager::askForPermission(wl_client* client, const std::s
 
         LOG(Log::TRACE, "CDynamicPermissionRule: user returned {}", result);
 
-        if (result.starts_with(ALLOW_ONCE))
-            r->m_allowMode = PERMISSION_RULE_ALLOW_MODE_ALLOW;
-        else if (result.starts_with(DENY)) {
-            r->m_allowMode  = PERMISSION_RULE_ALLOW_MODE_DENY;
-            r->m_binaryPath = binaryPath;
-        } else if (result.starts_with(ALLOW_AND_REMEMBER)) {
-            r->m_allowMode  = PERMISSION_RULE_ALLOW_MODE_ALLOW;
-            r->m_binaryPath = binaryPath;
-        } else if (result.starts_with(ALLOW))
+        if (result.starts_with(DENY) || !result.starts_with(ALLOW))
+            r->m_allowMode = PERMISSION_RULE_ALLOW_MODE_DENY;
+        else
             r->m_allowMode = PERMISSION_RULE_ALLOW_MODE_ALLOW;
 
         if (r->m_promiseResolverForExternal)

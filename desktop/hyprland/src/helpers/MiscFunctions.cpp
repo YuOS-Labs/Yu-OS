@@ -402,10 +402,14 @@ std::expected<std::string, std::string> binaryNameForPid(pid_t pid) {
 #endif
     std::error_code ec;
 
-    std::string     fullPath = std::filesystem::canonical(path, ec);
+    std::string     fullPath = std::filesystem::read_symlink(path, ec);
 
     if (ec)
-        return std::unexpected("canonical failed");
+        return std::unexpected("read_symlink failed");
+
+    // an update replaces binaries of running apps
+    if (fullPath.ends_with(" (deleted)"))
+        fullPath.resize(fullPath.size() - std::string_view{" (deleted)"}.size());
 
     return fullPath;
 }

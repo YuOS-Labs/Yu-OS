@@ -94,6 +94,21 @@ hl.config({
     },
 })
 
+-- Apps ask once before recording the screen; the desktop's own tools do not.
+-- The first matching rule wins.
+hl.permission({
+    binary = "/usr/bin/grim"
+        .. "|/usr/libexec/xdg-desktop-portal-hyprland"
+        .. "|/usr/lib/yuos/bin/yuos-remote-desktop"
+        .. "|/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell",
+    type = "screencopy",
+    mode = "allow",
+})
+hl.permission({ binary = "/usr/libexec/xdg-desktop-portal-hyprland", type = "input-capture", mode = "allow" })
+hl.permission({ binary = ".*", type = "input-capture", mode = "deny" })
+hl.permission({ binary = ".*", type = "cursorpos", mode = "allow" })
+hl.permission({ binary = ".*", type = "plugin", mode = "allow" })
+
 -- The Surface Laptop Ultra keyboard can deliver a key release over 100 ms late.
 hl.device({ name = "mshw0794:00-045e:0cc7-keyboard", repeat_delay = 500 })
 

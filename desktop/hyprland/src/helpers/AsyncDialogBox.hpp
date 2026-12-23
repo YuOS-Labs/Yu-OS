@@ -15,7 +15,8 @@ struct wl_event_source;
 
 class CAsyncDialogBox {
   public:
-    static SP<CAsyncDialogBox> create(const std::string& title, const std::string& description, std::vector<std::string> buttons);
+    // helper replaces the default dialog program
+    static SP<CAsyncDialogBox> create(const std::string& title, const std::string& description, std::vector<std::string> buttons, const std::string& helper = "");
     static bool                isAsyncDialogBox(pid_t pid);
     static bool                isPriorityDialogBox(pid_t pid);
 
@@ -39,7 +40,7 @@ class CAsyncDialogBox {
     void onWrite(int fd, uint32_t mask);
 
   private:
-    CAsyncDialogBox(const std::string& title, const std::string& description, std::vector<std::string> buttons);
+    CAsyncDialogBox(const std::string& title, const std::string& description, std::vector<std::string> buttons, const std::string& binary);
 
     pid_t                             m_dialogPid       = 0;
     wl_event_source*                  m_readEventSource = nullptr;
@@ -50,6 +51,7 @@ class CAsyncDialogBox {
     const std::string                 m_title;
     const std::string                 m_description;
     const std::vector<std::string>    m_buttons;
+    const std::string                 m_binary;
     std::vector<std::pair<std::string, std::string>> m_extraEnv;
 
     SP<CPromiseResolver<std::string>> m_promiseResolver;

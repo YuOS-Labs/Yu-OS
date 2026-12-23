@@ -135,6 +135,7 @@ case "$component" in
             usr/share/dbus-1/system.d/org.yuos.desktop.locale.conf
             usr/libexec/yuos-app-launch
             usr/libexec/yuos-anr-dialog
+            usr/libexec/yuos-permission-dialog
             usr/libexec/yuos-memory-guard
             usr/libexec/yuos-create-local-owner
             usr/libexec/yuos-desktop-locales
