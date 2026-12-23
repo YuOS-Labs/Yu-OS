@@ -42,6 +42,13 @@ clipboard, panel or context-creator authority. Normal login and App
 connections cannot bind that global. Lock readiness and process custody
 remain in the Root display supervisor.
 
+Flatpak and other sandboxes connect through a security-context listener that a
+login client created. They get the sandbox origin: ordinary windows, input and
+clipboard, but no privileged global such as screen capture, virtual input or
+layer shell. Those needs go through the desktop portals, which ask per App.
+Only the owner UID is checked, because sandboxes have their own PID namespace;
+a sandbox reaching the main display socket directly is still refused.
+
 The bridge is mandatory in the native Hyprland build. The authenticated
 guest checks and official package activation remain separate gates.
 

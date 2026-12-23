@@ -45,6 +45,7 @@ namespace YuOs {
         bool       accepts(SOrigin origin, int descriptor) const;
         wl_client* createClient(int descriptor, SOrigin origin);
         bool       known(const wl_client* client) const;
+        bool       sandboxed(const wl_client* client) const;
 
       private:
         YuOsCompositor*                                                m_handle  = nullptr;
@@ -166,6 +167,11 @@ namespace YuOs {
         return found != m_clients.end() && found->second->admitted;
     }
 
+    bool CController::sandboxed(const wl_client* client) const {
+        const auto found = m_clients.find(client);
+        return found != m_clients.end() && found->second->origin.kind == YUOS_ORIGIN_SANDBOX;
+    }
+
     uint32_t CController::rights(const wl_client* client) const {
         const auto found = m_clients.find(client);
         if (!m_handle || m_stopping || found == m_clients.end() || !found->second->admitted)
@@ -181,7 +187,7 @@ namespace YuOs {
         const auto origin = found->second->origin;
         if (!yuos_compositor_context_created(m_handle, origin.kind, origin.token))
             return false;
-        result = {origin.kind == YUOS_ORIGIN_LOGIN ? YUOS_ORIGIN_LOGIN : YUOS_ORIGIN_INSTANCE, origin.token};
+        result = {origin.kind == YUOS_ORIGIN_LOGIN ? YUOS_ORIGIN_SANDBOX : YUOS_ORIGIN_INSTANCE, origin.token};
         return true;
     }
 
@@ -360,8 +366,7 @@ namespace YuOs {
 
     bool globalAllowed(const wl_client* client, const wl_global* global, bool privileged) {
         (void)global;
-        (void)privileged;
-        return controller() && controller()->known(client);
+        return controller() && controller()->known(client) && !(privileged && controller()->sandboxed(client));
     }
 
     bool contextOrigin(wl_client* client, SOrigin& result) {

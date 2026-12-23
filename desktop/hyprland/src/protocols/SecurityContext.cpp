@@ -169,8 +169,10 @@ void CSecurityContext::onListen(uint32_t mask) {
         return;
     }
 
-    if (!YuOs::acceptsContext({m_yuosOrigin, m_yuosToken}, clientFD.get()))
+    if (!YuOs::acceptsContext({m_yuosOrigin, m_yuosToken}, clientFD.get())) {
+        LOG(Log::ERR, "security_context at 0x{:x} refused a client of {}", (uintptr_t)this, m_appID);
         return;
+    }
     auto newClient = CSecurityContextSandboxedClient::create(std::move(clientFD), m_yuosOrigin, m_yuosToken);
     if UNLIKELY (!newClient) {
         LOG(Log::ERR, "security_context at 0x{:x} couldn't create a client", (uintptr_t)this);

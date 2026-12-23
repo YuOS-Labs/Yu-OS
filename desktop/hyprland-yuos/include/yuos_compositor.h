@@ -17,6 +17,7 @@ enum YuOsOriginKind {
     YUOS_ORIGIN_CREATOR  = 2,
     YUOS_ORIGIN_INSTANCE = 3,
     YUOS_ORIGIN_LOCKER   = 4,
+    YUOS_ORIGIN_SANDBOX  = 5,
 };
 
 enum YuOsRights {

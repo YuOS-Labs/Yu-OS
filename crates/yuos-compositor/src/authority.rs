@@ -31,6 +31,7 @@ pub(crate) enum Origin {
     Creator(u64),
     Instance(u64),
     Locker,
+    Sandbox,
 }
 
 impl Origin {
@@ -40,13 +41,14 @@ impl Origin {
             (2, token) if token != 0 => Ok(Self::Creator(token)),
             (3, token) if token != 0 => Ok(Self::Instance(token)),
             (4, 0) => Ok(Self::Locker),
+            (5, 0) => Ok(Self::Sandbox),
             _ => Err(Error::Protocol("invalid native client origin")),
         }
     }
 
     fn token(self) -> Option<u64> {
         match self {
-            Self::Login | Self::Locker => None,
+            Self::Login | Self::Locker | Self::Sandbox => None,
             Self::Creator(token) | Self::Instance(token) => Some(token),
         }
     }
@@ -71,6 +73,7 @@ impl GrantState {
         match origin {
             Origin::Login => OS_SESSION | PANEL | CONTEXT | READ | WRITE,
             Origin::Locker => SESSION_LOCK,
+            Origin::Sandbox => READ | WRITE,
             Origin::Creator(_) => {
                 if self.context_used {
                     0
@@ -270,6 +273,14 @@ impl Authority {
             .is_login_peer(&ProcessIdentity::unix_peer(descriptor)?)
     }
 
+    /// Sandboxes have their own PID namespace. Their identity is the private
+    /// listener a login client created for them, so only the owner is checked.
+    fn accepts_sandbox(&self, descriptor: BorrowedFd<'_>) -> Result<bool, Error> {
+        let binding = self.link.binding();
+        Ok(binding.active()?
+            && ProcessIdentity::unix_peer(descriptor)?.uid() == binding.owner_uid())
+    }
+
     pub fn client_added(
         &mut self,
         origin: Origin,
@@ -289,11 +300,12 @@ impl Authority {
             return Ok(());
         }
         let Some(token) = origin.token() else {
-            return if self.accepts_login(descriptor)? {
-                Ok(())
+            let accepted = if origin == Origin::Sandbox {
+                self.accepts_sandbox(descriptor)?
             } else {
-                Err(Error::Identity)
+                self.accepts_login(descriptor)?
             };
+            return if accepted { Ok(()) } else { Err(Error::Identity) };
         };
         if !self.lease(token)?.accepts(descriptor)? {
             return Err(Error::Identity);
@@ -350,7 +362,7 @@ impl Authority {
 
     pub fn accepts_context(&self, token: u64, descriptor: BorrowedFd<'_>) -> Result<bool, Error> {
         if token == 0 {
-            self.accepts_login(descriptor)
+            self.accepts_sandbox(descriptor)
         } else {
             self.lease(token)?.accepts(descriptor)
         }
