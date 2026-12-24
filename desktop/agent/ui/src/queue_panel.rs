@@ -282,7 +282,7 @@ impl QueuePanel {
             let preview = prompt.lines().next().unwrap_or(prompt).trim();
             rows = rows.push(
                 Row::new()
-                    .push(lucide(icons::LOADER_CIRCLE, 12))
+                    .push(crate::agent_mark::waiting(13.0))
                     .push(
                         muted(preview.to_string(), 12.5)
                             .wrapping(Wrapping::None)

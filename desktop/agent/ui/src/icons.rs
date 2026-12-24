@@ -34,7 +34,6 @@ pub(crate) const GIT_FORK: &[u8] = include_bytes!("../assets/lucide/git-fork.svg
 pub(crate) const GLOBE: &[u8] = include_bytes!("../assets/lucide/globe.svg");
 pub(crate) const INBOX: &[u8] = include_bytes!("../assets/lucide/inbox.svg");
 pub(crate) const LIST_PLUS: &[u8] = include_bytes!("../assets/lucide/list-plus.svg");
-pub(crate) const LOADER_CIRCLE: &[u8] = include_bytes!("../assets/lucide/loader-circle.svg");
 pub(crate) const LOCK_KEYHOLE: &[u8] = include_bytes!("../assets/lucide/lock-keyhole.svg");
 pub(crate) const MAIL_OPEN: &[u8] = include_bytes!("../assets/lucide/mail-open.svg");
 pub(crate) const MENU: &[u8] = include_bytes!("../assets/lucide/menu.svg");

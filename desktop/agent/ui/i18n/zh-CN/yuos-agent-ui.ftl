@@ -47,7 +47,6 @@ tool-running = 运行中…
 tool-preparing = 准备中
 tool-unnamed = 未命名工具
 tool-outcome-unknown = 工具没有返回已确认的执行结果。
-tool-completed = 已完成
 tool-failed = 失败
 usage-input = 输入 { $count }
 usage-output = 输出 { $count }

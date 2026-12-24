@@ -43,7 +43,7 @@ session lifetime, not a Yu-desktop prerequisite.
 | `src/views.rs` | Read-only widget composition for reasoning summaries, cumulative usage, collaboration tool cards and agent mail, nested session navigation, safe tool status/metrics, selected-image metadata, and other presentation state |
 | `src/styles.rs` | Presentation styles |
 | `src/localize.rs`, `i18n/` | `fl!` and the English and Simplified Chinese texts; the window follows the system language and has no language setting |
-| `src/agent_mark.rs` | Yu Agent speaking mark drawn on a canvas while a reply is in progress; the same bar animation as the Web and terminal clients |
+| `src/agent_mark.rs` | Everything that moves while the Agent works, drawn on canvases: the speaking mark (the same bar animation as the Web and terminal clients), a dot orb for each kind of tool activity, the waiting arc and the light round the composer. All of them stop asking for frames when they have nothing to show; the light stays off when the user reduces motion |
 | `src/bridge.rs`, `src/sse.rs`, `src/recorder.rs` | Protocol transport, SSE decoding, and audio capture/upload adapters |
 
 State modules do not call one another through a service locator or global

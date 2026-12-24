@@ -47,7 +47,6 @@ tool-running = running…
 tool-preparing = preparing
 tool-unnamed = Unnamed tool
 tool-outcome-unknown = Tool result omitted its confirmed outcome.
-tool-completed = completed
 tool-failed = failed
 usage-input = { $count } in
 usage-output = { $count } out

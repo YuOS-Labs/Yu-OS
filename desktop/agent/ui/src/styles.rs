@@ -163,6 +163,8 @@ pub(crate) fn user_pill(theme: &Theme) -> container::Style {
     surface(Some(fill), p.foreground, bordered(border, 16.0))
 }
 
+pub(crate) const COMPOSER_RADIUS: f32 = 14.0;
+
 pub(crate) fn composer_card(theme: &Theme) -> container::Style {
     let p = palette(theme);
     let bg = if p.dark { rgb(0x161b22) } else { rgb(0xffffff) };
@@ -178,7 +180,7 @@ pub(crate) fn composer_card(theme: &Theme) -> container::Style {
             offset: Vector::new(0.0, 2.0),
             blur_radius: 10.0,
         },
-        ..surface(Some(bg), p.foreground, bordered(border, 14.0))
+        ..surface(Some(bg), p.foreground, bordered(border, COMPOSER_RADIUS))
     }
 }
 
@@ -197,7 +199,7 @@ pub(crate) fn composer_card_dnd(theme: &Theme) -> container::Style {
             Border {
                 color: p.ring,
                 width: 1.5,
-                radius: 14.0.into(),
+                radius: COMPOSER_RADIUS.into(),
             },
         )
     }
@@ -774,6 +776,26 @@ pub(crate) fn circle_btn(kind: Btn) -> theme::Button {
     let make = move |t: &Theme, hovered: bool, disabled: bool| {
         let mut s = button_style(kind, t, hovered, disabled);
         s.border_radius = 999.0.into();
+        s
+    };
+    theme::Button::Custom {
+        active: Box::new(move |_, t| make(t, false, false)),
+        disabled: Box::new(move |t| make(t, false, true)),
+        hovered: Box::new(move |_, t| make(t, true, false)),
+        pressed: Box::new(move |_, t| make(t, true, false)),
+    }
+}
+
+/// The primary circle with a halo as strong as `glow`, from 0 to 1, while it can be pressed.
+pub(crate) fn send_btn(glow: f32) -> theme::Button {
+    let make = move |t: &Theme, hovered: bool, disabled: bool| {
+        let mut s = button_style(Btn::Primary, t, hovered, disabled);
+        s.border_radius = 999.0.into();
+        if !disabled {
+            let p = palette(t);
+            s.outline_width = 1.0 + 3.0 * glow;
+            s.outline_color = alpha(p.ring, (0.12 + 0.24 * glow) * if p.dark { 1.3 } else { 1.0 });
+        }
         s
     };
     theme::Button::Custom {

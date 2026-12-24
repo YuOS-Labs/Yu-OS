@@ -149,9 +149,145 @@ pub(crate) fn speaking<'a, Message: 'a>(size: f32) -> Element<'a, Message> {
         .into()
 }
 
-struct ThinkingDots;
+/// What the Agent is doing, each with a pattern of its own on the orb.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Activity {
+    Thinking,
+    Searching,
+    Reading,
+    Locating,
+    Opening,
+    Looking,
+}
 
-impl<Message> canvas::Program<Message, Theme, Renderer> for ThinkingDots {
+/// A small sphere of dots. The light on it says what the Agent is doing, and one pattern turns
+/// into the next.
+struct Orb {
+    activity: Activity,
+}
+
+struct OrbState {
+    /// How much of each pattern shows, in the order of [`Activity`].
+    weights: [f32; 6],
+    last: Option<Instant>,
+}
+
+impl Default for OrbState {
+    fn default() -> Self {
+        Self { weights: [0.0; 6], last: None }
+    }
+}
+
+/// 1 at the middle of a soft band and 0 outside it.
+fn band(distance: f32, sharpness: f32) -> f32 {
+    (-(distance * sharpness).powi(2)).exp()
+}
+
+impl<Message> canvas::Program<Message, Theme, Renderer> for Orb {
+    type State = OrbState;
+
+    fn update(
+        &self,
+        state: &mut Self::State,
+        event: &Event,
+        _bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Option<canvas::Action<Message>> {
+        let Event::Window(window::Event::RedrawRequested(now)) = event else {
+            return None;
+        };
+        let step = state.last.map_or(1.0, |last| {
+            1.0 - (-now.saturating_duration_since(last).as_secs_f32() * 7.0).exp()
+        });
+        state.last = Some(*now);
+        for (index, weight) in state.weights.iter_mut().enumerate() {
+            let target = if index == self.activity as usize { 1.0 } else { 0.0 };
+            *weight += (target - *weight) * step;
+        }
+        Some(canvas::Action::request_redraw_at(*now + FRAME_INTERVAL))
+    }
+
+    fn draw(
+        &self,
+        state: &Self::State,
+        renderer: &Renderer,
+        theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry<Renderer>> {
+        use std::f32::consts::PI;
+
+        const ROWS: usize = 5;
+        const COLUMNS: usize = 8;
+        const DOTS: usize = ROWS * COLUMNS;
+
+        let mut frame = Frame::new(renderer, bounds.size());
+        let t = EPOCH.elapsed().as_secs_f32();
+        let radius = bounds.width.min(bounds.height) * 0.45;
+        let center = Point::new(bounds.width / 2.0, bounds.height / 2.0);
+        let (ink, accent) = if theme.cosmic().is_dark {
+            (Color::from_rgb8(0xc9, 0xd1, 0xd9), SKY_ACCENT)
+        } else {
+            (Color::from_rgb8(0x6e, 0x77, 0x81), BRAND_BLUE)
+        };
+        let [thinking, searching, reading, locating, opening, looking] = state.weights;
+        let (turn, tilt) = (t * 0.7, 0.4_f32);
+
+        for index in 0..DOTS {
+            // Evenly spread over the sphere, which turns about a leaning axis.
+            let height = 1.0 - 2.0 * (index as f32 + 0.5) / DOTS as f32;
+            let ring = (1.0 - height * height).sqrt();
+            let angle = index as f32 * PI * (3.0 - 5.0_f32.sqrt()) + turn;
+            let (x, z) = (ring * angle.sin(), ring * angle.cos());
+            let (y, z) = (height * tilt.cos() - z * tilt.sin(), height * tilt.sin() + z * tilt.cos());
+
+            // A screen: the same dots on a flat grid.
+            let column = (index % COLUMNS) as f32 / (COLUMNS - 1) as f32 * 2.0 - 1.0;
+            let row = (index / COLUMNS) as f32 / (ROWS - 1) as f32 * 2.0 - 1.0;
+
+            // Down and back up the sphere, with a rest at either end.
+            let line = ((t * 0.55).fract() * 2.6 - 1.3) * if (t * 0.55) as u32 % 2 == 0 { 1.0 } else { -1.0 };
+            let spread = (t * 0.8).fract();
+            let light = thinking * (0.5 + 0.5 * (height * 3.4 - t * 3.0).sin()).powi(3)
+                + searching * (x.atan2(z) - t * 3.4).cos().max(0.0).powi(5)
+                + reading * band(-y - line, 3.4)
+                + locating * band(z.clamp(-1.0, 1.0).acos() / PI - spread, 5.5) * (1.0 - spread * 0.7)
+                + opening * (1.0 - spread)
+                + looking * band(column - ((t * 0.6).fract() * 3.0 - 1.5), 2.4);
+            let light = light.clamp(0.0, 1.0);
+
+            let grow = 1.0 - opening * 0.5 * (1.0 - spread).powi(2);
+            let px = (x * grow) * (1.0 - looking) + column * 0.92 * looking;
+            let py = (-y * grow) * (1.0 - looking) + row * 0.6 * looking;
+            let depth = (z + 1.0) / 2.0 * (1.0 - looking) + 0.6 * looking;
+            frame.fill(
+                &Path::circle(
+                    Point::new(center.x + px * radius, center.y + py * radius),
+                    radius * (0.05 + 0.045 * depth + 0.055 * light),
+                ),
+                Color {
+                    r: ink.r + (accent.r - ink.r) * light,
+                    g: ink.g + (accent.g - ink.g) * light,
+                    b: ink.b + (accent.b - ink.b) * light,
+                    a: ((0.12 + 0.42 * depth) + light * (0.35 + 0.4 * depth)).min(1.0),
+                },
+            );
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
+pub(crate) fn orb<'a, Message: 'a>(activity: Activity, size: f32) -> Element<'a, Message> {
+    Canvas::new(Orb { activity })
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .into()
+}
+
+/// An arc that goes round while something has yet to answer.
+struct Waiting;
+
+impl<Message> canvas::Program<Message, Theme, Renderer> for Waiting {
     type State = ();
 
     fn update(
@@ -163,7 +299,7 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for ThinkingDots {
     ) -> Option<canvas::Action<Message>> {
         match event {
             Event::Window(window::Event::RedrawRequested(now)) => {
-                Some(canvas::Action::request_redraw_at(*now + VOICE_FRAME_INTERVAL))
+                Some(canvas::Action::request_redraw_at(*now + FRAME_INTERVAL))
             }
             _ => None,
         }
@@ -173,26 +309,180 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for ThinkingDots {
         &self,
         _state: &(),
         renderer: &Renderer,
-        _theme: &Theme,
+        theme: &Theme,
         bounds: Rectangle,
         _cursor: mouse::Cursor,
     ) -> Vec<Geometry<Renderer>> {
         let mut frame = Frame::new(renderer, bounds.size());
-        let t = EPOCH.elapsed().as_secs_f32();
-        let cy = bounds.height / 2.0;
-        for i in 0..3 {
-            let phase = (t * 4.4 - i as f32 * 0.65).sin();
-            let lift = phase.max(0.0);
-            let cx = 6.0 + i as f32 * 12.0;
-            let r = 2.4 + lift * 0.9;
-            let alpha = 0.32 + lift * 0.68;
-            frame.fill(
-                &Path::circle(Point::new(cx, cy - lift * 2.5), r),
-                Color { a: alpha, ..BRAND_BLUE },
-            );
+        let size = bounds.width.min(bounds.height);
+        let width = (size * 0.12).max(1.4);
+        let center = Point::new(bounds.width / 2.0, bounds.height / 2.0);
+        let radius = (size - width) / 2.0;
+        let start = EPOCH.elapsed().as_secs_f32() * 6.0;
+        let ink = if theme.cosmic().is_dark {
+            Color::from_rgb8(0x9d, 0xa7, 0xb3)
+        } else {
+            Color::from_rgb8(0x6e, 0x77, 0x81)
+        };
+        let arc = Path::new(|b| {
+            for i in 0..=24 {
+                let angle = start + std::f32::consts::PI * 1.4 * (i as f32 / 24.0);
+                let point = Point::new(center.x + angle.cos() * radius, center.y + angle.sin() * radius);
+                if i == 0 { b.move_to(point) } else { b.line_to(point) }
+            }
+        });
+        frame.stroke(
+            &arc,
+            Stroke::default().with_color(ink).with_width(width).with_line_cap(LineCap::Round),
+        );
+        vec![frame.into_geometry()]
+    }
+}
+
+pub(crate) fn waiting<'a, Message: 'a>(size: f32) -> Element<'a, Message> {
+    Canvas::new(Waiting)
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .into()
+}
+
+/// Light that runs round the edge of a card while the Agent answers. It fades in and out, and
+/// asks for no frames while it is dark.
+struct Beam {
+    on: bool,
+    radius: f32,
+}
+
+#[derive(Default)]
+struct BeamState {
+    level: f32,
+    last: Option<Instant>,
+    /// The user asked for less motion.
+    still: bool,
+}
+
+/// Settings writes this file for the compositor's animations.
+fn reduced_motion() -> bool {
+    std::env::var_os("HOME").is_some_and(|home| {
+        std::fs::read_to_string(std::path::Path::new(&home).join(".config/hypr/yuos-reduce-motion.lua"))
+            .is_ok_and(|text| text.contains("enabled = false"))
+    })
+}
+
+/// The point `at` along the outline of a rounded rectangle, clockwise from its top left corner.
+fn along_edge(size: Size, inset: f32, radius: f32, at: f32) -> Point {
+    let (w, h) = (size.width - 2.0 * inset, size.height - 2.0 * inset);
+    let r = radius.min(w / 2.0).min(h / 2.0);
+    let corner = std::f32::consts::FRAC_PI_2 * r;
+    let sides = [w - 2.0 * r, corner, h - 2.0 * r, corner, w - 2.0 * r, corner, h - 2.0 * r, corner];
+    let mut rest = at.rem_euclid(1.0) * sides.iter().sum::<f32>();
+    let mut side = 0;
+    while side < 7 && rest > sides[side] {
+        rest -= sides[side];
+        side += 1;
+    }
+    let bend = |cx: f32, cy: f32, from: f32| {
+        let angle = from + rest / r.max(0.01);
+        Point::new(cx + angle.cos() * r, cy + angle.sin() * r)
+    };
+    use std::f32::consts::{FRAC_PI_2, PI};
+    let point = match side {
+        0 => Point::new(r + rest, 0.0),
+        1 => bend(w - r, r, -FRAC_PI_2),
+        2 => Point::new(w, r + rest),
+        3 => bend(w - r, h - r, 0.0),
+        4 => Point::new(w - r - rest, h),
+        5 => bend(r, h - r, FRAC_PI_2),
+        6 => Point::new(0.0, h - r - rest),
+        _ => bend(r, r, PI),
+    };
+    Point::new(point.x + inset, point.y + inset)
+}
+
+impl<Message> canvas::Program<Message, Theme, Renderer> for Beam {
+    type State = BeamState;
+
+    fn update(
+        &self,
+        state: &mut Self::State,
+        event: &Event,
+        _bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Option<canvas::Action<Message>> {
+        let Event::Window(window::Event::RedrawRequested(now)) = event else {
+            return None;
+        };
+        let elapsed = state.last.map_or(0.0, |last| {
+            now.saturating_duration_since(last).as_secs_f32().min(0.1)
+        });
+        if self.on && state.last.is_none() {
+            state.still = reduced_motion();
+        }
+        let target = if self.on && !state.still { 1.0 } else { 0.0 };
+        state.level += (target - state.level) * (1.0 - (-elapsed * 5.0).exp());
+        if target == 0.0 && state.level < 0.01 {
+            state.level = 0.0;
+            state.last = None;
+            return None;
+        }
+        state.last = Some(*now);
+        Some(canvas::Action::request_redraw_at(*now + FRAME_INTERVAL))
+    }
+
+    fn draw(
+        &self,
+        state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry<Renderer>> {
+        if state.level <= 0.0 {
+            return Vec::new();
+        }
+        const PIECES: usize = 44;
+        const LENGTH: f32 = 0.3;
+
+        let mut frame = Frame::new(renderer, bounds.size());
+        let head = EPOCH.elapsed().as_secs_f32() / 3.6;
+        let point = |i: usize| {
+            along_edge(bounds.size(), 1.0, self.radius, head - LENGTH * i as f32 / PIECES as f32)
+        };
+        let mix = |from: Color, to: Color, share: f32| Color {
+            r: from.r + (to.r - from.r) * share,
+            g: from.g + (to.g - from.g) * share,
+            b: from.b + (to.b - from.b) * share,
+            a: 1.0,
+        };
+        let violet = Color::from_rgb8(0x7a, 0x54, 0xff);
+        for i in 0..PIECES {
+            let behind = i as f32 / PIECES as f32;
+            let color = if behind < 0.2 {
+                mix(SKY_ACCENT, BRAND_BLUE, behind / 0.2)
+            } else {
+                mix(BRAND_BLUE, violet, (behind - 0.2) / 0.8)
+            };
+            let light = (1.0 - behind).powi(2) * state.level;
+            let piece = Path::line(point(i), point(i + 1));
+            for (width, share) in [(5.0, 0.16), (1.8, 0.95)] {
+                frame.stroke(
+                    &piece,
+                    Stroke::default()
+                        .with_color(Color { a: light * share, ..color })
+                        .with_width(width),
+                );
+            }
         }
         vec![frame.into_geometry()]
     }
+}
+
+/// Lies on top of a card with corners of `radius`; it takes no part in clicks.
+pub(crate) fn beam<'a, Message: 'a>(on: bool, radius: f32) -> Element<'a, Message> {
+    Canvas::new(Beam { on, radius })
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
 }
 
 struct BrailleSpinner;
@@ -259,13 +549,6 @@ pub(crate) fn braille_spinner<'a, Message: 'a>(size: f32) -> Element<'a, Message
     Canvas::new(BrailleSpinner)
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
-        .into()
-}
-
-pub(crate) fn thinking_dots<'a, Message: 'a>() -> Element<'a, Message> {
-    Canvas::new(ThinkingDots)
-        .width(Length::Fixed(38.0))
-        .height(Length::Fixed(16.0))
         .into()
 }
 

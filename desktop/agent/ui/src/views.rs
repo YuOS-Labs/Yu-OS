@@ -8,7 +8,7 @@ use cosmic::iced::{Alignment, Color, Font, Length, font::Weight};
 use cosmic::widget::{Column, Row, button, container, scrollable, text};
 use cosmic::{Element, theme, widget};
 
-use crate::agent_mark;
+use crate::agent_mark::{self, Activity};
 use crate::presented;
 use crate::bridge::{ModelsResponse, SessionSearchHit, ToolCallView, ToolPhase, ToolResultView};
 use crate::fl;
@@ -189,45 +189,70 @@ pub(crate) fn take_chars(text: &str, count: usize) -> &str {
     }
 }
 
+/// Two finished steps of the same tool that have nothing more to show than their numbers.
+fn same_step(
+    (call, result): &(Option<&ToolCallView>, Option<&ToolResultView>),
+    (other_call, other_result): &(Option<&ToolCallView>, Option<&ToolResultView>),
+) -> bool {
+    let plain = |call: &Option<&ToolCallView>, result: &Option<&ToolResultView>| {
+        result.is_some_and(|r| !r.is_error && r.error_preview.is_none())
+            && !call.is_some_and(|c| {
+                matches!(c.name.as_str(), "spawn_agent" | "send_message" | "followup_task" | "interrupt_agent")
+            })
+    };
+    plain(call, result)
+        && plain(other_call, other_result)
+        && result.map(|r| &r.name) == other_result.map(|r| &r.name)
+        && call.map(|c| &c.name) == other_call.map(|c| &c.name)
+}
+
 fn tool_call_active(tc: &ToolCallView) -> bool {
     tc.in_progress || matches!(tc.phase, Some(ToolPhase::Preparing | ToolPhase::Running))
 }
 
-fn voice_activity_label(tool_calls: &[ToolCallView]) -> String {
-    let active = tool_calls
+/// What a tool does, as far as its name tells.
+fn tool_activity(name: &str) -> Activity {
+    let name = name.to_ascii_lowercase();
+    let is = |parts: &[&str]| parts.iter().any(|part| name.contains(part));
+    if is(&[
+        "search_web",
+        "search_image",
+        "search.web",
+        "docs_search",
+        "files_search",
+        "fs_search",
+        "email_search",
+    ]) {
+        Activity::Searching
+    } else if is(&["web_read", "web_scrape", "web_summarize", "page_snapshot", "net_fetch"]) {
+        Activity::Reading
+    } else if is(&["location"]) {
+        Activity::Locating
+    } else if is(&["open_app", "launcher_open"]) {
+        Activity::Opening
+    } else if is(&["desktop_vision", "screenshot"]) {
+        Activity::Looking
+    } else {
+        Activity::Thinking
+    }
+}
+
+fn voice_activity(tool_calls: &[ToolCallView]) -> (Activity, String) {
+    let activity = tool_calls
         .iter()
         .rev()
         .find(|tc| tool_call_active(tc))
-        .or_else(|| tool_calls.last());
-    let Some(tc) = active else {
-        return fl!("voice-working");
+        .or_else(|| tool_calls.last())
+        .map_or(Activity::Thinking, |tc| tool_activity(&tc.name));
+    let label = match activity {
+        Activity::Thinking => fl!("voice-working"),
+        Activity::Searching => fl!("voice-searching"),
+        Activity::Reading => fl!("voice-reading"),
+        Activity::Locating => fl!("voice-location"),
+        Activity::Opening => fl!("voice-opening"),
+        Activity::Looking => fl!("voice-screen"),
     };
-    let lower = tc.name.to_ascii_lowercase();
-    if lower.contains("search_web")
-        || lower.contains("search_image")
-        || lower.contains("search.web")
-        || lower.contains("docs_search")
-        || lower.contains("files_search")
-        || lower.contains("fs_search")
-        || lower.contains("email_search")
-    {
-        fl!("voice-searching")
-    } else if lower.contains("web_read")
-        || lower.contains("web_scrape")
-        || lower.contains("web_summarize")
-        || lower.contains("page_snapshot")
-        || lower.contains("net_fetch")
-    {
-        fl!("voice-reading")
-    } else if lower.contains("location") {
-        fl!("voice-location")
-    } else if lower.contains("open_app") || lower.contains("launcher_open") {
-        fl!("voice-opening")
-    } else if lower.contains("desktop_vision") || lower.contains("screenshot") {
-        fl!("voice-screen")
-    } else {
-        fl!("voice-working")
-    }
+    (activity, label)
 }
 
 impl App {
@@ -825,12 +850,13 @@ impl App {
                 card = card.push(scroller_box);
             }
             if show_status {
-                let status = msg
-                    .map(|m| voice_activity_label(&m.tool_calls))
-                    .unwrap_or_else(|| fl!("voice-working"));
+                let (activity, status) = msg.map_or_else(
+                    || (Activity::Thinking, fl!("voice-working")),
+                    |m| voice_activity(&m.tool_calls),
+                );
                 card = card.push(
                     Row::new()
-                        .push(agent_mark::thinking_dots())
+                        .push(agent_mark::orb(activity, 22.0))
                         .push(
                             text(status)
                                 .size(tool_sz)
@@ -845,7 +871,7 @@ impl App {
             } else if visible_reply.is_empty() && is_waiting {
                 card = card.push(
                     Row::new()
-                        .push(agent_mark::thinking_dots())
+                        .push(agent_mark::orb(Activity::Thinking, 22.0))
                         .align_y(Alignment::Center),
                 );
             } else if visible_reply.is_empty() && let Some(err) = err_text {
@@ -1263,11 +1289,12 @@ impl App {
                                 || self.stream.awaiting_text_after_tool()
                                 || m.tool_calls.iter().any(tool_call_active))
                         {
+                            let (activity, status) = voice_activity(&m.tool_calls);
                             transcript = transcript.push(
                                 Row::new()
-                                    .push(agent_mark::thinking_dots())
+                                    .push(agent_mark::orb(activity, 22.0))
                                     .push(
-                                        text(voice_activity_label(&m.tool_calls))
+                                        text(status)
                                             .size(tool_sz)
                                             .font(medium())
                                             .wrapping(Wrapping::None)
@@ -1280,7 +1307,7 @@ impl App {
                         } else if m.in_progress && content.is_empty() {
                             transcript = transcript.push(
                                 Row::new()
-                                    .push(agent_mark::thinking_dots())
+                                    .push(agent_mark::orb(Activity::Thinking, 22.0))
                                     .align_y(Alignment::Center),
                             );
                         }
@@ -1782,6 +1809,7 @@ impl App {
         let mut total_latency_ms = 0u64;
         let mut has_latency = false;
         let mut active_name: Option<String> = None;
+        let mut activity = Activity::Thinking;
         let mut last_name: Option<String> = None;
 
         for (call, result) in &entries {
@@ -1801,6 +1829,9 @@ impl App {
                 ToolPhase::Preparing | ToolPhase::Running => {
                     running += 1;
                     active_name = Some(name.clone());
+                    if let Some(call) = call {
+                        activity = tool_activity(&call.name);
+                    }
                 }
                 ToolPhase::Unconfirmed => {}
             }
@@ -1858,7 +1889,7 @@ impl App {
             summary_row = summary_row.push(muted(format!("· {}", format_latency(total_latency_ms)), 11.5));
         }
         if running > 0 {
-            summary_row = summary_row.push(lucide(icons::LOADER_CIRCLE, 12));
+            summary_row = summary_row.push(agent_mark::orb(activity, 16.0));
         }
 
         let mut col = Column::new()
@@ -1878,7 +1909,12 @@ impl App {
 
         if expanded {
             let mut list = Column::new().spacing(6).width(Length::Fill);
-            for (call, result) in &entries {
+            let mut rest = entries.as_slice();
+            while let Some((call, result)) = rest.first() {
+                // The same step again and again takes one line.
+                let count = rest.iter().take_while(|entry| same_step(&rest[0], entry)).count().max(1);
+                let steps;
+                (steps, rest) = rest.split_at(count);
                 let name = result
                     .map(|r| r.name.as_str())
                     .filter(|n| !n.is_empty())
@@ -1890,20 +1926,20 @@ impl App {
                     .or_else(|| call.and_then(|c| c.phase))
                     .unwrap_or(ToolPhase::Unconfirmed);
                 let (dot_color, status_text) = match phase {
-                    ToolPhase::Completed => {
-                        (Color::from_rgb8(0x1a, 0x7f, 0x37), fl!("tool-completed"))
-                    }
-                    ToolPhase::Failed => (p.destructive, fl!("tool-failed")),
-                    ToolPhase::Preparing => (p.muted_foreground, fl!("tool-preparing")),
-                    ToolPhase::Running => (p.ring, fl!("tool-running")),
-                    ToolPhase::Unconfirmed => (p.muted_foreground, fl!("tool-interrupted")),
+                    ToolPhase::Completed => (Color::from_rgb8(0x1a, 0x7f, 0x37), None),
+                    ToolPhase::Failed => (p.destructive, Some(fl!("tool-failed"))),
+                    ToolPhase::Preparing => (p.muted_foreground, Some(fl!("tool-preparing"))),
+                    ToolPhase::Running => (p.ring, Some(fl!("tool-running"))),
+                    ToolPhase::Unconfirmed => (p.muted_foreground, Some(fl!("tool-interrupted"))),
                 };
+                let name = if count > 1 { format!("{name} ×{count}") } else { name };
+                let results = || steps.iter().filter_map(|(_, result)| *result);
                 let mut metrics = Vec::new();
-                if let Some(ms) = result.and_then(|r| r.latency_ms) {
-                    metrics.push(format_latency(ms));
+                if results().any(|r| r.latency_ms.is_some()) {
+                    metrics.push(format_latency(results().filter_map(|r| r.latency_ms).sum()));
                 }
-                if let Some(bytes) = result.and_then(|r| r.bytes_returned) {
-                    metrics.push(format_bytes(bytes));
+                if results().any(|r| r.bytes_returned.is_some()) {
+                    metrics.push(format_bytes(results().filter_map(|r| r.bytes_returned).sum()));
                 }
                 let mut item_row = Row::new()
                     .push(
@@ -1922,11 +1958,13 @@ impl App {
                             })),
                     )
                     .push(text(name).size(12.0).font(medium()))
-                    .push(if matches!(phase, ToolPhase::Failed) {
-                        colored(status_text, 11.5, p.destructive)
-                    } else {
-                        muted(status_text, 11.5)
-                    })
+                    .push_maybe(status_text.map(|status| {
+                        if matches!(phase, ToolPhase::Failed) {
+                            colored(status, 11.5, p.destructive)
+                        } else {
+                            muted(status, 11.5)
+                        }
+                    }))
                     .push(widget::space::horizontal())
                     .spacing(8)
                     .align_y(Alignment::Center);
@@ -2192,10 +2230,15 @@ impl App {
                         column = column.push(Self::question_receipt(question, &answer.content));
                     }
                 }
-                if message.in_progress {
+                // A running tool already moves in its own line.
+                let tool_running = message
+                    .tool_calls
+                    .iter()
+                    .any(|call| tool_call_active(call) && !presented::is_presented(call));
+                if message.in_progress && (self.stream.is_cancelling() || !tool_running) {
                     let row = if self.stream.is_cancelling() {
                         Row::new()
-                            .push(lucide(icons::LOADER_CIRCLE, 12))
+                            .push(agent_mark::waiting(13.0))
                             .push(muted(fl!("stopping"), 12.0))
                     } else {
                         Row::new()
@@ -2950,13 +2993,11 @@ impl App {
                 Some(Message::StopStream),
             ));
         } else if cancelling {
-            toolbar = toolbar.push(circle_icon_button(
-                icons::LOADER_CIRCLE,
-                13,
-                30.0,
-                Btn::Outline,
-                None,
-            ));
+            toolbar = toolbar.push(
+                container(agent_mark::waiting(15.0))
+                    .center_x(Length::Fixed(30.0))
+                    .center_y(Length::Fixed(30.0)),
+            );
         }
 
         if self.live_voice.is_listening() {
@@ -3000,13 +3041,21 @@ impl App {
                 (has_payload && !self.queue_pending).then_some(Message::QueueSubmit),
             ));
         }
-        toolbar = toolbar.push(circle_icon_button(
-            icons::ARROW_UP,
-            15,
-            30.0,
-            Btn::Primary,
-            (has_payload && can_submit).then_some(Message::Submit),
-        ));
+        // It lights up as the message grows; a file is a message already.
+        let written = self.input.text().trim().chars().take(60).count() as f32 / 60.0;
+        let glow = if has_text { written.max(0.25) } else { 1.0 };
+        toolbar = toolbar.push(
+            button::custom(
+                container(lucide(icons::ARROW_UP, 15))
+                    .center_x(Length::Fill)
+                    .center_y(Length::Fill),
+            )
+            .width(Length::Fixed(30.0))
+            .height(Length::Fixed(30.0))
+            .padding(0)
+            .class(styles::send_btn(glow))
+            .on_press_maybe((has_payload && can_submit).then_some(Message::Submit)),
+        );
 
         // Keep the attachment strip as a permanent slot before `editor` so
         // `EDITOR_ID` stays at child index 1; shifting a custom-ID widget's
@@ -3115,6 +3164,11 @@ impl App {
             } else {
                 styles::composer_card
             }));
+        // Always there, so that the editor keeps its place in the widget tree.
+        let composer = cosmic::iced::widget::stack![
+            composer,
+            agent_mark::beam(streaming || external_running, styles::COMPOSER_RADIUS)
+        ];
 
         let mut content = Column::new().spacing(8).max_width(CONTENT_WIDTH);
         if let Some(list) = session.and_then(|session| presented::docked(&session.messages)) {
@@ -3162,7 +3216,7 @@ impl App {
             if !state.ready && !external_running {
                 content = content.push(
                     Row::new()
-                        .push(lucide(icons::LOADER_CIRCLE, 12))
+                        .push(agent_mark::waiting(13.0))
                         .push(muted(fl!("agent-starting", name = state.agent_name.as_str()), 12.0))
                         .spacing(8)
                         .align_y(Alignment::Center),
