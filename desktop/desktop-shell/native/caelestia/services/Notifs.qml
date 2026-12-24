@@ -36,9 +36,10 @@ Singleton {
         return Hypr.monitors.values.some(m => m.activeWorkspace?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1));
     }
 
-    function mayPopup(): bool {
-        return !PersistentState.doNotDisturb && !ShellState.anySidebarOpen()
-            && (GlobalConfig.notifs.fullscreen !== NotifsFullscreen.Off || !hasFullscreen());
+    // A critical one, such as a ringing alarm, waits for an answer and always shows.
+    function mayPopup(critical = false): bool {
+        return !ShellState.anySidebarOpen() && (critical || !PersistentState.doNotDisturb
+            && (GlobalConfig.notifs.fullscreen !== NotifsFullscreen.Off || !hasFullscreen()));
     }
 
     function enqueue(event: var, next = false): void {
@@ -192,10 +193,12 @@ Singleton {
         persistenceSupported: true
         onNotification: n => {
             const appName = n.appName || Quiet.title(n.desktopEntry);
+            const critical = n.urgency === NotificationUrgency.Critical;
             Quiet.rememberNotificationApp(appName, n.desktopEntry || n.appName, n.appIcon);
-            if (root.isMuted(appName) || (!n.lastGeneration && root.isFocused([appName, n.desktopEntry, n.appIcon])))
+            if (root.isMuted(appName)
+                || (!critical && !n.lastGeneration && root.isFocused([appName, n.desktopEntry, n.appIcon])))
                 return;
-            const popup = !n.lastGeneration && root.mayPopup();
+            const popup = !n.lastGeneration && root.mayPopup(critical);
             if (n.transient && !popup)
                 return;
             n.tracked = true;

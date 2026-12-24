@@ -14,11 +14,13 @@ StyledWindow {
     required property StyledWindow bar
     required property QuietMenu menu
     property bool shown
+    property bool overFullscreen
     property real stackOffset: 0
     default property alias content: content.data
     readonly property alias hovered: hover.hovered
 
-    readonly property bool opened: shown && bar.screen?.name === Quiet.primaryDisplayName && menu.page === "" && !bar.hasFullscreen
+    readonly property bool opened: shown && bar.screen?.name === Quiet.primaryDisplayName && menu.page === ""
+        && (overFullscreen || !bar.hasFullscreen)
     readonly property bool fromBottom: Quiet.barPosition === "bottom" || Quiet.barVertical
     readonly property int slideDistance: 4
     readonly property real panelHeight: content.implicitHeight + 28

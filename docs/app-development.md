@@ -1196,8 +1196,11 @@ adopt a pin, admit unsupported resources or complete installed GUI acceptance.
 ### MCP service lifetime and Activity work
 
 An App's signed `mcp.entry` runs through the isolated owner/App service Host.
-Its declared lifecycle controls service reuse; the existing owner/App data
-partition persists independently of a task or leased execution UID. The folders
+Its declared lifecycle controls service reuse: `lazy` starts on the first call
+and stops when idle, `while-app-running` needs the App's window, and `always-on`
+runs from login until the user turns off the App's `background` permission. The
+existing owner/App data partition persists independently of a task or leased
+execution UID. The folders
 and network it can reach come from the App's own permissions and stay the same
 until the service restarts.
 

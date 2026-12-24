@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Services.Notifications
 import qs.services
 
 QuietPopup {
@@ -13,6 +14,7 @@ QuietPopup {
     property list<NotifData> entries
 
     shown: latest.length > 0
+    overFullscreen: latest.some(n => n.urgency === NotificationUrgency.Critical && n.remote)
     onLatestChanged: {
         if (latest.length > 0 || !visible)
             entries = latest;

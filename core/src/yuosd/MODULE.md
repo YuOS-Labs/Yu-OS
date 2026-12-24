@@ -794,6 +794,9 @@ executes App-provided presentation code.
 
 The service manager keys instances by owner uid and App id, not by task, so a
 `lazy` or `always-on` MCP service can survive the task that first used it.
+`always-on` services start within one maintenance pass of their owner signing in
+and stop when the owner turns off the App's `background` permission. A native
+service restarts after the owner changes its language.
 Execution crosses a second private broker into an App-service-purpose Host.
 The daemon's random call token expires at the caller deadline, is single-use,
 and is bound to the

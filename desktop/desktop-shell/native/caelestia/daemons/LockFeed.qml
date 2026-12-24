@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Services.Notifications
 import Caelestia.Config
 import Caelestia.State
 import qs.services
@@ -12,8 +13,9 @@ Scope {
 
     readonly property string cover: `${ScreenLock.runtime}/yuos-lock-cover`
     readonly property int visibility: GlobalConfig.notifs.lockScreen
-    readonly property var notifications: visibility === NotifsLockScreen.Off || PersistentState.doNotDisturb ? []
-        : Notifs.notClosed.filter(n => n.time >= ScreenLock.since).slice(0, 50).map(n => ({
+    readonly property var notifications: visibility === NotifsLockScreen.Off ? []
+        : Notifs.notClosed.filter(n => n.time >= ScreenLock.since
+            && (!PersistentState.doNotDisturb || n.remote?.urgency === NotificationUrgency.Critical)).slice(0, 50).map(n => ({
             app: n.appName, time: n.time,
             text: visibility === NotifsLockScreen.Full
                 ? [n.summary, n.body].map(part => part.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim())

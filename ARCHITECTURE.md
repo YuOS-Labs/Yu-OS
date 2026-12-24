@@ -2349,8 +2349,8 @@ private broker's rolling lease remains the final authority on every relay.
 The service Host is controlled only by the exact root `yuosd` process and owns
 `app-mcp` registration, process binding, execution, and teardown. `lazy`
 services survive task completion and are reclaimed after idle time;
-`always-on` services are prewarmed for routed owners and restarted within a
-bounded budget; `while-app-running` services are admitted only while the
+`always-on` services start when their owner signs in, unless the owner turned
+off the App's `background` permission, and are restarted within a bounded budget; `while-app-running` services are admitted only while the
 owner's desktop App is live. Package/trust changes, lease expiry, or Host death
 invalidate an instance. Capacity pressure may evict the least recently used
 idle `lazy` instance. The manager polls and reaps the owned Host child rather

@@ -258,6 +258,7 @@ struct NativeServiceRuntime {
     child: tokio::process::Child,
     client: Arc<crate::agent::tools::mcp::client::McpClient>,
     package: PackageRef,
+    language: Option<String>,
 }
 
 struct NativeServiceSlot {
@@ -995,13 +996,17 @@ impl AppServiceManager {
             let Some(service) = app.manifest.mcp.as_ref() else {
                 continue;
             };
-            if service.lifecycle != McpLifecycle::AlwaysOn {
+            if service.lifecycle != McpLifecycle::AlwaysOn || !background_allowed(owner_uid, &app_id) {
                 continue;
             }
             let Ok(verified) = app.require_verified() else {
                 continue;
             };
             if super::trust_withdrawal::check_package(owner_uid, verified).is_err() {
+                continue;
+            }
+            if super::preinstalled::approved(verified) {
+                self.warm_official_app_native(owner_uid, &app, PackageRef::of(verified)).await;
                 continue;
             }
             match crate::approvals::system_review::has_accepted(owner_uid, verified) {
@@ -1159,6 +1164,7 @@ impl AppServiceManager {
             .collect::<Vec<_>>();
         let mut owners = super::server::routed_owner_uids()
             .into_iter()
+            .chain(signed_in_owner_uids())
             .collect::<BTreeSet<_>>();
         for (key, slot) in entries {
             owners.insert(key.owner_uid);
@@ -1250,9 +1256,6 @@ impl AppServiceManager {
                 }
             }
         }
-        for owner_uid in owners {
-            self.warm_always_on_for_owner(owner_uid).await;
-        }
         let native_entries = self
             .native_slots
             .lock()
@@ -1270,6 +1273,8 @@ impl AppServiceManager {
                 && !owner_app_is_running(key.owner_uid, &key.app_id)
                     .await
                     .unwrap_or(false);
+            let background_off = lifecycle == McpLifecycle::AlwaysOn
+                && !background_allowed(key.owner_uid, &key.app_id);
             let should_retire = match slot.runtime.as_mut() {
                 None => false,
                 Some(runtime) => {
@@ -1279,12 +1284,16 @@ impl AppServiceManager {
                         .and_then(|app| app.require_verified().ok().map(|v| PackageRef::of(v)))
                         .as_ref()
                         != Some(&runtime.package);
-                    exited || idle || app_stopped || package_changed
+                    let language_changed = runtime.language != owner_language(key.owner_uid, &key.app_id);
+                    exited || idle || app_stopped || background_off || package_changed || language_changed
                 }
             };
             if should_retire {
                 slot.retire().await;
             }
+        }
+        for owner_uid in owners {
+            self.warm_always_on_for_owner(owner_uid).await;
         }
     }
 
@@ -1459,6 +1468,31 @@ fn require_current_trust(owner: u32, app: &str, expected: &PackageRef) -> Result
     super::trust_withdrawal::check_package(owner, verified)
 }
 
+/// systemd keeps a runtime directory for every signed-in account, so background
+/// services start at login rather than after the owner's first App call.
+fn signed_in_owner_uids() -> Vec<u32> {
+    let Ok(entries) = std::fs::read_dir("/run/user") else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|uid| (1000..60_000).contains(uid))
+        .collect()
+}
+
+/// The owner can turn an App's background work off in Settings.
+fn background_allowed(owner: u32, app: &str) -> bool {
+    crate::approvals::app_policy::effective_coarse_state(owner, app, crate::caps::AppPermission::Background)
+        .is_ok_and(|state| state.is_enabled())
+}
+
+/// A service reads its language once, when it starts.
+fn owner_language(owner: u32, app: &str) -> Option<String> {
+    let home = crate::paths::verified_home_for_uid(owner).ok()?;
+    yuos_display_control::locale::app_language(&home, app)
+}
+
 fn apps_root() -> std::path::PathBuf {
     std::path::PathBuf::from(
         std::env::var("YUOS_APPS_DIR").unwrap_or_else(|_| "/usr/lib/yuos/apps".to_string()),
@@ -1491,6 +1525,36 @@ fn join_cleanup_error(error: String, cleanup: Result<(), String>) -> String {
 }
 
 impl AppServiceManager {
+    async fn warm_official_app_native(&self, owner_uid: u32, app: &crate::apps::App, package: PackageRef) {
+        let key = ServiceKey {
+            owner_uid,
+            app_id: app.manifest.id.clone(),
+        };
+        let slot = Arc::clone(
+            self.native_slots
+                .lock()
+                .await
+                .entry(key)
+                .or_insert_with(|| Arc::new(AsyncMutex::new(NativeServiceSlot::new(McpLifecycle::AlwaysOn)))),
+        );
+        let Ok(mut slot) = slot.try_lock() else {
+            return;
+        };
+        slot.lifecycle = McpLifecycle::AlwaysOn;
+        if slot.runtime.is_some() {
+            return;
+        }
+        match spawn_official_app_native(app, owner_uid, package, Duration::from_secs(60)).await {
+            Ok(runtime) => slot.runtime = Some(runtime),
+            Err(error) => tracing::error!(
+                owner = owner_uid,
+                app = %app.manifest.id,
+                %error,
+                "failed to start always-on official App service"
+            ),
+        }
+    }
+
     async fn call_official_app_native(
         &self,
         app: &crate::apps::App,
@@ -1521,7 +1585,12 @@ impl AppServiceManager {
         };
         if needs_respawn {
             slot.retire().await;
-            let runtime = spawn_official_app_native(app, prepared).await?;
+            let timeout = prepared
+                .context
+                .remaining(Duration::from_secs(60))
+                .map_err(BrokerError::authorization)?;
+            let runtime =
+                spawn_official_app_native(app, prepared.owner_uid, prepared.package.clone(), timeout).await?;
             slot.runtime = Some(runtime);
         }
 
@@ -1560,14 +1629,17 @@ impl AppServiceManager {
 
 async fn spawn_official_app_native(
     app: &crate::apps::App,
-    prepared: &PreparedAppServiceCall,
+    owner_uid: u32,
+    package: PackageRef,
+    timeout: Duration,
 ) -> Result<NativeServiceRuntime, BrokerError> {
     use crate::agent::tools::mcp::client::McpClient;
     use crate::agent::tools::mcp::protocol::{ClientCapabilities, Implementation};
     use crate::agent::tools::mcp::transport::StdioTransport;
     use std::process::Stdio;
 
-    let owner = crate::agentd::spawn::resolve_identity(prepared.owner_uid)
+    let app_id = app.manifest.id.as_str();
+    let owner = crate::agentd::spawn::resolve_identity(owner_uid)
         .map_err(BrokerError::authorization)?;
     let service = app
         .manifest
@@ -1588,20 +1660,19 @@ async fn spawn_official_app_native(
     let app_data_dir = owner
         .home
         .join(".local/share/yuos/apps")
-        .join(&prepared.app_id);
+        .join(app_id);
     {
         // Created by its owner: a link in the owner's home then reaches only
         // what the owner could already change.
         let _identity = super::client_identity::FsIdentityGuard::enter(owner.uid)
             .map_err(BrokerError::authorization)?;
         std::fs::create_dir_all(&app_data_dir).map_err(|error| {
-            BrokerError::execution(format!("prepare App data for `{}`: {error}", prepared.app_id))
+            BrokerError::execution(format!("prepare App data for `{app_id}`: {error}"))
         })?;
     }
-    let call_context_json =
-        serde_json::to_string(&prepared.context).map_err(|e| BrokerError::execution(e.to_string()))?;
 
     let yu_bin = std::env::var("YUOS_BIN").unwrap_or_else(|_| "/usr/local/bin/yu".to_string());
+    let language = yuos_display_control::locale::app_language(&owner.home, app_id);
     let desktop_env = crate::apps::desktop_index::collect_owner_desktop_env(owner.uid, &owner.home);
     let mut std_cmd = std::process::Command::new(&program);
     std_cmd
@@ -1625,8 +1696,8 @@ async fn spawn_official_app_native(
         .env("YUOS_BIN", &yu_bin)
         .env("YUOS_KERNEL_BIN", &yu_bin)
         .env("YUOS_PERMS_MODE", "permissive")
-        .env("YUOS_APP_ID", &prepared.app_id)
-        .env("YUOS_SESSION", format!("host-{}", prepared.app_id))
+        .env("YUOS_APP_ID", app_id)
+        .env("YUOS_SESSION", format!("host-{app_id}"))
         .env("YUOS_DATA_DIR", &app_data_dir)
         .env("YUOS_APPS_DIR", apps_root())
         .env("YUOS_OWNER_HOME", &owner.home)
@@ -1634,12 +1705,8 @@ async fn spawn_official_app_native(
         .env("YUOS_CREDENTIALS_DIR", owner.home.join(".local/share/yuos/credentials"))
         .env("YUOS_APP_MANIFEST", app.dir.join("app.json"))
         .env("YUOS_MCP_SERVER", "1")
-        .env("YUOS_CALL_CONTEXT", &call_context_json)
         .env("LC_ALL", "C.UTF-8")
-        .envs(
-            yuos_display_control::locale::app_language(&owner.home, &prepared.app_id)
-                .map(|language| ("LANGUAGE", language)),
-        );
+        .envs(language.as_ref().map(|language| ("LANGUAGE", language)));
 
     #[cfg(unix)]
     unsafe {
@@ -1667,7 +1734,7 @@ async fn spawn_official_app_native(
     cmd.kill_on_drop(true);
     let mut child = cmd
         .spawn()
-        .map_err(|e| BrokerError::execution(format!("spawn official App MCP `{}`: {e}", prepared.app_id)))?;
+        .map_err(|e| BrokerError::execution(format!("spawn official App MCP `{app_id}`: {e}")))?;
     let stdin = child
         .stdin
         .take()
@@ -1681,14 +1748,8 @@ async fn spawn_official_app_native(
     let client = McpClient::new(transport);
     client.start().await;
 
-    let remaining = || {
-        prepared
-            .context
-            .remaining(Duration::from_secs(60))
-            .map_err(BrokerError::authorization)
-    };
     let init = tokio::time::timeout(
-        remaining()?,
+        timeout,
         client.initialize(
             Implementation {
                 name: "yuos-agent".to_string(),
@@ -1706,7 +1767,8 @@ async fn spawn_official_app_native(
     Ok(NativeServiceRuntime {
         child,
         client,
-        package: prepared.package.clone(),
+        package,
+        language,
     })
 }
 
