@@ -473,23 +473,39 @@ impl App {
             .into()
     }
 
+    /// Fills the space the header's buttons leave, however long the title is.
     fn header_title(&self) -> Element<'_, Message> {
+        let one_line = Ellipsize::End(EllipsizeHeightLimit::Lines(1));
         let chat = self.active_session().filter(|_| !self.page_open());
         let workspace = chat
             .and_then(|session| session.workspace_id.as_deref())
             .and_then(|id| self.spaces.get(id));
         let (Some(chat), Some(workspace)) = (chat, workspace) else {
-            return text(self.route_title()).size(14.0).font(medium()).into();
+            return text(self.route_title())
+                .size(14.0)
+                .font(medium())
+                .width(Length::Fill)
+                .wrapping(Wrapping::None)
+                .ellipsize(one_line)
+                .into();
         };
         Row::new()
             .push(
-                button::custom(text(&workspace.name).size(14.0))
+                button::custom(text(&workspace.name).size(14.0).wrapping(Wrapping::None).ellipsize(one_line))
                     .padding(0)
                     .class(styles::btn(Btn::Subtle))
                     .on_press(Message::Workspaces(crate::workspaces::Message::Select(workspace.id.clone()))),
             )
             .push(muted("/", 14.0))
-            .push(text(chat.display_title()).size(14.0).font(medium()).wrapping(Wrapping::None))
+            .push(
+                text(chat.display_title())
+                    .size(14.0)
+                    .font(medium())
+                    .width(Length::Fill)
+                    .wrapping(Wrapping::None)
+                    .ellipsize(one_line),
+            )
+            .width(Length::Fill)
             .spacing(8)
             .align_y(Alignment::Center)
             .into()
@@ -510,10 +526,6 @@ impl App {
             .push(icon_button(icons::MENU, 16, 28.0, Btn::Ghost, Some(Message::ToggleSidebar)))
             .push(container(vrule()).padding([0, 4]).height(Length::Fill))
             .push(self.header_title())
-            .push(
-                widget::mouse_area(widget::Space::new().width(Length::Fill).height(Length::Fill))
-                    .on_press(Message::DragWindow),
-            )
             .push(temp_chat_btn)
             .push(container(vrule()).padding([0, 4]).height(Length::Fill))
             .push(icon_button(icons::WINDOW_MINIMIZE, 16, 32.0, Btn::Ghost, Some(Message::MinimizeWindow)))
@@ -527,11 +539,14 @@ impl App {
             .push(icon_button(icons::WINDOW_CLOSE, 16, 32.0, Btn::Ghost, Some(Message::CloseWindow)))
             .spacing(8)
             .align_y(Alignment::Center);
-        container(row)
-            .height(Length::Fixed(48.0))
-            .width(Length::Fill)
-            .padding([0, 8, 0, 12])
-            .into()
+        widget::mouse_area(
+            container(row)
+                .height(Length::Fixed(48.0))
+                .width(Length::Fill)
+                .padding([0, 8, 0, 12]),
+        )
+        .on_press(Message::DragWindow)
+        .into()
     }
 
     fn chat_page(&self) -> Element<'_, Message> {
@@ -3766,7 +3781,7 @@ impl App {
             .spacing(8)
             .align_y(Alignment::Center);
         let header = Column::new()
-            .push(container(brand).padding([6, 8]))
+            .push(widget::mouse_area(container(brand).padding([6, 8])).on_press(Message::DragWindow))
             .push(container(self.new_chat_button()).padding([0, 8]))
             .spacing(8)
             .padding(8);
