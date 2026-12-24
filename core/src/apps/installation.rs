@@ -282,6 +282,7 @@ fn validate_install_tree(
         dir: dir.to_path_buf(),
         provenance,
     };
+    app.require_own_name()?;
     let violations = app_lint_violations(&app);
     if !violations.is_empty() {
         let details = serde_json::to_string(&violations)

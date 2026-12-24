@@ -1451,6 +1451,25 @@ fn discover_hyprland_signature(runtime: &str) -> Option<String> {
     newest.map(|(_, sig)| sig)
 }
 
+/// Whether Yu OS signed this App. Any other App starts in its sandbox, through `yu`.
+fn signed_by_yu_os(publisher: &str) -> bool {
+    let Ok(entries) = std::fs::read_dir("/usr/lib/yuos/trust/publishers.d") else {
+        return false;
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| std::fs::read(entry.path()).ok())
+        .filter_map(|text| serde_json::from_slice::<serde_json::Value>(&text).ok())
+        .any(|root| {
+            root["keys"]
+                .as_array()
+                .is_some_and(|keys| {
+                    keys.iter()
+                        .any(|key| key["key_id"] == publisher && key["status"] == "active")
+                })
+        })
+}
+
 fn spawn_desktop_process(
     controllers: &Controllers,
     containment: &Containment,
@@ -1480,7 +1499,8 @@ fn spawn_desktop_process(
     );
     let direct_app_bin = match &process {
         DesktopProcess::App { target, .. }
-            if !matches!(target.app_id.as_str(), "yuos-browser" | "yuos-term") =>
+            if signed_by_yu_os(&target.publisher)
+                && !matches!(target.app_id.as_str(), "yuos-browser" | "yuos-term") =>
         {
             let candidate = format!("/usr/lib/yuos/apps/{}/bin/{}", target.app_id, target.app_id);
             Path::new(&candidate).is_file().then_some(candidate)

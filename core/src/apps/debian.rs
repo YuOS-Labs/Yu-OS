@@ -379,6 +379,7 @@ pub(crate) fn validate_exports(
 ) -> Result<(), String> {
     let mut exports = BTreeMap::new();
     for app in apps.values() {
+        app.require_own_name()?;
         let Some(desktop) = &app.manifest.desktop else {
             continue;
         };
@@ -386,10 +387,7 @@ pub(crate) fn validate_exports(
             std::iter::once(None).chain(desktop.entries.keys().map(|name| Some(name.as_str())))
         {
             let gui = app.manifest.gui_entry(name)?;
-            let program = Path::new(gui.entry)
-                .file_name()
-                .and_then(|value| value.to_str())
-                .ok_or("GUI entry has no canonical exported program")?;
+            let program = super::lint::exported_program(&gui)?;
             let body = format!(
                 "#!/bin/sh\nexec /usr/local/bin/yu app {} {} \"$@\"\n",
                 shell_word(&app.manifest.id),
@@ -423,35 +421,8 @@ pub(crate) fn validate_exports(
             }
         }
     }
-    for directory in ["usr/share/applications", "usr/share/thumbnailers"] {
-        let directory = root.join(directory);
-        if !directory.exists() {
-            continue;
-        }
-        for entry in std::fs::read_dir(directory).map_err(|error| error.to_string())? {
-            let entry = entry.map_err(|error| error.to_string())?;
-            let text = std::fs::read_to_string(entry.path()).map_err(|error| error.to_string())?;
-            for line in text.lines() {
-                let Some((key, value)) = line.split_once('=') else {
-                    continue;
-                };
-                let value = value.trim();
-                if key.trim() == "DBusActivatable" && value.eq_ignore_ascii_case("true") {
-                    return Err("App metadata cannot request unmanaged bus activation".into());
-                }
-                if matches!(key.trim(), "Exec" | "TryExec") {
-                    let first = value
-                        .split_whitespace()
-                        .next()
-                        .unwrap_or("")
-                        .trim_matches('"');
-                    let program = first.strip_prefix("/usr/bin/").unwrap_or(first);
-                    if !exports.contains_key(program) {
-                        return Err("App launch metadata bypasses its declared Host export".into());
-                    }
-                }
-            }
-        }
+    for app in apps.values() {
+        super::lint::validate_launch_entries(app)?;
     }
-    Ok(())
+    super::lint::check_launch_entries(&root.join("usr/share"), &exports.into_keys().collect())
 }

@@ -14,6 +14,8 @@ use std::time::UNIX_EPOCH;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::provenance::{envelope::ENVELOPE_FILE, trust_store, Envelope, TrustTier};
+
 pub(crate) const SYSTEMD_RUN: &str = "/usr/bin/systemd-run";
 /// Gives each App its own scope and memory limit.
 const APP_LAUNCHER: &str = "/usr/libexec/yuos-app-launch";
@@ -611,6 +613,20 @@ pub fn find_best_match<'a>(
         .map(|(_, e)| e)
 }
 
+/// Apps that Yu OS did not sign start in their sandbox, which the desktop sets up.
+fn runs_in_sandbox(app_id: &str) -> bool {
+    let dir = Path::new("/usr/lib/yuos/apps").join(app_id);
+    let official = fs::read_to_string(dir.join(ENVELOPE_FILE))
+        .ok()
+        .and_then(|text| Envelope::parse(&text).ok())
+        .is_some_and(|envelope| {
+            trust_store()
+                .key(&envelope.signature.key_id)
+                .is_some_and(|key| key.tier == TrustTier::Vendor)
+        });
+    dir.is_dir() && !official
+}
+
 fn build_exec_argv(entry: &DesktopAppEntry, extra_args: &[String]) -> Vec<String> {
     let mut argv = Vec::new();
     for raw_token in entry.exec.split_whitespace() {
@@ -840,7 +856,16 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
                     "application `{query}` not found in desktop index; call with command=\"list\" to inspect installed applications"
                 ));
             };
-            let argv = build_exec_argv(entry, extra_args);
+            let sandboxed = entry.yuos_app_id.as_deref().is_some_and(runs_in_sandbox);
+            let argv = if sandboxed {
+                ["/usr/local/bin/yu", "__desktop-menu", "run", entry.app_id.as_str()]
+                    .map(String::from)
+                    .into_iter()
+                    .chain(extra_args.iter().cloned())
+                    .collect()
+            } else {
+                build_exec_argv(entry, extra_args)
+            };
             if argv.is_empty() {
                 return Err(format!("application `{}` has an empty Exec command", entry.app_id));
             }
@@ -873,7 +898,7 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
                 }
             }
 
-            if let Some(y_id) = &entry.yuos_app_id {
+            if let Some(y_id) = entry.yuos_app_id.as_ref().filter(|_| !sandboxed) {
                 let data_dir = home.join(".local/share/yuos/apps").join(y_id);
                 let _ = fs::create_dir_all(&data_dir);
                 env.insert("YUOS_APP_ID".to_string(), y_id.clone());

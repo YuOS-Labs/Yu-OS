@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 APPS_ROOT = Path("/usr/lib/yuos/apps")
+PUBLISHERS = Path("/usr/lib/yuos/trust/publishers.d")
 APP_LAUNCH_HELPER = Path("/usr/libexec/yuos-app-launch")
 SHELL_PRIVATE_ENV_KEYS = (
     "YUOS_APP_ID",
@@ -254,6 +255,30 @@ def launch_desktop_new_window(selection: str, home: Path) -> bool:
         return False
 
 
+def signed_by_yu_os(app_dir: Path) -> bool:
+    try:
+        envelope = json.loads((app_dir / ".provenance.json").read_text(encoding="utf-8"))
+        return any(
+            key["key_id"] == envelope["signature"]["key_id"] and key["status"] == "active"
+            for path in PUBLISHERS.glob("*.json")
+            for key in json.loads(path.read_text(encoding="utf-8"))["keys"]
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def open_in_sandbox(kind: str, selection: str) -> bool:
+    """Apps that Yu OS did not sign start in their sandbox, which the desktop sets up."""
+    action = "activate" if kind == "activate" else "run"
+    proc = subprocess.run(
+        ["/usr/local/bin/yu", "__desktop-menu", action, selection.removesuffix(".desktop")],
+        stdout=subprocess.DEVNULL,
+        check=False,
+        timeout=10,
+    )
+    return proc.returncode == 0
+
+
 def launch_yuos_app(app_dir: Path, kind: str, selection: str, home: Path) -> bool:
     manifest = json.loads((app_dir / "app.json").read_text(encoding="utf-8"))
     app_id = manifest["id"]
@@ -386,6 +411,10 @@ def main(args: list[str]) -> int:
             return 0
 
     app_dir = resolve_app_dir(selection)
+    if app_dir is not None and not signed_by_yu_os(app_dir):
+        submitted = open_in_sandbox(kind, selection)
+        emit(submitted=submitted)
+        return 0 if submitted else 1
     if app_dir is not None and launch_yuos_app(app_dir, kind, selection, home):
         emit(submitted=True)
         return 0

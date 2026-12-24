@@ -47,6 +47,7 @@ namespace YuOs {
         wl_client* createClient(int descriptor, SOrigin origin);
         bool       known(const wl_client* client) const;
         bool       sandboxed(const wl_client* client) const;
+        bool       appWindow(const wl_client* client) const;
         bool       startedByDesktop(const wl_client* client) const;
 
       private:
@@ -173,6 +174,12 @@ namespace YuOs {
     bool CController::sandboxed(const wl_client* client) const {
         const auto found = m_clients.find(client);
         return found != m_clients.end() && found->second->origin.kind == YUOS_ORIGIN_SANDBOX;
+    }
+
+    // A window of an App that Yu OS keeps in its sandbox.
+    bool CController::appWindow(const wl_client* client) const {
+        const auto found = m_clients.find(client);
+        return found != m_clients.end() && found->second->origin.kind == YUOS_ORIGIN_INSTANCE;
     }
 
     bool CController::startedByDesktop(const wl_client* client) const {
@@ -369,7 +376,12 @@ namespace YuOs {
     }
 
     bool permitted(const wl_client* client, uint32_t right) {
-        return right != 0 && controller() && controller()->known(client);
+        if (right == 0 || !controller() || !controller()->known(client))
+            return false;
+        // The ordinary clipboard already reaches only the focused window.
+        if (!controller()->appWindow(client) || (right & ~(YUOS_SELECTION_READ | YUOS_SELECTION_WRITE)) == 0)
+            return true;
+        return (controller()->rights(client) & right) == right;
     }
 
     bool active() {
@@ -381,8 +393,19 @@ namespace YuOs {
     }
 
     bool globalAllowed(const wl_client* client, const wl_global* global, bool privileged) {
-        (void)global;
-        return controller() && controller()->known(client) && !(privileged && controller()->sandboxed(client));
+        if (!controller() || !controller()->known(client))
+            return false;
+        if (!privileged)
+            return true;
+        if (!controller()->appWindow(client))
+            return !controller()->sandboxed(client);
+        const auto interface = std::string_view(wl_global_get_interface(global)->name);
+        const auto rights    = controller()->rights(client);
+        if (interface == "zwlr_layer_shell_v1" || interface == "hyprland_focus_grab_manager_v1")
+            return (rights & YUOS_PANEL) != 0;
+        if (interface == "zwlr_data_control_manager_v1" || interface == "ext_data_control_manager_v1")
+            return (rights & YUOS_SELECTION_READ) != 0;
+        return false;
     }
 
     bool contextOrigin(wl_client* client, SOrigin& result) {

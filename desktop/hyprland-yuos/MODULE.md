@@ -49,6 +49,9 @@ Hyprland and dependency notices; it does not change the Agent's license.
 the calling GUI. Narrow hooks in Hyprland cover client creation, security-context
 listeners, standard/primary/data-control selections, layer-shell, focus grabs
 and checked shutdown. Selection and drag-and-drop offers retain distinct roles.
+A window of an App that Yu OS keeps in its sandbox sees only ordinary window
+protocols. Panels and background clipboard reading need the matching permission,
+and screen recording, input control and session lock stay hidden from it.
 XWayland focus never supplies a selection grant: its unleased clipboard bridge
 is refused, independently of drag-and-drop and window rendering.
 XWayland modal dialogs block focus and pointer hits on their parent, just like

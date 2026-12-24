@@ -539,12 +539,11 @@ pub(super) fn host_launch(
 ) -> Result<Value, BrokerError> {
     let peer =
         crate::yuosd::app_sessions::gui::kernel_peer(client).map_err(BrokerError::authorization)?;
-    let display = yuos_display_registry::registry::Registry::get()
+    // The Agent opens Apps for the owner from outside the desktop's login.
+    let control = yuos_display_registry::registry::Registry::get()
         .map_err(|error| BrokerError::unavailable(error.to_string()))?
-        .for_process(&peer)
+        .owner_control(peer.uid(), peer.pid() as u32)
         .map_err(|error| BrokerError::authorization(error.to_string()))?;
-    let control = yuos_display_registry::registry::GuiControl::of(&display)
-        .map_err(|error| BrokerError::unavailable(error.to_string()))?;
     let action = params["action"].as_str().unwrap_or("run");
     let desktop_id = params["app_id"]
         .as_str()
@@ -557,7 +556,15 @@ pub(super) fn host_launch(
             .map_err(|error| BrokerError::execution(error.to_string()))?;
         return Ok(json!({"status": "submitted"}));
     }
-    if let Some((target, _)) = find_signed_target(desktop_id).map_err(BrokerError::authorization)? {
+    let mut target = find_signed_target(desktop_id).map_err(BrokerError::authorization)?;
+    let app = Path::new(INSTALLED_APPS).join(desktop_id);
+    if target.is_none() && app.is_dir() {
+        // An App may have a window but no launcher file.
+        let trust = crate::provenance::trust_store();
+        let signed = signed_app(&app, desktop_id, None, &trust);
+        target = Some(signed.map_err(BrokerError::authorization)?);
+    }
+    if let Some((target, _)) = target {
         control
             .launch_owner_app(target, action == "activate", deadline)
             .map_err(|error| BrokerError::execution(error.to_string()))?;

@@ -11,7 +11,70 @@ pub(crate) fn app_lint_violations(app: &App) -> Vec<Value> {
     let mut violations = scan_app_for_ai_imports(&app.dir);
     violations.extend(scan_mcp_block(app));
     violations.extend(scan_translations(&app.dir));
+    if let Err(hint) = validate_launch_entries(app) {
+        violations.push(json!({
+            "kind": "desktop.exec",
+            "file": app.dir.join("resources/usr/share").display().to_string(),
+            "hint": hint,
+        }));
+    }
     violations
+}
+
+/// The command name under which a package exports one window.
+pub(super) fn exported_program<'a>(gui: &crate::caps::manifest::GuiEntry<'a>) -> Result<&'a str, String> {
+    Path::new(gui.entry)
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or_else(|| "GUI entry has no canonical exported program".into())
+}
+
+/// The desktop also reads the launcher entries inside an App. They start it by its
+/// exported name, so that the OS decides how it runs, and never a program directly.
+pub(super) fn validate_launch_entries(app: &App) -> Result<(), String> {
+    let mut exports = BTreeSet::new();
+    if let Some(desktop) = &app.manifest.desktop {
+        for name in
+            std::iter::once(None).chain(desktop.entries.keys().map(|name| Some(name.as_str())))
+        {
+            exports.insert(exported_program(&app.manifest.gui_entry(name)?)?.to_string());
+        }
+    }
+    check_launch_entries(&app.dir.join("resources/usr/share"), &exports)
+}
+
+pub(super) fn check_launch_entries(share: &Path, exports: &BTreeSet<String>) -> Result<(), String> {
+    for directory in ["applications", "thumbnailers"] {
+        let directory = share.join(directory);
+        if !directory.exists() {
+            continue;
+        }
+        for entry in std::fs::read_dir(directory).map_err(|error| error.to_string())? {
+            let entry = entry.map_err(|error| error.to_string())?;
+            let text = std::fs::read_to_string(entry.path()).map_err(|error| error.to_string())?;
+            for line in text.lines() {
+                let Some((key, value)) = line.split_once('=') else {
+                    continue;
+                };
+                let value = value.trim();
+                if key.trim() == "DBusActivatable" && value.eq_ignore_ascii_case("true") {
+                    return Err("App metadata cannot request unmanaged bus activation".into());
+                }
+                if matches!(key.trim(), "Exec" | "TryExec") {
+                    let first = value
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or("")
+                        .trim_matches('"');
+                    let program = first.strip_prefix("/usr/bin/").unwrap_or(first);
+                    if !exports.contains(program) {
+                        return Err("App launch metadata bypasses its declared Host export".into());
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Check the translations the SDK reads: `locales/<language>.json` for the

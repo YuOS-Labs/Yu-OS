@@ -51,6 +51,15 @@ impl App {
         self.provenance.as_ref().map_err(|reason| reason.clone())
     }
 
+    /// Yu OS recognizes some of its own Apps by name, so nobody else may use such a name.
+    pub(crate) fn require_own_name(&self) -> Result<(), String> {
+        let id = &self.manifest.id;
+        if id.starts_with("yuos-") && !self.require_verified()?.ceiling().is_official() {
+            return Err(format!("`{id}`: names that start with `yuos-` belong to Yu OS Apps"));
+        }
+        Ok(())
+    }
+
     /// `vendor` / `publisher` / `developer` / `quarantined`. Surfaced in
     /// listings and audit records, never used as an authority decision
     /// on its own.

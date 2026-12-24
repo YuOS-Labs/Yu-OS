@@ -134,12 +134,12 @@ Dragging a local `.desktop` file from Files or the desktop onto the Dock also
 pins that App, using the existing desktop-entry identity and pin limit.
 The permanent Launcher entry opens the independent
 `yuos-launcher` GUI; the Shell contains no launcher search.
-`services/DesktopMenu.qml` sends one desktop entry ID through the existing
-`desktop_review.py` and private GUI broker, never an Exec string. The Yu OS
-mark sends the reserved Agent UI entry to the same broker, which handles it
-only for the OS-started desktop Shell. This does not start recording or send a
-model request. A submission does not prove a window appeared. Denial or
-uncertainty has no raw-execution fallback or automatic repeat.
+`services/DesktopMenu.qml` sends one desktop entry ID to `desktop_review.py`,
+never an Exec string. Apps that Yu OS signed start directly. Any other App goes
+through the GUI broker, which has the desktop start it in its sandbox; denial or
+uncertainty has no raw-execution fallback or automatic repeat. The Yu OS mark
+opens the Agent window. This does not start recording or send a model request.
+A submission does not prove a window appeared.
 
 The notification drawer and popups consume the common Host's leased
 `notifications.presentation` resource through the fixed SDK client. Between
