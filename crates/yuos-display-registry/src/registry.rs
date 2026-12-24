@@ -3,7 +3,7 @@ use std::os::fd::{AsFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -376,6 +376,17 @@ impl GuiControl {
         descriptors: Vec<OwnedFd>,
         deadline: Instant,
     ) -> Result<Received<CompositorReply>, Error> {
+        self.submit(command, descriptors, deadline)?
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .map_err(|_| Error::Timeout)?
+    }
+
+    fn submit(
+        &self,
+        command: CompositorCommand,
+        descriptors: Vec<OwnedFd>,
+        deadline: Instant,
+    ) -> Result<Receiver<Result<Received<CompositorReply>, Error>>, Error> {
         let (reply, result) = mpsc::sync_channel(1);
         self.sender
             .try_send(GuiCall {
@@ -385,32 +396,41 @@ impl GuiControl {
                 deadline,
             })
             .map_err(|_| Error::Protocol("GUI display control is busy or retired"))?;
-        result
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .map_err(|_| Error::Timeout)?
+        Ok(result)
     }
 
     pub fn retire(&self, instance: InstanceId, deadline: Instant) -> Result<(), Error> {
         if self.verified_retired.load(Ordering::Acquire) {
             return Ok(());
         }
-        let reply = self.exchange(
-            CompositorCommand::Retire {
-                epoch: self.epoch,
-                instance,
-            },
-            Vec::new(),
-            deadline,
-        );
-        if self.verified_retired.load(Ordering::Acquire) {
-            return Ok(());
-        }
-        match reply? {
-            CompositorReply::Retired {
-                epoch,
-                instance: received,
-            } if epoch == self.epoch && received == instance => Ok(()),
-            _ => Err(Error::Protocol("GUI retirement was not acknowledged")),
+        let command = CompositorCommand::Retire {
+            epoch: self.epoch,
+            instance,
+        };
+        let answer = match self.submit(command, Vec::new(), deadline) {
+            Err(_) if self.verified_retired.load(Ordering::Acquire) => return Ok(()),
+            answer => answer?,
+        };
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let reply = answer.recv_timeout(left.min(Duration::from_millis(50)));
+            // A display that ends meanwhile takes its windows along and answers nobody.
+            if self.verified_retired.load(Ordering::Acquire) {
+                return Ok(());
+            }
+            match reply {
+                Err(RecvTimeoutError::Timeout) if !left.is_zero() => {}
+                Err(_) => return Err(Error::Timeout),
+                Ok(reply) => {
+                    return match reply?.message {
+                        CompositorReply::Retired {
+                            epoch,
+                            instance: received,
+                        } if epoch == self.epoch && received == instance => Ok(()),
+                        _ => Err(Error::Protocol("GUI retirement was not acknowledged")),
+                    };
+                }
+            }
         }
     }
 }
