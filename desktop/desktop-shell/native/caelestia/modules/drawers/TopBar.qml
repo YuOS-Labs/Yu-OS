@@ -11,6 +11,7 @@ import Quickshell.Widgets
 import Quickshell.Services.UPower
 import Caelestia.Config
 import Caelestia.I18n
+import Caelestia.Images
 import qs.components
 import qs.components.containers
 import qs.services
@@ -126,6 +127,27 @@ StyledWindow {
     property real glintVel: 0
     property real glassHoverCross: 1.0
     property real mediaWash: mediaPlaying ? 0.65 : 0.0
+    // The light around the Dock while music plays, in the colour of its cover.
+    property color mediaTint: {
+        const cover = coverColour.dominantColour;
+        return coverArt.status === Image.Ready && cover.hslSaturation > 0.12
+            ? Qt.hsla(cover.hslHue, Math.max(0.62, cover.hslSaturation), Math.max(0.46, Math.min(0.6, cover.hslLightness)), 1)
+            : Quiet.barAccent;
+    }
+
+    Behavior on mediaTint {
+        ColorAnimation {
+            duration: Motion.ms(900)
+            easing.type: Easing.InOutQuad
+        }
+    }
+
+    ImageAnalyser {
+        id: coverColour
+
+        sourceItem: coverArt.status === Image.Ready ? coverArt : null
+        rescaleSize: 48
+    }
     readonly property bool liquidGlassActive: root.floating && Quiet.barLiquidGlass
 
     Behavior on mediaWash {
@@ -703,6 +725,17 @@ StyledWindow {
             }
         }
 
+        Image {
+            id: coverArt
+
+            width: 48
+            height: 48
+            visible: false
+            source: root.mediaPlaying ? Players.getArtUrl(Players.active) : ""
+            sourceSize: Qt.size(48, 48)
+            asynchronous: true
+        }
+
         Item {
             id: barContainer
             width: parent.width
@@ -769,7 +802,7 @@ StyledWindow {
                     ? Qt.vector4d(0.988, 0.988, 0.988, Quiet.barOpacity)
                     : Qt.vector4d(0.095, 0.10, 0.118, Quiet.barOpacity)
                 property vector4d uAccent: Qt.vector4d(
-                    Quiet.barAccent.r, Quiet.barAccent.g, Quiet.barAccent.b, root.mediaWash
+                    root.mediaTint.r, root.mediaTint.g, root.mediaTint.b, root.mediaWash
                 )
                 property real uRadius: root.dockRadius
                 property real uRim: 1.05
@@ -2120,6 +2153,78 @@ StyledWindow {
                         y: app.vertical ? 0 : (app.magLift + app.launchJump)
                     }
                 ]
+            }
+
+            // How far a copy or a download is, drawn round the icon from the top.
+            Shape {
+                id: ring
+
+                readonly property real goal: app.isRunning ? AppProgress.values[app.desktopId] ?? -1 : -1
+                readonly property real side: app.iconSize + 7
+                readonly property real corner: side * 0.28
+                readonly property real around: 4 * (side - 2 * corner) + 2 * Math.PI * corner
+
+                anchors.centerIn: parent
+                width: side
+                height: side
+                opacity: goal >= 0 ? 1 : 0
+                visible: opacity > 0
+                preferredRendererType: Shape.CurveRenderer
+                scale: iconImg.baseScale
+                transform: Translate {
+                    x: app.vertical ? app.magLift + app.launchJump : 0
+                    y: app.vertical ? 0 : app.magLift + app.launchJump
+                }
+                onGoalChanged: {
+                    if (goal >= 0)
+                        done.target = goal;
+                }
+
+                Behavior on opacity {
+                    SequentialAnimation {
+                        PauseAnimation {
+                            duration: Motion.ms(ring.goal >= 0 ? 0 : 350)
+                        }
+                        NumberAnimation {
+                            duration: Motion.ms(200)
+                        }
+                    }
+                }
+
+                Spring {
+                    id: done
+
+                    stiffness: 90
+                    damping: 19
+                    precision: 0.001
+                    animated: ring.opacity > 0
+                }
+
+                ShapePath {
+                    strokeColor: Quiet.barSelected
+                    strokeWidth: 2.5
+                    fillColor: "transparent"
+                    PathRectangle {
+                        width: ring.side
+                        height: ring.side
+                        radius: ring.corner
+                    }
+                }
+
+                ShapePath {
+                    strokeColor: Quiet.accentInk
+                    strokeWidth: 2.5
+                    capStyle: ShapePath.RoundCap
+                    fillColor: "transparent"
+                    strokeStyle: ShapePath.DashLine
+                    dashPattern: [Math.max(0.001, done.value * ring.around / 2.5), ring.around]
+                    PathSvg {
+                        path: {
+                            const s = ring.side, r = ring.corner, arc = `A${r} ${r} 0 0 1`;
+                            return `M${s / 2} 0 H${s - r} ${arc} ${s} ${r} V${s - r} ${arc} ${s - r} ${s} H${r} ${arc} 0 ${s - r} V${r} ${arc} ${r} 0 H${s / 2}`;
+                        }
+                    }
+                }
             }
 
             Rectangle {

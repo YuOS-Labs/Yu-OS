@@ -166,6 +166,9 @@ workspace focus request waits to be sent. Clicking the still-active workspace
 during a switch requests a return to it. Relative navigation, toggles, close and
 other mutations are not queued. The Shell does not retry sent requests.
 Right-clicking an App pins it in the Shell's private data.
+`services/AppProgress.qml` draws how far a copy or a download is round the App's
+icon. Apps report it with the session bus signal
+`com.canonical.Unity.LauncherEntry.Update`, which other Linux docks read too.
 Dragging a local `.desktop` file from Files or the desktop onto the Dock also
 pins that App, using the existing desktop-entry identity and pin limit.
 The permanent Launcher entry opens the independent
