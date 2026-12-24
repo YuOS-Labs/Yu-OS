@@ -51,13 +51,8 @@
 //!    ~stable across a session.
 //! 2. Mark `tools` cached on every request — tool definitions are
 //!    fully stable.
-//! 3. Optionally mark a breakpoint after each successful tool turn
-//!    — preserves the round-trip's reasoning.
-//! 4. Never mark the LAST message (no benefit on first request, and
-//!    invalidates the cache on the next).
-//!
-//! Library-only this commit; the runtime doesn't yet auto-mark
-//! breakpoints.
+//! 3. Mark the last message that stays in the conversation — the next
+//!    request then reads everything up to it from the cache.
 
 use crate::agent::llm::ChatRequest;
 

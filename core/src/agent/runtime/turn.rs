@@ -343,11 +343,16 @@ async fn run_turn_inner(request: TurnRequest<'_>) -> Result<TurnReport, super::l
     // and the last tool definition, which is the recommended cache
     // strategy in `prompt::caching` (system + tools are stable across
     // a session and dominate prompt size, so caching them gives the
-    // biggest cost/latency win on every turn after the first).
+    // biggest cost/latency win on every turn after the first; the
+    // conversation follows as it grows).
     if provider.supports_prompt_cache() {
         crate::agent::prompt::caching::mark_system_cached(&mut request);
         if !request.tools.is_empty() {
             crate::agent::prompt::caching::mark_tools_cached(&mut request);
+        }
+        // The conversation so far; a desktop picture after it is gone in the next request.
+        if let Some(last) = messages.len().checked_sub(1) {
+            let _ = crate::agent::prompt::caching::mark_breakpoint(&mut request, last as u32);
         }
     }
 

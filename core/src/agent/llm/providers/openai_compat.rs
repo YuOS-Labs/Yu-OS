@@ -694,6 +694,32 @@ fn build_wire_request_body(
     }
 }
 
+/// Claude caches only up to a mark: Copilot takes it on a message, OpenRouter on its content.
+/// The other models behind this API cache by themselves.
+fn mark_cached_prefix(body: &mut serde_json::Value, alias: &str, model: &str) {
+    if !model.contains("claude") {
+        return;
+    }
+    let Some(messages) = body.get_mut("messages").and_then(|list| list.as_array_mut()) else {
+        return;
+    };
+    // Pictures are lists, and one of the desktop is gone again in the next request.
+    let last = messages.iter().rposition(|message| !message["content"].is_array());
+    let mark = serde_json::json!({"type": "ephemeral"});
+    for index in [last.map(|_| 0), last.filter(|index| *index > 0)].into_iter().flatten() {
+        let message = &mut messages[index];
+        match (alias, message["content"].as_str()) {
+            ("copilot", _) => message["copilot_cache_control"] = mark.clone(),
+            ("openrouter", Some(text)) if !text.is_empty() => {
+                message["content"] = serde_json::json!([
+                    {"type": "text", "text": text, "cache_control": mark}
+                ]);
+            }
+            _ => {}
+        }
+    }
+}
+
 fn copilot_initiator(request: &ChatRequest) -> &'static str {
     if request
         .extra
@@ -814,7 +840,10 @@ impl Provider for OpenAICompatProvider {
                 target.wire_api,
                 compatibility_for_alias(&self.cfg.alias),
             ) {
-                Ok(body) => body,
+                Ok(mut body) => {
+                    mark_cached_prefix(&mut body, &self.cfg.alias, &self.cfg.model);
+                    body
+                }
                 Err(error) => {
                     if let (Some(pool), Some(lease)) = (&self.cfg.pool, &lease) {
                         pool.try_report_failure(lease, pool_failure_class(&error))?;
@@ -982,7 +1011,10 @@ impl Provider for OpenAICompatProvider {
                 target.wire_api,
                 compatibility_for_alias(&self.cfg.alias),
             ) {
-                Ok(body) => body,
+                Ok(mut body) => {
+                    mark_cached_prefix(&mut body, &self.cfg.alias, &self.cfg.model);
+                    body
+                }
                 Err(error) => {
                     if let (Some(pool), Some(lease)) = (&self.cfg.pool, &lease) {
                         pool.try_report_failure(lease, pool_failure_class(&error))?;

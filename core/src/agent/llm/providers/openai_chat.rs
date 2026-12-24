@@ -478,6 +478,28 @@ pub(crate) struct UsageJson {
     pub prompt_tokens: u32,
     #[serde(default)]
     pub completion_tokens: u32,
+    #[serde(default)]
+    pub prompt_tokens_details: Option<PromptTokensDetails>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct PromptTokensDetails {
+    #[serde(default)]
+    pub cached_tokens: Option<u32>,
+}
+
+impl From<UsageJson> for Usage {
+    fn from(usage: UsageJson) -> Self {
+        Self {
+            input_tokens: usage.prompt_tokens,
+            output_tokens: usage.completion_tokens,
+            cache_read_tokens: usage
+                .prompt_tokens_details
+                .and_then(|details| details.cached_tokens)
+                .unwrap_or_default(),
+            ..Default::default()
+        }
+    }
 }
 
 pub(crate) fn response_to_chat(resp: Response, fallback_model: &str) -> Result<ChatResponse> {
@@ -545,11 +567,7 @@ pub(crate) fn response_to_chat(resp: Response, fallback_model: &str) -> Result<C
 
     let usage = resp
         .usage
-        .map(|u| Usage {
-            input_tokens: u.prompt_tokens,
-            output_tokens: u.completion_tokens,
-            ..Default::default()
-        })
+        .map(Usage::from)
         .unwrap_or_default();
 
     Ok(ChatResponse {
@@ -788,11 +806,7 @@ impl OpenAiStreamConverter {
             self.model = m;
         }
         if let Some(u) = chunk.usage {
-            self.usage = Usage {
-                input_tokens: u.prompt_tokens,
-                output_tokens: u.completion_tokens,
-                ..Default::default()
-            };
+            self.usage = u.into();
         }
 
         let mut out: Vec<Result<StreamEvent>> = Vec::new();
