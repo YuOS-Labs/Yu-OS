@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls.Basic as Controls
 
 // Media controls and new notifications, above the account as far as they fit.
+// They stand on the wallpaper itself, so it stays visible behind them.
 Item {
     id: root
 
@@ -11,6 +12,7 @@ Item {
     readonly property SignIn signIn: scene.signIn
     readonly property int cardHeight: scene.dp(58)
     readonly property int gap: scene.dp(8)
+    readonly property color hover: Qt.alpha(scene.ink, 0.18)
     readonly property int room: Math.min(5, Math.floor((height + gap) / (cardHeight + gap))) - (media.visible ? 1 : 0)
     readonly property int shown: Math.max(0, signIn.notifications.length > room ? room - 1 : signIn.notifications.length)
 
@@ -30,9 +32,9 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: root.scene.dp(40)
                 height: width
-                color: "#24ffffff"
+                color: "transparent"
 
-                SignInSymbol {
+                Symbol {
                     anchors.centerIn: parent
                     width: root.scene.dp(22)
                     name: "music"
@@ -84,16 +86,34 @@ Item {
 
                 Labels {
                     anchors.left: parent.left
-                    anchors.right: at.left
+                    anchors.right: answers.visible ? answers.left : at.left
                     title: card.modelData.app
                     detail: card.modelData.text || root.signIn.tr("Notification")
                 }
+                Row {
+                    id: answers
+                    visible: card.modelData.actions?.length > 0
+                    anchors.right: parent.right
+                    anchors.rightMargin: root.scene.dp(10)
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: root.scene.dp(6)
+
+                    Repeater {
+                        model: card.modelData.actions
+
+                        Answer {
+                            required property var modelData
+                            text: modelData.text
+                            onClicked: root.signIn.alarmAnswered(card.modelData.time, modelData.id)
+                        }
+                    }
+                }
                 Label {
                     id: at
+                    visible: !answers.visible
                     anchors.right: parent.right
                     anchors.rightMargin: root.scene.dp(14)
                     y: root.scene.dp(11)
-                    color: "#b8c5d3"
                     font.pixelSize: root.scene.dp(12)
                     text: root.signIn.clockText(new Date(card.modelData.time))
                 }
@@ -109,20 +129,50 @@ Item {
         }
     }
 
-    component Card: Rectangle {
+    component Card: Item {
         width: root.width
         height: root.cardHeight
-        radius: root.scene.dp(14)
-        color: "#c4151c26"
-        border.color: "#33ffffff"
     }
 
     component Label: Text {
-        color: "#f4f8ff"
+        id: label
+        color: root.scene.ink
         font.family: "Inter"
         font.pixelSize: root.scene.dp(14)
+        font.weight: Font.Medium
         textFormat: Text.PlainText
         elide: Text.ElideRight
+
+        // The lock screen draws on the CPU, which cannot blur: faint copies make the shadow.
+        Repeater {
+            model: 24
+
+            Text {
+                required property int index
+                readonly property int ring: Math.floor(index / 8)
+                readonly property real reach: root.scene.unit * (1 + ring * 1.3)
+                readonly property real angle: index * Math.PI / 4 + ring * Math.PI / 8
+                z: -1
+                x: reach * Math.cos(angle)
+                y: reach * Math.sin(angle)
+                width: label.width
+                height: label.height
+                text: label.text
+                font: label.font
+                color: Qt.alpha(root.scene.light ? "white" : "black", [0.3, 0.12, 0.06][ring])
+                textFormat: label.textFormat
+                elide: label.elide
+                horizontalAlignment: label.horizontalAlignment
+                verticalAlignment: label.verticalAlignment
+            }
+        }
+    }
+
+    component Symbol: SignInSymbol {
+        readonly property string shape: `<path d="${paths[name]}"/>`
+        ink: root.scene.ink
+        markup: `<g stroke="${root.scene.light ? "white" : "black"}" stroke-opacity="0.22"><g stroke-width="5">${shape}</g>`
+            + `<g stroke-width="3">${shape}</g></g>${shape}`
     }
 
     component Labels: Column {
@@ -142,8 +192,24 @@ Item {
             id: line
             visible: text !== ""
             width: parent.width
-            color: "#d7e3ef"
             font.pixelSize: root.scene.dp(13)
+        }
+    }
+
+    component Answer: Controls.AbstractButton {
+        id: answer
+        leftPadding: root.scene.dp(12)
+        rightPadding: leftPadding
+        height: root.scene.dp(32)
+        focusPolicy: Qt.NoFocus
+        background: Rectangle {
+            radius: height / 2
+            color: answer.hovered ? root.hover : "transparent"
+            border.color: root.scene.ink
+        }
+        contentItem: Label {
+            verticalAlignment: Text.AlignVCenter
+            text: answer.text
         }
     }
 
@@ -158,10 +224,10 @@ Item {
         onClicked: root.signIn.mediaRequested(command)
         background: Rectangle {
             radius: width / 2
-            color: control.hovered ? "#24ffffff" : "transparent"
+            color: control.hovered ? root.hover : "transparent"
         }
         contentItem: Item {
-            SignInSymbol {
+            Symbol {
                 anchors.centerIn: parent
                 width: root.scene.dp(20)
                 name: control.name

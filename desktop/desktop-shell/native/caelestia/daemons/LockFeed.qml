@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Services.Notifications
 import Caelestia.Config
 import Caelestia.State
 import qs.services
@@ -13,10 +12,13 @@ Scope {
 
     readonly property string cover: `${ScreenLock.runtime}/yuos-lock-cover`
     readonly property int visibility: GlobalConfig.notifs.lockScreen
-    readonly property var notifications: visibility === NotifsLockScreen.Off ? []
-        : Notifs.notClosed.filter(n => n.time >= ScreenLock.since
-            && (!PersistentState.doNotDisturb || n.remote?.urgency === NotificationUrgency.Critical)).slice(0, 50).map(n => ({
+    readonly property bool quiet: visibility === NotifsLockScreen.Off || PersistentState.doNotDisturb
+    readonly property var alarms: Notifs.notClosed.filter(n => n.alarm)
+    readonly property var notifications: [
+        ...alarms, ...(quiet ? [] : Notifs.notClosed.filter(n => !n.alarm && n.time >= ScreenLock.since))
+    ].slice(0, 50).map(n => ({
             app: n.appName, time: n.time,
+            actions: n.alarm ? n.actions.map(a => ({ id: a.identifier, text: a.text })) : [],
             text: visibility === NotifsLockScreen.Full
                 ? [n.summary, n.body].map(part => part.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim())
                     .filter(part => part).join(" · ").slice(0, 300) : ""
@@ -59,6 +61,20 @@ Scope {
                 root.fetchArt();
             else if (exitCode === 0)
                 root.art = `file://${root.cover}#${encodeURIComponent(url)}`;
+        }
+    }
+
+    // The lock screen answers an alarm here.
+    FileView {
+        path: `${ScreenLock.runtime}/yuos-lock-action`
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            if (!ScreenLock.locked || !text())
+                return;
+            const answer = JSON.parse(text());
+            root.alarms.find(n => n.time === answer.time)?.actions.find(a => a.identifier === answer.action)?.invoke();
         }
     }
 

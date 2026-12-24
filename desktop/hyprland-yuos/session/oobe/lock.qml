@@ -25,6 +25,7 @@ ShellRoot {
         onRespond: answer => pam.respond(answer)
         onMediaRequested: command => Quickshell.execDetached(["/usr/bin/env",
             `DBUS_SESSION_BUS_ADDRESS=unix:path=${root.runtime}/bus`, "/usr/bin/playerctl", "-p", media.player, command])
+        onAlarmAnswered: (time, action) => answer.setText(JSON.stringify({ time, action }))
         onOpen: account => {
             handover.command = ["/usr/bin/systemctl", "--no-ask-password", "start",
                                 `yuos-switch-user@${account.uid}.service`];
@@ -109,6 +110,12 @@ ShellRoot {
         path: `${root.runtime}/yuos-lock-since`
         preload: false
         blockWrites: true
+        printErrors: false
+    }
+    FileView {
+        id: answer
+        path: `${root.runtime}/yuos-lock-action`
+        preload: false
         printErrors: false
     }
     FileView {

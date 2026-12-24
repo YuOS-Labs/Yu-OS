@@ -280,7 +280,9 @@ While the desktop is locked, the Shell's [`LockFeed.qml`](../desktop-shell/nativ
 writes new notifications and the current player to the runtime directory, in
 memory, and [`SignInFeed.qml`](session/oobe/SignInFeed.qml) shows them. The locker
 itself never joins the session bus. Notification content stays hidden unless
-Settings shows it, and the file is emptied on unlock.
+Settings shows it, and the file is emptied on unlock. An App that rings, such as
+Clock, sets the notification category `x-yuos.alarm`: it always appears here with
+its buttons, and the locker returns the pressed one through the same directory.
 Other accounts appear beside the locked one; choosing one hands the screen over
 as described in [Switching users](#switching-users).
 The bottom-right power button opens Sleep, Shut down, and Restart on both screens.

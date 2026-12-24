@@ -23,6 +23,8 @@ QtObject {
     property string sessionId
     property int urgency: remote?.urgency ?? NotificationUrgency.Normal
     property int expireTimeout: urgency === NotificationUrgency.Critical ? 0 : remote?.expireTimeout ?? -1
+    // Rings until it is stopped, so the lock screen offers its buttons too.
+    readonly property bool alarm: remote?.hints["category"] === "x-yuos.alarm"
     readonly property list<var> actions: remote ? [...remote.actions].filter(a => a.identifier !== "default" && a.text) : []
 
     readonly property double time: Date.now()

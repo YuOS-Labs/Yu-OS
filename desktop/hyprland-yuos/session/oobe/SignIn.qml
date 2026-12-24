@@ -78,6 +78,7 @@ Scope {
     signal open(var account)
     signal entryRequested
     signal mediaRequested(string command)
+    signal alarmAnswered(double time, string action)
 
     function clockText(at: date): string {
         const hours = at.getHours();
