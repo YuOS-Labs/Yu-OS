@@ -296,7 +296,7 @@ async fn verified_app_request_trusted_approval_and_revocation_share_owner_policy
         false
     );
     super::super::permissions::decide(
-        json!({"id":pending["id"],"decision":"approve","owner_uid":uid}),
+        json!({"id":pending["id"],"decision":"approve","duration":"forever","owner_uid":uid}),
         &client(0),
     )
     .unwrap();
