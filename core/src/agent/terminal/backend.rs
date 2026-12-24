@@ -325,7 +325,6 @@ pub(super) struct ApprovalRequest {
     pub requested_at: u64,
     pub requester: Option<String>,
     pub risk: Option<String>,
-    pub session_allowed: bool,
     pub decided_at: Option<u64>,
     pub duration: Option<String>,
     pub note: Option<String>,
@@ -480,7 +479,6 @@ pub(super) struct VoiceOverview {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum ReviewDecision {
     ApproveOnce,
-    ApproveSession,
     Deny,
 }
 
@@ -488,7 +486,6 @@ impl ReviewDecision {
     pub fn choice(self) -> PermissionChoice {
         match self {
             Self::ApproveOnce => PermissionChoice::AllowOnce,
-            Self::ApproveSession => PermissionChoice::AllowConversation,
             Self::Deny => PermissionChoice::Deny,
         }
     }
@@ -1555,26 +1552,18 @@ impl Backend for BrokerBackend {
         if !has_approval_status(&pending, id, "pending") {
             return Err("the root approval request is no longer pending".into());
         }
-        if decision == ReviewDecision::ApproveSession {
-            let review = self
-                .call(Command::SystemReviewShow, json!({ "id": id }))
-                .await?;
-            let params = crate::router::system_review::owner_decision(review, decision.choice())?;
-            self.call(Command::SystemReviewDecide, params).await?;
-        } else {
-            let mut params = json!({ "id": id, "decision": "deny" });
-            let mut expected = "denied";
-            if decision == ReviewDecision::ApproveOnce {
-                params["decision"] = json!("approve");
-                params["duration"] = json!("once");
-                expected = "approved";
-            }
-            let response = self.call(Command::PermissionDecide, params).await?;
-            if response.get("id").and_then(Value::as_str) != Some(id)
-                || response.get("decision").and_then(Value::as_str) != Some(expected)
-            {
-                return Err("approval helper returned a mismatched decision".into());
-            }
+        let mut params = json!({ "id": id, "decision": "deny" });
+        let mut expected = "denied";
+        if decision == ReviewDecision::ApproveOnce {
+            params["decision"] = json!("approve");
+            params["duration"] = json!("once");
+            expected = "approved";
+        }
+        let response = self.call(Command::PermissionDecide, params).await?;
+        if response.get("id").and_then(Value::as_str) != Some(id)
+            || response.get("decision").and_then(Value::as_str) != Some(expected)
+        {
+            return Err("approval helper returned a mismatched decision".into());
         }
         let status = self
             .call(Command::PermissionStatus, json!({ "ids": [id] }))
@@ -2368,8 +2357,6 @@ fn parse_approval(value: &Value, status: &str) -> Result<ApprovalRequest, String
             .ok_or("approval request omitted requested_at")?,
         requester: optional_string(value, "requester"),
         risk: optional_string(value, "risk"),
-        session_allowed: serde_json::from_value(value.clone())
-            .is_ok_and(|request| crate::yuosd::system_review::conversation_request(&request)),
         decided_at: decision
             .and_then(|decision| decision.get("decided_at"))
             .and_then(Value::as_u64),
@@ -2638,7 +2625,7 @@ fn has_approval_status(value: &Value, id: &str, expected: &str) -> bool {
 
 fn approval_decision_confirmed(value: &Value, id: &str, decision: ReviewDecision) -> bool {
     match decision {
-        ReviewDecision::ApproveOnce | ReviewDecision::ApproveSession => {
+        ReviewDecision::ApproveOnce => {
             has_approval_status(value, id, "approved") || has_approval_status(value, id, "consumed")
         }
         ReviewDecision::Deny => has_approval_status(value, id, "denied"),

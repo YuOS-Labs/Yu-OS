@@ -67,24 +67,18 @@ fn wrap(text: &str, width: u16) -> Vec<String> {
     lines
 }
 
-fn actions(app: &App, width: u16) -> Vec<(ReviewDecision, &'static str, Color)> {
+fn actions(app: &App) -> Vec<(ReviewDecision, &'static str, Color)> {
     app.approval_choices()
         .iter()
         .map(|decision| match decision {
             ReviewDecision::ApproveOnce => (*decision, "[a] Authorize once", Color::Magenta),
-            ReviewDecision::ApproveSession if width >= 38 => (
-                *decision,
-                "[s] Authorize for session, any target",
-                Color::Magenta,
-            ),
-            ReviewDecision::ApproveSession => (*decision, "[s] All this session", Color::Magenta),
             ReviewDecision::Deny => (*decision, "[d] Deny", Color::Red),
         })
         .collect()
 }
 
 fn action_rows(app: &App, width: u16) -> u16 {
-    let actions = actions(app, width);
+    let actions = actions(app);
     let columns: usize = actions.iter().map(|(_, text, _)| text.len() + 2).sum();
     if columns - 2 <= usize::from(width) {
         1

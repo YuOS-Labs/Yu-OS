@@ -91,7 +91,7 @@ pub const WORKER_ROUTES: &[&str] = &[
 
 /// Hard ceiling on permission mediation for one task, so a looping
 /// model cannot flood the consent store or the broker.
-pub const MAX_APPROVAL_ASKS: u32 = 128;
+pub const MAX_APPROVAL_ASKS: u32 = 4096;
 pub const MAX_BOUNDARY_CHECKS: u32 = 4096;
 pub const MAX_RECEIPT_REPORTS: u32 = 128;
 pub const MAX_RECEIPT_REPORT_BYTES: usize = 16 * 1024;

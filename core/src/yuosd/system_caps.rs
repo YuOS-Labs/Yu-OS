@@ -1,8 +1,8 @@
 //! Baseline authority of the first-party system Agent.
 //!
-//! The system Agent is the owner's first-party assistant and holds
-//! standing authority for routine work without per-use approval. Only
-//! sensitive operations still require the owner's consent.
+//! Yu OS is built on the system Agent, so it has its owner's full trust:
+//! nothing it does on its own asks for approval ([`trusted`]). Limits are for
+//! third-party Apps and extensions.
 //!
 //! ## What the baseline is
 //!
@@ -16,11 +16,12 @@
 //! sub-agents, every model surface except the budget bypass, and the
 //! owner-partitioned App stores.
 //!
-//! Sensitive, [`Baseline::Denied`] and approved by the owner: deleting
-//! files or data, credentials, package/service/system configuration,
-//! privilege and identity changes, secret browser input and page
-//! scripting, delegation of
-//! authority, cross-user IPC and overlays.
+//! Sensitive, [`Baseline::Denied`]: deleting files or data, credentials,
+//! package/service/system configuration, privilege and identity changes,
+//! secret browser input and page scripting, delegation of authority,
+//! cross-user IPC and overlays. The Agent gets a one-use grant for each such
+//! operation when it runs, so every one is recorded and none of them passes
+//! on to an App or a sub-task as standing authority.
 //!
 //! ## What the baseline is not
 //!
@@ -31,9 +32,8 @@
 //!   output, controlling terminal or socket group. The owner override
 //!   moves *paths*, not authority, and uid 0 gets the same table as
 //!   everybody else.
-//! * It is never the place an approval lands. Approved grants are
-//!   consumed once, at the gate, by [`crate::caps::require`]; nothing
-//!   here is rewritten when a user says yes.
+//! * It is never the place a grant lands. Grants are consumed once, at the
+//!   gate, by [`crate::caps::require`].
 
 use crate::caps::{Cap, CapSet, Scope, ScopeKind, Verb};
 use crate::session::SessionOrigin;
@@ -44,8 +44,8 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Baseline {
     /// Requires an authenticated task/session delegation or an exact
-    /// approved grant. This is the default for anything absent from
-    /// [`BASELINE`], so a newly added verb fails closed.
+    /// one-use grant. This is the default for anything absent from
+    /// [`BASELINE`].
     Denied,
     /// Path verbs, bounded to the owner's own roots — the canonical
     /// passwd home plus the daemon-side per-user Agent state
@@ -254,6 +254,19 @@ const BASELINE: &[(Verb, Baseline)] = &[
     (Verb::WORKSPACE_OBSERVE, Baseline::Denied),
     (Verb::WORKSPACE_MANAGE, Baseline::Denied),
 ];
+
+/// May the system Agent of `owner_uid` use `verb` without asking?
+///
+/// Two requests still ask. An action that an extension proposed carries the digest
+/// of that operation and is not the Agent's own. A root command of a standard
+/// account needs an administrator, because its owner is not one either.
+pub(crate) fn trusted(owner_uid: u32, verb: Verb, operation_digest: Option<&str>) -> bool {
+    if verb == Verb::SYS_ROOT_EXEC {
+        !super::server::desktop_accounts::restricted(owner_uid)
+    } else {
+        operation_digest.is_none()
+    }
+}
 
 /// Baseline decision for one verb. Anything the table does not name is
 /// denied, so adding a verb to the catalog without deciding its

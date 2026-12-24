@@ -1232,18 +1232,6 @@ msgid "Allow for Session"
 msgstr "本次会话允许"
 
 #: modules/review/PermissionReview.qml
-msgid "Allow for Conversation"
-msgstr "本次对话允许"
-
-#: modules/review/PermissionReview.qml
-msgid "This Conversation"
-msgstr "本次对话"
-
-#: modules/review/PermissionReview.qml
-msgid "Every administrator command in this conversation will run without asking until you sign out."
-msgstr "这个对话里的所有管理员命令都不再询问，直到你退出登录。"
-
-#: modules/review/PermissionReview.qml
 msgid "Restore"
 msgstr "恢复"
 
@@ -1279,10 +1267,6 @@ msgstr "仅此一次"
 #: modules/review/PermissionReview.qml
 msgid "This Session"
 msgstr "本次会话"
-
-#: modules/review/PermissionReview.qml
-msgid "Until I Sign Out"
-msgstr "直到退出登录"
 
 #: modules/review/PermissionReview.qml
 msgid "30 Days"

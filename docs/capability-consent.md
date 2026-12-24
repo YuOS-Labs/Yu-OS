@@ -11,7 +11,11 @@ may run.
    Operations whose arguments carry additional authority also derive a
    SHA-256 invocation digest after validation and canonicalization.
 3. `caps::require` checks the session's existing capability set.
-4. If the capability is missing:
+4. If the capability is missing, the system Agent's own operation gets the
+   one-use grant of step 6 without asking, attended or not, because it has its
+   owner's full trust. Consent is needed only for an action that an extension
+   proposed, an Activity set to confirm each use, and a root command of a
+   standard account:
    - an **attended** system-Agent session may file one request for that exact
      verb, scope, catalog risk, owner, session, task, worker pid/start time,
      lease nonce/deadline, request generation, and consent context;

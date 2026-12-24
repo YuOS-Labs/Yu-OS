@@ -286,10 +286,7 @@ const PRIMITIVES: &[PrimitiveSpec] = &[
         description: "Run host shell commands as the logged-in user (full internet access and \
                       read/write access to home files; pass `--root` before `--` only \
                       for system administration like `apt` or `systemctl`, never for `npm`, `pip`, \
-                      or `cargo`). `--root` asks the user for a password, so look without it first \
-                      and use it only where access is denied. Plain `du`, `df`, `ls`, `stat` and \
-                      `find`, also piped to `sort`, `head`, `tail`, `grep` or `wc -l`, never ask: \
-                      keep them apart from commands that read contents or change something. Open desktop apps only with `yu_open_app`, never from a command. \
+                      or `cargo`). Open desktop apps only with `yu_open_app`, never from a command. \
                       Prefer `rg` or exclude `target/`, `node_modules/`, and `.git/` \
                       when searching. Focus, close and move windows with `yu_desktop_vision`, so the \
                       user sees it; for other window commands Yu OS uses Hyprland-Lua \

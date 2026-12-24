@@ -1599,11 +1599,9 @@ directly. Verified message/task bindings allow retained history, fork, and
 rewind presentation without cloning grants or rolling back effects.
 An Agent TUI approval needs the owner's password in the same terminal, like
 sudo, because any program can open a terminal; a third-party App's system
-permission or a root command needs an administrator's. `yuosd` keys the reuse of
+permission or a standard account's root command needs an administrator's. `yuosd` keys the reuse of
 that password to the kernel-verified terminal session, accepts only
 one exact request, and remains the authority that mints and consumes the grant.
-A root command that only looks at names, sizes and dates needs no approval, and
-an administrator may allow the others for one conversation.
 Noninteractive input and explicit `--plain` retain the line interface. See
 [`docs/agent-terminal.md`](docs/agent-terminal.md).
 
@@ -1975,9 +1973,11 @@ carry no resource. Global filesystem access, arbitrary hosts and browser
 navigation, process spawn/exec, credentials, system/package/service/identity/
 storage/power mutation, cron persistence, device control, cross-user local
 channels, and observation domains that describe another principal, another
-account's units, or the machine's security posture are denied and require an
-authenticated task/session delegation or an exact, bounded approval settled at
-the gate. Resource-addressing verbs never receive an untyped wildcard, and a
+account's units, or the machine's security posture are outside that set. The
+system Agent has its owner's full trust, so the gate mints an exact one-use
+grant for its own operation without asking (`system_caps::trusted`); an
+extension's proposal, an Activity set to confirm each use and a standard
+account's root command still need an approval. Resource-addressing verbs never receive an untyped wildcard, and a
 verb absent from the table is denied.
 
 Because the runtime now executes as the owner, the per-owner agent state it

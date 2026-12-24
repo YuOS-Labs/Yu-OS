@@ -214,6 +214,10 @@ Documentation-only changes do not require code tests.
   authority from its own permissions, audit and deadline. Do not add other
   App-to-App permissions. The built-in System Agent calls enabled App MCP
   tools through the authenticated App Host.
+- Yu OS is built on the system Agent. It has its owner's full trust: add no
+  approval, password or opt-in switch for what it does on its own. Limits are
+  for third-party Apps and extensions, and a way to misuse the Agent is a bug to
+  fix, not a reason to restrict it.
 - Privileged or model-visible behavior must remain capability-gated and
   reconstructable from session/audit logs.
 - Reuse the service-definition/provider/consumer seam documented in

@@ -140,10 +140,6 @@ pub enum PermissionChoice {
     AllowSession,
     AllowForever,
     AllowAlways,
-    /// Allow this permission, for every target, in the Yu Agent conversation
-    /// that asked. Available wherever `AllowSession` is, so it is listed only
-    /// for a root command, which has no `AllowSession`.
-    AllowConversation,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -435,11 +431,7 @@ impl ReviewDecision {
                 .iter()
                 .find(|permission| permission.id == selection.permission_id)
                 .ok_or_else(|| ReviewError("unknown permission selection".into()))?;
-            let supported = &permission.supported_choices;
-            if !supported.contains(&selection.choice)
-                && !(selection.choice == PermissionChoice::AllowConversation
-                    && supported.contains(&PermissionChoice::AllowSession))
-            {
+            if !permission.supported_choices.contains(&selection.choice) {
                 return Err(ReviewError(
                     "permission choice is not supported by the OS".into(),
                 ));
@@ -507,7 +499,6 @@ pub enum ReviewText {
     AllowSession,
     AllowForever,
     AllowAlways,
-    AllowConversation,
     Low,
     Medium,
     High,
@@ -588,9 +579,6 @@ impl ReviewText {
             Self::AllowSession => ("review-choice-session", "Allow for this session"),
             Self::AllowForever => ("review-choice-forever", "Allow until revoked"),
             Self::AllowAlways => ("review-choice-always", "Always allow (change in Settings)"),
-            Self::AllowConversation => {
-                ("review-choice-conversation", "Allow for this conversation")
-            }
             Self::Low => ("review-risk-low", "Low risk"),
             Self::Medium => ("review-risk-medium", "Medium risk"),
             Self::High => ("review-risk-high", "High risk"),
@@ -684,7 +672,6 @@ impl PermissionChoice {
             Self::AllowSession => ReviewText::AllowSession,
             Self::AllowForever => ReviewText::AllowForever,
             Self::AllowAlways => ReviewText::AllowAlways,
-            Self::AllowConversation => ReviewText::AllowConversation,
         }
     }
 }

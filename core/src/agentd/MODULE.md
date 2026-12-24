@@ -197,14 +197,14 @@ installs one.
   final redemption. The broker echoes the nonce and complete ask, and the
   worker accepts the reply only when correlation id, nonce, ask kind, verb,
   scope, and digest all match its waiter. A replay finds nothing.
-- A root command (`sys.root-exec`) needs an attended session but no terminal, so
-  the desktop, Web and TUI can all ask. Its scope is the command the person
-  sees and its digest decides what may run; both come from the worker, so
-  `yuosd` refuses the ask unless the digest is that scope's own. Only an
-  administrator approves it, once or for every root command of the conversation;
-  for a standard account only once. `yuosd` grants a command that only looks
-  (`sandbox/look.rs`) without asking. An Activity that requires approval still
-  asks for each one.
+- The system Agent has its owner's full trust (`system_caps::trusted`):
+  `Consume` mints the one-use grant for its own operation without an approval,
+  attended or not. A `Request` is filed only for an extension's proposal, an
+  Activity set to confirm each use, and a standard account's root command.
+- A root command's (`sys.root-exec`) scope is the recorded command and its
+  digest decides what may run; both come from the worker, so `yuosd` refuses the
+  ask unless the digest is that scope's own. For a standard account, only an
+  administrator approves it, once.
 - There is no decide route. A worker can never approve anything, name another
   session or owner, or receive a reusable capability.
 - Mediation is bounded on both sides (`protocol::MAX_APPROVAL_ASKS`), refused

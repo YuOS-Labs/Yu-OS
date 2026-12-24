@@ -699,11 +699,7 @@ impl App {
     }
 
     pub fn approval_choices(&self) -> &'static [ReviewDecision] {
-        if self.current_approval().is_some_and(|request| request.session_allowed) {
-            &[ReviewDecision::ApproveOnce, ReviewDecision::ApproveSession, ReviewDecision::Deny]
-        } else {
-            &[ReviewDecision::ApproveOnce, ReviewDecision::Deny]
-        }
+        &[ReviewDecision::ApproveOnce, ReviewDecision::Deny]
     }
 
     fn approval_choice_index(&self) -> usize {

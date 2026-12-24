@@ -36,9 +36,6 @@ Scope {
         const session = detail("Session");
         return session.startsWith("app-coarse:") || session.startsWith("app-call:");
     }
-    // Others end by the clock, but Yu Agent keeps one until the owner signs out, whichever
-    // longer term is chosen.
-    readonly property bool timed: (asked?.disclosures ?? []).some(d => d.label === "Reusable grant ceiling")
     // The shortest first, which is also the one that is picked.
     readonly property var terms: {
         if (!singleDirect)
@@ -46,7 +43,7 @@ Scope {
         const supported = selectable[0].supported_choices.filter(c => c !== "deny");
         if (standing && supported.includes("allow_forever"))
             return ["allow_forever"];
-        return !timed && supported.includes("allow_session") ? supported.filter(c => c !== "allow_forever") : supported;
+        return supported;
     }
     // What exactly it covers, where the title does not already say it.
     readonly property string target: singleDirect && !rootCommand && selectable[0].scope.description !== selectable[0].label
@@ -85,7 +82,7 @@ Scope {
         if (asked?.kind === "phone_approval")
             return Tr.tr("Allow it only if your phone shows %1").arg(detail("Code"));
         if (rootCommand)
-            return term === "allow_conversation" ? Tr.tr("Every administrator command in this conversation will run without asking until you sign out.") : "";
+            return "";
         if (asked?.kind === "capability")
             return detail("Requested action") || detail("Requester-supplied reason") || (singleDirect ? selectable[0].blurb ?? "" : "");
         if (permissions.length === 0)
@@ -129,8 +126,6 @@ Scope {
             return Tr.tr("Allow Once");
         case "allow_session":
             return Tr.tr("Allow for Session");
-        case "allow_conversation":
-            return Tr.tr("Allow for Conversation");
         case "allow_forever":
             return Tr.tr("Always Allow");
         case "restore":
@@ -147,9 +142,7 @@ Scope {
         case "allow_once":
             return Tr.tr("Once");
         case "allow_session":
-            return timed ? Tr.tr("This Session") : Tr.tr("Until I Sign Out");
-        case "allow_conversation":
-            return Tr.tr("This Conversation");
+            return Tr.tr("This Session");
         case "allow_forever":
             return Tr.tr("30 Days");
         default:

@@ -24,8 +24,6 @@ use crate::caps::scope::{MAX_ROOT_EXEC_SCOPE_BYTES, ROOT_EXEC_PREFIX};
 use crate::caps::{require_or_json, Scope, Verb};
 use crate::worker::Limits;
 
-mod look;
-
 const DEFAULT_MEMORY_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const DEFAULT_CPU_PERCENT: u32 = 100;
 const DEFAULT_PIDS_MAX: u32 = 1024;
@@ -237,7 +235,7 @@ fn parse_exec(args: &[String]) -> Result<ExecRequest, String> {
 fn normalize_host_command(raw: &[String], as_root: bool) -> Result<(Vec<String>, bool), String> {
     if raw.first().map(String::as_str) == Some("sudo") {
         return Err(
-            "Do not invoke sudo through Agent shell; request explicit --root approval instead"
+            "Do not invoke sudo through Agent shell; pass --root instead"
                 .to_string(),
         );
     }
@@ -306,21 +304,6 @@ pub(crate) fn root_exec_matches(scope: &Scope, digest: Option<&str>) -> bool {
         .is_some_and(|operation| {
             digest == Some(crate::crypto::sha256_hex(operation.as_bytes()).as_str())
         })
-}
-
-/// Does this root command only look at names, sizes and dates?
-pub(crate) fn root_exec_only_looks(scope: &Scope) -> bool {
-    let Scope::Name(name) = scope else {
-        return false;
-    };
-    let operation: Option<Value> = name
-        .strip_prefix(ROOT_EXEC_PREFIX)
-        .and_then(|operation| serde_json::from_str(operation).ok());
-    operation
-        .as_ref()
-        .and_then(|operation| operation["argv"].as_array())
-        .and_then(|argv| argv.iter().map(Value::as_str).collect::<Option<Vec<_>>>())
-        .is_some_and(|argv| look::only_looks(&argv))
 }
 
 fn exec_host(mut request: ExecRequest) -> Result<Value, String> {

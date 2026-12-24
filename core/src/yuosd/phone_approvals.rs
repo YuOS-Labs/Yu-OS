@@ -25,7 +25,7 @@ use yuosd_client::system_review::{
 use super::client_identity::ClientIdentity;
 use super::external_agents;
 use super::protocol::BrokerError;
-use super::system_review::{agent_request, apply_decision, presentation};
+use super::system_review::{apply_decision, presentation};
 use super::wire::requests as body;
 use crate::i18n::{tr, LocalizedStr};
 
@@ -506,16 +506,7 @@ pub async fn sign(params: Value, client: &ClientIdentity) -> Result<Value, Broke
                 return Ok(json!({"id": request_id, "status": ReviewStatus::Completed}));
             }
         };
-        let request = agent_request(owner, &decision.id);
-        let review = apply_decision(owner, decision, false, None)?;
-        if decision.choices[0].choice == PermissionChoice::AllowSession {
-            if let Some(request) = request {
-                if let Some(verb) = crate::caps::Verb::parse(&request.verb) {
-                    let cap = crate::caps::Cap::new(verb, request.scope);
-                    super::login_session::allow_owner(owner, &cap);
-                }
-            }
-        }
+        let review = apply_decision(owner, decision, false)?;
         Ok(json!({"id": review.id, "status": review.status}))
     })
     .await

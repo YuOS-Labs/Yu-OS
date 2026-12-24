@@ -1,7 +1,7 @@
 import { record, oneOf } from "./api-shapes";
 import { t } from "./i18n";
 
-export const CHOICES = ["deny", "restore", "ask", "allow_once", "allow_session", "allow_conversation", "allow_forever"] as const;
+export const CHOICES = ["deny", "restore", "ask", "allow_once", "allow_session", "allow_forever"] as const;
 export type ApprovalChoice = typeof CHOICES[number];
 const STATUSES = ["pending", "confirmed", "consumed", "completed", "cancelled", "stale", "expired", "failed"] as const;
 export type ApprovalStatus = typeof STATUSES[number];
@@ -57,7 +57,7 @@ export function readApprovalBundle(value: unknown, taskId?: string): ApprovalBun
 export const APPROVAL_LABELS: Record<ApprovalChoice, string> = {
   deny: t("Deny"), restore: t("Restore App policy"), ask: t("Ask each time"),
   allow_once: t("Authorize once"), allow_session: t("Authorize for this session"),
-  allow_conversation: t("Authorize for this conversation"), allow_forever: t("Authorize reusable access"),
+  allow_forever: t("Authorize reusable access"),
 };
 
 export const APPROVAL_STATUS_LABELS: Record<ApprovalStatus, string> = {

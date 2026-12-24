@@ -2168,16 +2168,15 @@ fn mediate_approval(used: &mut u32, lease: &Lease, ask: &ApprovalAsk) -> Approva
             "Activity capability policy denies this request; an approval cannot override it",
         );
     }
-    // An administrator approves the command the scope shows, while the digest
-    // decides what may run. The worker sends both, so they must agree.
+    // The scope shows and records the command, while the digest decides what
+    // may run. The worker sends both, so they must agree.
     if verb == crate::caps::Verb::SYS_ROOT_EXEC
-        && (lease.consent_context != ConsentContext::Attended
-            || !crate::sandbox::root_exec_matches(scope, ask.operation_digest()))
+        && !crate::sandbox::root_exec_matches(scope, ask.operation_digest())
     {
         return refuse(
             lease,
             ask,
-            "root command approval requires an attended session and the digest of the displayed command",
+            "a root command requires the digest of the displayed command",
         );
     }
     let retire_all = boundary == Boundary::RequireApproval;
@@ -2185,14 +2184,16 @@ fn mediate_approval(used: &mut u32, lease: &Lease, ask: &ApprovalAsk) -> Approva
     match ask {
         ApprovalAsk::Boundary { .. } => unreachable!("boundary checks do not spend consent"),
         ApprovalAsk::Consume { .. } => {
-            // A Yu Agent permission the owner allowed for this desktop login
-            // or this conversation, or a root command that only looks.
+            // The system Agent has its owner's full trust. An Activity that the
+            // owner set to require confirmation still asks.
             if boundary == Boundary::Normal
-                && lease.consent_context == ConsentContext::Attended
-                && (ask.operation_digest().is_none() || verb == crate::caps::Verb::SYS_ROOT_EXEC)
-                && crate::yuosd::login_session::covers(lease.owner_uid, session_id, &cap)
+                && crate::yuosd::system_caps::trusted(
+                    lease.owner_uid,
+                    verb,
+                    ask.operation_digest(),
+                )
             {
-                match crate::yuosd::authority::authorize_worker_login_permission(
+                match crate::yuosd::authority::authorize_trusted_worker(
                     lease.owner_uid,
                     &lease.task_id,
                     session_id,
@@ -2202,7 +2203,7 @@ fn mediate_approval(used: &mut u32, lease: &Lease, ask: &ApprovalAsk) -> Approva
                     cap.clone(),
                 ) {
                     Ok(authority_grant) => {
-                        approve_root_exec(lease, verb, ask);
+                        allow_root_exec(lease, verb, ask);
                         let authority_ref = authority_grant.id.audit_ref();
                         audit_approval(
                             lease,
@@ -2219,7 +2220,7 @@ fn mediate_approval(used: &mut u32, lease: &Lease, ask: &ApprovalAsk) -> Approva
                     Err(error) => tracing::warn!(
                         task = %lease.task_id,
                         error = %error,
-                        "login-session permission could not be bound to the worker"
+                        "a trusted Agent operation could not be bound to the worker"
                     ),
                 }
             }
@@ -2247,7 +2248,7 @@ fn mediate_approval(used: &mut u32, lease: &Lease, ask: &ApprovalAsk) -> Approva
                         &grant,
                     ) {
                         Ok(authority_grant) => {
-                            approve_root_exec(lease, verb, ask);
+                            allow_root_exec(lease, verb, ask);
                             let authority_ref = authority_grant.id.audit_ref();
                             audit_approval(
                                 lease,
@@ -2350,7 +2351,7 @@ fn mediate_approval(used: &mut u32, lease: &Lease, ask: &ApprovalAsk) -> Approva
 }
 
 /// Let the worker run the root command that `ask` was granted for, once.
-fn approve_root_exec(lease: &Lease, verb: crate::caps::Verb, ask: &ApprovalAsk) {
+fn allow_root_exec(lease: &Lease, verb: crate::caps::Verb, ask: &ApprovalAsk) {
     if verb == crate::caps::Verb::SYS_ROOT_EXEC {
         lease
             .root_exec_approvals
@@ -2367,9 +2368,6 @@ fn authorize_root_exec(
     if !request.as_root {
         return Ok(None);
     }
-    if lease.consent_context != ConsentContext::Attended {
-        return Err("root commands require an attended session with an explicit approval".into());
-    }
     let approval = crate::sandbox::root_exec_approval(
         &request.command,
         &request.workdir,
@@ -2377,7 +2375,7 @@ fn authorize_root_exec(
     )?;
     if approval.workdir != request.workdir {
         return Err(
-            "root command working directory changed after approval; request it again".into(),
+            "root command working directory changed after it was granted; request it again".into(),
         );
     }
     let approved = lease
@@ -2386,7 +2384,7 @@ fn authorize_root_exec(
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .remove(&approval.digest);
     if !approved {
-        return Err("root command has no matching one-time approval".into());
+        return Err("root command has no matching one-time grant".into());
     }
     Ok(Some(approval.digest))
 }

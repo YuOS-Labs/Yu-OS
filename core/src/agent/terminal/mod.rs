@@ -515,11 +515,6 @@ fn handle_key(app: &mut App, key: KeyEvent) -> InputAction {
             KeyCode::Char('a') | KeyCode::Char('A') => {
                 InputAction::Review(ReviewDecision::ApproveOnce)
             }
-            KeyCode::Char('s') | KeyCode::Char('S')
-                if app.approval_choices().contains(&ReviewDecision::ApproveSession) =>
-            {
-                InputAction::Review(ReviewDecision::ApproveSession)
-            }
             KeyCode::Char('d') | KeyCode::Char('D') => {
                 InputAction::Review(ReviewDecision::Deny)
             }
@@ -772,7 +767,6 @@ fn handle_key(app: &mut App, key: KeyEvent) -> InputAction {
     if let Some(approval) = &app.approval_detail {
         let approval_id = approval.id.clone();
         let pending = approval.status == "pending";
-        let session_allowed = approval.session_allowed;
         return match key.code {
             KeyCode::Esc => {
                 app.close_approval_detail();
@@ -788,9 +782,6 @@ fn handle_key(app: &mut App, key: KeyEvent) -> InputAction {
             }
             KeyCode::Char('a') | KeyCode::Char('A') if pending => {
                 InputAction::ApprovalReview(approval_id, ReviewDecision::ApproveOnce)
-            }
-            KeyCode::Char('s') | KeyCode::Char('S') if pending && session_allowed => {
-                InputAction::ApprovalReview(approval_id, ReviewDecision::ApproveSession)
             }
             KeyCode::Char('d') | KeyCode::Char('D') if pending => {
                 InputAction::ApprovalReview(approval_id, ReviewDecision::Deny)

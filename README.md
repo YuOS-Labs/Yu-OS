@@ -58,11 +58,11 @@ that means:
   Node, Go). The agent can discover and call those APIs, then combine operations
   from multiple apps into complex workflows.
 - **Safe by construction.** Every privileged action goes through a capability
-  check and your approval, so "system-level" never means "unrestricted" —
-  looking, changing, and touching the kernel are each gated separately.
+  check and is recorded. The system Agent works with your full trust, while
+  third-party apps and extensions get only what you allow.
   Primitives return structured, machine-readable data instead of scraped UI,
   and setting up, asking, chatting, and diagnosing are first-class parts of the
-  OS. Agent consent is bound to the exact validated capability rather than a
+  OS. What still asks is bound to the exact validated capability rather than a
   coarse tool name; see [Capability-aware Agent consent](docs/capability-consent.md).
 
 Together, the system-level agent, persistent memory, local-first model runtime,

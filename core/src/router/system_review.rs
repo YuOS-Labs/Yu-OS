@@ -136,12 +136,8 @@ pub(crate) fn approve_here(id: &str, choice: PermissionChoice) -> Result<bool, S
             permission.supported_choices == [PermissionChoice::Deny, PermissionChoice::AllowForever]
         });
         let choice = if lasting { PermissionChoice::AllowForever } else { choice };
-        match choice {
-            PermissionChoice::AllowConversation => {
-                eprintln!("{}, for every target.", choice.text().english());
-            }
-            PermissionChoice::AllowForever => eprintln!("{}.", choice.text().english()),
-            _ => {}
+        if choice == PermissionChoice::AllowForever {
+            eprintln!("{}.", choice.text().english());
         }
         choose_all(&review, choice).into()
     } else {
@@ -175,12 +171,6 @@ fn choose_all(review: &SystemReview, choice: PermissionChoice) -> ReviewDecision
             })
             .collect(),
     }
-}
-
-/// `SystemReviewDecide` parameters that give a shown capability review `choice`.
-pub(crate) fn owner_decision(review: Value, choice: PermissionChoice) -> Result<Value, String> {
-    let review = parse_review(review)?;
-    Ok(direct_decision(&choose_all(&review, choice).into()))
 }
 
 /// Request body for deciding as the owner after this login or terminal

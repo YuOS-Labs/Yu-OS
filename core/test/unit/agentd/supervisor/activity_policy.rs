@@ -47,7 +47,7 @@ async fn denied_boundaries_refuse_direct_consent_requests_without_spending_exist
     let _store = ConsentStore::new();
     let lease = _store.lease();
     let resource = crate::caps::Scope::path("/home/user/notes.txt");
-    approve_once(&lease, crate::caps::Verb::FS_READ, &resource);
+    approve_once_for_operation(&lease, crate::caps::Verb::FS_READ, &resource, &operation());
     let (_, boundary) = boundary(&lease, "deny");
     policy_scope(Some(boundary), async {
         let mut used = 0;
@@ -104,7 +104,7 @@ async fn activity_consent_is_exact_single_use_and_cannot_select_another_lease() 
         let ask = ApprovalAsk::Request {
             verb: "fs.read".into(),
             scope: resource.clone(),
-            operation_digest: None,
+            operation_digest: Some(operation()),
         };
         let ApprovalReply::Pending {
             request_id: Some(id),

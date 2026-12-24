@@ -397,7 +397,6 @@ fn review_request(
                 }
                 app.push_system(match decision {
                     ReviewDecision::ApproveOnce => "Approval granted once.",
-                    ReviewDecision::ApproveSession => "Approval granted for this session.",
                     ReviewDecision::Deny => "Approval denied; no capability was granted.",
                 });
             }

@@ -94,7 +94,7 @@ and agent tasks.
 | `../../../crates/yuos-display-registry/` | Root PAM/login activation registry and compositor control; owner sockets or Wayland labels cannot register authority |
 | `system_review.rs`, `system_review/presentation.rs` | Shared App/capability review projection, owner-scoped display revisions, root-only choices, fresh package verification and one-use App confirmation |
 | `administrator.rs` | Sudo-style terminal ticket: after the `auth_admin` helper approves, the same owner's approvals from that terminal session reuse it for five minutes; after the owner's own password, their Yu Agent requests reuse it for as long, or until sign-out when they are signed in to the desktop; keyed by controlling terminal, session id and leader start time, in memory only. Also asks for an administrator's password when a standard account changes software for everyone or signals another account's process, and when anyone changes services |
-| `login_session.rs` | Yu Agent decisions and "Allow for Session" choices that last for one authenticated desktop login: keyed by kernel `loginuid`/`sessionid`, ended by the display epoch, in memory only; also per-conversation permissions, including root commands an administrator allowed, keyed by owner and root conversation; groups the System diagnostics capabilities |
+| `login_session.rs` | Password reuse for Yu Agent decisions during one authenticated desktop login: keyed by kernel `loginuid`/`sessionid`, ended by the display epoch, in memory only |
 | `app_services.rs`, `app_services/retirement.rs` | Persistent owner/App service manager, retained cleanup custody, lifecycle policy, capacity/restart control, and single-use call authorization |
 | `../extension_host/broker.rs` | Purpose-bound private proxy: verifies SCM credentials, Host/child ancestry, route class, and nearest child session before normal dispatch |
 | `scheduler.rs` | Proactive-scheduler authority: validates `yu cron` / `yu triggers` requests and derives what a job may carry |
@@ -863,9 +863,10 @@ socket group are never authority. Every owner root comes from
 existing, owned by that uid, and with no fallback, so the home stamped at
 creation and the ceiling applied at execution cannot disagree.
 
-Everything above the baseline arrives one of two ways: an authenticated
-task/session delegation, or an exact one-shot grant the user approved for that
-session, verb, and scope. `caps::enforcement` files one pending request per
+Everything above the baseline arrives one of three ways: an authenticated
+task/session delegation, the one-shot grant the system Agent gets for its own
+operation because it has its owner's full trust (`trusted`), or an exact one-shot
+grant the user approved for that session, verb, and scope. `caps::enforcement` files one pending request per
 capability denial and spends it at the gate, so an approval covers the resource
 that was refused and nothing adjacent, and is never written back into a
 capability set.

@@ -169,12 +169,12 @@ const HELPER_REQUIRED: &str = "system review decisions require the privileged OS
 
 /// A pending Yu Agent capability request owned by `owner`.
 pub(super) fn agent_request(owner: u32, id: &str) -> Option<approvals::Request> {
-    pending_request(owner, id).filter(is_agent_request)
-}
-
-fn pending_request(owner: u32, id: &str) -> Option<approvals::Request> {
     match approvals::presentation::legacy_get(owner, id).ok()? {
-        approvals::presentation::LegacyReview::Pending(request) => Some(*request),
+        approvals::presentation::LegacyReview::Pending(request)
+            if is_agent_request(&request) =>
+        {
+            Some(*request)
+        }
         _ => None,
     }
 }
@@ -202,29 +202,6 @@ fn is_agent_request(request: &approvals::Request) -> bool {
         && !approvals::requires_administrator(request)
 }
 
-/// A Yu Agent command that would run as root.
-fn is_root_command(request: &approvals::Request) -> bool {
-    request.context == Some(crate::caps::ConsentContext::Attended)
-        && request.execution.is_some()
-        && request.verb == crate::caps::Verb::SYS_ROOT_EXEC.as_str()
-}
-
-/// May the owner allow this permission for the conversation that asked? Any
-/// other critical one is decided every time.
-pub(crate) fn conversation_request(request: &approvals::Request) -> bool {
-    is_root_command(request)
-        || is_agent_request(request)
-            && request
-                .risk
-                .is_some_and(|risk| risk != crate::caps::Risk::Critical)
-}
-
-/// May `owner` allow every root command of the conversation that asked? An
-/// administrator who helps a standard account approves one command at a time.
-pub(super) fn root_conversation(owner: u32, request: &approvals::Request) -> bool {
-    is_root_command(request) && !super::server::desktop_accounts::restricted(owner)
-}
-
 pub async fn decide(params: Value, client: &ClientIdentity) -> Result<Value, BrokerError> {
     let peer = client.require_uid().map_err(BrokerError::authorization)?;
     // After one helper authentication, the owner's own login or terminal
@@ -248,7 +225,7 @@ pub async fn decide(params: Value, client: &ClientIdentity) -> Result<Value, Bro
                         return Err(HELPER_REQUIRED.into());
                     }
                     let review =
-                        apply_decision(body.owner_uid, &decision, body.administrator, Some(&client))?;
+                        apply_decision(body.owner_uid, &decision, body.administrator)?;
                     if body.administrator && review.status == ReviewStatus::Completed {
                         administrator::record(body.owner_uid, &client, Password::Administrator);
                     }
@@ -321,19 +298,10 @@ fn decide_app_permissions(
     presentation::app(&store::decide_with_permissions(owner, id, approve, verified.as_ref(), choices)?)
 }
 
-type Approve = fn(
-    &str,
-    GrantDuration,
-    Option<String>,
-    Option<String>,
-    Option<u32>,
-) -> Result<approvals::Resolved, String>;
-
 pub(super) fn apply_decision(
     owner: u32,
     decision: &ReviewDecision,
     administrator: bool,
-    login: Option<&ClientIdentity>,
 ) -> Result<SystemReview, String> {
     let current = presentation::get(owner, &decision.id)?;
     decision
@@ -346,7 +314,6 @@ pub(super) fn apply_decision(
     if decision.id.starts_with("rv-") {
         return decide_app(owner, &decision.id, decision.action != ReviewAction::Cancel);
     }
-    let mut conversation = false;
     let duration = match decision.action {
         ReviewAction::Cancel => None,
         ReviewAction::ApplyChoices => {
@@ -359,18 +326,6 @@ pub(super) fn apply_decision(
                 PermissionChoice::Deny => None,
                 PermissionChoice::AllowOnce => Some(GrantDuration::Once),
                 PermissionChoice::AllowSession => Some(GrantDuration::Session),
-                PermissionChoice::AllowConversation => {
-                    let request = pending_request(owner, &decision.id)
-                        .filter(conversation_request)
-                        .ok_or("only a Yu Agent conversation can keep this permission")?;
-                    conversation = true;
-                    // The conversation keeps root commands; no grant for one lasts.
-                    Some(if is_root_command(&request) {
-                        GrantDuration::Once
-                    } else {
-                        GrantDuration::Session
-                    })
-                }
                 PermissionChoice::AllowForever => Some(GrantDuration::Forever),
                 PermissionChoice::Restore => {
                     let approvals::presentation::LegacyReview::Pending(request) =
@@ -391,7 +346,7 @@ pub(super) fn apply_decision(
         }
     };
     let by = Some(format!("uid:{owner}"));
-    let approve: Approve = if administrator {
+    let approve = if administrator {
         approvals::approve_for_owner_as_administrator
     } else {
         approvals::approve_for_owner
@@ -400,50 +355,10 @@ pub(super) fn apply_decision(
         Some(duration) => approve(&decision.id, duration, by, None, Some(owner))?,
         None => approvals::deny_for_owner(&decision.id, by, None, Some(owner))?,
     };
-    if conversation {
-        allow_conversation(owner, &resolved.request, approve);
-    // A Yu Agent "Allow for Session" lasts for this desktop login.
-    } else if let (Some(GrantDuration::Session | GrantDuration::Forever), Some(client), false) =
-        (duration, login, administrator)
-    {
-        if is_agent_request(&resolved.request) {
-            if let Some(verb) = crate::caps::Verb::parse(&resolved.request.verb) {
-                let cap = crate::caps::Cap::new(verb, resolved.request.scope.clone());
-                super::login_session::allow(owner, client, &cap);
-            }
-        }
-    }
     presentation::legacy(
         owner,
         approvals::presentation::LegacyReview::Resolved(Box::new(resolved)),
     )
-}
-
-/// Allow the approved permission, for every target, in the conversation that
-/// asked, including the requests already waiting there.
-fn allow_conversation(owner: u32, approved: &approvals::Request, approve: Approve) {
-    let Some(verb) = crate::caps::Verb::parse(&approved.verb) else {
-        return;
-    };
-    let conversation = super::agents::root_session(&approved.session);
-    super::login_session::allow_conversation(owner, &conversation, verb);
-    for waiting in approvals::list_pending_for_owner(Some(owner)) {
-        if waiting.verb != approved.verb
-            || !conversation_request(&waiting)
-            || super::agents::root_session(&waiting.session) != conversation
-        {
-            continue;
-        }
-        if let Err(error) = approve(
-            &waiting.id,
-            GrantDuration::Once,
-            Some(format!("uid:{owner}")),
-            None,
-            Some(owner),
-        ) {
-            tracing::warn!(id = %waiting.id, %error, "could not approve a waiting request");
-        }
-    }
 }
 
 pub async fn consume(params: Value, client: &ClientIdentity) -> Result<Value, BrokerError> {
@@ -485,7 +400,7 @@ pub async fn cancel(params: Value, client: &ClientIdentity) -> Result<Value, Bro
                             .into(),
                     );
                 }
-                apply_decision(owner, &body.review.0, false, None)?
+                apply_decision(owner, &body.review.0, false)?
             }
             SystemReviewCancel::Legacy(body) => decide_app(owner, body.id.as_str(), false)?,
         };

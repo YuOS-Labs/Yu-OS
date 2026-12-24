@@ -715,7 +715,6 @@
   "Ask each time": "每次询问",
   "Authorize once": "仅此一次",
   "Authorize for this session": "本次会话允许",
-  "Authorize for this conversation": "本次对话允许",
   "Authorize reusable access": "始终允许",
   "Pending": "待处理",
   "Authorized": "已授权",

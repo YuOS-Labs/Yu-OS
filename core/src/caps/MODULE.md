@@ -73,9 +73,8 @@ device and everyday App capabilities macOS and Windows let any App request,
 plus an App publishing its own events. Every other verb is a system
 permission. `provenance::Ceiling::requires_administrator` applies the split:
 official packages keep system permissions, and any other package needs an
-administrator-authenticated approval for each use. An Agent command that runs
-as root (`sys.root-exec`) needs one too, unless it only looks at names, sizes
-and dates or an administrator allowed the conversation. Like sudo,
+administrator-authenticated approval for each use. So does a standard account's
+Agent command that runs as root (`sys.root-exec`). Like sudo,
 `yuosd/administrator.rs` lets the same owner reuse that authentication from
 one terminal session for five minutes.
 
@@ -84,10 +83,9 @@ only after the owning operation validates its arguments. A primitive may also
 bind consent to a validated operation digest when executable arguments carry
 authority beyond the capability scope. Attended denials may create a bounded
 approval request; unattended denials never prompt. A worker approval is
-redeemed through `yuosd::authority` at the final gate. A Yu Agent "Allow for
-Session" choice is remembered by `yuosd::login_session` until the owner's
-desktop login ends, and each later attended worker use still mints a one-use
-authority grant at that gate.
+redeemed through `yuosd::authority` at the final gate. The system Agent's own
+operations are not denied there: `yuosd::system_caps::trusted` lets that gate
+mint the same one-use authority grant without an approval.
 
 `ui.panel` is the high-risk, resourceless desktop overlay capability, with
 canonical `Scope::Wild`. It is separate from ordinary `ui.window`, global

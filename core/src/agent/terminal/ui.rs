@@ -8,7 +8,6 @@ use unicode_width::UnicodeWidthStr;
 mod permission;
 mod progress;
 
-use super::backend::ReviewDecision;
 use super::commands::suggestions;
 use super::state::{
     clean_text, App, ApprovalStatus, EntryKind, PickerKind, RunStatus, TerminalTheme,
@@ -1798,10 +1797,10 @@ fn render_approval_detail(frame: &mut Frame<'_>, screen: Rect, app: &App) {
         ));
         lines.extend(markdown_lines(note));
     }
-    let action = match (approval.status == "pending", approval.session_allowed) {
-        (true, true) => "[a] Approve once  [s] Approve for session, any target  [d] Deny",
-        (true, false) => "[a] Approve once  [d] Deny",
-        (false, _) => "Historical decision - read only",
+    let action = if approval.status == "pending" {
+        "[a] Approve once  [d] Deny"
+    } else {
+        "Historical decision - read only"
     };
     frame.render_widget(Clear, area);
     frame.render_widget(
@@ -2500,20 +2499,16 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, app: &App) {
             " Waiting | Esc stop "
         })
     } else if app.current_approval().is_some() {
-        let session = app.approval_choices().contains(&ReviewDecision::ApproveSession);
-        Some(match (area.width, session) {
-            (100.., true) => " Left/Right choose  Enter confirm  a/s/d direct  Esc/Ctrl+C stop task  PgUp/PgDn details ",
-            (100.., false) => " Left/Right choose  Enter confirm  a/d direct  Esc/Ctrl+C stop task  PgUp/PgDn details ",
-            (40.., true) => " Enter confirm | a/s/d | Esc stop | PgDn",
-            (40.., false) => " Enter confirm | a/d | Esc stop | PgDn ",
-            (_, true) => " Enter a/s/d Esc PgDn ",
-            (_, false) => " Enter OK a/d Esc PgDn ",
+        Some(match area.width {
+            100.. => " Left/Right choose  Enter confirm  a/d direct  Esc/Ctrl+C stop task  PgUp/PgDn details ",
+            40.. => " Enter confirm | a/d | Esc stop | PgDn ",
+            _ => " Enter OK a/d Esc PgDn ",
         })
     } else if let Some(detail) = &app.approval_detail {
-        Some(match (detail.status == "pending", detail.session_allowed) {
-            (true, true) => " a once | s session | d deny | Esc close",
-            (true, false) => " a authorize once | d deny | Esc close ",
-            (false, _) => " Read-only approval | Esc close ",
+        Some(if detail.status == "pending" {
+            " a authorize once | d deny | Esc close "
+        } else {
+            " Read-only approval | Esc close "
         })
     } else {
         None

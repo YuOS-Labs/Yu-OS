@@ -28,8 +28,7 @@ surfaces.
 - Attach built-in, app, and MCP tools to one guarded registry.
 - Execute host shell commands (`yu_shell` / `yu_sandbox`) directly on the host
   as the task owner (or root via the `yuosd` supervisor when `--root` is
-  requested: at once for a command that only looks, otherwise after an
-  administrator approves that exact operation or its conversation), and run official vendor Apps natively as the owner while keeping
+  requested; for a standard account an administrator approves it), and run official vendor Apps natively as the owner while keeping
   third-party and developer extensions isolated in `yuos-extension-host`.
 - Expose CLI, task-queue, and authenticated local web surfaces. Web Chat and
   Tasks use the same durable `yuosd` queue, while Inbox projects the

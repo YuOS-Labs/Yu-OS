@@ -152,6 +152,9 @@ Controls:
   through default/8/16/32. `p` toggles durable Plan mode.
 - `Ctrl-C` cancels active work, or exits while idle.
 - `Ctrl-D` exits while idle.
+- Yu Agent has your full trust and does not ask before its own work. An approval
+  appears only for an action that an extension proposed, for an Activity you set
+  to confirm each use, and for a root command of a standard account.
 - During an approval, **Authorize once** is highlighted by default.
   `Left` / `Right` move between it, **Authorize for session** and **Deny**, and
   `Enter` confirms the highlighted action; `a` / `s` / `d` remain direct
@@ -160,22 +163,13 @@ Controls:
   auto-repeat. **Authorize once** is restricted to that exact request and
   cannot become a session or reusable grant. **Deny** grants nothing and never
   needs a password.
-- **Authorize for session** allows that permission for any target in the current
-  conversation and its agents, including requests already waiting there. It ends
-  when you sign out of the desktop, or when `yuosd` restarts if you were not
-  signed in to the desktop. A new conversation asks again. For a root command it
-  covers every root command there and needs an administrator's password; a
-  standard account cannot use it. Other critical permissions and a third-party
-  App's system permission do not offer it.
 - Authorizing needs your password, because any program can open a
   terminal. Like sudo, the TUI briefly leaves the full screen to ask, then
   returns. That terminal then decides further Yu Agent requests without asking:
   until you sign out when you are signed in to the desktop, and for five minutes
   otherwise, for example over SSH or in WSL.
-- A third-party App's system permission and a command that runs as root need an
-  administrator's password instead, reused for five minutes in that terminal.
-  Root commands that only look at names, sizes and dates (`du`, `df`, `ls`,
-  `stat`, and `find` without its actions) run without asking.
+- A third-party App's system permission and a standard account's root command
+  need an administrator's password instead, reused for five minutes in that terminal.
 - Permission prompts lead with the catalog's human action, target and effect,
   for example **Inspect file details**, **All files and folders**, and
   **See file names, sizes, and timestamps without reading the contents**.
@@ -190,9 +184,8 @@ Controls:
 - In a durable task detail, `c` cancels a non-terminal task, `r` retries a
   terminal task as a new durable task, and `Up` / `Down` scroll its bounded
   redacted result.
-- In Approval Center, `a` requests one-time approval, `s` approval for the
-  session where it is offered, and `d` requests denial, only while the selected
-  request is still pending. All stay inside the TUI;
+- In Approval Center, `a` requests one-time approval and `d` requests denial,
+  only while the selected request is still pending. All stay inside the TUI;
   recent decisions are read-only.
 - In Notification Inbox, `m` marks an unread record read, `a` acknowledges it
   and `d` dismisses it. Opening a detail does not mutate durable state.

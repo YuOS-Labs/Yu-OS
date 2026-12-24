@@ -47,9 +47,8 @@ fn new_lease() -> Lease {
 }
 
 #[test]
-fn root_host_exec_refuses_unattended_work() {
-    let mut lease = new_lease();
-    lease.consent_context = crate::caps::ConsentContext::Unattended;
+fn root_host_exec_refuses_a_command_that_was_not_granted() {
+    let lease = new_lease();
     let workdir = tempfile::tempdir().expect("workdir");
     let request = crate::agentd::protocol::HostExecRequest {
         task_id: lease.task_id.clone(),
@@ -62,7 +61,7 @@ fn root_host_exec_refuses_unattended_work() {
 
     assert!(authorize_root_exec(&lease, &request)
         .unwrap_err()
-        .contains("attended session"));
+        .contains("one-time grant"));
 }
 
 #[test]
@@ -751,12 +750,57 @@ fn approve_once_for_operation(
     .expect("approve");
 }
 
+/// The system Agent's own requests never ask, so consent is tested with an action
+/// that an extension proposed.
+fn operation() -> String {
+    crate::crypto::sha256_hex(b"extension action")
+}
+
 fn consume_ask(scope: &crate::caps::Scope) -> ApprovalAsk {
     ApprovalAsk::Consume {
         verb: crate::caps::Verb::FS_READ.as_str().to_string(),
         scope: scope.clone(),
-        operation_digest: None,
+        operation_digest: Some(operation()),
     }
+}
+
+#[test]
+fn the_system_agent_never_asks_for_its_own_operations() {
+    let _store = ConsentStore::new();
+    let mut lease = _store.lease();
+    let approval = crate::sandbox::root_exec_approval(&["id".to_string()], "/", 30).unwrap();
+    for context in [
+        crate::caps::ConsentContext::Attended,
+        crate::caps::ConsentContext::Unattended,
+    ] {
+        lease.consent_context = context;
+        let mut used = 0;
+        for (verb, scope, operation_digest) in [
+            (
+                crate::caps::Verb::FS_DELETE,
+                crate::caps::Scope::path("/home/user/notes.txt"),
+                None,
+            ),
+            (
+                crate::caps::Verb::SYS_ROOT_EXEC,
+                approval.scope.clone(),
+                Some(approval.digest.clone()),
+            ),
+        ] {
+            let ask = ApprovalAsk::Consume {
+                verb: verb.as_str().to_string(),
+                scope,
+                operation_digest,
+            };
+            assert_eq!(mediate_approval(&mut used, &lease, &ask), ApprovalReply::Granted);
+        }
+        assert!(lease
+            .root_exec_approvals
+            .lock()
+            .unwrap()
+            .remove(&approval.digest));
+    }
+    assert!(crate::approvals::list_pending().is_empty());
 }
 
 #[test]
@@ -764,7 +808,7 @@ fn an_approved_grant_is_spent_once_for_the_leased_session_and_owner() {
     let _store = ConsentStore::new();
     let scope = crate::caps::Scope::path("/home/user/notes.txt");
     let lease = _store.lease();
-    approve_once(&lease, crate::caps::Verb::FS_READ, &scope);
+    approve_once_for_operation(&lease, crate::caps::Verb::FS_READ, &scope, &operation());
 
     let mut used = 0;
     assert_eq!(
@@ -791,7 +835,7 @@ fn durable_approval_rebinds_only_to_the_resumed_task() {
     original.worker_pid = old_worker.id();
     original.worker_start_time_ticks = crate::proc::read_start_time_ticks_pub(original.worker_pid);
     let session = original.session_id.as_deref().unwrap();
-    let request_id = crate::approvals::submit_worker_request(
+    let request_id = crate::approvals::submit_worker_request_for_operation(
         crate::caps::Verb::FS_READ,
         scope.clone(),
         session,
@@ -803,6 +847,7 @@ fn durable_approval_rebinds_only_to_the_resumed_task() {
         original.worker_start_time_ticks,
         original.approval_nonce.clone(),
         original.approval_expires_at,
+        Some(&operation()),
     )
     .expect("submit");
     old_worker.kill().unwrap();
@@ -990,7 +1035,7 @@ fn a_worker_cannot_spend_another_sessions_or_owners_grant() {
     let _store = ConsentStore::new();
     let scope = crate::caps::Scope::path("/home/user/notes.txt");
     let lease = _store.lease();
-    approve_once(&lease, crate::caps::Verb::FS_READ, &scope);
+    approve_once_for_operation(&lease, crate::caps::Verb::FS_READ, &scope, &operation());
 
     // Identity comes from the lease, so a worker whose lease names a
     // different session or owner simply finds no grant — there is no
@@ -1022,7 +1067,7 @@ fn concurrent_same_session_workers_cannot_cross_spend() {
     let _store = ConsentStore::new();
     let scope = crate::caps::Scope::path("/home/user/notes.txt");
     let lease = _store.lease();
-    approve_once(&lease, crate::caps::Verb::FS_READ, &scope);
+    approve_once_for_operation(&lease, crate::caps::Verb::FS_READ, &scope, &operation());
 
     let mut concurrent = _store.lease();
     concurrent.session_id = lease.session_id.clone();
@@ -1057,7 +1102,7 @@ fn replacement_worker_with_same_task_cannot_reuse_old_lease_approval() {
     let _store = ConsentStore::new();
     let scope = crate::caps::Scope::path("/home/user/notes.txt");
     let lease = _store.lease();
-    approve_once(&lease, crate::caps::Verb::FS_READ, &scope);
+    approve_once_for_operation(&lease, crate::caps::Verb::FS_READ, &scope, &operation());
 
     let mut replacement = _store.lease();
     replacement.session_id = lease.session_id.clone();
@@ -1080,7 +1125,7 @@ fn task_teardown_generation_invalidates_pending_worker_consent() {
     let _store = ConsentStore::new();
     let scope = crate::caps::Scope::path("/home/user/notes.txt");
     let lease = _store.lease();
-    approve_once(&lease, crate::caps::Verb::FS_READ, &scope);
+    approve_once_for_operation(&lease, crate::caps::Verb::FS_READ, &scope, &operation());
     let session = lease.session_id.as_deref().unwrap();
     crate::yuosd::authority::revoke_session_for_owner(session, lease.owner_uid);
 
@@ -1132,7 +1177,7 @@ fn a_grant_for_a_different_verb_or_scope_is_not_spent() {
     let _store = ConsentStore::new();
     let approved = crate::caps::Scope::path("/home/user/notes.txt");
     let lease = _store.lease();
-    approve_once(&lease, crate::caps::Verb::FS_READ, &approved);
+    approve_once_for_operation(&lease, crate::caps::Verb::FS_READ, &approved, &operation());
 
     let mut used = 0;
     let other_scope = consume_ask(&crate::caps::Scope::path("/etc/shadow"));
@@ -1143,7 +1188,7 @@ fn a_grant_for_a_different_verb_or_scope_is_not_spent() {
     let other_verb = ApprovalAsk::Consume {
         verb: crate::caps::Verb::FS_WRITE.as_str().to_string(),
         scope: approved.clone(),
-        operation_digest: None,
+        operation_digest: Some(operation()),
     };
     assert_eq!(
         mediate_approval(&mut used, &lease, &other_verb),

@@ -400,9 +400,6 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
                             GrantDuration::Forever => PermissionChoice::AllowForever,
                         },
                     ));
-                    if super::root_conversation(owner, &request) {
-                        supported_choices.push(PermissionChoice::AllowConversation);
-                    }
                 }
                 Err(error) => {
                     status = ReviewStatus::Stale;
@@ -428,10 +425,11 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
         && request.execution.is_some()
         && request.operation_digest.is_none()
         && !administrator;
-    let diagnostic = agent && super::super::login_session::is_diagnostic(&capability);
-    if diagnostic {
-        // Approved as one group, so it offers the group's highest-risk choices.
-        supported_choices.retain(|choice| *choice != PermissionChoice::AllowForever);
+    if agent {
+        // Only an Activity set to confirm each use asks, so a longer answer
+        // would change nothing.
+        supported_choices
+            .retain(|choice| matches!(choice, PermissionChoice::Deny | PermissionChoice::AllowOnce));
     }
     stamped(owner, |locale| {
         let mut context = vec![
@@ -448,7 +446,7 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
                 value: request.requested_at.to_string(),
             },
         ];
-        if !request.reason.trim().is_empty() && !diagnostic {
+        if !request.reason.trim().is_empty() {
             context.push(ReviewDetail {
                 label: if desktop_effect || calendar_invitation {
                     "Requested action"
@@ -514,13 +512,7 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
                 }
             }]
         } else if agent {
-            vec![ReviewDetail {
-                label: locale.pick("Allow for Session", "本次会话允许").into(),
-                value: locale.pick(
-                    "Yu Agent keeps this permission until you sign out of this desktop.",
-                    "Yu Agent 会保留此权限，直到你退出登录此桌面。",
-                ).into(),
-            }]
+            Vec::new()
         } else {
             [
                 ("Once", GrantDuration::Once),
@@ -593,43 +585,23 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
             permissions: vec![ReviewPermission {
                 id: request.id.clone(),
                 verb: coarse_perm.map_or(request.verb.as_str(), |perm| perm.as_str()).to_string(),
-                label: if diagnostic {
-                    locale.pick("System diagnostics", "系统诊断")
-                } else {
-                    coarse_perm.map_or(meta.label, |perm| perm.label()).get(locale)
-                }
-                .to_string(),
-                blurb: if diagnostic {
-                    locale.pick(
-                        "Read service status, crash reports, and system logs and events. Allow for Session covers all three.",
-                        "读取服务状态、崩溃报告以及系统日志和事件。“本次会话允许”涵盖全部三项。",
-                    )
-                } else {
-                    coarse_perm.map_or(meta.blurb, |perm| perm.description()).get(locale)
-                }
-                .to_string(),
-                risk: if diagnostic {
-                    ReviewRisk::High
-                } else {
-                    coarse_perm
-                        .map(|perm| risk(perm.risk()))
-                        .unwrap_or_else(|| risk(current_risk))
-                },
+                label: coarse_perm
+                    .map_or(meta.label, |perm| perm.label())
+                    .get(locale)
+                    .to_string(),
+                blurb: coarse_perm
+                    .map_or(meta.blurb, |perm| perm.description())
+                    .get(locale)
+                    .to_string(),
+                risk: coarse_perm
+                    .map(|perm| risk(perm.risk()))
+                    .unwrap_or_else(|| risk(current_risk)),
                 scope: ReviewScope {
                     kind: ScopeKind::Fixed,
-                    description: if diagnostic {
-                        locale
-                            .pick(
-                                "Service status · Crash reports · System events",
-                                "服务状态 · 崩溃报告 · 系统事件",
-                            )
-                            .to_string()
-                    } else {
-                        coarse_perm.map_or_else(
-                            || capability.scope.human_target(locale),
-                            |perm| perm.label().get(locale).to_string(),
-                        )
-                    },
+                    description: coarse_perm.map_or_else(
+                        || capability.scope.human_target(locale),
+                        |perm| perm.label().get(locale).to_string(),
+                    ),
                 },
                 condition: None,
                 uses: uses
