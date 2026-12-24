@@ -1807,6 +1807,23 @@ fn a_relayed_decision_carries_the_exact_live_session_authority() {
     let (launcher_pid, _) = this_process();
     let relay = issue_relay_grant(&launch, session_id, Some("fs"), E2E_UID, launcher_pid)
         .expect("relay grant");
+    // Spending App authority needs the signed package the session runs.
+    let grant = authority::authority()
+        .resolve_session(
+            session_id,
+            &authority::Presentation {
+                uid: E2E_UID,
+                pid: child_pid,
+                start_time_ticks: crate::proc::read_start_time_ticks_pub(child_pid),
+                audience: authority::Audience::SystemService,
+                route: "test",
+                session_id: Some(session_id.to_string()),
+            },
+        )
+        .expect("session grant");
+    authority::authority()
+        .attach_unit_app_fixture(&grant)
+        .expect("signed App package");
 
     let route = Command::SystemAppEventPublish.route();
     let params = json!({"session": session_id});
@@ -2463,17 +2480,6 @@ fn a_dev_trusted_app_keeps_its_ceiling_and_cannot_bypass_root_bind_custody() {
     let (root, _apps) = e2e_install_dev_app(E2E_DEV_MANIFEST);
     e2e_install_parent_session("cli-parent");
     let package = e2e_installed_package("scratch");
-
-    let app = installed_app("scratch").unwrap();
-    let verified = app.require_verified().unwrap();
-    let review = crate::approvals::system_review::submit(
-        E2E_UID,
-        crate::approvals::system_review::ReviewKind::AppActivation,
-        verified,
-        "developer fixture".into(),
-    )
-    .unwrap();
-    crate::approvals::system_review::decide(E2E_UID, &review.id, true, Some(verified)).unwrap();
 
     let result = e2e_runtime()
         .block_on(register(
