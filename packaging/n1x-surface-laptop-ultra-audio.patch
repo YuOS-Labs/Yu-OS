@@ -1,67 +1,136 @@
 soundwire/pinctrl: bring up the Surface Laptop Ultra (NVIDIA N1x) audio
 
-Its SoundWire link 0 pads (GPIO66, GPIO67) come up at 2 mA while its ACPI
-tables ask for 8 mA, so the bus never syncs cleanly with its codecs; set
-them to 8 mA on machines with its embedded controller (MSHW0733), as
-engineering samples have other DMI strings. Add its codec layout to the
-MediaTek SoundWire machine table: two RT1320 speaker amplifiers, the first
-also carrying the internal microphone array, and an RT721 for the jack.
+The SoundWire controller's ACPI PinFunction() descriptors carry vendor
+data { 0x04, n } asking for an n mA pad drive strength. The Surface
+Laptop Ultra's firmware leaves its link 0 pads (GPIO66, GPIO67) at 2 mA
+instead of the 8 mA its tables ask for, so the bus never syncs cleanly
+with its codecs and no sound card appears. Program that strength next to
+the pad bias, just before the links start. Add its codec layout to the
+MediaTek SoundWire machine table: two RT1320 speaker amplifiers, the
+first also carrying the internal microphone array, and an RT721 for the
+jack.
 
 Based on Teo Casares' Surface Laptop Ultra work:
 https://gist.github.com/teo-casares/8b64949638e1952602a7f435bb34d5b8
 ---
-diff --git a/drivers/pinctrl/mediatek/pinctrl-mt8901.c b/drivers/pinctrl/mediatek/pinctrl-mt8901.c
-index 4c3cca4..09565c2 100644
---- a/drivers/pinctrl/mediatek/pinctrl-mt8901.c
-+++ b/drivers/pinctrl/mediatek/pinctrl-mt8901.c
-@@ -1439,6 +1439,38 @@ static const struct mtk_pin_soc mt8901_data = {
- 	.num_eint_event_unmask = ARRAY_SIZE(mt8901_eint_event_unmask),
- };
+diff --git a/drivers/pinctrl/mediatek/pinctrl-mtk-common-v2.c b/drivers/pinctrl/mediatek/pinctrl-mtk-common-v2.c
+index e4de736..2aed7a0 100644
+--- a/drivers/pinctrl/mediatek/pinctrl-mtk-common-v2.c
++++ b/drivers/pinctrl/mediatek/pinctrl-mtk-common-v2.c
+@@ -920,21 +920,10 @@ static int mtk_pinctrl_public_arg_to_internal(u32 pub, u32 *out)
+ 	}
+ }
  
-+/*
-+ * The Surface Laptop Ultra's SoundWire link 0 runs on GPIO66 and GPIO67. Its
-+ * ACPI tables ask for 8 mA pads, but they come up at 2 mA, too weak for the
-+ * bus to sync with its codecs, so no sound card appears.
-+ */
-+static void mt8901_surface_sdw_drive(struct platform_device *pdev)
-+{
-+	struct mtk_pinctrl *hw = platform_get_drvdata(pdev);
-+	static const unsigned int pins[] = { 66, 67 };
-+	int i, err;
-+
-+	/* Its embedded controller: engineering samples have other DMI strings. */
-+	if (!acpi_dev_present("MSHW0733", NULL, -1))
-+		return;
-+
-+	for (i = 0; i < ARRAY_SIZE(pins); i++) {
-+		err = hw->soc->drive_set(hw, &hw->soc->pins[pins[i]], 8);
-+		if (err)
-+			dev_warn(&pdev->dev, "GPIO%u: cannot set 8 mA drive: %d\n",
-+				 pins[i], err);
-+	}
+-int mtk_pinctrl_program_bias_by_gpio(unsigned int gpio, u32 pullup, u32 arg)
++/* Called with mtk_pinctrl_instances_lock held. */
++static struct mtk_pinctrl *mtk_pinctrl_owner(unsigned int gpio)
+ {
+ 	struct mtk_pinctrl *hw, *owner = NULL;
+-	const struct mtk_pin_desc *desc;
+-	u32 int_pullup, int_arg;
+-	int err;
+-
+-	err = mtk_pinctrl_public_pullup_to_internal(pullup, &int_pullup);
+-	if (err)
+-		return err;
+-	err = mtk_pinctrl_public_arg_to_internal(arg, &int_arg);
+-	if (err)
+-		return err;
+-
+-	mutex_lock(&mtk_pinctrl_instances_lock);
+ 
+ 	/*
+ 	 * Pin numbers are zero-based per controller, so refuse rather than
+@@ -949,36 +938,73 @@ int mtk_pinctrl_program_bias_by_gpio(unsigned int gpio, u32 pullup, u32 arg)
+ 
+ 		if (owner) {
+ 			dev_warn_once(hw->dev,
+-				      "pin %u also owned by %s, refusing ambiguous bias request\n",
++				      "pin %u also owned by %s, refusing ambiguous request\n",
+ 				      gpio, dev_name(owner->dev));
+-			err = -EINVAL;
+-			goto out;
++			return ERR_PTR(-EINVAL);
+ 		}
+ 		owner = hw;
+ 	}
+ 
+-	if (!owner) {
+-		/* No controller yet is a probe-order problem, not a bad pin. */
+-		err = list_empty(&mtk_pinctrl_instances) ? -EPROBE_DEFER : -ENODEV;
+-		goto out;
+-	}
++	/* No controller yet is a probe-order problem, not a bad pin. */
++	if (!owner)
++		return ERR_PTR(list_empty(&mtk_pinctrl_instances) ?
++			       -EPROBE_DEFER : -ENODEV);
+ 
+-	if (!owner->soc->bias_set_combo) {
++	return owner;
 +}
 +
-+static int mt8901_pinctrl_probe(struct platform_device *pdev)
++int mtk_pinctrl_program_bias_by_gpio(unsigned int gpio, u32 pullup, u32 arg)
 +{
-+	int err = mtk_paris_pinctrl_probe(pdev);
++	struct mtk_pinctrl *owner;
++	u32 int_pullup, int_arg;
++	int err;
 +
-+	if (!err)
-+		mt8901_surface_sdw_drive(pdev);
++	err = mtk_pinctrl_public_pullup_to_internal(pullup, &int_pullup);
++	if (err)
++		return err;
++	err = mtk_pinctrl_public_arg_to_internal(arg, &int_arg);
++	if (err)
++		return err;
++
++	mutex_lock(&mtk_pinctrl_instances_lock);
++	owner = mtk_pinctrl_owner(gpio);
++	if (IS_ERR(owner)) {
++		err = PTR_ERR(owner);
++	} else if (!owner->soc->bias_set_combo) {
+ 		err = -EOPNOTSUPP;
+-		goto out;
++	} else {
++		mutex_lock(&owner->pinconf_lock);
++		err = owner->soc->bias_set_combo(owner, &owner->soc->pins[gpio],
++						 int_pullup, int_arg);
++		mutex_unlock(&owner->pinconf_lock);
+ 	}
++	mutex_unlock(&mtk_pinctrl_instances_lock);
++
 +	return err;
 +}
-+
- static const struct acpi_device_id mt8901_pinctrl_acpi_match[] = {
- 	{"NVDA9221", (kernel_ulong_t)&mt8901_data },
- 	{ }
-@@ -1451,7 +1483,7 @@ static struct platform_driver mt8901_pinctrl_driver = {
- 		.acpi_match_table = ACPI_PTR(mt8901_pinctrl_acpi_match),
- 		.pm = pm_sleep_ptr(&mtk_paris_pinctrl_pm_ops)
- 	},
--	.probe = mtk_paris_pinctrl_probe,
-+	.probe = mt8901_pinctrl_probe,
- };
++EXPORT_SYMBOL_GPL(mtk_pinctrl_program_bias_by_gpio);
  
- static int __init mt8901_pinctrl_init(void)
+-	desc = &owner->soc->pins[gpio];
+-	mutex_lock(&owner->pinconf_lock);
+-	err = owner->soc->bias_set_combo(owner, desc, int_pullup, int_arg);
+-	mutex_unlock(&owner->pinconf_lock);
++int mtk_pinctrl_program_drive_by_gpio(unsigned int gpio, u32 ma)
++{
++	struct mtk_pinctrl *owner;
++	int err;
+ 
+-out:
++	mutex_lock(&mtk_pinctrl_instances_lock);
++	owner = mtk_pinctrl_owner(gpio);
++	if (IS_ERR(owner)) {
++		err = PTR_ERR(owner);
++	} else if (!owner->soc->drive_set) {
++		err = -EOPNOTSUPP;
++	} else {
++		mutex_lock(&owner->pinconf_lock);
++		err = owner->soc->drive_set(owner, &owner->soc->pins[gpio], ma);
++		mutex_unlock(&owner->pinconf_lock);
++	}
+ 	mutex_unlock(&mtk_pinctrl_instances_lock);
+ 
+ 	return err;
+ }
+-EXPORT_SYMBOL_GPL(mtk_pinctrl_program_bias_by_gpio);
++EXPORT_SYMBOL_GPL(mtk_pinctrl_program_drive_by_gpio);
+ 
+ static int mtk_rsel_get_si_unit(struct mtk_pinctrl *hw,
+ 				const struct mtk_pin_desc *desc,
 diff --git a/drivers/soundwire/mediatek/mtk-sdw-mach.c b/drivers/soundwire/mediatek/mtk-sdw-mach.c
 index 32b1a59..a9e9f28 100644
 --- a/drivers/soundwire/mediatek/mtk-sdw-mach.c
@@ -143,3 +212,97 @@ index 32b1a59..a9e9f28 100644
  	{
  		.link_mask = BIT(0) | BIT(1),
  		.links     = mtk_sdw_rt1320_l0_rt712_l1,
+diff --git a/drivers/soundwire/mediatek/mtk-sdw.c b/drivers/soundwire/mediatek/mtk-sdw.c
+index a14df48..bec63b1 100644
+--- a/drivers/soundwire/mediatek/mtk-sdw.c
++++ b/drivers/soundwire/mediatek/mtk-sdw.c
+@@ -43,7 +43,7 @@ static acpi_status mtk_sdw_apply_pin_bias_cb(struct acpi_resource *res,
+ 	struct mtk_sdw_acpi_cb_context *ctx = context;
+ 	struct device *dev = ctx->dev;
+ 	struct acpi_resource_pin_function *pf;
+-	u32 pullup;
++	u32 pullup, drive = 0;
+ 	int i, err;
+ 
+ 	if (res->type != ACPI_RESOURCE_TYPE_PIN_FUNCTION)
+@@ -51,6 +51,10 @@ static acpi_status mtk_sdw_apply_pin_bias_cb(struct acpi_resource *res,
+ 
+ 	pf = &res->data.pin_function;
+ 
++	if (pf->vendor_length >= 2 &&
++	    pf->vendor_data[0] == MTK_SDW_PIN_VENDOR_DRIVE)
++		drive = pf->vendor_data[1];
++
+ 	switch (pf->pin_config) {
+ 	case MTK_SDW_PIN_CFG_BUS_HOLD:
+ 		pullup = MTK_PIN_BUS_HOLD;
+@@ -91,6 +95,21 @@ static acpi_status mtk_sdw_apply_pin_bias_cb(struct acpi_resource *res,
+ 
+ 		dev_dbg(dev, "SDW pin %u: pin_cfg=0x%02x -> pullup=%u applied\n",
+ 			pin, pf->pin_config, pullup);
++
++		if (!drive)
++			continue;
++
++		/*
++		 * Firmware can leave the pads below the drive strength the
++		 * tables ask for, too weak for the codecs to attach.
++		 */
++		err = mtk_pinctrl_program_drive_by_gpio(pin, drive);
++		if (err) {
++			dev_err(dev, "SDW pin %u: %u mA drive failed (err=%d)\n",
++				pin, drive, err);
++			ctx->err = err;
++			return AE_CTRL_TERMINATE;
++		}
+ 	}
+ 
+ 	return AE_OK;
+diff --git a/drivers/soundwire/mediatek/mtk-sdw.h b/drivers/soundwire/mediatek/mtk-sdw.h
+index e1d687a..f5962e4 100644
+--- a/drivers/soundwire/mediatek/mtk-sdw.h
++++ b/drivers/soundwire/mediatek/mtk-sdw.h
+@@ -87,9 +87,11 @@ enum mt8901_afe_fs_mode {
+  * descriptors of the SoundWire pads:
+  *   0x90: PD=1, PU=0 (plain pull-down)
+  *   0xF0: PD=1, PU=1 (bus-keeper)
++ * Their vendor data { 0x04, n } asks for an n mA pad drive strength.
+  */
+ #define MTK_SDW_PIN_CFG_PD		0x90
+ #define MTK_SDW_PIN_CFG_BUS_HOLD	0xF0
++#define MTK_SDW_PIN_VENDOR_DRIVE	0x04
+ 
+ struct mtk_sdw_acpi_cb_context {
+ 	struct device *dev;
+diff --git a/include/linux/soc/mediatek/mtk-pinctrl.h b/include/linux/soc/mediatek/mtk-pinctrl.h
+index 644d61d..97887a6 100644
+--- a/include/linux/soc/mediatek/mtk-pinctrl.h
++++ b/include/linux/soc/mediatek/mtk-pinctrl.h
+@@ -3,7 +3,7 @@
+  * Copyright (c) 2026 MediaTek Inc.
+  *
+  * Cross-driver interface into MediaTek pinctrl for programming pad
+- * bias by absolute SoC GPIO number, for drivers that receive pad
++ * bias and drive strength by absolute SoC GPIO number, for drivers that receive pad
+  * configuration through their own ACPI resources rather than pinctrl
+  * states.
+  */
+@@ -37,4 +37,18 @@
+  */
+ int mtk_pinctrl_program_bias_by_gpio(unsigned int gpio, u32 pullup, u32 arg);
+ 
++/**
++ * mtk_pinctrl_program_drive_by_gpio - program pad drive strength by
++ *                                     absolute GPIO
++ * @gpio: absolute SoC pin number.
++ * @ma:   drive strength in mA.
++ *
++ * Returns 0 on success, the same lookup errors as
++ * mtk_pinctrl_program_bias_by_gpio(), -EOPNOTSUPP if the owning
++ * controller has no drive_set, or a negative error code from the
++ * underlying drive operation, including for a strength the pad does
++ * not support.
++ */
++int mtk_pinctrl_program_drive_by_gpio(unsigned int gpio, u32 ma);
++
+ #endif /* __LINUX_SOC_MEDIATEK_MTK_PINCTRL_H */
