@@ -21,6 +21,7 @@ QtObject {
     property string appName: remote ? remote.appName || Quiet.title(remote.desktopEntry) : ""
     property string source
     readonly property string appId: remote ? remote.desktopEntry : source.replace(/^app:/, "")
+    readonly property string picture: remote?.image ?? ""
     property string sessionId
     property int urgency: remote?.urgency ?? NotificationUrgency.Normal
     property int expireTimeout: urgency === NotificationUrgency.Critical ? 0 : remote?.expireTimeout ?? -1
@@ -115,7 +116,7 @@ QtObject {
     }
 
     function snapshot(): var {
-        return { appName, summary, body, time };
+        return { appId, appName, summary, body, time };
     }
 
     function retire(): void {

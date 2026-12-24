@@ -36,6 +36,7 @@ engine and private Qt runtime; they must not depend on a distribution
 | `native/caelestia/services/Hypr.qml` | Broker-backed window, workspace and output presentation |
 | `native/caelestia/services/Quiet.qml` | Shared light/dark palette, Dock window projection and private presentation preferences |
 | `native/caelestia/services/WidgetHub.qml` | Unified catalog, live sensor/timer streams and App widget snapshot cache shared by Desktop cards and Dock pills |
+| `native/caelestia/components/{Glass,Spring,Glide}.qml`, `services/Motion.qml` | The glass of everything that floats, the spring that moves it, the highlight that glides through a list, and the Reduce motion setting |
 | `native/caelestia/modules/drawers/{TopBar,DockWidgets,QuietMenu}.qml` | Per-output reserved edge, floating Dock, unified live Dock widget pills and locally anchored Quiet panels |
 | `native/caelestia/modules/drawers/{QuietPopup,NotificationPopup}.qml` | Popups that open where QuietMenu does; notification popups |
 | `native/caelestia/modules/drawers/UpdatePrompt.qml`, `native/caelestia/services/UpdateRestart.qml` | Restart prompt for prepared or installed updates, with a scheduled restart and snooze |
@@ -125,8 +126,14 @@ output gets a solid accent mark and selected background. A hollow mark
 indicates that a focus or launch request is still in progress. It clears when
 the request settles, not when a window is assumed to have opened.
 The bar and Quiet panels share light/dark surfaces and rounded controls.
-Floating panels have a stronger edge, without additional blur. Closing a panel
+Menus, panels, notifications and labels are all `Glass`, which draws the glass
+and its shadow; the window blurs what lies behind it by giving the same
+rectangle to its blur region. QuietMenu's window covers the free area of the
+screen and never moves: the panel inside it changes place, size and page, and
+the input region follows only where the panel comes to rest. Closing a panel
 fades its last page out while immediately releasing keyboard focus and pointer input.
+Animate with `Spring` or a duration from `Motion.ms()`, so that Reduce motion
+in Settings applies.
 
 The Shell starts one `yu __desktop-events` connection, with an
 initial snapshot and subsequent updates only on relevant changes. The Root
@@ -157,9 +164,11 @@ notifications the Shell only keeps `yu __notification-wait` running, which exits
 when the Host has something to show; it does not poll. For
 ordinary Linux apps the Shell is also the session's
 `org.freedesktop.Notifications` server; those notifications share the drawer
-and popups, live only as long as the Shell and never reach the broker. A popup
-opens where the bar's menus do. Clicking it runs the app's default action, or
-focuses the app if it has none.
+and popups, live only as long as the Shell and never reach the broker. Popups
+open where the bar's menus do and pile up under the latest one; pointing at
+them fans them out. Clicking one runs the app's default action, or focuses the
+app if it has none. Dragging or swiping one off the edge of the screen
+dismisses it, here and in the drawer.
 The drawer's History page also shows dismissed notifications. It reads the
 Host's records with `yu __notification-history` when opened; closed
 notifications of ordinary Linux apps are only kept in memory. Error toasts of

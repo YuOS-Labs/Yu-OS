@@ -45,6 +45,7 @@ QuietPopup {
     QuietNotification {
         Layout.fillWidth: true
         appName: Tr.tr("System Updates")
+        icon: Quiet.icon("com.yuos.Settings")
         summary: UpdateRestart.pending === "install"
             ? Tr.tr("Restart to install updates")
             : Tr.tr("Restart to finish updating")

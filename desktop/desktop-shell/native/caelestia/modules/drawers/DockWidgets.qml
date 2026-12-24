@@ -152,7 +152,7 @@ Item {
 
                         Behavior on color {
                             ColorAnimation {
-                                duration: 140
+                                duration: Motion.ms(140)
                                 easing.type: Easing.OutCubic
                             }
                         }
@@ -792,7 +792,7 @@ Item {
 
                                     Behavior on color {
                                         ColorAnimation {
-                                            duration: 140
+                                            duration: Motion.ms(140)
                                             easing.type: Easing.OutCubic
                                         }
                                     }

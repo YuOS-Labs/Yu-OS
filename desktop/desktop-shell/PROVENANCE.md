@@ -56,6 +56,12 @@ fixed hit boxes, icon source sizing independent of hover frames, and
 interruptible panel motion. The implementation uses existing Qt Quick and
 Caelestia components; no Dux code, artwork or services are bundled.
 
+The springs of the gliding highlight, the reshaping panel and the stacked
+notifications start from the constants of
+[Motion Brew](https://github.com/easiblu/motion-brew-components/tree/d3c3860c6a5d1c63e2582e9a042778e4be4a9f36)
+(MIT, copyright 2026 Md Eftakher). They are written for Qt Quick; no Motion
+Brew code is bundled.
+
 The Yu OS CMake adapter builds only libcava's original `cavacore.c` into the
 native UI plugin, with FFTW. It does not build the terminal program or its raw
 audio-input backends, download a library during configure, or substitute a

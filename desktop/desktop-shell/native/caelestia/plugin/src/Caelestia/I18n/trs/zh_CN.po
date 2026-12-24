@@ -655,10 +655,6 @@ msgid "On"
 msgstr "开"
 
 #: modules/drawers/QuietMenu.qml
-msgid "Off"
-msgstr "关"
-
-#: modules/drawers/QuietMenu.qml
 msgid "Stop"
 msgstr "停止"
 
@@ -945,40 +941,20 @@ msgid "Close window"
 msgstr "关闭窗口"
 
 #: modules/drawers/QuietMenu.qml
-msgid "Floating dock  ✓"
-msgstr "悬浮 Dock  ✓"
-
-#: modules/drawers/QuietMenu.qml
 msgid "Floating dock"
 msgstr "悬浮 Dock"
-
-#: modules/drawers/QuietMenu.qml
-msgid "Liquid glass  ✓"
-msgstr "液态玻璃  ✓"
 
 #: modules/drawers/QuietMenu.qml
 msgid "Liquid glass"
 msgstr "液态玻璃"
 
 #: modules/drawers/QuietMenu.qml
-msgid "Magnification  ✓"
-msgstr "放大效果  ✓"
-
-#: modules/drawers/QuietMenu.qml
 msgid "Magnification"
 msgstr "放大效果"
 
 #: modules/drawers/QuietMenu.qml
-msgid "Genie minimize  ✓"
-msgstr "神奇效果最小化  ✓"
-
-#: modules/drawers/QuietMenu.qml
 msgid "Genie minimize"
 msgstr "神奇效果最小化"
-
-#: modules/drawers/QuietMenu.qml
-msgid "Dock widgets  ✓"
-msgstr "Dock 小组件  ✓"
 
 #: modules/drawers/QuietMenu.qml
 msgid "Dock widgets"
@@ -987,10 +963,6 @@ msgstr "Dock 小组件"
 #: modules/drawers/QuietMenu.qml
 msgid "Customize widgets…"
 msgstr "自定义小组件…"
-
-#: modules/drawers/QuietMenu.qml
-msgid "Auto-hide  ✓"
-msgstr "自动隐藏  ✓"
 
 #: modules/drawers/QuietMenu.qml
 msgid "Auto-hide"
@@ -1005,32 +977,16 @@ msgid "Show on all displays"
 msgstr "在所有显示器上显示"
 
 #: modules/drawers/QuietMenu.qml
-msgid "Bottom  ✓"
-msgstr "底部  ✓"
-
-#: modules/drawers/QuietMenu.qml
 msgid "Bottom"
 msgstr "底部"
-
-#: modules/drawers/QuietMenu.qml
-msgid "Top  ✓"
-msgstr "顶部  ✓"
 
 #: modules/drawers/QuietMenu.qml
 msgid "Top"
 msgstr "顶部"
 
 #: modules/drawers/QuietMenu.qml
-msgid "Left  ✓"
-msgstr "左侧  ✓"
-
-#: modules/drawers/QuietMenu.qml
 msgid "Left"
 msgstr "左侧"
-
-#: modules/drawers/QuietMenu.qml
-msgid "Right  ✓"
-msgstr "右侧  ✓"
 
 #: modules/drawers/QuietMenu.qml
 msgid "Right"
@@ -3138,3 +3094,7 @@ msgstr "起床"
 #: services/WidgetHub.qml
 msgid "Water the plants"
 msgstr "给植物浇水"
+
+#: modules/drawers/NotificationEntry.qml
+msgid "Report a bug"
+msgstr "报告问题"

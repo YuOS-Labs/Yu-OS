@@ -46,11 +46,11 @@ Singleton {
             panelTop: "#ebfbfcfd",
             ink: "#19202b",
             dim: "#5a6270",
-            line: "#dde2e8",
-            floatingLine: "#cfd6df",
-            field: "#eef1f5",
-            selected: "#e2e7ee",
-            pressed: "#d5dce5",
+            line: "#1a19202b",
+            floatingLine: "#2919202b",
+            field: "#0f19202b",
+            selected: "#1c19202b",
+            pressed: "#2919202b",
             accent: "#005cfe"
         }
     })
@@ -67,6 +67,8 @@ Singleton {
     readonly property color selected: activePalette.selected
     readonly property color pressed: activePalette.pressed
     readonly property color accent: activePalette.accent
+    // The accent for thin lines and text, which need more light on dark glass.
+    readonly property color accentInk: light ? accent : "#5e9bff"
     readonly property string barPosition: {
         const pos = (preferences.barPosition || "top").toLowerCase();
         return (pos === "bottom" || pos === "left" || pos === "right") ? pos : "top";
@@ -102,7 +104,7 @@ Singleton {
 
     readonly property bool barLiveIsland: preferences.barLiveIsland !== false
     readonly property bool barLiquidGlass: preferences.barLiquidGlass !== false
-    readonly property bool barGenie: preferences.barGenie !== false
+    readonly property bool barGenie: preferences.barGenie !== false && !Motion.reduced
     readonly property bool barDockWidgets: preferences.barDockWidgets !== false
     readonly property var systemWidgetIds: [
         "clock",
@@ -192,12 +194,17 @@ Singleton {
     readonly property color glassSurfaceBottom: barPalette.light
         ? Qt.rgba(0.962, 0.962, 0.962, Math.max(0.18, Math.min(0.90, 0.52 * glassAlphaScale)))
         : Qt.rgba(0.08, 0.085, 0.10, Math.max(0.18, Math.min(0.90, 0.52 * glassAlphaScale)))
-    readonly property color menuSurfaceTop: barPalette.light
-        ? Qt.rgba(0.988, 0.988, 0.988, Math.max(0.50, Math.min(0.96, 0.80 * glassAlphaScale)))
-        : Qt.rgba(0.11, 0.115, 0.13, Math.max(0.50, Math.min(0.96, 0.80 * glassAlphaScale)))
-    readonly property color menuSurfaceBottom: barPalette.light
-        ? Qt.rgba(0.962, 0.962, 0.962, Math.max(0.46, Math.min(0.94, 0.74 * glassAlphaScale)))
-        : Qt.rgba(0.08, 0.085, 0.10, Math.max(0.46, Math.min(0.94, 0.74 * glassAlphaScale)))
+    // What floats above the desktop: menus, panels, notifications, labels.
+    readonly property color glass: light
+        ? Qt.rgba(0.988, 0.988, 0.992, Math.max(0.50, Math.min(0.96, 0.78 * glassAlphaScale)))
+        : Qt.rgba(0.105, 0.11, 0.128, Math.max(0.50, Math.min(0.96, 0.78 * glassAlphaScale)))
+    // Corners stay concentric: what sits inside is rounder by its distance from the edge.
+    readonly property int panelRadius: 22
+    readonly property int panelPadding: 10
+    readonly property int tileRadius: 12
+    readonly property int menuRadius: 12
+    readonly property int menuPadding: 5
+    readonly property int rowRadius: 7
     readonly property color barInk: barPalette.ink
     readonly property color barDim: barPalette.dim
     readonly property color barLine: barPalette.line

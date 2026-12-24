@@ -18,7 +18,7 @@ import qs.services
 StyledWindow {
     id: root
 
-    signal menuRequested(string name)
+    signal menuRequested(string name, real position)
     signal widgetPopupRequested(string name, string triggerId, real position)
     signal trayMenuRequested(real position)
     signal pinMenuRequested(string desktopId, real position)
@@ -122,7 +122,7 @@ StyledWindow {
 
     Behavior on mediaWash {
         NumberAnimation {
-            duration: 700
+            duration: Motion.ms(700)
             easing.type: Easing.InOutQuad
         }
     }
@@ -355,6 +355,11 @@ StyledWindow {
         }
     }
 
+    function openMenu(name: string, button: Item): void {
+        const at = button.mapToItem(null, button.width / 2, button.height / 2);
+        menuRequested(name, isVertical ? at.y : at.x);
+    }
+
     function publishAgentAnchor(): void {
         if (!screen?.name)
             return;
@@ -410,7 +415,7 @@ StyledWindow {
             autoHideTimer.stop();
         slideAnim.stop();
         slideAnim.to = barShown ? 1 : 0;
-        slideAnim.duration = barShown ? 420 : 250;
+        slideAnim.duration = Motion.ms(barShown ? 420 : 250);
         slideAnim.easing.type = barShown ? Easing.OutBack : Easing.InCubic;
         slideAnim.easing.overshoot = barShown ? 1.12 : 0;
         slideAnim.start();
@@ -777,14 +782,14 @@ StyledWindow {
                 Behavior on width {
                     enabled: root.floating && !root.isVertical
                     NumberAnimation {
-                        duration: 220
+                        duration: Motion.ms(220)
                         easing.type: Easing.OutCubic
                     }
                 }
                 Behavior on height {
                     enabled: root.floating && root.isVertical
                     NumberAnimation {
-                        duration: 220
+                        duration: Motion.ms(220)
                         easing.type: Easing.OutCubic
                     }
                 }
@@ -902,7 +907,7 @@ StyledWindow {
                             GradientStop { position: 1.0; color: "transparent" }
                         }
                         Behavior on opacity {
-                            NumberAnimation { duration: 700; easing.type: Easing.InOutQuad }
+                            NumberAnimation { duration: Motion.ms(700); easing.type: Easing.InOutQuad }
                         }
                     }
 
@@ -1040,7 +1045,7 @@ StyledWindow {
                         moveDisplaced: Transition {
                             NumberAnimation {
                                 properties: "y"
-                                duration: 240
+                                duration: Motion.ms(240)
                                 easing.type: Easing.OutBack
                                 easing.overshoot: 1.05
                             }
@@ -1127,7 +1132,7 @@ StyledWindow {
                         anchors.horizontalCenter: parent.horizontalCenter
                         highlighted: root.menuPage === "notifications" || root.menuPage === "notificationhistory"
                         Accessible.name: Tr.tr("Notifications")
-                        onClicked: root.menuRequested("notifications")
+                        onClicked: root.openMenu("notifications", this)
 
                         contentItem: Item {
                             StatusIcon {
@@ -1188,7 +1193,7 @@ StyledWindow {
                         anchors.horizontalCenter: parent.horizontalCenter
                         highlighted: root.menuPage === "control"
                         Accessible.name: Tr.tr("Control Center")
-                        onClicked: root.menuRequested("control")
+                        onClicked: root.openMenu("control", this)
                         contentItem: Item {
                             StatusIcon {
                                 anchors.centerIn: parent
@@ -1209,7 +1214,7 @@ StyledWindow {
                         anchors.horizontalCenter: parent.horizontalCenter
                         highlighted: root.menuPage === "overview"
                         Accessible.name: Tr.tr("Desktop overview")
-                        onClicked: root.menuRequested("overview")
+                        onClicked: root.openMenu("overview", this)
 
                         contentItem: Item {
                             Column {
@@ -1249,7 +1254,7 @@ StyledWindow {
                         anchors.horizontalCenter: parent.horizontalCenter
                         highlighted: ["power", "switch", "logout"].includes(root.menuPage)
                         Accessible.name: Tr.tr("Power menu")
-                        onClicked: root.menuRequested("power")
+                        onClicked: root.openMenu("power", this)
                         contentItem: Item {
                             StatusIcon {
                                 anchors.centerIn: parent
@@ -1356,7 +1361,7 @@ StyledWindow {
                         moveDisplaced: Transition {
                             NumberAnimation {
                                 properties: "x"
-                                duration: 240
+                                duration: Motion.ms(240)
                                 easing.type: Easing.OutBack
                                 easing.overshoot: 1.05
                             }
@@ -1431,7 +1436,7 @@ StyledWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         highlighted: root.menuPage === "overview" && root.activeWidgetPopupId === ""
                         Accessible.name: Tr.tr("Now playing")
-                        onClicked: root.menuRequested("overview")
+                        onClicked: root.openMenu("overview", this)
 
                         contentItem: Row {
                             spacing: 7
@@ -1498,7 +1503,7 @@ StyledWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         highlighted: root.menuPage === "notifications" || root.menuPage === "notificationhistory"
                         Accessible.name: Tr.tr("Notifications")
-                        onClicked: root.menuRequested("notifications")
+                        onClicked: root.openMenu("notifications", this)
 
                         contentItem: Item {
                             Row {
@@ -1568,7 +1573,7 @@ StyledWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         highlighted: root.menuPage === "control"
                         Accessible.name: Tr.tr("Control Center")
-                        onClicked: root.menuRequested("control")
+                        onClicked: root.openMenu("control", this)
 
                         contentItem: Item {
                             implicitWidth: ccRow.implicitWidth
@@ -1688,7 +1693,7 @@ StyledWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         highlighted: root.menuPage === "overview" && root.activeWidgetPopupId === ""
                         Accessible.name: Tr.tr("Desktop overview")
-                        onClicked: root.menuRequested("overview")
+                        onClicked: root.openMenu("overview", this)
 
                         contentItem: Item {
                             implicitWidth: Quiet.barShowDate
@@ -1746,7 +1751,7 @@ StyledWindow {
                                 drawing: "M8 1.5 V7 M4.3 4.2 A5.4 5.4 0 1 0 11.7 4.2"
                             }
                         }
-                        onClicked: root.menuRequested("power")
+                        onClicked: root.openMenu("power", this)
                     }
                 }
             }
@@ -1835,7 +1840,7 @@ StyledWindow {
         property real dropShift: bar.dropGapIndex >= 0 && index >= bar.dropGapIndex ? bar.itemStep : 0
         Behavior on dropShift {
             NumberAnimation {
-                duration: 220
+                duration: Motion.ms(220)
                 easing.type: Easing.OutCubic
             }
         }
@@ -1850,7 +1855,7 @@ StyledWindow {
         }
 
         function triggerLaunchBounce(): void {
-            if (app.isRunning)
+            if (app.isRunning || Motion.reduced)
                 return;
             app.launching = true;
             launchTimeout.restart();
@@ -1893,20 +1898,20 @@ StyledWindow {
                     target: app
                     property: "launchJump"
                     to: app.liftDir * 13
-                    duration: 275
+                    duration: Motion.ms(275)
                     easing.type: Easing.OutCubic
                 }
                 NumberAnimation {
                     target: app
                     property: "launchScaleX"
                     to: 1.0
-                    duration: 120
+                    duration: Motion.ms(120)
                 }
                 NumberAnimation {
                     target: app
                     property: "launchScaleY"
                     to: 1.0
-                    duration: 120
+                    duration: Motion.ms(120)
                 }
             }
             ParallelAnimation {
@@ -1914,21 +1919,21 @@ StyledWindow {
                     target: app
                     property: "launchJump"
                     to: 0
-                    duration: 250
+                    duration: Motion.ms(250)
                     easing.type: Easing.InQuad
                 }
                 NumberAnimation {
                     target: app
                     property: "launchScaleX"
                     to: 1.07
-                    duration: 250
+                    duration: Motion.ms(250)
                     easing.type: Easing.InQuad
                 }
                 NumberAnimation {
                     target: app
                     property: "launchScaleY"
                     to: 0.92
-                    duration: 250
+                    duration: Motion.ms(250)
                     easing.type: Easing.InQuad
                 }
             }
@@ -1937,14 +1942,14 @@ StyledWindow {
                     target: app
                     property: "launchScaleX"
                     to: 1.0
-                    duration: 95
+                    duration: Motion.ms(95)
                     easing.type: Easing.OutCubic
                 }
                 NumberAnimation {
                     target: app
                     property: "launchScaleY"
                     to: 1.0
-                    duration: 95
+                    duration: Motion.ms(95)
                     easing.type: Easing.OutCubic
                 }
             }

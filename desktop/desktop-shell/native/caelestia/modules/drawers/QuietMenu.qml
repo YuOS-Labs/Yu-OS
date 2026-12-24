@@ -25,57 +25,104 @@ StyledWindow {
 
     required property StyledWindow bar
     property string page
+    // The page on show. It stays while the panel fades out.
+    property string displayedPage
+    property Page shownPage
     property string pinId
     property real pinX
     readonly property bool opened: page !== ""
-    property string displayedPage
     property real reveal: opened ? 1 : 0
-    readonly property bool trayGrid: displayedPage === "tray"
-    readonly property bool trayMenuView: displayedPage === "traymenu"
-    readonly property bool trayPopup: trayGrid || trayMenuView
+    // Once the panel is up, a change of page or content reshapes it.
+    readonly property bool settled: opened && reveal > 0.4
+    readonly property bool menuPage: ["pin", "bar", "tray", "traymenu", "power", "switch", "logout"].includes(displayedPage)
+    readonly property bool contextMenu: ["pin", "bar", "tray", "traymenu"].includes(displayedPage)
+    readonly property bool centeredDockPopup: !widgetAnchored && ["dockwidgets", "weather", "sysstats"].includes(displayedPage)
     readonly property int trayCols: Math.max(1, Math.min(4, Quiet.trayItems.length))
     readonly property int trayCellSize: 32
     readonly property int trayGridGap: 2
-    readonly property bool pinMenu: displayedPage === "pin"
-    readonly property bool barContextMenu: displayedPage === "bar"
-    readonly property bool dockWidgetsPage: displayedPage === "dockwidgets"
-    readonly property bool weatherPage: displayedPage === "weather"
-    readonly property bool sysStatsPage: displayedPage === "sysstats"
     property real widgetAnchorPos: -1
     property string widgetTriggerId: ""
     property string focusDockWidget: ""
-    readonly property bool contextMenu: pinMenu || barContextMenu || trayPopup
     readonly property bool widgetAnchored: widgetAnchorPos >= 0 && !contextMenu
-    readonly property bool centeredDockPopup: !widgetAnchored && (dockWidgetsPage || weatherPage || sysStatsPage)
-    readonly property bool compactListPage: displayedPage === "wifi" || displayedPage === "bluetooth" || displayedPage === "nearby"
-    readonly property bool notificationPage: displayedPage === "notifications" || displayedPage === "notificationhistory"
-    readonly property int slideDistance: contextMenu ? 0 : 4
+    // Where along the bar the panel was opened from; it grows out of there.
+    property real openedAt: 0
     readonly property int barOffset: (Quiet.barAutoHide || bar.hasFullscreen) ? bar.outerExtent : 0
+    readonly property int gap: 8
     readonly property int capsuleRightMargin: Quiet.barVertical
         ? 0
         : Math.max(8, Math.round((screen ? screen.width : 1280) - (bar.capsuleX + bar.capsuleWidth)))
     readonly property var backlight: screen ? Brightness.getMonitorForScreen(screen) : null
     property real virtualBrightness: 0.85
-    property int calYear: Time.date.getFullYear()
-    property int calMonth: Time.date.getMonth()
     property var trayMenus: []
     readonly property QsMenuHandle trayMenu: trayMenus.length > 0 ? trayMenus[trayMenus.length - 1] : null
     property string trayHoverText: ""
     property real trayHoverLocalY: 0
     property var trayHoverOwner: null
 
-    function shiftMonth(delta: int): void {
-        let m = calMonth + delta;
-        let y = calYear;
-        if (m < 0) {
-            m = 11;
-            y -= 1;
-        } else if (m > 11) {
-            m = 0;
-            y += 1;
+    readonly property bool fromBottom: Quiet.barPosition === "bottom"
+    readonly property real panelPadding: paddingFor(displayedPage)
+    // Which edge stays in place when the width changes: 0 the left one, 1 the right one.
+    readonly property real steady: widgetAnchored || centeredDockPopup ? 0.5
+        : contextMenu || Quiet.barPosition === "left" ? 0 : 1
+    readonly property real panelWidth: Math.min(widthFor(displayedPage), width - 2 * gap)
+    readonly property real panelHeight: Math.max(1, Math.min((shownPage?.implicitHeight ?? 0) + 2 * panelPadding,
+        ["wifi", "bluetooth", "nearby"].includes(displayedPage) ? 400 : displayedPage === "dockwidgets" ? 500 : height,
+        height - barOffset - 2 * gap))
+    readonly property real panelX: {
+        const end = width - panelWidth;
+        if (Quiet.barPosition === "left")
+            return barOffset + gap;
+        if (Quiet.barPosition === "right")
+            return end - barOffset - gap;
+        if (widgetAnchored)
+            return Math.max(gap, Math.min(end - gap, Math.round(widgetAnchorPos - panelWidth / 2)));
+        if (centeredDockPopup)
+            return Math.round(end / 2);
+        if (contextMenu)
+            return Math.max(gap, Math.min(end - gap, pinX));
+        return end - capsuleRightMargin;
+    }
+    readonly property real panelY: {
+        const end = height - panelHeight;
+        if (Quiet.barVertical)
+            return Math.max(gap, Math.min(end - gap, contextMenu ? pinX : Math.round(openedAt - panelHeight / 2)));
+        return fromBottom ? end - barOffset - gap : barOffset + gap;
+    }
+
+    function widthFor(name: string): real {
+        switch (name) {
+        case "tray":
+            return trayCols * trayCellSize + (trayCols - 1) * trayGridGap + 2 * Quiet.menuPadding;
+        case "traymenu":
+            return 224;
+        case "pin":
+        case "bar":
+            return 212;
+        case "power":
+        case "switch":
+        case "logout":
+            return 232;
+        case "wifi":
+        case "bluetooth":
+            return 268;
+        case "nearby":
+            return 288;
+        case "weather":
+            return 332;
+        case "sysstats":
+            return 336;
+        case "dockwidgets":
+            return 556;
+        case "overview":
+            return Players.active !== null ? 540 : Math.max(468, Math.round(468 * GlobalConfig.appearance.font.scale));
+        default:
+            return 348;
         }
-        calMonth = m;
-        calYear = y;
+    }
+
+    function paddingFor(name: string): real {
+        return ["pin", "bar", "tray", "traymenu", "power", "switch"].includes(name) ? Quiet.menuPadding
+            : ["control", "wifi", "bluetooth", "nearby"].includes(name) ? Quiet.panelPadding : 14;
     }
 
     function formatMediaTime(sec: real): string {
@@ -88,35 +135,16 @@ StyledWindow {
         return h > 0 ? `${h}:${m.toString().padStart(2, "0")}:${s}` : `${m}:${s}`;
     }
 
-    readonly property var calendarCells: {
-        const firstDay = new Date(calYear, calMonth, 1).getDay();
-        const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
-        const prevDays = new Date(calYear, calMonth, 0).getDate();
-        const today = Time.date;
-        const isCurrentMonth = today.getFullYear() === calYear && today.getMonth() === calMonth;
-        const cells = [];
-        for (let i = 0; i < 42; ++i) {
-            const offset = i - firstDay + 1;
-            if (offset <= 0) {
-                cells.push({ day: prevDays + offset, current: false, today: false });
-            } else if (offset > daysInMonth) {
-                cells.push({ day: offset - daysInMonth, current: false, today: false });
-            } else {
-                cells.push({ day: offset, current: true, today: isCurrentMonth && offset === today.getDate() });
-            }
-        }
-        return cells;
-    }
-
     // Keep the last page and its anchor for the exit, but release input immediately.
     onPageChanged: {
         if (page !== "tray")
             trayHoverText = "";
+        glide.row = null;
         if (page !== "") {
             displayedPage = page;
+            scroll.contentY = 0;
             if (page === "overview") {
-                calYear = Time.date.getFullYear();
-                calMonth = Time.date.getMonth();
+                calendar.reset();
             } else if (page === "control") {
                 Audio.refresh();
                 Brightness.refresh();
@@ -152,71 +180,49 @@ StyledWindow {
     }
 
     Behavior on reveal {
-        Anim { type: Anim.FastEffects }
+        NumberAnimation {
+            duration: Motion.ms(root.opened ? 160 : 120)
+            easing.type: Easing.OutCubic
+        }
     }
 
     name: "yuos-top-menu"
     visible: opened || reveal > 0
-    // Menus open next to the buttons that requested them: status buttons sit at the
-    // bottom of a vertical panel, while its dock pins open beside the pressed icon.
-    readonly property bool fromBottom: Quiet.barPosition === "bottom" || (Quiet.barVertical && !contextMenu && !widgetAnchored)
+    // The window stays put while the panel inside it moves and changes shape.
     anchors {
-        top: !root.fromBottom
-        bottom: root.fromBottom
-        left: Quiet.barPosition === "left" || (!Quiet.barVertical && (root.contextMenu || root.widgetAnchored || root.centeredDockPopup))
-        right: Quiet.barPosition === "right" || (!Quiet.barVertical && !root.contextMenu && !root.widgetAnchored && !root.centeredDockPopup)
-    }
-    margins {
-        top: root.fromBottom ? 0 : Quiet.barVertical
-            ? Math.max(8, Math.min(root.widgetAnchored ? Math.round(root.widgetAnchorPos - root.implicitHeight / 2) : root.pinX, root.screen.height - root.implicitHeight - 8))
-            : root.barOffset + (root.contextMenu ? 4 : 6) - root.slideDistance
-        bottom: !root.fromBottom ? 0 : (Quiet.barVertical
-            ? (root.contextMenu ? 4 : 8) - root.slideDistance
-            : root.barOffset + (root.contextMenu ? 4 : 6) - root.slideDistance)
-        left: Quiet.barPosition === "left" ? root.barOffset + 6 : (root.widgetAnchored
-            ? Math.max(8, Math.min(Math.round(root.widgetAnchorPos - root.implicitWidth / 2), (root.screen ? root.screen.width : 1280) - root.implicitWidth - 8))
-            : (root.centeredDockPopup
-                ? Math.max(8, Math.round(((root.screen ? root.screen.width : 1280) - root.implicitWidth) / 2))
-                : (root.contextMenu
-                    ? Math.max(8, Math.min(root.pinX, root.screen.width - root.implicitWidth - 8))
-                    : 0)))
-        right: Quiet.barPosition === "right" ? root.barOffset + 6 : ((root.contextMenu || root.widgetAnchored || root.centeredDockPopup) ? 0 : root.capsuleRightMargin)
+        top: true
+        bottom: true
+        left: true
+        right: true
     }
     exclusiveZone: 0
-    implicitWidth: Math.min(trayGrid
-        ? (trayCols * trayCellSize + (trayCols - 1) * trayGridGap + 8)
-        : trayMenuView ? 216
-        : displayedPage === "nearby" ? 280
-        : compactListPage ? 256
-        : contextMenu ? 196
-        : weatherPage ? 332
-        : sysStatsPage ? 336
-        : dockWidgetsPage ? 556
-        : displayedPage === "overview" ? (Players.active !== null ? 520 : Math.max(468, Math.round(468 * GlobalConfig.appearance.font.scale))) : 348, screen.width - 16)
-    implicitHeight: slideDistance
-        + Math.max(1, Math.min(body.implicitHeight + (contextMenu ? 8 : compactListPage ? 12 : 28),
-            Math.min(compactListPage ? 340 : dockWidgetsPage ? 500 : screen.height,
-                screen.height - (Quiet.barVertical ? 0 : bar.outerExtent) - 16)))
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: opened ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     BackgroundEffect.blurRegion: Region {
-        item: root.opened || root.reveal > 0.08 ? surface : null
-        radius: surface.radius
+        readonly property bool shown: root.opened || root.reveal > 0.08
+
+        x: Math.round(surface.shownX)
+        y: Math.round(surface.shownY)
+        width: shown ? Math.round(surface.width * surface.scale) : 0
+        height: shown ? Math.round(surface.height * surface.scale) : 0
+        radius: Math.round(surface.radius * surface.scale)
     }
 
     mask: Region {
         // Fixed bounds avoid updating the compositor's input region on every animation frame.
-        y: root.fromBottom ? 0 : root.slideDistance
-        width: root.opened ? root.width : 0
-        height: root.opened ? Math.max(0, root.height - root.slideDistance) : 0
+        x: root.panelX
+        y: root.panelY
+        width: root.opened ? root.panelWidth : 0
+        height: root.opened ? root.panelHeight : 0
         radius: surface.radius
     }
 
-    function toggle(name: string): void {
+    function toggle(name: string, position: real): void {
         if (page === name && !widgetAnchored) {
             page = "";
         } else {
+            openedAt = position;
             widgetTriggerId = "";
             widgetAnchorPos = -1;
             displayedPage = name;
@@ -229,6 +235,7 @@ StyledWindow {
             page = "";
             return;
         }
+        openedAt = pos;
         widgetTriggerId = triggerId;
         widgetAnchorPos = pos;
         displayedPage = name;
@@ -239,6 +246,7 @@ StyledWindow {
         displayedPage = "pin";
         pinId = id;
         pinX = x;
+        openedAt = x + 18;
         page = "pin";
     }
 
@@ -247,6 +255,7 @@ StyledWindow {
         pinId = "";
         focusDockWidget = "";
         pinX = pos;
+        openedAt = pos;
         page = "bar";
     }
 
@@ -259,6 +268,7 @@ StyledWindow {
         focusDockWidget = widgetId || "";
         widgetTriggerId = widgetId || "dockwidgets";
         widgetAnchorPos = isFinite(pos) ? pos : -1;
+        openedAt = pos;
         displayedPage = "dockwidgets";
         page = "dockwidgets";
     }
@@ -270,6 +280,7 @@ StyledWindow {
         }
         displayedPage = "tray";
         pinX = pos;
+        openedAt = pos + 12;
         page = "tray";
     }
 
@@ -289,143 +300,136 @@ StyledWindow {
         Quiet.openSettings(targetPage || "");
     }
 
+    // They leave one after another, from the top.
+    function clearNotifications(): void {
+        for (let i = 0; i < open.count; ++i)
+            sweep.rows.push(open.itemAt(i));
+        sweep.start();
+    }
+
+    Timer {
+        id: sweep
+
+        property var rows: []
+
+        interval: 45
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: {
+            rows.shift()?.leave();
+            if (rows.length === 0)
+                stop();
+        }
+    }
+
     HyprlandFocusGrab {
         active: root.opened
         windows: [root, root.bar]
         onCleared: root.page = ""
     }
 
-    QuietSurface {
+    // The four edges share one spring, so an edge that stays in place stays still.
+    component Edge: Spring {
+        stiffness: 320
+        damping: 32
+        animated: root.settled
+    }
+
+    Edge {
+        id: panelLeft
+
+        target: root.panelX
+    }
+
+    Edge {
+        id: panelTop
+
+        target: root.panelY
+    }
+
+    Edge {
+        id: panelWide
+
+        target: root.panelWidth
+    }
+
+    Edge {
+        id: panelTall
+
+        target: root.panelHeight
+    }
+
+    Spring {
+        id: grow
+
+        target: root.opened ? 1 : 0
+        stiffness: 420
+        damping: 36
+        precision: 0.002
+    }
+
+    Glass {
         id: surface
 
-        width: parent.width
-        height: Math.max(0, parent.height - root.slideDistance)
-        y: root.slideDistance * (root.fromBottom ? 1 - root.reveal : root.reveal)
+        readonly property real originX: Quiet.barVertical
+            ? (Quiet.barPosition === "left" ? 0 : width)
+            : Math.max(0, Math.min(width, root.openedAt - x))
+        readonly property real originY: Quiet.barVertical
+            ? Math.max(0, Math.min(height, root.openedAt - y))
+            : (root.fromBottom ? height : 0)
+        readonly property real shownX: x + originX * (1 - scale)
+        readonly property real shownY: y + originY * (1 - scale)
+
+        x: panelLeft.value
+        y: panelTop.value
+        width: panelWide.value
+        height: panelTall.value
+        radius: root.menuPage ? Quiet.menuRadius : Quiet.panelRadius
         opacity: root.reveal
-        radius: root.contextMenu ? 10 : 14
-        border.color: Quiet.barPalette.light
-            ? Qt.rgba(0, 0, 0, 0.09)
-            : Qt.rgba(1, 1, 1, 0.18)
-        gradient: Gradient {
-            GradientStop { position: 0; color: Quiet.menuSurfaceTop }
-            GradientStop { position: 1; color: Quiet.menuSurfaceBottom }
+        transformOrigin: Item.TopLeft
+        scale: 0.92 + 0.08 * grow.value
+        transform: Translate {
+            x: surface.originX * (1 - surface.scale)
+            y: surface.originY * (1 - surface.scale)
         }
 
-        ScrollView {
-            id: scroll
+        Behavior on radius {
+            enabled: root.settled
+            NumberAnimation {
+                duration: Motion.ms(220)
+                easing.type: Easing.OutCubic
+            }
+        }
 
+        Item {
             anchors.fill: parent
-            anchors.margins: root.contextMenu ? 4 : root.compactListPage ? 6 : 14
-            contentWidth: availableWidth
             clip: true
-            enabled: root.opened
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-            focus: true
-            Keys.priority: Keys.BeforeItem
-            Keys.onEscapePressed: root.page = ""
 
-            ColumnLayout {
-                id: body
+            Flickable {
+                id: scroll
 
-                width: scroll.availableWidth
-                spacing: (root.contextMenu || root.compactListPage) ? 4 : 8
-
-                RowLayout {
-                    visible: root.compactListPage || root.notificationPage
-                    Layout.fillWidth: true
-                    spacing: 4
-
-                    QuietButton {
-                        visible: root.displayedPage !== "notifications"
-                        text: "\u2039"
-                        padding: 0
-                        font.pixelSize: Math.round(17 * GlobalConfig.appearance.font.scale)
-                        Layout.preferredWidth: 24
-                        Layout.preferredHeight: 24
-                        Accessible.name: Tr.tr("Back")
-                        onClicked: root.page = root.displayedPage === "notificationhistory" ? "notifications" : "control"
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        color: Quiet.ink
-                        font.pixelSize: Math.round((root.compactListPage ? 12.5 : 14) * GlobalConfig.appearance.font.scale)
-                        font.weight: Font.DemiBold
-                        elide: Text.ElideRight
-                        text: ({
-                            wifi: Tr.tr("Wi-Fi"),
-                            bluetooth: Tr.tr("Bluetooth"),
-                            nearby: Tr.tr("AirDrop"),
-                            notifications: Tr.tr("Notifications"),
-                            notificationhistory: Tr.tr("History")
-                        })[root.displayedPage] ?? ""
-                    }
-
-                    QuietButton {
-                        visible: root.displayedPage === "wifi"
-                        text: Nmcli.wifiEnabled ? Tr.tr("On") : Tr.tr("Off")
-                        highlighted: Nmcli.wifiEnabled
-                        font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
-                        topPadding: 3
-                        bottomPadding: 3
-                        leftPadding: 9
-                        rightPadding: 9
-                        onClicked: Nmcli.toggleWifi(null)
-                    }
-
-                    QuietButton {
-                        visible: root.displayedPage === "bluetooth"
-                        text: Bluetooth.defaultAdapter?.enabled ? Tr.tr("On") : Tr.tr("Off")
-                        highlighted: Bluetooth.defaultAdapter?.enabled ?? false
-                        enabled: Bluetooth.defaultAdapter !== null
-                        font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
-                        topPadding: 3
-                        bottomPadding: 3
-                        leftPadding: 9
-                        rightPadding: 9
-                        onClicked: {
-                            if (Bluetooth.defaultAdapter)
-                                Bluetooth.defaultAdapter.enabled = !Bluetooth.defaultAdapter.enabled;
-                        }
-                    }
-
-                    QuietButton {
-                        visible: root.displayedPage === "nearby"
-                        text: Quiet.nearbyActive ? Tr.tr("Stop") : Tr.tr("Refresh")
-                        highlighted: Quiet.nearbyActive
-                        enabled: !Quiet.nearbyBusy && (!Quiet.nearbyActive || Quiet.nearbyPhase !== "stopping")
-                        font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
-                        topPadding: 3
-                        bottomPadding: 3
-                        leftPadding: 9
-                        rightPadding: 9
-                        onClicked: {
-                            if (Quiet.nearbyActive)
-                                Quiet.stopNearby();
-                            else
-                                Quiet.refreshNearby(false);
-                        }
-                    }
-
-                    QuietButton {
-                        visible: root.displayedPage === "notifications"
-                        text: Tr.tr("History")
-                        onClicked: root.page = "notificationhistory"
-                    }
-
-                    QuietButton {
-                        visible: root.displayedPage === "notifications" && Notifs.notClosed.length > 0
-                        text: Tr.tr("Clear all")
-                        onClicked: Notifs.clear()
-                    }
+                anchors.fill: parent
+                anchors.margins: root.panelPadding
+                contentHeight: root.shownPage?.implicitHeight ?? 0
+                boundsBehavior: Flickable.StopAtBounds
+                acceptedButtons: Qt.NoButton
+                enabled: root.opened
+                focus: true
+                Keys.priority: Keys.BeforeItem
+                Keys.onEscapePressed: root.page = ""
+                ScrollBar.vertical: ScrollBar {
+                    policy: panelTall.running ? ScrollBar.AlwaysOff : ScrollBar.AsNeeded
                 }
 
-                Separator { visible: root.compactListPage || root.notificationPage }
+                Glide {
+                    id: glide
 
-                ColumnLayout {
-                    visible: root.displayedPage === "control"
-                    Layout.fillWidth: true
-                    spacing: 10
+                    radius: root.menuPage ? Quiet.rowRadius : Quiet.tileRadius
+                }
+
+                Page {
+                    name: "control"
+                    spacing: 8
 
                     GridLayout {
                         Layout.fillWidth: true
@@ -433,21 +437,21 @@ StyledWindow {
                         rowSpacing: 8
                         columnSpacing: 8
 
-                        ToggleTile {
+                        ControlTile {
                             Layout.fillWidth: true
                             title: Nmcli.active?.ssid || Tr.tr("Wi-Fi")
                             toggled: Nmcli.wifiEnabled
                             hasMore: true
-                            iconPath: "M1.5 5 Q8 -0.5 14.5 5 M4 8 Q8 4.5 12 8 M6.5 11 Q8 9.5 9.5 11 M8 13.5 H8.1"
+                            drawing: "M1.5 5 Q8 -0.5 14.5 5 M4 8 Q8 4.5 12 8 M6.5 11 Q8 9.5 9.5 11 M8 13.5 H8.1"
                             onClicked: Nmcli.toggleWifi(null)
                             onMoreClicked: root.page = "wifi"
                         }
-                        ToggleTile {
+                        ControlTile {
                             Layout.fillWidth: true
                             title: Tr.tr("Bluetooth")
                             toggled: Bluetooth.defaultAdapter?.enabled ?? false
                             hasMore: true
-                            iconPath: "M8 1.5 L12 5.2 4 11.6 M8 14.5 L12 10.8 4 4.4 M8 1.5 V14.5"
+                            drawing: "M8 1.5 L12 5.2 4 11.6 M8 14.5 L12 10.8 4 4.4 M8 1.5 V14.5"
                             onClicked: {
                                 if (Bluetooth.defaultAdapter)
                                     Bluetooth.defaultAdapter.enabled = !Bluetooth.defaultAdapter.enabled;
@@ -456,12 +460,12 @@ StyledWindow {
                             }
                             onMoreClicked: root.page = "bluetooth"
                         }
-                        ToggleTile {
+                        ControlTile {
                             Layout.fillWidth: true
                             title: Tr.tr("AirDrop")
                             toggled: Quiet.nearbyActive
                             hasMore: true
-                            iconPath: "M3.1 11.6 A6 6 0 1 1 12.9 11.6 M4.9 10.4 A3.8 3.8 0 1 1 11.1 10.4 M6.7 9.1 A1.6 1.6 0 1 1 9.3 9.1 M8 12.5 H8.1"
+                            drawing: "M3.1 11.6 A6 6 0 1 1 12.9 11.6 M4.9 10.4 A3.8 3.8 0 1 1 11.1 10.4 M6.7 9.1 A1.6 1.6 0 1 1 9.3 9.1 M8 12.5 H8.1"
                             onClicked: {
                                 if (Quiet.nearbyActive)
                                     Quiet.stopNearby();
@@ -470,67 +474,71 @@ StyledWindow {
                             }
                             onMoreClicked: root.page = "nearby"
                         }
-                        ToggleTile {
+                        ControlTile {
                             Layout.fillWidth: true
                             title: Tr.tr("Night Light")
                             toggled: Quiet.nightLightActive
-                            iconPath: "M2 11.5 H14 M4.5 11.5 A3.5 3.5 0 0 1 11.5 11.5 M8 3 V5.2 M3.7 5.5 L5.1 6.9 M12.3 5.5 L10.9 6.9"
+                            drawing: "M2 11.5 H14 M4.5 11.5 A3.5 3.5 0 0 1 11.5 11.5 M8 3 V5.2 M3.7 5.5 L5.1 6.9 M12.3 5.5 L10.9 6.9"
                             onClicked: Quiet.toggleNightLight()
                         }
-                        ToggleTile {
+                        ControlTile {
                             Layout.fillWidth: true
                             Layout.columnSpan: 2
                             title: Tr.tr("Do not disturb")
                             toggled: PersistentState.doNotDisturb
-                            iconPath: "M11.5 2.5 A5.5 5.5 0 1 0 13.5 11.5 A4.5 4.5 0 0 1 11.5 2.5 Z"
+                            drawing: "M11.5 2.5 A5.5 5.5 0 1 0 13.5 11.5 A4.5 4.5 0 0 1 11.5 2.5 Z"
                             onClicked: PersistentState.doNotDisturb = !PersistentState.doNotDisturb
                         }
                     }
 
-                    LevelRow {
-                        title: Tr.tr("Display")
-                        iconPath: "M8 4.5 A3.5 3.5 0 1 0 8 11.5 A3.5 3.5 0 1 0 8 4.5 Z M8 1.2 V2.6 M8 13.4 V14.8 M1.2 8 H2.6 M13.4 8 H14.8 M3.2 3.2 L4.2 4.2 M11.8 11.8 L12.8 12.8 M12.8 3.2 L11.8 4.2 M4.2 11.8 L3.2 12.8"
-                        available: true
-                        adjustable: true
+                    LevelSlider {
+                        Layout.fillWidth: true
+                        Accessible.name: Tr.tr("Display")
+                        drawing: "M8 4.5 A3.5 3.5 0 1 0 8 11.5 A3.5 3.5 0 1 0 8 4.5 Z M8 1.2 V2.6 M8 13.4 V14.8 M1.2 8 H2.6 M13.4 8 H14.8 M3.2 3.2 L4.2 4.2 M11.8 11.8 L12.8 12.8 M12.8 3.2 L11.8 4.2 M4.2 11.8 L3.2 12.8"
                         reading: (root.backlight?.available ?? false) ? root.backlight.brightness : root.virtualBrightness
-                        onChangedByUser: value => {
+                        onMoved: value => {
                             if (root.backlight?.adjustable ?? false)
                                 root.backlight.setBrightness(value);
                             else
                                 root.virtualBrightness = value;
                         }
                     }
-                    LevelRow {
-                        title: Tr.tr("Sound")
-                        iconPath: Audio.muted
+                    LevelSlider {
+                        Layout.fillWidth: true
+                        Accessible.name: Tr.tr("Sound")
+                        drawing: Audio.muted
                             ? "M2.5 6.2 H5.2 L8.8 3.2 V12.8 L5.2 9.8 H2.5 Z M11.2 5.8 L14.4 10.2 M14.4 5.8 L11.2 10.2"
                             : "M2.5 6.2 H5.2 L8.8 3.2 V12.8 L5.2 9.8 H2.5 Z M11.2 5.4 Q13 8 11.2 10.6 M12.8 3.6 Q15.5 8 12.8 12.4"
-                        available: true
-                        adjustable: true
                         reading: Audio.muted ? 0 : Audio.volume
                         onIconClicked: Audio.setMuted(false, !Audio.muted)
-                        onChangedByUser: value => Audio.setVolume(value)
+                        onMoved: value => Audio.setVolume(value)
                     }
                 }
 
-                ColumnLayout {
-                    visible: root.displayedPage === "wifi"
-                    Layout.fillWidth: true
-                    spacing: 1
+                Page {
+                    id: wifiPage
+
+                    name: "wifi"
+                    depth: 1
+
+                    PageHeader {
+                        title: Tr.tr("Wi-Fi")
+                        back: "control"
+
+                        MiniSwitch {
+                            checked: Nmcli.wifiEnabled
+                            onToggled: Nmcli.toggleWifi(null)
+                        }
+                    }
 
                     Repeater {
-                        model: root.visible && root.displayedPage === "wifi" ? Nmcli.networks : []
-                        delegate: QuietButton {
+                        model: root.visible && wifiPage.visible ? Nmcli.networks : []
+                        delegate: ListRow {
                             id: wifiRow
+
                             required property var modelData
                             readonly property int sig: modelData.strength ?? 0
-                            Layout.fillWidth: true
-                            implicitHeight: 28
-                            topPadding: 0
-                            bottomPadding: 0
-                            leftPadding: 8
-                            rightPadding: 8
-                            highlighted: modelData.active
+
                             onClicked: {
                                 if (!modelData.active && (!modelData.isSecure || Nmcli.hasSavedProfile(modelData.ssid))) {
                                     Nmcli.connectToNetworkWithPasswordCheck(modelData.ssid, modelData.isSecure, () => {}, modelData.bssid || "");
@@ -539,11 +547,10 @@ StyledWindow {
                                 }
                             }
                             contentItem: RowLayout {
-                                spacing: 7
+                                spacing: 9
+
                                 ControlIcon {
-                                    size: 14
-                                    color: wifiRow.modelData.active ? Quiet.accent : Quiet.ink
-                                    opacity: wifiRow.modelData.active ? 1.0 : 0.78
+                                    color: wifiRow.modelData.active ? Quiet.accentInk : Quiet.ink
                                     drawing: wifiRow.sig >= 65
                                         ? "M1.8 5.4 Q8 0.4 14.2 5.4 M4.2 8.2 Q8 4.8 11.8 8.2 M6.5 11 Q8 9.6 9.5 11 M8 13.4 H8.1"
                                         : wifiRow.sig >= 35
@@ -554,31 +561,29 @@ StyledWindow {
                                     Layout.fillWidth: true
                                     text: wifiRow.modelData.ssid || Tr.tr("Hidden network")
                                     color: Quiet.ink
-                                    font.pixelSize: Math.round(11.5 * GlobalConfig.appearance.font.scale)
+                                    font.pixelSize: Math.round(12.5 * GlobalConfig.appearance.font.scale)
                                     font.weight: wifiRow.modelData.active ? Font.DemiBold : Font.Normal
                                     elide: Text.ElideRight
                                     textFormat: Text.PlainText
                                 }
                                 ControlIcon {
                                     visible: Boolean(wifiRow.modelData.isSecure) && !wifiRow.modelData.active
-                                    size: 11
+                                    size: 12
                                     color: Quiet.dim
                                     drawing: "M5 7 V5 A3 3 0 0 1 11 5 V7 M3.8 7 H12.2 V13.5 H3.8 Z"
                                 }
                                 ControlIcon {
                                     visible: Boolean(wifiRow.modelData.active)
-                                    size: 12
-                                    color: Quiet.accent
+                                    size: 13
+                                    weight: 1.8
+                                    color: Quiet.accentInk
                                     drawing: "M3 8.5 L6.5 12 L13 4.5"
                                 }
                             }
                         }
                     }
 
-                    Separator {
-                        Layout.topMargin: 2
-                        Layout.bottomMargin: 2
-                    }
+                    Separator {}
 
                     PinMenuItem {
                         label: Tr.tr("Network Settings…")
@@ -587,55 +592,62 @@ StyledWindow {
                     }
                 }
 
-                ColumnLayout {
-                    visible: root.displayedPage === "bluetooth"
-                    Layout.fillWidth: true
-                    spacing: 1
+                Page {
+                    id: bluetoothPage
+
+                    name: "bluetooth"
+                    depth: 1
+
+                    PageHeader {
+                        title: Tr.tr("Bluetooth")
+                        back: "control"
+
+                        MiniSwitch {
+                            checked: Bluetooth.defaultAdapter?.enabled ?? false
+                            enabled: Bluetooth.defaultAdapter !== null
+                            onToggled: {
+                                if (Bluetooth.defaultAdapter)
+                                    Bluetooth.defaultAdapter.enabled = !Bluetooth.defaultAdapter.enabled;
+                            }
+                        }
+                    }
 
                     Repeater {
-                        model: root.visible && root.displayedPage === "bluetooth" ? Bluetooth.devices : []
-                        delegate: QuietButton {
+                        model: root.visible && bluetoothPage.visible ? Bluetooth.devices : []
+                        delegate: ListRow {
                             id: btRow
+
                             required property var modelData
-                            Layout.fillWidth: true
-                            implicitHeight: 28
-                            topPadding: 0
-                            bottomPadding: 0
-                            leftPadding: 8
-                            rightPadding: 8
-                            highlighted: modelData.connected
+
                             onClicked: modelData.connected = !modelData.connected
                             contentItem: RowLayout {
-                                spacing: 7
+                                spacing: 9
+
                                 ControlIcon {
-                                    size: 14
-                                    color: btRow.modelData.connected ? Quiet.accent : Quiet.ink
-                                    opacity: btRow.modelData.connected ? 1.0 : 0.78
+                                    color: btRow.modelData.connected ? Quiet.accentInk : Quiet.ink
                                     drawing: "M8 1.8 L11.8 5.2 4.2 11.4 M8 14.2 L11.8 10.8 4.2 4.6 M8 1.8 V14.2"
                                 }
                                 Text {
                                     Layout.fillWidth: true
                                     text: btRow.modelData.name || btRow.modelData.deviceName || btRow.modelData.address
                                     color: Quiet.ink
-                                    font.pixelSize: Math.round(11.5 * GlobalConfig.appearance.font.scale)
+                                    font.pixelSize: Math.round(12.5 * GlobalConfig.appearance.font.scale)
                                     font.weight: btRow.modelData.connected ? Font.DemiBold : Font.Normal
                                     elide: Text.ElideRight
                                     textFormat: Text.PlainText
                                 }
                                 ControlIcon {
                                     visible: Boolean(btRow.modelData.connected)
-                                    size: 12
-                                    color: Quiet.accent
+                                    size: 13
+                                    weight: 1.8
+                                    color: Quiet.accentInk
                                     drawing: "M3 8.5 L6.5 12 L13 4.5"
                                 }
                             }
                         }
                     }
 
-                    Separator {
-                        Layout.topMargin: 2
-                        Layout.bottomMargin: 2
-                    }
+                    Separator {}
 
                     PinMenuItem {
                         label: Tr.tr("Bluetooth Settings…")
@@ -644,10 +656,34 @@ StyledWindow {
                     }
                 }
 
-                ColumnLayout {
-                    visible: root.displayedPage === "nearby"
-                    Layout.fillWidth: true
+                Page {
+                    id: nearbyPage
+
+                    name: "nearby"
+                    depth: 1
                     spacing: 6
+
+                    PageHeader {
+                        title: Tr.tr("AirDrop")
+                        back: "control"
+
+                        QuietButton {
+                            text: Quiet.nearbyActive ? Tr.tr("Stop") : Tr.tr("Refresh")
+                            enabled: !Quiet.nearbyBusy && (!Quiet.nearbyActive || Quiet.nearbyPhase !== "stopping")
+                            font.pixelSize: Math.round(11.5 * GlobalConfig.appearance.font.scale)
+                            topPadding: 3
+                            bottomPadding: 3
+                            leftPadding: 10
+                            rightPadding: 10
+                            cornerRadius: 11
+                            onClicked: {
+                                if (Quiet.nearbyActive)
+                                    Quiet.stopNearby();
+                                else
+                                    Quiet.refreshNearby(false);
+                            }
+                        }
+                    }
 
                     Text {
                         visible: Quiet.nearbyError !== ""
@@ -770,17 +806,15 @@ StyledWindow {
                     }
 
                     Repeater {
-                        model: (root.visible && root.displayedPage === "nearby" && Quiet.nearbySession?.offers) ? Quiet.nearbySession.offers : []
+                        model: (root.visible && nearbyPage.visible && Quiet.nearbySession?.offers) ? Quiet.nearbySession.offers : []
                         delegate: Rectangle {
                             id: offerCard
                             required property var modelData
                             readonly property bool pending: `${modelData?.phase || ""}` === "offered"
                             Layout.fillWidth: true
                             implicitHeight: offerCol.implicitHeight + 12
-                            radius: 8
+                            radius: Quiet.tileRadius
                             color: Quiet.field
-                            border.width: 1
-                            border.color: Quiet.line
 
                             ColumnLayout {
                                 id: offerCol
@@ -859,7 +893,7 @@ StyledWindow {
                     }
 
                     Repeater {
-                        model: (root.visible && root.displayedPage === "nearby" && Quiet.nearbySession?.peers) ? Quiet.nearbySession.peers : []
+                        model: (root.visible && nearbyPage.visible && Quiet.nearbySession?.peers) ? Quiet.nearbySession.peers : []
                         delegate: QuietButton {
                             id: peerRow
                             required property var modelData
@@ -885,7 +919,7 @@ StyledWindow {
                                 Text {
                                     visible: peerRow.selected
                                     text: "✓"
-                                    color: Quiet.accent
+                                    color: Quiet.accentInk
                                     font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
                                     font.weight: Font.Bold
                                 }
@@ -921,7 +955,7 @@ StyledWindow {
                     }
 
                     Repeater {
-                        model: (root.visible && root.displayedPage === "nearby" && Quiet.nearbyActive) ? Quiet.nearbyFiles : []
+                        model: (root.visible && nearbyPage.visible && Quiet.nearbyActive) ? Quiet.nearbyFiles : []
                         delegate: RowLayout {
                             id: fileRow
                             required property string modelData
@@ -960,7 +994,7 @@ StyledWindow {
                     }
 
                     Repeater {
-                        model: (root.visible && root.displayedPage === "nearby" && Quiet.nearbySession?.transfers) ? Quiet.nearbySession.transfers : []
+                        model: (root.visible && nearbyPage.visible && Quiet.nearbySession?.transfers) ? Quiet.nearbySession.transfers : []
                         delegate: RowLayout {
                             id: txRow
                             required property var modelData
@@ -1003,11 +1037,9 @@ StyledWindow {
                     }
                 }
 
-                // Unified Visual Widget Center centered above/below the Dock
-                ColumnLayout {
+                Page {
                     id: dockWidgetsLayout
-                    visible: root.dockWidgetsPage
-                    Layout.fillWidth: true
+                    name: "dockwidgets"
                     spacing: 10
 
                     readonly property bool isLight: Quiet.barPalette.light
@@ -1851,11 +1883,9 @@ StyledWindow {
                     }
                 }
 
-                // Dedicated Frosted Weather Forecast Popup (opened by clicking Weather Dock tile)
-                ColumnLayout {
+                Page {
                     id: weatherPopup
-                    visible: root.weatherPage
-                    Layout.fillWidth: true
+                    name: "weather"
                     spacing: 12
 
                     readonly property real fScale: GlobalConfig.appearance.font.scale
@@ -1901,7 +1931,7 @@ StyledWindow {
                                     onClicked: Quiet.setDockWeatherUnit(modelData)
                                     contentItem: Text {
                                         text: modelData === "f" ? "°F" : "°C"
-                                        color: Quiet.dockWeatherUnit === modelData ? Quiet.accent : Quiet.dim
+                                        color: Quiet.dockWeatherUnit === modelData ? Quiet.accentInk : Quiet.dim
                                         font.pixelSize: 11
                                         font.weight: Font.DemiBold
                                     }
@@ -1995,11 +2025,9 @@ StyledWindow {
                     }
                 }
 
-                // Dedicated Frosted System Monitor Popup (opened by clicking CPU or Network Dock tile)
-                ColumnLayout {
+                Page {
                     id: sysStatsPopup
-                    visible: root.sysStatsPage
-                    Layout.fillWidth: true
+                    name: "sysstats"
                     spacing: 10
 
                     readonly property real fScale: GlobalConfig.appearance.font.scale
@@ -2034,7 +2062,7 @@ StyledWindow {
                                 onClicked: Quiet.setDockSysMetric(modelData.key)
                                 contentItem: Text {
                                     text: modelData.label
-                                    color: Quiet.dockSysMetric === modelData.key ? Quiet.accent : Quiet.dim
+                                    color: Quiet.dockSysMetric === modelData.key ? Quiet.accentInk : Quiet.dim
                                     font.pixelSize: 11
                                     font.weight: Font.DemiBold
                                 }
@@ -2043,14 +2071,11 @@ StyledWindow {
                     }
 
                     // CPU Live Card
-                    Rectangle {
+                    ClippingRectangle {
                         Layout.fillWidth: true
                         implicitHeight: 62
-                        radius: 11
+                        radius: Quiet.tileRadius
                         color: Quiet.field
-                        border.width: 1
-                        border.color: Quiet.line
-                        clip: true
 
                         Canvas {
                             readonly property int rev: WidgetHub.statsTickRev
@@ -2096,14 +2121,11 @@ StyledWindow {
                     }
 
                     // Memory Live Card
-                    Rectangle {
+                    ClippingRectangle {
                         Layout.fillWidth: true
                         implicitHeight: 62
-                        radius: 11
+                        radius: Quiet.tileRadius
                         color: Quiet.field
-                        border.width: 1
-                        border.color: Quiet.line
-                        clip: true
 
                         Canvas {
                             readonly property int rev: WidgetHub.statsTickRev
@@ -2147,14 +2169,11 @@ StyledWindow {
                     }
 
                     // Network Live Card
-                    Rectangle {
+                    ClippingRectangle {
                         Layout.fillWidth: true
                         implicitHeight: 62
-                        radius: 11
+                        radius: Quiet.tileRadius
                         color: Quiet.field
-                        border.width: 1
-                        border.color: Quiet.line
-                        clip: true
 
                         Canvas {
                             readonly property int rev: WidgetHub.statsTickRev
@@ -2216,448 +2235,387 @@ StyledWindow {
                     }
                 }
 
-                RowLayout {
-                    visible: root.displayedPage === "overview"
-                    Layout.fillWidth: true
-                    spacing: 14
+                Page {
+                    name: "overview"
 
-                    ColumnLayout {
-                        Layout.preferredWidth: 256
-                        spacing: 8
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Text {
-                                Layout.fillWidth: true
-                                text: Tr.formatDateTime(new Date(root.calYear, root.calMonth, 1), Tr.trCtx("MMMM yyyy", "date format"))
-                                color: Quiet.ink
-                                font.pixelSize: Math.round(14 * GlobalConfig.appearance.font.scale)
-                                font.weight: Font.DemiBold
-                            }
-                            QuietButton {
-                                implicitWidth: 28
-                                implicitHeight: 28
-                                padding: 0
-                                text: "\u2039"
-                                onClicked: root.shiftMonth(-1)
-                            }
-                            QuietButton {
-                                implicitWidth: 28
-                                implicitHeight: 28
-                                padding: 0
-                                text: "\u203a"
-                                onClicked: root.shiftMonth(1)
-                            }
-                        }
-
-                        GridLayout {
-                            Layout.fillWidth: true
-                            columns: 7
-                            rowSpacing: 4
-                            columnSpacing: 4
-
-                            Repeater {
-                                model: [Tr.trCtx("Su", "weekday"), Tr.trCtx("Mo", "weekday"), Tr.trCtx("Tu", "weekday"), Tr.trCtx("We", "weekday"), Tr.trCtx("Th", "weekday"), Tr.trCtx("Fr", "weekday"), Tr.trCtx("Sa", "weekday")]
-                                delegate: Text {
-                                    required property string modelData
-                                    Layout.fillWidth: true
-                                    horizontalAlignment: Text.AlignHCenter
-                                    text: modelData
-                                    color: Quiet.dim
-                                    font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
-                                    font.weight: Font.Medium
-                                }
-                            }
-
-                            Repeater {
-                                model: root.calendarCells
-                                delegate: Rectangle {
-                                    required property var modelData
-                                    Layout.fillWidth: true
-                                    implicitHeight: 28
-                                    radius: 7
-                                    color: modelData.today ? Quiet.accent : "transparent"
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: String(modelData.day)
-                                        color: modelData.today ? "#ffffff" : (modelData.current ? Quiet.ink : Quiet.dim)
-                                        opacity: modelData.current || modelData.today ? 1 : 0.4
-                                        font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
-                                        font.weight: modelData.today ? Font.Bold : Font.Normal
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Rectangle {
-                        width: 1
-                        Layout.fillHeight: true
-                        color: Quiet.line
-                    }
-
-                    ColumnLayout {
+                    RowLayout {
                         Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        spacing: 12
+                        spacing: 14
 
-                        Item {
-                            visible: !mediaCard.hasPlayer
+                        MonthCalendar {
+                            id: calendar
+
+                            animated: root.settled
+                            Layout.preferredWidth: 260
+                            Layout.alignment: Qt.AlignTop
+                        }
+
+                        Rectangle {
+                            width: 1
                             Layout.fillHeight: true
+                            color: Quiet.line
                         }
 
                         ColumnLayout {
                             Layout.fillWidth: true
-                            spacing: 2
-                            Text {
-                                Layout.fillWidth: true
-                                color: Quiet.ink
-                                font.pixelSize: Math.round(28 * GlobalConfig.appearance.font.scale)
-                                font.weight: Font.DemiBold
-                                horizontalAlignment: mediaCard.hasPlayer ? Text.AlignLeft : Text.AlignHCenter
-                                elide: Text.ElideRight
-                                text: Time.time(Time.date)
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                color: Quiet.dim
-                                font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
-                                horizontalAlignment: mediaCard.hasPlayer ? Text.AlignLeft : Text.AlignHCenter
-                                elide: Text.ElideRight
-                                text: Time.format(Tr.trCtx("dddd, MMMM d", "date format"))
-                            }
-                        }
-
-                        Item {
-                            visible: !mediaCard.hasPlayer
                             Layout.fillHeight: true
-                        }
+                            spacing: 12
 
-                        Rectangle {
-                            id: mediaCard
-
-                            readonly property var player: Players.active
-                            readonly property bool hasPlayer: player !== null
-                            visible: hasPlayer
-                            readonly property string artUrl: player ? Players.getArtUrl(player) : ""
-                            readonly property real trackLength: (player && isFinite(player.length) && player.length > 0 && player.length < 2147483647) ? player.length : 0
-                            readonly property bool hasLength: trackLength > 0
-                            readonly property bool canSeekTrack: hasLength && Boolean(player?.canSeek && player?.positionSupported)
-                            property bool seeking: false
-                            property real seekFraction: 0
-                            readonly property real displayFraction: {
-                                if (seeking)
-                                    return seekFraction;
-                                if (!hasLength || !player)
-                                    return 0;
-                                return Math.max(0, Math.min(1, (player.position || 0) / trackLength));
-                            }
-
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            Layout.minimumHeight: 164
-                            radius: 12
-                            color: Quiet.field
-                            border.width: 1
-                            border.color: Quiet.line
-
-                            Timer {
-                                running: root.opened && root.displayedPage === "overview" && (mediaCard.player?.isPlaying ?? false)
-                                interval: 1000
-                                triggeredOnStart: true
-                                repeat: true
-                                onTriggered: mediaCard.player?.positionChanged()
+                            Item {
+                                visible: !mediaCard.hasPlayer
+                                Layout.fillHeight: true
                             }
 
                             ColumnLayout {
-                                anchors.fill: parent
-                                anchors.margins: 12
-                                spacing: 10
-
-                                RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+                                Text {
                                     Layout.fillWidth: true
-                                    spacing: 10
+                                    color: Quiet.ink
+                                    font.pixelSize: Math.round(28 * GlobalConfig.appearance.font.scale)
+                                    font.weight: Font.DemiBold
+                                    horizontalAlignment: mediaCard.hasPlayer ? Text.AlignLeft : Text.AlignHCenter
+                                    elide: Text.ElideRight
+                                    text: Time.time(Time.date)
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    color: Quiet.dim
+                                    font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
+                                    horizontalAlignment: mediaCard.hasPlayer ? Text.AlignLeft : Text.AlignHCenter
+                                    elide: Text.ElideRight
+                                    text: Time.format(Tr.trCtx("dddd, MMMM d", "date format"))
+                                }
+                            }
 
-                                    ClippingRectangle {
-                                        Layout.preferredWidth: 46
-                                        Layout.preferredHeight: 46
-                                        Layout.alignment: Qt.AlignTop
-                                        radius: 9
-                                        antialiasing: true
-                                        color: Quiet.selected
+                            Item {
+                                visible: !mediaCard.hasPlayer
+                                Layout.fillHeight: true
+                            }
 
-                                        Image {
-                                            id: mediaArt
-                                            anchors.fill: parent
-                                            source: mediaCard.artUrl
-                                            fillMode: Image.PreserveAspectCrop
-                                            asynchronous: true
-                                            visible: status === Image.Ready
-                                        }
+                            Rectangle {
+                                id: mediaCard
 
-                                        Shape {
-                                            visible: mediaArt.status !== Image.Ready
-                                            anchors.centerIn: parent
-                                            width: 16
-                                            height: 16
-                                            scale: 1.15
-                                            preferredRendererType: Shape.CurveRenderer
-                                            ShapePath {
-                                                strokeColor: Quiet.dim
-                                                strokeWidth: 1.5
-                                                capStyle: ShapePath.RoundCap
-                                                joinStyle: ShapePath.RoundJoin
-                                                fillColor: "transparent"
-                                                PathSvg { path: "M6.5 13.2 V4.4 L13.8 2.8 V11.4 M4.6 13.2 A1.9 1.9 0 1 0 6.5 13.2 M11.9 11.4 A1.9 1.9 0 1 0 13.8 11.4" }
-                                            }
-                                        }
-
-                                        Rectangle {
-                                            anchors.fill: parent
-                                            radius: parent.radius
-                                            color: "transparent"
-                                            border.width: 1
-                                            border.color: Quiet.line
-                                        }
-                                    }
-
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        Layout.alignment: Qt.AlignVCenter
-                                        spacing: 3
-
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: mediaCard.player?.trackTitle || mediaCard.player?.identity || ""
-                                            color: Quiet.ink
-                                            font.pixelSize: Math.round(12.5 * GlobalConfig.appearance.font.scale)
-                                            font.weight: Font.DemiBold
-                                            lineHeight: 1.18
-                                            wrapMode: Text.Wrap
-                                            maximumLineCount: 2
-                                            elide: Text.ElideRight
-                                            textFormat: Text.PlainText
-                                        }
-
-                                        Text {
-                                            Layout.fillWidth: true
-                                            visible: text.length > 0
-                                            text: mediaCard.player?.trackArtist || (mediaCard.player?.trackTitle ? (mediaCard.player?.identity || "") : "")
-                                            color: Quiet.dim
-                                            font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
-                                            elide: Text.ElideRight
-                                            textFormat: Text.PlainText
-                                        }
-                                    }
+                                readonly property var player: Players.active
+                                readonly property bool hasPlayer: player !== null
+                                visible: hasPlayer
+                                readonly property string artUrl: player ? Players.getArtUrl(player) : ""
+                                readonly property real trackLength: (player && isFinite(player.length) && player.length > 0 && player.length < 2147483647) ? player.length : 0
+                                readonly property bool hasLength: trackLength > 0
+                                readonly property bool canSeekTrack: hasLength && Boolean(player?.canSeek && player?.positionSupported)
+                                property bool seeking: false
+                                property real seekFraction: 0
+                                readonly property real displayFraction: {
+                                    if (seeking)
+                                        return seekFraction;
+                                    if (!hasLength || !player)
+                                        return 0;
+                                    return Math.max(0, Math.min(1, (player.position || 0) / trackLength));
                                 }
 
-                                Item { Layout.fillHeight: true }
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                Layout.minimumHeight: 164
+                                radius: Quiet.tileRadius
+                                color: Quiet.field
+
+                                Timer {
+                                    running: root.opened && root.displayedPage === "overview" && (mediaCard.player?.isPlaying ?? false)
+                                    interval: 1000
+                                    triggeredOnStart: true
+                                    repeat: true
+                                    onTriggered: mediaCard.player?.positionChanged()
+                                }
 
                                 ColumnLayout {
-                                    visible: mediaCard.hasPlayer
-                                    Layout.fillWidth: true
-                                    spacing: 4
+                                    anchors.fill: parent
+                                    anchors.margins: 12
+                                    spacing: 10
 
-                                    Item {
-                                        id: seekBar
+                                    RowLayout {
                                         Layout.fillWidth: true
-                                        implicitHeight: 14
+                                        spacing: 10
 
-                                        Rectangle {
-                                            id: seekTrack
-                                            readonly property bool activeHover: mediaCard.canSeekTrack && (seekMouse.containsMouse || mediaCard.seeking)
-                                            anchors.left: parent.left
-                                            anchors.right: parent.right
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            height: activeHover ? 6 : 4
-                                            radius: height / 2
+                                        ClippingRectangle {
+                                            Layout.preferredWidth: 46
+                                            Layout.preferredHeight: 46
+                                            Layout.alignment: Qt.AlignTop
+                                            radius: 9
+                                            antialiasing: true
                                             color: Quiet.selected
-                                            opacity: mediaCard.hasLength ? 1.0 : 0.45
 
-                                            Behavior on height {
-                                                NumberAnimation {
-                                                    duration: 120
-                                                    easing.type: Easing.OutCubic
+                                            Image {
+                                                id: mediaArt
+                                                anchors.fill: parent
+                                                source: mediaCard.artUrl
+                                                fillMode: Image.PreserveAspectCrop
+                                                asynchronous: true
+                                                visible: status === Image.Ready
+                                            }
+
+                                            Shape {
+                                                visible: mediaArt.status !== Image.Ready
+                                                anchors.centerIn: parent
+                                                width: 16
+                                                height: 16
+                                                scale: 1.15
+                                                preferredRendererType: Shape.CurveRenderer
+                                                ShapePath {
+                                                    strokeColor: Quiet.dim
+                                                    strokeWidth: 1.5
+                                                    capStyle: ShapePath.RoundCap
+                                                    joinStyle: ShapePath.RoundJoin
+                                                    fillColor: "transparent"
+                                                    PathSvg { path: "M6.5 13.2 V4.4 L13.8 2.8 V11.4 M4.6 13.2 A1.9 1.9 0 1 0 6.5 13.2 M11.9 11.4 A1.9 1.9 0 1 0 13.8 11.4" }
                                                 }
                                             }
 
                                             Rectangle {
-                                                anchors.left: parent.left
-                                                anchors.top: parent.top
-                                                anchors.bottom: parent.bottom
-                                                width: Math.max(mediaCard.displayFraction > 0 ? parent.height : 0, Math.round(parent.width * mediaCard.displayFraction))
-                                                radius: parent.radius
+                                                anchors.fill: parent
+                                                radius: 9
+                                                color: "transparent"
+                                                border.width: 1
+                                                border.color: Quiet.line
+                                            }
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            Layout.alignment: Qt.AlignVCenter
+                                            spacing: 3
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: mediaCard.player?.trackTitle || mediaCard.player?.identity || ""
                                                 color: Quiet.ink
-                                                opacity: mediaCard.hasLength ? 0.85 : 0
+                                                font.pixelSize: Math.round(12.5 * GlobalConfig.appearance.font.scale)
+                                                font.weight: Font.DemiBold
+                                                lineHeight: 1.18
+                                                wrapMode: Text.Wrap
+                                                maximumLineCount: 2
+                                                elide: Text.ElideRight
+                                                textFormat: Text.PlainText
                                             }
-                                        }
 
-                                        MouseArea {
-                                            id: seekMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            enabled: mediaCard.canSeekTrack
-                                            cursorShape: mediaCard.canSeekTrack ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                            onPressed: mouse => {
-                                                mediaCard.seeking = true;
-                                                mediaCard.seekFraction = Math.max(0, Math.min(1, mouse.x / Math.max(1, width)));
+                                            Text {
+                                                Layout.fillWidth: true
+                                                visible: text.length > 0
+                                                text: mediaCard.player?.trackArtist || (mediaCard.player?.trackTitle ? (mediaCard.player?.identity || "") : "")
+                                                color: Quiet.dim
+                                                font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
+                                                elide: Text.ElideRight
+                                                textFormat: Text.PlainText
                                             }
-                                            onPositionChanged: mouse => {
-                                                if (pressed)
-                                                    mediaCard.seekFraction = Math.max(0, Math.min(1, mouse.x / Math.max(1, width)));
-                                            }
-                                            onReleased: {
-                                                const active = mediaCard.player;
-                                                if (active && mediaCard.canSeekTrack)
-                                                    active.position = mediaCard.seekFraction * mediaCard.trackLength;
-                                                mediaCard.seeking = false;
-                                            }
-                                            onCanceled: mediaCard.seeking = false
                                         }
                                     }
 
-                                    RowLayout {
+                                    Item { Layout.fillHeight: true }
+
+                                    ColumnLayout {
+                                        visible: mediaCard.hasPlayer
                                         Layout.fillWidth: true
-                                        visible: mediaCard.hasLength
+                                        spacing: 4
 
-                                        Text {
-                                            text: root.formatMediaTime(mediaCard.seeking
-                                                ? mediaCard.seekFraction * mediaCard.trackLength
-                                                : (mediaCard.player?.position ?? 0))
-                                            color: Quiet.dim
-                                            font.pixelSize: Math.max(11, Math.round(10 * GlobalConfig.appearance.font.scale))
-                                            textFormat: Text.PlainText
-                                        }
-                                        Item { Layout.fillWidth: true }
-                                        Text {
-                                            text: root.formatMediaTime(mediaCard.trackLength)
-                                            color: Quiet.dim
-                                            font.pixelSize: Math.max(11, Math.round(10 * GlobalConfig.appearance.font.scale))
-                                            textFormat: Text.PlainText
-                                        }
-                                    }
-                                }
+                                        Item {
+                                            id: seekBar
+                                            Layout.fillWidth: true
+                                            implicitHeight: 14
 
-                                Row {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    spacing: 16
+                                            Rectangle {
+                                                id: seekTrack
+                                                readonly property bool activeHover: mediaCard.canSeekTrack && (seekMouse.containsMouse || mediaCard.seeking)
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                height: activeHover ? 6 : 4
+                                                radius: height / 2
+                                                color: Quiet.selected
+                                                opacity: mediaCard.hasLength ? 1.0 : 0.45
 
-                                    Repeater {
-                                        model: ["previous", "toggle", "next"]
-                                        delegate: Rectangle {
-                                            id: mbtn
-
-                                            required property string modelData
-                                            readonly property bool primary: modelData === "toggle"
-                                            readonly property bool playing: Players.active?.isPlaying ?? false
-                                            readonly property bool btnEnabled: modelData === "previous"
-                                                ? (Players.active?.canGoPrevious ?? false)
-                                                : modelData === "next"
-                                                    ? (Players.active?.canGoNext ?? false)
-                                                    : Boolean(Players.active && (Players.active.canTogglePlaying || Players.active.canPlay || Players.active.canPause))
-                                            readonly property string fillPath: modelData === "previous"
-                                                ? "M12.2 3.8 L6.2 8 L12.2 12.2 Z"
-                                                : modelData === "next"
-                                                    ? "M3.8 3.8 L9.8 8 L3.8 12.2 Z"
-                                                    : (playing ? "" : "M5.4 3.2 L12.6 8 L5.4 12.8 Z")
-                                            readonly property string strokePath: modelData === "previous"
-                                                ? "M3.8 3.9 V12.1"
-                                                : modelData === "next"
-                                                    ? "M12.2 3.9 V12.1"
-                                                    : (playing ? "M5.5 3.6 V12.4 M10.5 3.6 V12.4" : "")
-                                            readonly property real strokeWidth: primary ? 2.5 : 1.7
-                                            readonly property color glyphColor: primary
-                                                ? (Quiet.light ? "#ffffff" : "#11141c")
-                                                : Quiet.ink
-
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            width: primary ? 38 : 32
-                                            height: width
-                                            radius: width / 2
-                                            scale: !btnEnabled ? 1.0 : (mediaMouse.pressed ? 0.94 : (primary && mediaMouse.containsMouse ? 1.05 : 1.0))
-                                            Accessible.name: modelData === "previous"
-                                                ? Tr.tr("Previous")
-                                                : modelData === "next"
-                                                    ? Tr.tr("Next")
-                                                    : (playing ? Tr.tr("Pause") : Tr.tr("Play"))
-                                            color: {
-                                                if (primary) {
-                                                    if (!btnEnabled)
-                                                        return Qt.alpha(Quiet.ink, 0.14);
-                                                    return mediaMouse.pressed ? Qt.alpha(Quiet.ink, 0.82) : Quiet.ink;
-                                                }
-                                                if (!btnEnabled)
-                                                    return "transparent";
-                                                if (mediaMouse.pressed)
-                                                    return Quiet.pressed;
-                                                if (mediaMouse.containsMouse)
-                                                    return Quiet.selected;
-                                                return "transparent";
-                                            }
-
-                                            Behavior on color {
-                                                ColorAnimation {
-                                                    duration: 140
-                                                    easing.type: Easing.OutCubic
-                                                }
-                                            }
-                                            Behavior on scale {
-                                                NumberAnimation {
-                                                    duration: 120
-                                                    easing.type: Easing.OutCubic
-                                                }
-                                            }
-
-                                            Item {
-                                                anchors.centerIn: parent
-                                                width: 16
-                                                height: 16
-                                                scale: (mbtn.primary ? 15 : 14) / 16.0
-                                                opacity: mbtn.btnEnabled ? (mbtn.primary ? 1.0 : 0.88) : 0.28
-
-                                                Shape {
-                                                    anchors.fill: parent
-                                                    visible: mbtn.fillPath !== ""
-                                                    preferredRendererType: Shape.CurveRenderer
-                                                    ShapePath {
-                                                        fillColor: mbtn.glyphColor
-                                                        strokeColor: mbtn.glyphColor
-                                                        strokeWidth: 1.0
-                                                        capStyle: ShapePath.RoundCap
-                                                        joinStyle: ShapePath.RoundJoin
-                                                        PathSvg { path: mbtn.fillPath !== "" ? mbtn.fillPath : "M0 0" }
+                                                Behavior on height {
+                                                    NumberAnimation {
+                                                        duration: Motion.ms(120)
+                                                        easing.type: Easing.OutCubic
                                                     }
                                                 }
 
-                                                Shape {
-                                                    anchors.fill: parent
-                                                    visible: mbtn.strokePath !== ""
-                                                    preferredRendererType: Shape.CurveRenderer
-                                                    ShapePath {
-                                                        fillColor: "transparent"
-                                                        strokeColor: mbtn.glyphColor
-                                                        strokeWidth: mbtn.strokeWidth
-                                                        capStyle: ShapePath.RoundCap
-                                                        joinStyle: ShapePath.RoundJoin
-                                                        PathSvg { path: mbtn.strokePath !== "" ? mbtn.strokePath : "M0 0" }
-                                                    }
+                                                Rectangle {
+                                                    anchors.left: parent.left
+                                                    anchors.top: parent.top
+                                                    anchors.bottom: parent.bottom
+                                                    width: Math.max(mediaCard.displayFraction > 0 ? parent.height : 0, Math.round(parent.width * mediaCard.displayFraction))
+                                                    radius: parent.radius
+                                                    color: Quiet.ink
+                                                    opacity: mediaCard.hasLength ? 0.85 : 0
                                                 }
                                             }
 
                                             MouseArea {
-                                                id: mediaMouse
+                                                id: seekMouse
                                                 anchors.fill: parent
                                                 hoverEnabled: true
-                                                enabled: mbtn.btnEnabled
-                                                cursorShape: mbtn.btnEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                                onClicked: {
-                                                    if (mbtn.modelData === "previous")
-                                                        Players.previous();
-                                                    else if (mbtn.modelData === "next")
-                                                        Players.next();
-                                                    else
-                                                        Players.playPause();
+                                                enabled: mediaCard.canSeekTrack
+                                                cursorShape: mediaCard.canSeekTrack ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                                onPressed: mouse => {
+                                                    mediaCard.seeking = true;
+                                                    mediaCard.seekFraction = Math.max(0, Math.min(1, mouse.x / Math.max(1, width)));
+                                                }
+                                                onPositionChanged: mouse => {
+                                                    if (pressed)
+                                                        mediaCard.seekFraction = Math.max(0, Math.min(1, mouse.x / Math.max(1, width)));
+                                                }
+                                                onReleased: {
+                                                    const active = mediaCard.player;
+                                                    if (active && mediaCard.canSeekTrack)
+                                                        active.position = mediaCard.seekFraction * mediaCard.trackLength;
+                                                    mediaCard.seeking = false;
+                                                }
+                                                onCanceled: mediaCard.seeking = false
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            visible: mediaCard.hasLength
+
+                                            Text {
+                                                text: root.formatMediaTime(mediaCard.seeking
+                                                    ? mediaCard.seekFraction * mediaCard.trackLength
+                                                    : (mediaCard.player?.position ?? 0))
+                                                color: Quiet.dim
+                                                font.pixelSize: Math.max(11, Math.round(10 * GlobalConfig.appearance.font.scale))
+                                                textFormat: Text.PlainText
+                                            }
+                                            Item { Layout.fillWidth: true }
+                                            Text {
+                                                text: root.formatMediaTime(mediaCard.trackLength)
+                                                color: Quiet.dim
+                                                font.pixelSize: Math.max(11, Math.round(10 * GlobalConfig.appearance.font.scale))
+                                                textFormat: Text.PlainText
+                                            }
+                                        }
+                                    }
+
+                                    Row {
+                                        Layout.alignment: Qt.AlignHCenter
+                                        spacing: 16
+
+                                        Repeater {
+                                            model: ["previous", "toggle", "next"]
+                                            delegate: Rectangle {
+                                                id: mbtn
+
+                                                required property string modelData
+                                                readonly property bool primary: modelData === "toggle"
+                                                readonly property bool playing: Players.active?.isPlaying ?? false
+                                                readonly property bool btnEnabled: modelData === "previous"
+                                                    ? (Players.active?.canGoPrevious ?? false)
+                                                    : modelData === "next"
+                                                        ? (Players.active?.canGoNext ?? false)
+                                                        : Boolean(Players.active && (Players.active.canTogglePlaying || Players.active.canPlay || Players.active.canPause))
+                                                readonly property string fillPath: modelData === "previous"
+                                                    ? "M12.2 3.8 L6.2 8 L12.2 12.2 Z"
+                                                    : modelData === "next"
+                                                        ? "M3.8 3.8 L9.8 8 L3.8 12.2 Z"
+                                                        : (playing ? "" : "M5.4 3.2 L12.6 8 L5.4 12.8 Z")
+                                                readonly property string strokePath: modelData === "previous"
+                                                    ? "M3.8 3.9 V12.1"
+                                                    : modelData === "next"
+                                                        ? "M12.2 3.9 V12.1"
+                                                        : (playing ? "M5.5 3.6 V12.4 M10.5 3.6 V12.4" : "")
+                                                readonly property real strokeWidth: primary ? 2.5 : 1.7
+                                                readonly property color glyphColor: primary
+                                                    ? (Quiet.light ? "#ffffff" : "#11141c")
+                                                    : Quiet.ink
+
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: primary ? 38 : 32
+                                                height: width
+                                                radius: width / 2
+                                                scale: !btnEnabled ? 1.0 : (mediaMouse.pressed ? 0.94 : (primary && mediaMouse.containsMouse ? 1.05 : 1.0))
+                                                Accessible.name: modelData === "previous"
+                                                    ? Tr.tr("Previous")
+                                                    : modelData === "next"
+                                                        ? Tr.tr("Next")
+                                                        : (playing ? Tr.tr("Pause") : Tr.tr("Play"))
+                                                color: {
+                                                    if (primary) {
+                                                        if (!btnEnabled)
+                                                            return Qt.alpha(Quiet.ink, 0.14);
+                                                        return mediaMouse.pressed ? Qt.alpha(Quiet.ink, 0.82) : Quiet.ink;
+                                                    }
+                                                    if (!btnEnabled)
+                                                        return "transparent";
+                                                    if (mediaMouse.pressed)
+                                                        return Quiet.pressed;
+                                                    if (mediaMouse.containsMouse)
+                                                        return Quiet.selected;
+                                                    return "transparent";
+                                                }
+
+                                                Behavior on color {
+                                                    ColorAnimation {
+                                                        duration: Motion.ms(140)
+                                                        easing.type: Easing.OutCubic
+                                                    }
+                                                }
+                                                Behavior on scale {
+                                                    NumberAnimation {
+                                                        duration: Motion.ms(120)
+                                                        easing.type: Easing.OutCubic
+                                                    }
+                                                }
+
+                                                Item {
+                                                    anchors.centerIn: parent
+                                                    width: 16
+                                                    height: 16
+                                                    scale: (mbtn.primary ? 15 : 14) / 16.0
+                                                    opacity: mbtn.btnEnabled ? (mbtn.primary ? 1.0 : 0.88) : 0.28
+
+                                                    Shape {
+                                                        anchors.fill: parent
+                                                        visible: mbtn.fillPath !== ""
+                                                        preferredRendererType: Shape.CurveRenderer
+                                                        ShapePath {
+                                                            fillColor: mbtn.glyphColor
+                                                            strokeColor: mbtn.glyphColor
+                                                            strokeWidth: 1.0
+                                                            capStyle: ShapePath.RoundCap
+                                                            joinStyle: ShapePath.RoundJoin
+                                                            PathSvg { path: mbtn.fillPath !== "" ? mbtn.fillPath : "M0 0" }
+                                                        }
+                                                    }
+
+                                                    Shape {
+                                                        anchors.fill: parent
+                                                        visible: mbtn.strokePath !== ""
+                                                        preferredRendererType: Shape.CurveRenderer
+                                                        ShapePath {
+                                                            fillColor: "transparent"
+                                                            strokeColor: mbtn.glyphColor
+                                                            strokeWidth: mbtn.strokeWidth
+                                                            capStyle: ShapePath.RoundCap
+                                                            joinStyle: ShapePath.RoundJoin
+                                                            PathSvg { path: mbtn.strokePath !== "" ? mbtn.strokePath : "M0 0" }
+                                                        }
+                                                    }
+                                                }
+
+                                                MouseArea {
+                                                    id: mediaMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    enabled: mbtn.btnEnabled
+                                                    cursorShape: mbtn.btnEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                                    onClicked: {
+                                                        if (mbtn.modelData === "previous")
+                                                            Players.previous();
+                                                        else if (mbtn.modelData === "next")
+                                                            Players.next();
+                                                        else
+                                                            Players.playPause();
+                                                    }
                                                 }
                                             }
                                         }
@@ -2668,10 +2626,27 @@ StyledWindow {
                     }
                 }
 
-                ColumnLayout {
-                    visible: root.displayedPage === "notifications"
-                    Layout.fillWidth: true
+                Page {
+                    id: notificationsPage
+
+                    name: "notifications"
                     spacing: 8
+
+                    PageHeader {
+                        title: Tr.tr("Notifications")
+
+                        QuietButton {
+                            text: Tr.tr("History")
+                            cornerRadius: 14
+                            onClicked: root.page = "notificationhistory"
+                        }
+                        QuietButton {
+                            visible: Notifs.notClosed.length > 0
+                            text: Tr.tr("Clear all")
+                            cornerRadius: 14
+                            onClicked: root.clearNotifications()
+                        }
+                    }
 
                     Text {
                         visible: Notifs.notClosed.length === 0 || Notifs.unavailable
@@ -2680,31 +2655,74 @@ StyledWindow {
                     }
 
                     Repeater {
-                        model: root.visible && root.displayedPage === "notifications" ? Notifs.notClosed : []
+                        id: open
 
-                        delegate: ColumnLayout {
+                        model: ScriptModel {
+                            values: root.visible && notificationsPage.visible ? [...Notifs.notClosed] : []
+                        }
+
+                        SwipeAway {
                             id: notification
 
-                            required property var modelData
+                            required property NotifData modelData
                             required property int index
+                            // It folds away behind the ones that follow.
+                            property real fold: gone ? 0 : 1
 
+                            outward: Quiet.barPosition === "left" ? -1 : 1
                             Layout.fillWidth: true
-                            spacing: 8
+                            Layout.topMargin: -notificationsPage.spacing * (1 - fold)
+                            implicitHeight: (entry.implicitHeight + (index > 0 ? 9 : 0)) * fold
+                            clip: fold < 1
+                            onFoldChanged: {
+                                if (fold === 0)
+                                    modelData.close();
+                            }
 
-                            Separator { visible: notification.index > 0 }
+                            Behavior on fold {
+                                SequentialAnimation {
+                                    PauseAnimation {
+                                        duration: Motion.ms(90)
+                                    }
+                                    NumberAnimation {
+                                        duration: Motion.ms(220)
+                                        easing.type: Easing.InOutCubic
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                visible: notification.index > 0
+                                width: parent.width
+                                height: 1
+                                color: Quiet.line
+                            }
+
                             NotificationEntry {
-                                Layout.fillWidth: true
+                                id: entry
+
+                                y: notification.index > 0 ? 9 : 0
+                                width: parent.width
                                 notif: notification.modelData
+                                showTime: true
                                 onOpened: root.page = ""
+                                onDismissed: notification.leave()
                             }
                         }
                     }
                 }
 
-                ColumnLayout {
-                    visible: root.displayedPage === "notificationhistory"
-                    Layout.fillWidth: true
+                Page {
+                    id: historyPage
+
+                    name: "notificationhistory"
+                    depth: 1
                     spacing: 8
+
+                    PageHeader {
+                        title: Tr.tr("History")
+                        back: "notifications"
+                    }
 
                     Text {
                         visible: !Notifs.historyLoading && !Notifs.history?.length
@@ -2713,7 +2731,7 @@ StyledWindow {
                     }
 
                     Repeater {
-                        model: root.visible && root.displayedPage === "notificationhistory" ? Notifs.history : []
+                        model: root.visible && historyPage.visible ? Notifs.history : []
 
                         delegate: ColumnLayout {
                             id: past
@@ -2729,84 +2747,85 @@ StyledWindow {
                             QuietNotification {
                                 Layout.fillWidth: true
                                 appName: past.modelData.appName
+                                icon: Quiet.appIcon(past.modelData.appId ?? "", past.modelData.appName)
                                 summary: past.modelData.summary
                                 body: past.modelData.body
-
-                                Text {
-                                    text: (past.time.toDateString() === Time.date.toDateString() ? ""
-                                        : Tr.formatDateTime(past.time, "M/d ")) + Time.time(past.time)
-                                    color: Quiet.dim
-                                    font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
-                                }
+                                time: (past.time.toDateString() === Time.date.toDateString() ? ""
+                                    : Tr.formatDateTime(past.time, "M/d ")) + Time.time(past.time)
                             }
                         }
                     }
                 }
 
-                GridLayout {
-                    visible: root.displayedPage === "tray"
-                    Layout.alignment: Qt.AlignHCenter
-                    columns: root.trayCols
-                    columnSpacing: root.trayGridGap
-                    rowSpacing: root.trayGridGap
+                Page {
+                    name: "tray"
 
-                    Repeater {
-                        model: Quiet.trayItems
-                        delegate: QuietButton {
-                            id: trayButton
-                            required property SystemTrayItem modelData
-                            readonly property string labelText: modelData.tooltipTitle || modelData.title || modelData.id
-                            implicitWidth: root.trayCellSize
-                            implicitHeight: root.trayCellSize
-                            padding: 0
-                            Accessible.name: labelText
-                            onHoveredChanged: {
-                                if (hovered && root.opened && root.trayGrid && labelText !== "") {
-                                    root.trayHoverOwner = trayButton;
-                                    root.trayHoverLocalY = mapToItem(surface, 0, height / 2).y + surface.y;
-                                    root.trayHoverText = labelText;
-                                } else if (!hovered && root.trayHoverOwner === trayButton) {
-                                    root.trayHoverOwner = null;
+                    GridLayout {
+                        columns: root.trayCols
+                        columnSpacing: root.trayGridGap
+                        rowSpacing: root.trayGridGap
+
+                        Repeater {
+                            model: Quiet.trayItems
+                            delegate: ListRow {
+                                id: trayButton
+
+                                required property SystemTrayItem modelData
+                                readonly property string labelText: modelData.tooltipTitle || modelData.title || modelData.id
+
+                                Layout.fillWidth: false
+                                implicitWidth: root.trayCellSize
+                                implicitHeight: root.trayCellSize
+                                padding: 0
+                                Accessible.name: labelText
+                                onHoveredChanged: {
+                                    if (hovered && root.opened && root.displayedPage === "tray" && labelText !== "") {
+                                        root.trayHoverOwner = trayButton;
+                                        root.trayHoverLocalY = mapToItem(surface, 0, height / 2).y;
+                                        root.trayHoverText = labelText;
+                                    } else if (!hovered && root.trayHoverOwner === trayButton) {
+                                        root.trayHoverOwner = null;
+                                        root.trayHoverText = "";
+                                    }
+                                }
+                                onClicked: {
                                     root.trayHoverText = "";
+                                    if (modelData.onlyMenu) {
+                                        root.openTrayMenu(modelData);
+                                    } else {
+                                        const id = `${modelData.id ?? ""}`;
+                                        const title = `${modelData.title ?? ""}`;
+                                        root.page = "";
+                                        modelData.activate();
+                                        Quiet.raiseWindow([id, title], "");
+                                    }
                                 }
-                            }
-                            onClicked: {
-                                root.trayHoverText = "";
-                                if (modelData.onlyMenu) {
-                                    root.openTrayMenu(modelData);
-                                } else {
-                                    const id = `${modelData.id ?? ""}`;
-                                    const title = `${modelData.title ?? ""}`;
-                                    root.page = "";
-                                    modelData.activate();
-                                    Quiet.raiseWindow([id, title], "");
+                                contentItem: Item {
+                                    IconImage {
+                                        anchors.centerIn: parent
+                                        implicitSize: 20
+                                        source: Icons.getTrayIcon(trayButton.modelData.id, trayButton.modelData.icon)
+                                    }
                                 }
-                            }
-                            contentItem: Item {
-                                IconImage {
-                                    anchors.centerIn: parent
-                                    implicitSize: 20
-                                    source: Icons.getTrayIcon(trayButton.modelData.id, trayButton.modelData.icon)
+                                TapHandler {
+                                    acceptedButtons: Qt.RightButton
+                                    onTapped: root.openTrayMenu(trayButton.modelData)
                                 }
-                            }
-                            TapHandler {
-                                acceptedButtons: Qt.RightButton
-                                onTapped: root.openTrayMenu(trayButton.modelData)
-                            }
-                            TapHandler {
-                                acceptedButtons: Qt.MiddleButton
-                                onTapped: {
-                                    root.page = "";
-                                    trayButton.modelData.secondaryActivate();
+                                TapHandler {
+                                    acceptedButtons: Qt.MiddleButton
+                                    onTapped: {
+                                        root.page = "";
+                                        trayButton.modelData.secondaryActivate();
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                ColumnLayout {
-                    visible: root.displayedPage === "traymenu"
-                    Layout.fillWidth: true
+                Page {
+                    name: "traymenu"
+                    depth: 1
                     spacing: 2
 
                     QsMenuOpener {
@@ -2814,9 +2833,8 @@ StyledWindow {
                         menu: root.trayMenu
                     }
 
-                    QuietButton {
+                    ListRow {
                         visible: root.trayMenus.length > 1
-                        Layout.fillWidth: true
                         text: "‹  " + Tr.trCtx("Back", "button")
                         onClicked: root.trayMenus = root.trayMenus.slice(0, -1)
                         contentItem: Text {
@@ -2843,7 +2861,7 @@ StyledWindow {
                                 color: Quiet.line
                             }
 
-                            QuietButton {
+                            ListRow {
                                 id: trayEntryButton
                                 visible: !trayEntry.modelData.isSeparator
                                 width: parent.width
@@ -2890,78 +2908,75 @@ StyledWindow {
                     }
                 }
 
-                ColumnLayout {
-                    visible: root.displayedPage === "power"
-                    Layout.fillWidth: true
-                    spacing: 4
+                Page {
+                    name: "power"
+
+                    PinMenuItem {
+                        label: Tr.tr("Lock")
+                        shortcut: "Super+L"
+                        drawing: "M5 7.2 V5.2 A3 3 0 0 1 11 5.2 V7.2 M3.8 7.2 H12.2 V13.4 H3.8 Z"
+                        onClicked: {
+                            root.page = "";
+                            ScreenLock.request();
+                        }
+                    }
+                    PinMenuItem {
+                        visible: UserSwitch.others.length > 0
+                        label: Tr.tr("Switch user")
+                        drawing: "M6 8 A2.6 2.6 0 1 0 6 2.8 A2.6 2.6 0 0 0 6 8 M1.6 13.2 A4.5 4.5 0 0 1 10.4 13.2 M10.6 3 A2.6 2.6 0 0 1 10.6 7.8 M12.4 9.8 A4.5 4.5 0 0 1 14.4 13.2"
+                        onClicked: root.page = "switch"
+                    }
+                    PinMenuItem {
+                        label: Tr.tr("Log out")
+                        drawing: "M9.5 3 H3.5 V13 H9.5 M6.8 8 H14 M11.4 5.2 L14.2 8 L11.4 10.8"
+                        onClicked: root.page = "logout"
+                    }
+
+                    Separator {}
 
                     Repeater {
                         model: [
-                            {label: Tr.tr("Lock"), badge: "Super+L", action: "lock"},
-                            {label: Tr.tr("Sleep"), badge: "S", action: "suspend"},
-                            {label: Tr.tr("Restart"), badge: "R", action: "reboot"},
-                            {label: Tr.tr("Switch user"), badge: "", action: "switch"},
-                            {label: Tr.tr("Log out"), badge: "E", action: "logout"},
-                            {label: Tr.tr("Shut down"), badge: "P", action: "poweroff"}
-                        ].filter(row => row.action !== "switch" || UserSwitch.others.length > 0)
-                        delegate: QuietButton {
-                            id: powerRow
-                            required property var modelData
-                            Layout.fillWidth: true
-                            enabled: ["lock", "switch", "logout"].includes(modelData.action) || !Power.busy
-                            onClicked: {
-                                if (modelData.action === "lock") {
-                                    root.page = "";
-                                    ScreenLock.request();
-                                } else if (modelData.action === "switch" || modelData.action === "logout") {
-                                    root.page = modelData.action;
-                                } else {
-                                    root.page = "";
-                                    Power.request(modelData.action);
-                                }
+                            {
+                                label: Tr.tr("Sleep"),
+                                action: "suspend",
+                                drawing: "M11.5 2.5 A5.5 5.5 0 1 0 13.5 11.5 A4.5 4.5 0 0 1 11.5 2.5 Z"
+                            },
+                            {
+                                label: Tr.tr("Restart"),
+                                action: "reboot",
+                                drawing: "M13 8 A5 5 0 1 1 11.2 4.2 M11.4 1.6 V4.4 H8.6"
+                            },
+                            {
+                                label: Tr.tr("Shut down"),
+                                action: "poweroff",
+                                drawing: "M8 1.8 V7.4 M4.6 4.2 A5.2 5.2 0 1 0 11.4 4.2"
                             }
-                            contentItem: RowLayout {
-                                spacing: 8
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: powerRow.modelData.label
-                                    color: Quiet.ink
-                                    font.pixelSize: Math.round(13 * GlobalConfig.appearance.font.scale)
-                                    textFormat: Text.PlainText
-                                }
-                                Rectangle {
-                                    visible: powerRow.modelData.badge !== ""
-                                    implicitWidth: shortcutLabel.implicitWidth + 10
-                                    implicitHeight: 20
-                                    radius: 5
-                                    color: Quiet.field
-                                    border.width: 1
-                                    border.color: Quiet.line
-                                    Text {
-                                        id: shortcutLabel
-                                        anchors.centerIn: parent
-                                        text: powerRow.modelData.badge
-                                        color: Quiet.dim
-                                        font.pixelSize: Math.max(11, Math.round(10 * GlobalConfig.appearance.font.scale))
-                                        font.weight: Font.Medium
-                                    }
-                                }
+                        ]
+                        delegate: PinMenuItem {
+                            required property var modelData
+
+                            label: modelData.label
+                            drawing: modelData.drawing
+                            enabled: !Power.busy
+                            onClicked: {
+                                root.page = "";
+                                Power.request(modelData.action);
                             }
                         }
                     }
                 }
 
-                ColumnLayout {
-                    visible: root.displayedPage === "switch"
-                    Layout.fillWidth: true
-                    spacing: 4
+                Page {
+                    name: "switch"
+                    depth: 1
+                    spacing: 0
 
                     Repeater {
                         model: UserSwitch.others
-                        delegate: QuietButton {
+                        delegate: ListRow {
                             id: person
                             required property var modelData
-                            Layout.fillWidth: true
+                            implicitHeight: 42
                             Accessible.name: modelData.session ? Tr.tr("%1, signed in").arg(modelData.name) : modelData.name
                             onClicked: {
                                 root.page = "";
@@ -3002,8 +3017,7 @@ StyledWindow {
                             }
                         }
                     }
-                    QuietButton {
-                        Layout.fillWidth: true
+                    ListRow {
                         text: Tr.tr("Login screen")
                         onClicked: {
                             root.page = "";
@@ -3020,23 +3034,30 @@ StyledWindow {
                     }
                 }
 
-                ColumnLayout {
-                    visible: root.displayedPage === "logout"
-                    Layout.fillWidth: true
+                Page {
+                    name: "logout"
+                    depth: 1
+                    spacing: 12
 
                     Text {
                         Layout.fillWidth: true
-                        color: Quiet.dim
+                        color: Quiet.ink
+                        font.pixelSize: Math.round(12.5 * GlobalConfig.appearance.font.scale)
+                        lineHeight: 1.15
                         wrapMode: Text.WordWrap
                         text: Tr.tr("Save your work first. Logging out closes your apps and returns to the account picker.")
                     }
 
                     RowLayout {
-                        QuietButton {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        QuietAction {
                             text: Tr.tr("Cancel")
                             onClicked: root.page = "power"
                         }
-                        QuietButton {
+                        QuietAction {
+                            highlighted: true
                             text: Tr.tr("Log out")
                             // SHELL_LOGGED_OUT in the display host, which restarts the Shell after any other exit.
                             onClicked: Qt.exit(10)
@@ -3044,13 +3065,12 @@ StyledWindow {
                     }
                 }
 
-                ColumnLayout {
-                    visible: root.pinMenu
-                    Layout.fillWidth: true
-                    spacing: 1
+                Page {
+                    name: "pin"
 
                     PinMenuItem {
                         readonly property bool newWindowAction: Quiet.dockWindows.has(root.pinId) && Quiet.supportsNewWindow(root.pinId)
+
                         label: newWindowAction ? Tr.tr("New window") : Quiet.title(root.pinId)
                         iconSource: root.pinId ? Quiet.icon(root.pinId).toString() : ""
                         onClicked: {
@@ -3094,13 +3114,12 @@ StyledWindow {
                     }
                 }
 
-                ColumnLayout {
-                    visible: root.barContextMenu
-                    Layout.fillWidth: true
-                    spacing: 1
+                Page {
+                    name: "bar"
 
                     PinMenuItem {
-                        label: Quiet.barFloating ? Tr.tr("Floating dock  ✓") : Tr.tr("Floating dock")
+                        label: Tr.tr("Floating dock")
+                        checked: Quiet.barFloating
                         drawing: "M2.5 10.5 H13.5 A2 2 0 0 1 13.5 13.5 H2.5 A2 2 0 0 1 2.5 10.5 Z"
                         onClicked: {
                             Quiet.setBarFloating(!Quiet.barFloating);
@@ -3109,7 +3128,8 @@ StyledWindow {
                     }
 
                     PinMenuItem {
-                        label: Quiet.barLiquidGlass ? Tr.tr("Liquid glass  ✓") : Tr.tr("Liquid glass")
+                        label: Tr.tr("Liquid glass")
+                        checked: Quiet.barLiquidGlass
                         drawing: "M8 2.2 C5.2 5.8 3.5 8 3.5 10 A4.5 4.5 0 0 0 12.5 10 C12.5 8 10.8 5.8 8 2.2 Z"
                         onClicked: {
                             Quiet.setBarLiquidGlass(!Quiet.barLiquidGlass);
@@ -3118,7 +3138,8 @@ StyledWindow {
                     }
 
                     PinMenuItem {
-                        label: Quiet.barMagnify ? Tr.tr("Magnification  ✓") : Tr.tr("Magnification")
+                        label: Tr.tr("Magnification")
+                        checked: Quiet.barMagnify
                         drawing: "M7 3 A4 4 0 1 0 7 11 A4 4 0 1 0 7 3 Z M10.2 10.2 L13.5 13.5"
                         onClicked: {
                             Quiet.setBarMagnify(!Quiet.barMagnify);
@@ -3127,7 +3148,8 @@ StyledWindow {
                     }
 
                     PinMenuItem {
-                        label: Quiet.barGenie ? Tr.tr("Genie minimize  ✓") : Tr.tr("Genie minimize")
+                        label: Tr.tr("Genie minimize")
+                        checked: Quiet.barGenie
                         drawing: "M2.5 3 H13.5 L10 10.5 L9 13 H7 L6 10.5 Z"
                         onClicked: {
                             Quiet.setBarGenie(!Quiet.barGenie);
@@ -3136,7 +3158,8 @@ StyledWindow {
                     }
 
                     PinMenuItem {
-                        label: Quiet.barDockWidgets ? Tr.tr("Dock widgets  ✓") : Tr.tr("Dock widgets")
+                        label: Tr.tr("Dock widgets")
+                        checked: Quiet.barDockWidgets
                         drawing: "M2.5 3.5 H7.2 V8.2 H2.5 Z M8.8 3.5 H13.5 V8.2 H8.8 Z M2.5 9.8 H13.5 V13 H2.5 Z"
                         onClicked: {
                             Quiet.setBarDockWidgets(!Quiet.barDockWidgets);
@@ -3147,21 +3170,18 @@ StyledWindow {
                     PinMenuItem {
                         label: Tr.tr("Customize widgets…")
                         drawing: "M8 2.8 V13.2 M2.8 8 H13.2"
-                        onClicked: {
-                            root.openDockWidgets("", root.pinX);
-                        }
+                        onClicked: root.openDockWidgets("", root.pinX)
                     }
 
                     PinMenuItem {
-                        label: Quiet.barAutoHide ? Tr.tr("Auto-hide  ✓") : Tr.tr("Auto-hide")
+                        label: Tr.tr("Auto-hide")
+                        checked: Quiet.barAutoHide
                         drawing: "M3 12.5 H13 M8 3.5 V9.5 M5.5 7 L8 9.5 L10.5 7"
                         onClicked: {
                             Quiet.setBarAutoHide(!Quiet.barAutoHide);
                             root.page = "";
                         }
                     }
-
-                    Separator {}
 
                     PinMenuItem {
                         label: Quiet.barShowAllDisplays
@@ -3177,7 +3197,8 @@ StyledWindow {
                     Separator {}
 
                     PinMenuItem {
-                        label: Quiet.barPosition === "bottom" ? Tr.tr("Bottom  ✓") : Tr.tr("Bottom")
+                        label: Tr.tr("Bottom")
+                        checked: Quiet.barPosition === "bottom"
                         drawing: "M2.5 3 H13.5 V13 H2.5 Z M2.5 10 H13.5"
                         onClicked: {
                             Quiet.setBarPosition("bottom");
@@ -3186,7 +3207,8 @@ StyledWindow {
                     }
 
                     PinMenuItem {
-                        label: Quiet.barPosition === "top" ? Tr.tr("Top  ✓") : Tr.tr("Top")
+                        label: Tr.tr("Top")
+                        checked: Quiet.barPosition === "top"
                         drawing: "M2.5 3 H13.5 V13 H2.5 Z M2.5 6 H13.5"
                         onClicked: {
                             Quiet.setBarPosition("top");
@@ -3195,7 +3217,8 @@ StyledWindow {
                     }
 
                     PinMenuItem {
-                        label: Quiet.barPosition === "left" ? Tr.tr("Left  ✓") : Tr.tr("Left")
+                        label: Tr.tr("Left")
+                        checked: Quiet.barPosition === "left"
                         drawing: "M2.5 3 H13.5 V13 H2.5 Z M5.5 3 V13"
                         onClicked: {
                             Quiet.setBarPosition("left");
@@ -3204,7 +3227,8 @@ StyledWindow {
                     }
 
                     PinMenuItem {
-                        label: Quiet.barPosition === "right" ? Tr.tr("Right  ✓") : Tr.tr("Right")
+                        label: Tr.tr("Right")
+                        checked: Quiet.barPosition === "right"
                         drawing: "M2.5 3 H13.5 V13 H2.5 Z M10.5 3 V13"
                         onClicked: {
                             Quiet.setBarPosition("right");
@@ -3233,328 +3257,129 @@ StyledWindow {
         }
     }
 
-    component Separator: Rectangle {
-        Layout.fillWidth: true
-        implicitHeight: 1
-        color: Quiet.line
-    }
+    // Pages lie on top of each other; one further in comes from the right.
+    component Page: ColumnLayout {
+        id: sheet
 
-    component SettingRow: RowLayout {
-        id: setting
+        required property string name
+        property int depth
+        readonly property bool current: root.displayedPage === name
 
-        required property string title
-        property string description
-        required property string action
-        property bool actionEnabled: true
-        signal clicked()
+        width: root.widthFor(name) - 2 * root.paddingFor(name)
+        spacing: 0
+        visible: current || opacity > 0
+        enabled: current
+        opacity: current ? 1 : 0
+        // It keeps to the edge of the panel that stays in place, so a growing panel uncovers it.
+        readonly property real rest: (scroll.width - width) * root.steady
+        property real aside: current ? 0 : 26 * (depth - (root.shownPage?.depth ?? 0))
 
-        Layout.fillWidth: true
+        x: rest + aside
+        onCurrentChanged: {
+            if (current)
+                root.shownPage = sheet;
+        }
 
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 2
+        Behavior on opacity {
+            id: fade
 
-            Text {
-                Layout.fillWidth: true
-                text: setting.title
-                textFormat: Text.PlainText
-                color: Quiet.ink
-                elide: Text.ElideRight
-            }
-            Text {
-                Layout.fillWidth: true
-                text: setting.description
-                textFormat: Text.PlainText
-                color: Quiet.dim
-                font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
-                elide: Text.ElideRight
-                visible: text.length > 0
+            enabled: root.settled
+            SequentialAnimation {
+                PauseAnimation {
+                    duration: Motion.ms(fade.targetValue > 0 ? 60 : 0)
+                }
+                NumberAnimation {
+                    duration: Motion.ms(fade.targetValue > 0 ? 190 : 80)
+                }
             }
         }
+
+        Behavior on aside {
+            enabled: root.settled
+            NumberAnimation {
+                duration: Motion.ms(300)
+                easing.type: Easing.OutCubic
+            }
+        }
+    }
+
+    component PageHeader: RowLayout {
+        id: header
+
+        required property string title
+        property string back
+        default property alias tools: tools.data
+
+        Layout.fillWidth: true
+        Layout.preferredHeight: 34
+        spacing: 4
 
         QuietButton {
-            text: setting.action
-            enabled: setting.actionEnabled
-            onClicked: setting.clicked()
-        }
-    }
+            visible: header.back !== ""
+            implicitWidth: 26
+            implicitHeight: 26
+            cornerRadius: 13
+            padding: 0
+            Accessible.name: Tr.tr("Back")
+            onClicked: root.page = header.back
 
-    component ControlIcon: Item {
-        id: cicon
-
-        required property string drawing
-        property color color: Quiet.ink
-        property real size: 16
-
-        width: size
-        height: size
-        implicitWidth: size
-        implicitHeight: size
-
-        Shape {
-            anchors.centerIn: parent
-            width: 16
-            height: 16
-            scale: cicon.size / 16.0
-            preferredRendererType: Shape.CurveRenderer
-            ShapePath {
-                strokeColor: cicon.color
-                strokeWidth: 1.5
-                capStyle: ShapePath.RoundCap
-                joinStyle: ShapePath.RoundJoin
-                fillColor: "transparent"
-                PathSvg { path: cicon.drawing }
-            }
-        }
-    }
-
-    component PinMenuItem: Rectangle {
-        id: item
-
-        required property string label
-        property string iconSource: ""
-        property string drawing: ""
-        signal clicked()
-
-        Layout.fillWidth: true
-        implicitHeight: 28
-        radius: 5
-        color: itemMouse.pressed ? Quiet.pressed : (itemMouse.containsMouse ? Quiet.field : "transparent")
-
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 8
-            anchors.rightMargin: 10
-            spacing: 9
-
-            Item {
-                Layout.preferredWidth: 16
-                Layout.preferredHeight: 16
-
-                Image {
-                    anchors.fill: parent
-                    visible: item.iconSource !== ""
-                    source: item.iconSource
-                    sourceSize: Qt.size(16, 16)
-                    fillMode: Image.PreserveAspectFit
-                    smooth: true
-                }
-
+            contentItem: Item {
                 ControlIcon {
                     anchors.centerIn: parent
-                    visible: item.drawing !== ""
-                    drawing: item.drawing !== "" ? item.drawing : "M0 0"
-                    color: Quiet.ink
+                    size: 13
+                    weight: 1.8
+                    drawing: "M10 3.5 L5.5 8 L10 12.5"
                 }
             }
-
-            Text {
-                Layout.fillWidth: true
-                text: item.label
-                textFormat: Text.PlainText
-                color: Quiet.ink
-                font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
-                verticalAlignment: Text.AlignVCenter
-                elide: Text.ElideRight
-            }
         }
 
-        MouseArea {
-            id: itemMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            onClicked: item.clicked()
+        Text {
+            Layout.fillWidth: true
+            Layout.leftMargin: header.back === "" ? 0 : 2
+            text: header.title
+            color: Quiet.ink
+            font.pixelSize: Math.round(13.5 * GlobalConfig.appearance.font.scale)
+            font.weight: Font.DemiBold
+            elide: Text.ElideRight
         }
-    }
-
-    component ToggleTile: Rectangle {
-        id: tile
-
-        required property string title
-        required property string iconPath
-        property bool toggled: false
-        property bool hasMore: false
-        signal clicked()
-        signal moreClicked()
-
-        implicitHeight: 46
-        radius: 10
-        color: tile.toggled ? Quiet.accent : (mainMouse.containsMouse ? Quiet.selected : Quiet.field)
-        border.width: tile.toggled ? 0 : 1
-        border.color: Quiet.line
-
-        readonly property color fg: tile.toggled ? "#ffffff" : Quiet.ink
 
         RowLayout {
-            anchors.fill: parent
-            spacing: 0
+            id: tools
 
-            MouseArea {
-                id: mainMouse
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                hoverEnabled: true
-                onClicked: tile.clicked()
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 12
-                    anchors.rightMargin: tile.hasMore ? 6 : 12
-                    spacing: 9
-
-                    ControlIcon {
-                        drawing: tile.iconPath
-                        color: tile.fg
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        text: tile.title
-                        textFormat: Text.PlainText
-                        color: tile.fg
-                        font.pixelSize: Math.round(13 * GlobalConfig.appearance.font.scale)
-                        font.weight: Font.Medium
-                        elide: Text.ElideRight
-                    }
-                }
-            }
-
-            Rectangle {
-                visible: tile.hasMore
-                width: 1
-                Layout.fillHeight: true
-                Layout.topMargin: 10
-                Layout.bottomMargin: 10
-                color: tile.toggled ? "#33ffffff" : Quiet.line
-            }
-
-            MouseArea {
-                id: moreMouse
-                visible: tile.hasMore
-                Layout.preferredWidth: 28
-                Layout.fillHeight: true
-                hoverEnabled: true
-                onClicked: tile.moreClicked()
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "\u203a"
-                    color: tile.fg
-                    font.pixelSize: Math.round(17 * GlobalConfig.appearance.font.scale)
-                    opacity: moreMouse.containsMouse ? 1 : 0.78
-                }
-            }
+            Layout.rightMargin: 4
+            spacing: 2
         }
     }
 
-    component LevelRow: Rectangle {
-        id: level
+    component Separator: Item {
+        Layout.fillWidth: true
+        implicitHeight: 9
 
-        required property string title
-        required property string iconPath
-        required property bool available
-        required property bool adjustable
-        required property real reading
-        signal changedByUser(real value)
-        signal iconClicked()
+        Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            x: root.menuPage ? 8 : 0
+            width: parent.width - 2 * x
+            height: 1
+            color: Quiet.line
+        }
+    }
 
-        property bool dragging: false
-        property real dragValue: 0
-        readonly property real shownValue: Math.max(0, Math.min(1, dragging ? dragValue : reading))
+    component PinMenuItem: MenuRow {
+        highlight: glide
+    }
+
+    // A row with content of its own, marked by the same highlight.
+    component ListRow: QuietButton {
+        id: entry
 
         Layout.fillWidth: true
-        implicitHeight: 42
-        radius: 10
-        color: Quiet.field
-        border.width: 1
-        border.color: Quiet.line
-
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 12
-            anchors.rightMargin: 12
-            spacing: 10
-
-            MouseArea {
-                Layout.preferredWidth: 20
-                Layout.preferredHeight: 20
-                cursorShape: Qt.PointingHandCursor
-                onClicked: level.iconClicked()
-                ControlIcon {
-                    anchors.centerIn: parent
-                    drawing: level.iconPath
-                    color: Quiet.ink
-                }
-            }
-
-            Item {
-                id: track
-
-                readonly property real handleSize: 16
-                readonly property real travel: Math.max(1, width - handleSize)
-
-                function valueAt(mouseX: real): real {
-                    return Math.max(0, Math.min(1, (mouseX - handleSize / 2) / travel));
-                }
-
-                Layout.fillWidth: true
-                Layout.preferredHeight: 28
-                Accessible.name: level.title
-
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    height: 6
-                    radius: 3
-                    color: Quiet.selected
-
-                    Rectangle {
-                        width: Math.max(0, Math.min(parent.width, handle.x + handle.width / 2))
-                        height: parent.height
-                        radius: 3
-                        color: Quiet.accent
-                    }
-                }
-
-                Rectangle {
-                    id: handle
-
-                    x: level.shownValue * track.travel
-                    y: (parent.height - height) / 2
-                    width: track.handleSize
-                    height: track.handleSize
-                    radius: track.handleSize / 2
-                    color: "#ffffff"
-                    border.width: 1
-                    border.color: Quiet.floatingLine
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    enabled: level.adjustable
-                    preventStealing: true
-                    cursorShape: Qt.PointingHandCursor
-
-                    onPressed: mouse => {
-                        level.dragValue = track.valueAt(mouse.x);
-                        level.dragging = true;
-                        level.changedByUser(level.dragValue);
-                    }
-                    onPositionChanged: mouse => {
-                        if (!pressed)
-                            return;
-                        level.dragValue = track.valueAt(mouse.x);
-                        level.changedByUser(level.dragValue);
-                    }
-                    onReleased: level.dragging = false
-                    onCanceled: level.dragging = false
-                    onWheel: wheel => {
-                        const delta = wheel.angleDelta.y > 0 ? 0.05 : -0.05;
-                        level.changedByUser(Math.max(0, Math.min(1, level.shownValue + delta)));
-                        wheel.accepted = true;
-                    }
-                }
-            }
-        }
+        implicitHeight: 32
+        topPadding: 0
+        bottomPadding: 0
+        leftPadding: 8
+        rightPadding: 9
+        suppressHoverBg: true
+        cornerRadius: glide.radius
+        onHoveredChanged: glide.hover(entry, hovered)
     }
 }

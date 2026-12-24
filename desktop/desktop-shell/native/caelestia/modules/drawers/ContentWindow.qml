@@ -135,14 +135,9 @@ StyledWindow {
 
         // Click-through tooltip positioned to the right of the tray popup so it never covers icons.
         readonly property string tipText: root.menu ? (root.menu.trayHoverText || "") : ""
-        readonly property real popupLeft: root.menu
-            ? (root.menu.anchors.left ? root.menu.margins.left : (parent.width - root.menu.margins.right - root.menu.width))
-            : 0
-        readonly property real popupRight: root.menu ? (popupLeft + root.menu.width) : 0
-        readonly property real popupTop: root.menu
-            ? (root.menu.anchors.bottom ? (parent.height - root.menu.margins.bottom - root.menu.height) : root.menu.margins.top)
-            : 0
-        readonly property real preferredRightX: popupRight + 8
+        readonly property real popupLeft: root.menu?.panelX ?? 0
+        readonly property real popupTop: root.menu?.panelY ?? 0
+        readonly property real preferredRightX: popupLeft + (root.menu?.panelWidth ?? 0) + 8
 
         visible: tipText !== ""
         z: 10
@@ -174,14 +169,13 @@ StyledWindow {
         }
     }
 
-    QuietSurface {
+    Glass {
         id: dockPreview
 
         readonly property var windows: (root.topBar.previewWindows ?? []).slice(0, 4)
         visible: root.topBar.previewDesktopId !== "" && windows.length > 0 && root.topBar.menuPage === ""
-        radius: 12
-        border.width: 1
-        border.color: Quiet.floatingLine
+        radius: 18
+        lift: 0.7
         width: (Quiet.barVertical ? previewCol.implicitWidth : previewRow.implicitWidth) + 16
         height: (Quiet.barVertical ? previewCol.implicitHeight : previewRow.implicitHeight) + 16
 
@@ -346,7 +340,7 @@ StyledWindow {
 
         Behavior on opacity {
             NumberAnimation {
-                duration: 150
+                duration: Motion.ms(150)
                 easing.type: Easing.OutCubic
             }
         }

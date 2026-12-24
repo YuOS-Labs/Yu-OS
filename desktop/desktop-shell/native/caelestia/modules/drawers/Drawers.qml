@@ -18,9 +18,9 @@ Variants {
             screen: scope.modelData
             visible: Quiet.barShowAllDisplays || scope.modelData.name === Quiet.primaryDisplayName
             menuPage: menu.page
-            activeWidgetPopupId: menu.opened && menu.widgetAnchored ? (menu.dockWidgetsPage ? menu.focusDockWidget : menu.widgetTriggerId) : ""
+            activeWidgetPopupId: menu.opened && menu.widgetAnchored ? (menu.displayedPage === "dockwidgets" ? menu.focusDockWidget : menu.widgetTriggerId) : ""
             genieOverlay: genie
-            onMenuRequested: name => menu.toggle(name)
+            onMenuRequested: (name, pos) => menu.toggle(name, pos)
             onWidgetPopupRequested: (name, triggerId, pos) => menu.toggleWidgetPopup(name, triggerId, pos)
             onTrayMenuRequested: pos => menu.openTray(pos)
             onPinMenuRequested: (id, x) => menu.openPin(id, x)

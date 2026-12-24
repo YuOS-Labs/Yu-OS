@@ -14,15 +14,13 @@ StyledWindow {
     required property StyledWindow bar
     required property QuietMenu menu
     property bool shown
-    property bool overFullscreen
-    property real stackOffset: 0
     default property alias content: content.data
-    readonly property alias hovered: hover.hovered
 
     readonly property bool opened: shown && bar.screen?.name === Quiet.primaryDisplayName && menu.page === ""
-        && (overFullscreen || !bar.hasFullscreen)
+        && !bar.hasFullscreen
     readonly property bool fromBottom: Quiet.barPosition === "bottom" || Quiet.barVertical
-    readonly property int slideDistance: 4
+    // Around the panel, for its shadow.
+    readonly property int room: 40
     readonly property real panelHeight: content.implicitHeight + 28
     property real reveal: opened ? 1 : 0
 
@@ -35,19 +33,22 @@ StyledWindow {
         right: Quiet.barPosition !== "left"
     }
     margins {
-        top: root.fromBottom ? 0 : root.menu.barOffset + 6 - root.slideDistance + root.stackOffset
-        bottom: !root.fromBottom ? 0 : (Quiet.barVertical ? 8 : root.menu.barOffset + 6) - root.slideDistance + root.stackOffset
-        left: Quiet.barPosition === "left" ? root.menu.barOffset + 6 : 0
-        right: Quiet.barPosition === "right" ? root.menu.barOffset + 6 : root.menu.capsuleRightMargin
+        top: root.menu.barOffset + root.menu.gap - root.room
+        bottom: (Quiet.barVertical ? 0 : root.menu.barOffset) + root.menu.gap - root.room
+        left: root.menu.barOffset + root.menu.gap - root.room
+        right: (Quiet.barPosition === "right" ? root.menu.barOffset + root.menu.gap : root.menu.capsuleRightMargin) - root.room
     }
     exclusiveZone: 0
-    implicitWidth: 348
-    implicitHeight: panelHeight + slideDistance
+    implicitWidth: 348 + 2 * room
+    implicitHeight: Math.max(panelHeight, tall.value) + 2 * room
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
     BackgroundEffect.blurRegion: Region {
-        item: root.reveal > 0.08 ? surface : null
+        x: surface.x
+        y: surface.y + slide.y
+        width: root.reveal > 0.08 ? surface.width : 0
+        height: root.reveal > 0.08 ? surface.height : 0
         radius: surface.radius
     }
 
@@ -56,37 +57,57 @@ StyledWindow {
     }
 
     Behavior on reveal {
-        Anim { type: Anim.FastEffects }
+        NumberAnimation {
+            duration: Motion.ms(root.opened ? 160 : 120)
+            easing.type: Easing.OutCubic
+        }
     }
 
-    QuietSurface {
+    Spring {
+        id: tall
+
+        target: root.panelHeight
+        stiffness: 320
+        damping: 32
+        animated: root.reveal === 1
+    }
+
+    Spring {
+        id: enter
+
+        target: root.opened ? 1 : 0
+        stiffness: 340
+        damping: 30
+        precision: 0.002
+    }
+
+    Glass {
         id: surface
 
-        width: parent.width
-        height: parent.height - root.slideDistance
-        y: root.slideDistance * (root.fromBottom ? 1 - root.reveal : root.reveal)
+        x: root.room
+        y: root.fromBottom ? root.height - root.room - height : root.room
+        width: root.width - 2 * root.room
+        height: tall.value
         opacity: root.reveal
-        radius: 14
-        border.color: Quiet.barPalette.light
-            ? Qt.rgba(0, 0, 0, 0.09)
-            : Qt.rgba(1, 1, 1, 0.18)
-        gradient: Gradient {
-            GradientStop { position: 0; color: Quiet.menuSurfaceTop }
-            GradientStop { position: 1; color: Quiet.menuSurfaceBottom }
+        transform: Translate {
+            id: slide
+
+            y: (1 - enter.value) * (root.fromBottom ? 18 : -18)
         }
 
-        HoverHandler {
-            id: hover
-        }
+        Item {
+            anchors.fill: parent
+            clip: tall.running
 
-        ColumnLayout {
-            id: content
+            ColumnLayout {
+                id: content
 
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: 14
-            spacing: 8
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 14
+                spacing: 8
+            }
         }
     }
 }

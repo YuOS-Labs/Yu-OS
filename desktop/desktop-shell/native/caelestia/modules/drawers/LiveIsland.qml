@@ -241,21 +241,21 @@ Item {
 
         Behavior on width {
             NumberAnimation {
-                duration: root.shown ? 420 : 240
+                duration: Motion.ms(root.shown ? 420 : 240)
                 easing.type: root.shown ? Easing.OutBack : Easing.InCubic
                 easing.overshoot: 1.15
             }
         }
         Behavior on scale {
             NumberAnimation {
-                duration: root.shown ? 420 : 240
+                duration: Motion.ms(root.shown ? 420 : 240)
                 easing.type: root.shown ? Easing.OutBack : Easing.InCubic
                 easing.overshoot: 1.15
             }
         }
         Behavior on opacity {
             NumberAnimation {
-                duration: root.shown ? 140 : 210
+                duration: Motion.ms(root.shown ? 140 : 210)
                 easing.type: Easing.OutCubic
             }
         }
