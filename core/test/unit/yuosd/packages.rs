@@ -258,8 +258,8 @@ fn package_query_projection_preserves_catalog_shapes_and_excludes_noninstalled_s
     let result = super::query::installed_result(
         "fixture-one:amd64\tinstalled\t2.0\nfixture-old\tconfig-files\t1.0\nfixture-half\thalf-configured\t3.0\n",
     ).unwrap();
-    assert_eq!(result["packages"], json!(["fixture-one:amd64"]));
-    assert_eq!(result["versions"], json!({"fixture-one:amd64": "2.0"}));
+    assert_eq!(result["packages"], json!(["fixture-one:amd64", "fixture-half"]));
+    assert_eq!(result["versions"], json!({"fixture-one:amd64": "2.0", "fixture-half": "3.0"}));
     assert!(super::query::installed_result("malformed\n").is_err());
     let updates = crate::sysinfo::package_updates_result(
         "Listing...\nfixture-one/stable 2.0 all [upgradable from: 1.0]\n",

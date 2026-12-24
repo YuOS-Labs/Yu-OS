@@ -42,15 +42,13 @@ const HELPER_MESSAGES: &[LocalizedStr] = &[
     LocalizedStr::new("Enable automatic updates before automatic restart").zh("请先开启自动更新，再开启自动重启"),
     LocalizedStr::new("Check the signed Yu OS channel before preparing updates")
         .zh("请先检查已签名的 Yu OS 频道，再准备更新"),
-    LocalizedStr::new("Review the interrupted install and repair dpkg before checking again")
-        .zh("请先检查中断的安装并修复 dpkg，再重新检查更新"),
     LocalizedStr::new("See the Yu OS update service journal for details")
         .zh("请查看 Yu OS 更新服务的日志了解详情"),
     LocalizedStr::new("See the Yu OS first-run update service journal").zh("请查看 Yu OS 首次运行更新服务的日志"),
     LocalizedStr::new("The signed Yu OS APT channel is not configured").zh("尚未配置已签名的 Yu OS APT 频道"),
     LocalizedStr::new("No checked updates are available").zh("没有已检查的可用更新"),
-    LocalizedStr::new("Repair the incomplete dpkg transaction before updating")
-        .zh("更新前请先修复未完成的 dpkg 事务"),
+    LocalizedStr::new("Some software has not finished installing. Try again later, or uninstall it.")
+        .zh("有软件还没有安装完成。请稍后重试，或将其卸载。"),
     LocalizedStr::new("An installed version or package hold changed; check again")
         .zh("已安装的版本或软件包的保留状态已更改；请重新检查"),
     LocalizedStr::new("This update needs a separate administrator APT transaction")
@@ -71,8 +69,6 @@ const HELPER_MESSAGES: &[LocalizedStr] = &[
         .zh("系统阻止了重启。请检查是否有 App 阻止重启。"),
     LocalizedStr::new("The prepared update has no confirmed download").zh("已准备的更新没有已确认的下载"),
     LocalizedStr::new("APT did not confirm the intended installed versions").zh("APT 没有确认预期安装的版本"),
-    LocalizedStr::new("Repair the incomplete dpkg transaction before rolling back")
-        .zh("回滚前请先修复未完成的 dpkg 事务"),
     LocalizedStr::new("No saved previous Yu OS version is available for rollback")
         .zh("没有已存储的旧版 Yu OS 可供回滚"),
     LocalizedStr::new("Saved rollback metadata is invalid").zh("已存储的回滚元数据无效"),

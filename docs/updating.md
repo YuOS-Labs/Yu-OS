@@ -1029,8 +1029,12 @@ checked versions, and schedules installation at the next restart. Use
 The restart allows the authenticated requester, but not other signed-in
 sessions, and still respects systemd-logind inhibitors.
 The offline service runs before sign-in, verifies the result, and reboots
-normally. An interrupted package transaction is not replayed unattended.
-Removing the Desktop package cancels its pending offline install.
+normally. Removing the Desktop package cancels its pending offline install.
+
+If the computer loses power while it installs packages, Yu OS finishes setting
+them up within a few minutes of the next start, or before it next installs
+software. A package that still fails can be uninstalled, or replaced by a newer
+version. An automatic update that failed is not tried again; the next version is.
 
 **Automatic updates** and **Automatic restart** start off. The first checks
 daily and prepares the same signed updates. The second permits restart at an
@@ -1132,10 +1136,11 @@ sudo journalctl -u yuos-update-offline.service -n 100 --no-pager
 sudo dpkg --audit
 ```
 
-If `dpkg` reports packages left unconfigured, finish configuring the
-already unpacked packages with `sudo dpkg --configure -a`. If that still
-fails, use the same or newer verified packages from the signed Yu OS
-channel; see [recovering from a bad release](#recovering-from-a-bad-release).
+A normal start finishes an interrupted installation by itself; recovery mode
+does not. If `dpkg` still reports packages left unconfigured, run
+`sudo dpkg --configure -a` to see which one fails. Then use a newer verified
+package from the signed Yu OS channel; see
+[recovering from a bad release](#recovering-from-a-bad-release).
 Check `sudo dpkg --audit` again before rebooting normally. This procedure
 does not reset the system, erase `/home`, or relax the release security floor.
 

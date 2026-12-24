@@ -524,7 +524,8 @@ pub(super) fn installed_result(text: &str) -> Result<Value, String> {
             return Err("The installed package metadata has an invalid shape".into());
         }
         super::validate_package_name(fields[0])?;
-        if fields[1] == "installed" {
+        // One that failed to install is listed too, so that it can be uninstalled.
+        if !matches!(fields[1], "config-files" | "not-installed") {
             packages.push(fields[0]);
             versions.insert(fields[0], fields[2]);
         }

@@ -390,11 +390,11 @@ pub(super) async fn prepare(
     let archives = cache(id)?;
     app_store::secure_directory(&archives, 0o700)?;
     app_store::secure_directory(&archives.join("partial"), 0o700)?;
-    let audit = apt::run("/usr/bin/dpkg", vec!["--audit".into()], None, None).await?;
-    if !audit.stdout.is_empty() {
-        return Err(
-            "Repair the incomplete package transaction before requesting more effects".into(),
-        );
+    // Uninstalling is also how a package whose setup keeps failing is repaired.
+    if operation.removes() {
+        apt::finish_packages().await?;
+    } else {
+        apt::require_finished_packages().await?;
     }
     let before = apt::status_digest()?;
     if let Operation::InstallRelease { package, version } = operation {
@@ -865,8 +865,7 @@ pub(super) async fn verify(operation: &Operation, plan: &Plan) -> Result<Value, 
     if !plan.actions.is_empty() && !plan.delivery.hook_consumed {
         return Err("No protected Root dispatch receipt exists; recovery cannot replay APT".into());
     }
-    let audit = apt::run("/usr/bin/dpkg", vec!["--audit".into()], None, None).await?;
-    if !audit.stdout.is_empty() {
+    if !operation.removes() && !apt::half_installed_packages().await?.is_empty() {
         return Err("The package database still has incomplete effects".into());
     }
     for action in &plan.actions {
