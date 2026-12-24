@@ -246,6 +246,12 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-display-nodebug-
             ${{ runner.os }}-cargo-test-nodebug-
+      # A separate workspace that otherwise only the release compiles.
+      - name: Check the launcher backend
+        if: matrix.mode == 'file-manager'
+        run: |
+          cargo check --locked --manifest-path desktop/launcher-backend/Cargo.toml \
+            -p pop-launcher-bin --target-dir target
       - name: Test authenticated OS display and GUI lifetime
         if: matrix.mode == 'display'
         run: bash scripts/ci/test-boundaries.sh display
