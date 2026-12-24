@@ -252,10 +252,12 @@ still uses the polkit helper; declining uses the owner-only cancellation route
 at the displayed revision.
 The compositor starts `yuos-permission-dialog` when a program outside a sandbox
 records the screen directly, and the answer lasts until that program quits.
-Only clients the Root display session started skip the question; the executable
+Only clients the Root display session started, and commands and Yu OS App
+services that `yuosd` started for the Agent, skip the question; the executable
 and the owner's configuration do not count, and compositor plugins are refused.
-A hostile program can still call the screen sharing portal backend over D-Bus or
-simulate input through `/dev/uinput`, so this is not yet containment.
+A hostile program can still ask the Agent for a picture, call the screen sharing
+portal backend over D-Bus or simulate input through `/dev/uinput`, so this is not
+yet containment.
 Neither the greeter nor the wizard grants App permissions. `stage-desktop.sh`
 installs the session wiring and compiled compositor into the Desktop package.
 The private `yuos-lockscreen` starts `lock.qml` in the Shell's bundled Quickshell

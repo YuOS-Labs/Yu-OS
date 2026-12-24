@@ -36,6 +36,7 @@ namespace YuOs {
     bool active();
     // By how the client was started, never by its executable or user configuration.
     bool startedByDesktop(const wl_client* client);
+    bool startedByAgent(const wl_client* client);
     bool contextOrigin(wl_client* client, SOrigin& result);
     bool listenerAdded(SOrigin origin);
     void listenerRemoved(SOrigin origin);

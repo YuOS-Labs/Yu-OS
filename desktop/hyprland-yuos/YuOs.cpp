@@ -22,6 +22,7 @@ namespace YuOs {
         SOrigin      origin{};
         bool         admitted = false;
         bool         desktop  = false;
+        bool         agent    = false;
     };
 
     struct SDisplayWatch {
@@ -49,6 +50,7 @@ namespace YuOs {
         bool       sandboxed(const wl_client* client) const;
         bool       appWindow(const wl_client* client) const;
         bool       startedByDesktop(const wl_client* client) const;
+        bool       startedByAgent(const wl_client* client) const;
 
       private:
         YuOsCompositor*                                                m_handle  = nullptr;
@@ -146,6 +148,7 @@ namespace YuOs {
         record->origin         = origin;
         record->admitted       = !m_stopping && yuos_compositor_client_added(m_handle, origin.kind, origin.token, wl_client_get_fd(client));
         record->desktop        = record->admitted && origin.kind == YUOS_ORIGIN_LOGIN && yuos_compositor_started_by_desktop(m_handle, wl_client_get_fd(client));
+        record->agent          = record->admitted && origin.kind == YUOS_ORIGIN_LOGIN && yuos_compositor_started_by_agent(m_handle, wl_client_get_fd(client));
         record->destroy.notify = clientDestroyed;
         wl_client_add_destroy_listener(client, &record->destroy);
         const bool admitted = record->admitted;
@@ -185,6 +188,11 @@ namespace YuOs {
     bool CController::startedByDesktop(const wl_client* client) const {
         const auto found = m_clients.find(client);
         return found != m_clients.end() && found->second->desktop;
+    }
+
+    bool CController::startedByAgent(const wl_client* client) const {
+        const auto found = m_clients.find(client);
+        return found != m_clients.end() && found->second->agent;
     }
 
     uint32_t CController::rights(const wl_client* client) const {
@@ -390,6 +398,10 @@ namespace YuOs {
 
     bool startedByDesktop(const wl_client* client) {
         return controller() && controller()->startedByDesktop(client);
+    }
+
+    bool startedByAgent(const wl_client* client) {
+        return controller() && controller()->startedByAgent(client);
     }
 
     bool globalAllowed(const wl_client* client, const wl_global* global, bool privileged) {

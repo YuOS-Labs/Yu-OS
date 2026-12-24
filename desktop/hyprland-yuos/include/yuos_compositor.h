@@ -122,6 +122,7 @@ bool            yuos_compositor_desktop_response(YuOsCompositor* handle, uint64_
 uint32_t        yuos_compositor_rights(YuOsCompositor* handle, uint32_t origin, uint64_t token);
 bool            yuos_compositor_accepts_login(YuOsCompositor* handle, int32_t descriptor);
 bool            yuos_compositor_started_by_desktop(YuOsCompositor* handle, int32_t descriptor);
+bool            yuos_compositor_started_by_agent(YuOsCompositor* handle, int32_t descriptor);
 bool            yuos_compositor_client_added(YuOsCompositor* handle, uint32_t origin, uint64_t token, int32_t descriptor);
 bool            yuos_compositor_client_removed(YuOsCompositor* handle, uint32_t origin, uint64_t token);
 bool            yuos_compositor_context_created(YuOsCompositor* handle, uint32_t origin, uint64_t token);

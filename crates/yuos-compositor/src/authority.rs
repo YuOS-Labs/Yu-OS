@@ -221,6 +221,10 @@ fn desktop_cgroup(compositor: &str, client: &str) -> bool {
         || client.ends_with("/session.slice/xdg-desktop-portal-hyprland.service")
 }
 
+/// Commands of the Agent and services of Yu OS Apps, with their children. Services of
+/// other Apps run in a sandbox that cannot reach the main display socket.
+const AGENT_CGROUP: &str = "/system.slice/yuosd.service/yuos-broker";
+
 pub(crate) struct Authority {
     link: CompositorLink,
     leases: HashMap<u64, Lease>,
@@ -293,6 +297,11 @@ impl Authority {
             &ProcessIdentity::current()?.cgroup()?,
             &ProcessIdentity::unix_peer(descriptor)?.cgroup()?,
         ))
+    }
+
+    /// Whether `yuosd` started this client for the Agent.
+    pub fn started_by_agent(&self, descriptor: BorrowedFd<'_>) -> Result<bool, Error> {
+        Ok(ProcessIdentity::unix_peer(descriptor)?.cgroup()? == AGENT_CGROUP)
     }
 
     /// Sandboxes have their own PID namespace. Their identity is the private

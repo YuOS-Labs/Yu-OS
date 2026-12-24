@@ -84,6 +84,8 @@ eDynamicPermissionAllowMode CDynamicPermissionManager::clientPermissionMode(wl_c
             return PERMISSION_RULE_ALLOW_MODE_ALLOW;
         if (permission != PERMISSION_TYPE_SCREENCOPY)
             return PERMISSION_RULE_ALLOW_MODE_DENY;
+        if (YuOs::startedByAgent(client))
+            return PERMISSION_RULE_ALLOW_MODE_ALLOW;
 
         const auto ANSWERED = std::ranges::find_if(m_rules, [client, permission](const auto& e) { return e->m_client == client && e->m_type == permission; });
         if (ANSWERED != m_rules.end())

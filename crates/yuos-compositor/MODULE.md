@@ -55,6 +55,10 @@ cannot join them. Commands the compositor runs for the owner stay in
 `compositor` and are not part of the desktop. The screen sharing portal is the
 one owner service also accepted.
 
+Clients in `yuosd`'s own cgroup are the Agent's commands and the services of
+Yu OS Apps. They may read the screen but get none of the desktop's other
+permissions. Services of other Apps cannot reach the main display socket.
+
 The bridge is mandatory in the native Hyprland build. The authenticated
 guest checks and official package activation remain separate gates.
 
