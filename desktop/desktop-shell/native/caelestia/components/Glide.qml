@@ -35,8 +35,8 @@ Rectangle {
         restoreMode: Binding.RestoreNone
         value: {
             const row = root.row;
-            // Read so that the highlight follows a row the list moves.
-            const _ = [row?.x, row?.y, row?.width, row?.height];
+            // Read so that the highlight follows a row that is moved, by itself or with what holds it.
+            const _ = [row?.x, row?.y, row?.width, row?.height, row?.parent?.x, row?.parent?.y];
             return row ? row.mapToItem(root.parent, 0, 0, row.width, row.height) : root.place;
         }
     }

@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import Caelestia.I18n
+import qs.components
 import qs.components.containers
 import qs.services
 
@@ -16,6 +17,8 @@ Scope {
     property bool scrubbing: false
     property real targetProgress: 0
     property string searchText: ""
+    // The App that was picked; its icon flies on while the others fade.
+    property string picked: ""
     property int liveActiveWsId: 1
     property string hyprSockPath: ""
     property string hyprSock2Path: ""
@@ -127,6 +130,7 @@ Scope {
         ShellState.missionControlCloseRequested();
         Quiet.refreshRuntimeIcons();
         searchText = "";
+        picked = "";
         scrubbing = false;
         active = true;
         targetProgress = 0;
@@ -157,6 +161,7 @@ Scope {
             ShellState.missionControlCloseRequested();
             Quiet.refreshRuntimeIcons();
             searchText = "";
+            picked = "";
         }
         scrubbing = true;
         targetProgress = clamped;
@@ -185,6 +190,7 @@ Scope {
     function launchApp(desktopId: string): void {
         if (!desktopId)
             return;
+        picked = desktopId;
         close();
         Qt.callLater(() => Quiet.activate(desktopId));
     }
@@ -423,11 +429,19 @@ Scope {
             WlrLayershell.keyboardFocus: (root.active || root.scrubbing) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
             Behavior on progress {
+                id: turning
+
                 enabled: !root.scrubbing
                 NumberAnimation {
-                    duration: Motion.ms(260)
+                    duration: Motion.ms(turning.targetValue > 0 ? 520 : 240)
                     easing.type: Easing.OutCubic
                 }
+            }
+
+            // How far the icon at this place has come: those in the middle surface first.
+            function surfaced(column: int, row: int): real {
+                const away = Math.hypot((column - (cols - 1) / 2) / cols, (row - (rows - 1) / 2) / rows) / 0.71;
+                return Math.max(0, Math.min(1, (progress - away * 0.5) / 0.5));
             }
 
             Timer {
@@ -515,13 +529,16 @@ Scope {
                     }
                 }
 
-                // Foreground zoom layer (1.14 -> 1.0 on open, 1.0 -> 1.14 on close).
+                // Opening, the icons surface one after another; closing, all of it moves on past
+                // the viewer, unless an App was picked, which goes alone.
                 Item {
                     id: zoomLayer
 
+                    readonly property bool leaving: !root.active && !root.scrubbing
+
                     anchors.fill: parent
-                    opacity: overlay.progress
-                    scale: 1.14 - 0.14 * overlay.progress
+                    opacity: leaving ? overlay.progress : Math.min(1, overlay.progress * 2)
+                    scale: leaving && root.picked === "" ? 1.1 - 0.1 * overlay.progress : 1
 
                     // Click empty backdrop to dismiss Launchpad.
                     MouseArea {
@@ -569,38 +586,14 @@ Scope {
                             onClicked: searchInput.forceActiveFocus()
                         }
 
-                        // Magnifying glass icon
-                        Item {
+                        ControlIcon {
                             id: searchIcon
 
-                            width: 15
-                            height: 15
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.left: parent.left
                             anchors.leftMargin: 12
-                            opacity: 0.85
-
-                            Rectangle {
-                                x: 1
-                                y: 1
-                                width: 10
-                                height: 10
-                                radius: 5
-                                color: "transparent"
-                                border.width: 1.6
-                                border.color: "#ffffff"
-                            }
-
-                            Rectangle {
-                                x: 10
-                                y: 9.5
-                                width: 5.5
-                                height: 1.6
-                                radius: 0.8
-                                color: "#ffffff"
-                                rotation: 45
-                                transformOrigin: Item.Left
-                            }
+                            color: "#d9ffffff"
+                            drawing: "M7 2.5 A4.5 4.5 0 1 1 6.99 2.5 M10.4 10.4 L13.6 13.6"
                         }
 
                         Text {
@@ -680,12 +673,12 @@ Scope {
                             radius: 9
                             color: clearSearchMouse.containsMouse ? "#52ffffff" : "#34ffffff"
 
-                            Text {
+                            ControlIcon {
                                 anchors.centerIn: parent
-                                text: "\u00d7"
+                                size: 9
+                                weight: 2.4
                                 color: "#ffffff"
-                                font.pixelSize: 12
-                                font.weight: Font.Medium
+                                drawing: "M4 4 L12 12 M12 4 L4 12"
                             }
 
                             MouseArea {
@@ -713,16 +706,15 @@ Scope {
                         orientation: ListView.Horizontal
                         snapMode: ListView.SnapOneItem
                         highlightRangeMode: ListView.StrictlyEnforceRange
-                        highlightMoveDuration: 280
+                        highlightMoveDuration: Motion.ms(380)
                         boundsBehavior: Flickable.DragAndOvershootBounds
                         interactive: overlay.pages.length > 1
                         clip: true
-                        model: overlay.pages
+                        model: overlay.pages.length
 
                         delegate: Item {
                             id: pageItem
 
-                            required property var modelData
                             required property int index
 
                             width: pager.width
@@ -733,15 +725,32 @@ Scope {
                                 onClicked: root.close()
                             }
 
+                            Glide {
+                                id: pointed
+
+                                radius: 18
+                                color: "#1fffffff"
+                            }
+
                             Grid {
                                 anchors.left: parent.left
                                 anchors.leftMargin: overlay.sidePad
                                 anchors.top: parent.top
                                 columns: overlay.cols
                                 width: overlay.gridW
+                                move: Transition {
+                                    NumberAnimation {
+                                        properties: "x,y"
+                                        duration: Motion.ms(260)
+                                        easing.type: Easing.OutCubic
+                                    }
+                                }
 
                                 Repeater {
-                                    model: pageItem.modelData
+                                    // Icons that stay while searching move to their new places.
+                                    model: ScriptModel {
+                                        values: overlay.pages[pageItem.index] ?? []
+                                    }
 
                                     delegate: Item {
                                         id: appTile
@@ -749,29 +758,38 @@ Scope {
                                         required property var modelData
                                         required property int index
 
-                                        readonly property bool hovered: tileMouse.containsMouse
                                         readonly property bool pressed: tileMouse.pressed
                                         readonly property bool searchPrimary: root.searchText.trim().length > 0 && pageItem.index === 0 && appTile.index === 0
+                                        readonly property bool going: zoomLayer.leaving && root.picked === modelData.desktopId
+                                        readonly property real come: zoomLayer.leaving ? 1
+                                            : overlay.surfaced(index % overlay.cols, Math.floor(index / overlay.cols))
 
+                                        // The highlight takes its place once the icon has its size.
+                                        readonly property bool pointedAt: tileMouse.containsMouse && come === 1
+
+                                        onPointedAtChanged: pointed.hover(card, pointedAt)
                                         width: overlay.cellW
                                         height: overlay.cellH
+                                        z: going ? 1 : 0
+                                        opacity: come
+                                        scale: 0.55 + 0.45 * come
 
-                                        Rectangle {
-                                            anchors.centerIn: tileContent
+                                        Item {
+                                            id: card
+
+                                            anchors.centerIn: parent
                                             width: Math.min(appTile.width - 8, Math.max(overlay.iconPx + 42, 118))
                                             height: overlay.iconPx + 46
-                                            radius: 18
-                                            color: appTile.pressed
-                                                ? "#2cffffff"
-                                                : (appTile.hovered || appTile.searchPrimary ? "#1effffff" : "transparent")
-                                            border.width: appTile.searchPrimary ? 1 : 0
-                                            border.color: "#44ffffff"
+                                        }
 
-                                            Behavior on color {
-                                                ColorAnimation {
-                                                    duration: Motion.ms(120)
-                                                }
-                                            }
+                                        // The one that Return opens.
+                                        Rectangle {
+                                            anchors.fill: card
+                                            visible: appTile.searchPrimary
+                                            radius: 18
+                                            color: "#1fffffff"
+                                            border.width: 1
+                                            border.color: "#44ffffff"
                                         }
 
                                         Column {
@@ -785,9 +803,10 @@ Scope {
                                                 width: overlay.iconPx
                                                 height: overlay.iconPx
                                                 anchors.horizontalCenter: parent.horizontalCenter
-                                                scale: appTile.pressed ? 0.90 : (appTile.hovered ? 1.08 : 1.0)
+                                                scale: appTile.going ? 1 + 0.7 * (1 - overlay.progress) : appTile.pressed ? 0.9 : 1
 
                                                 Behavior on scale {
+                                                    enabled: !appTile.going
                                                     NumberAnimation {
                                                         duration: Motion.ms(130)
                                                         easing.type: Easing.OutCubic
@@ -865,7 +884,6 @@ Scope {
 
                                             anchors.fill: parent
                                             hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
                                             onClicked: root.launchApp(appTile.modelData.desktopId)
                                         }
                                     }
@@ -874,15 +892,12 @@ Scope {
                         }
                     }
 
-                    // Classic bottom page dots.
+                    // The dot of the page in view is long, and grows and shrinks with the swipe.
                     Row {
-                        id: pageDots
-
                         visible: overlay.pages.length > 1
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.bottom
                         anchors.bottomMargin: Math.max(24, Math.round(overlay.stageH * 0.032))
-                        spacing: 10
                         z: 20
 
                         Repeater {
@@ -892,23 +907,17 @@ Scope {
                                 id: dotSlot
 
                                 required property int index
-                                readonly property bool current: pager.currentIndex === index
+                                readonly property real near: Math.max(0, 1 - Math.abs(pager.contentX / Math.max(1, pager.width) - index))
 
-                                width: 16
+                                width: 18 + 13 * near
                                 height: 16
 
                                 Rectangle {
                                     anchors.centerIn: parent
-                                    width: dotSlot.current ? 8 : 7
-                                    height: width
-                                    radius: width / 2
-                                    color: dotSlot.current ? "#ffffff" : (dotMouse.containsMouse ? "#a8ffffff" : "#58ffffff")
-
-                                    Behavior on color {
-                                        ColorAnimation {
-                                            duration: Motion.ms(140)
-                                        }
-                                    }
+                                    width: 7 + 13 * dotSlot.near
+                                    height: 7
+                                    radius: 3.5
+                                    color: Qt.rgba(1, 1, 1, Math.max(dotMouse.containsMouse ? 0.66 : 0.35, dotSlot.near))
                                 }
 
                                 MouseArea {
