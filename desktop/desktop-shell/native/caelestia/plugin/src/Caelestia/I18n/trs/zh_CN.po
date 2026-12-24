@@ -237,101 +237,73 @@ msgstr "立即设置"
 msgid "All Widgets"
 msgstr "所有小组件"
 
-#: modules/background/WidgetCanvas.qml
+#: modules/background/widgets/AppWidget.qml
 msgid "Unavailable"
 msgstr "不可用"
 
-#: modules/background/WidgetCanvas.qml
+#: modules/background/widgets/AppWidget.qml
 msgid "Loading..."
 msgstr "正在载入…"
 
-#: modules/background/WidgetCanvas.qml
+#: modules/background/widgets/WeatherWidget.qml
 #: modules/drawers/QuietMenu.qml
 #: services/WidgetHub.qml
 msgid "Weather"
 msgstr "天气"
 
-#: modules/background/WidgetCanvas.qml
+#: modules/background/widgets/MediaWidget.qml
 msgid "Nothing playing"
 msgstr "没有正在播放的内容"
 
-#: modules/background/WidgetCanvas.qml
 #: modules/drawers/QuietMenu.qml
 msgctxt "date format"
 msgid "dddd, MMMM d"
 msgstr "M月d日 dddd"
 
-#: modules/background/WidgetCanvas.qml
 #: modules/drawers/QuietMenu.qml
 #, qt-format
 msgid "Feels %1"
 msgstr "体感 %1"
 
-#: modules/background/WidgetCanvas.qml
 #: modules/drawers/QuietMenu.qml
 #: modules/drawers/UpdatePrompt.qml
 #: services/WidgetHub.qml
+#: services/WorldClock.qml
 msgid "Today"
 msgstr "今天"
 
-#: modules/background/WidgetCanvas.qml
-msgid "Download"
-msgstr "下载"
-
-#: modules/background/WidgetCanvas.qml
-msgid "Upload"
-msgstr "上传"
-
-#: modules/background/WidgetCanvas.qml
-msgid "Y"
-msgstr "年"
-
-#: modules/background/WidgetCanvas.qml
-msgid "M"
-msgstr "月"
-
-#: modules/background/WidgetCanvas.qml
-msgid "D"
-msgstr "日"
-
-#: modules/background/WidgetCanvas.qml
-msgid "Capture"
-msgstr "截图"
-
-#: modules/background/WidgetCanvas.qml
 #: modules/drawers/QuietMenu.qml
 msgid "Lock"
 msgstr "锁定"
 
-#: modules/background/WidgetCanvas.qml
 #: modules/drawers/QuietMenu.qml
 msgid "Previous"
 msgstr "上一首"
 
-#: modules/background/WidgetCanvas.qml
 #: modules/drawers/QuietMenu.qml
 msgid "Pause"
 msgstr "暂停"
 
-#: modules/background/WidgetCanvas.qml
 #: modules/drawers/QuietMenu.qml
 msgid "Play"
 msgstr "播放"
 
-#: modules/background/WidgetCanvas.qml
 #: modules/drawers/QuietMenu.qml
 msgid "Next"
 msgstr "下一首"
 
 #: modules/background/WidgetCanvas.qml
+#: modules/background/widgets/ClockEditor.qml
 msgid "Large"
 msgstr "大"
 
 #: modules/background/WidgetCanvas.qml
+#: modules/background/widgets/ClockEditor.qml
 msgid "Medium"
 msgstr "中"
 
 #: modules/background/WidgetCanvas.qml
+#: modules/background/widgets/ClockEditor.qml
 msgid "Small"
 msgstr "小"
 
@@ -354,10 +326,6 @@ msgstr "搜索小组件"
 #: modules/background/WidgetCanvas.qml
 msgid "No matching widgets"
 msgstr "没有匹配的小组件"
-
-#: modules/background/WidgetCanvas.qml
-msgid "Media playback"
-msgstr "媒体播放"
 
 #: modules/background/WidgetCanvas.qml
 #: modules/drawers/QuietMenu.qml
@@ -2694,3 +2662,430 @@ msgstr "Ah:mm"
 msgctxt "time format"
 msgid "h:mm:ss A"
 msgstr "Ah:mm:ss"
+
+#: services/WorldClock.qml
+msgid "Beijing"
+msgstr "北京"
+
+#: services/WorldClock.qml
+msgid "New York"
+msgstr "纽约"
+
+#: services/WorldClock.qml
+msgid "London"
+msgstr "伦敦"
+
+#: services/WorldClock.qml
+msgid "Tokyo"
+msgstr "东京"
+
+#: services/WorldClock.qml
+msgid "Paris"
+msgstr "巴黎"
+
+#: services/WorldClock.qml
+msgid "Los Angeles"
+msgstr "洛杉矶"
+
+#: services/WorldClock.qml
+msgid "San Francisco"
+msgstr "旧金山"
+
+#: services/WorldClock.qml
+msgid "Seattle"
+msgstr "西雅图"
+
+#: services/WorldClock.qml
+msgid "Shanghai"
+msgstr "上海"
+
+#: services/WorldClock.qml
+msgid "Shenzhen"
+msgstr "深圳"
+
+#: services/WorldClock.qml
+msgid "Guangzhou"
+msgstr "广州"
+
+#: services/WorldClock.qml
+msgid "Hangzhou"
+msgstr "杭州"
+
+#: services/WorldClock.qml
+msgid "Chengdu"
+msgstr "成都"
+
+#: services/WorldClock.qml
+msgid "Hong Kong"
+msgstr "香港"
+
+#: services/WorldClock.qml
+msgid "Macau"
+msgstr "澳门"
+
+#: services/WorldClock.qml
+msgid "Taipei"
+msgstr "台北"
+
+#: services/WorldClock.qml
+msgid "Singapore"
+msgstr "新加坡"
+
+#: services/WorldClock.qml
+msgid "Seoul"
+msgstr "首尔"
+
+#: services/WorldClock.qml
+msgid "Osaka"
+msgstr "大阪"
+
+#: services/WorldClock.qml
+msgid "Bangkok"
+msgstr "曼谷"
+
+#: services/WorldClock.qml
+msgid "Kuala Lumpur"
+msgstr "吉隆坡"
+
+#: services/WorldClock.qml
+msgid "Jakarta"
+msgstr "雅加达"
+
+#: services/WorldClock.qml
+msgid "Manila"
+msgstr "马尼拉"
+
+#: services/WorldClock.qml
+msgid "Hanoi"
+msgstr "河内"
+
+#: services/WorldClock.qml
+msgid "Ho Chi Minh City"
+msgstr "胡志明市"
+
+#: services/WorldClock.qml
+msgid "Mumbai"
+msgstr "孟买"
+
+#: services/WorldClock.qml
+msgid "New Delhi"
+msgstr "新德里"
+
+#: services/WorldClock.qml
+msgid "Bengaluru"
+msgstr "班加罗尔"
+
+#: services/WorldClock.qml
+msgid "Kathmandu"
+msgstr "加德满都"
+
+#: services/WorldClock.qml
+msgid "Dhaka"
+msgstr "达卡"
+
+#: services/WorldClock.qml
+msgid "Karachi"
+msgstr "卡拉奇"
+
+#: services/WorldClock.qml
+msgid "Dubai"
+msgstr "迪拜"
+
+#: services/WorldClock.qml
+msgid "Riyadh"
+msgstr "利雅得"
+
+#: services/WorldClock.qml
+msgid "Doha"
+msgstr "多哈"
+
+#: services/WorldClock.qml
+msgid "Tehran"
+msgstr "德黑兰"
+
+#: services/WorldClock.qml
+msgid "Jerusalem"
+msgstr "耶路撒冷"
+
+#: services/WorldClock.qml
+msgid "Istanbul"
+msgstr "伊斯坦布尔"
+
+#: services/WorldClock.qml
+msgid "Moscow"
+msgstr "莫斯科"
+
+#: services/WorldClock.qml
+msgid "Berlin"
+msgstr "柏林"
+
+#: services/WorldClock.qml
+msgid "Munich"
+msgstr "慕尼黑"
+
+#: services/WorldClock.qml
+msgid "Frankfurt"
+msgstr "法兰克福"
+
+#: services/WorldClock.qml
+msgid "Amsterdam"
+msgstr "阿姆斯特丹"
+
+#: services/WorldClock.qml
+msgid "Brussels"
+msgstr "布鲁塞尔"
+
+#: services/WorldClock.qml
+msgid "Madrid"
+msgstr "马德里"
+
+#: services/WorldClock.qml
+msgid "Barcelona"
+msgstr "巴塞罗那"
+
+#: services/WorldClock.qml
+msgid "Lisbon"
+msgstr "里斯本"
+
+#: services/WorldClock.qml
+msgid "Rome"
+msgstr "罗马"
+
+#: services/WorldClock.qml
+msgid "Milan"
+msgstr "米兰"
+
+#: services/WorldClock.qml
+msgid "Zurich"
+msgstr "苏黎世"
+
+#: services/WorldClock.qml
+msgid "Geneva"
+msgstr "日内瓦"
+
+#: services/WorldClock.qml
+msgid "Vienna"
+msgstr "维也纳"
+
+#: services/WorldClock.qml
+msgid "Prague"
+msgstr "布拉格"
+
+#: services/WorldClock.qml
+msgid "Warsaw"
+msgstr "华沙"
+
+#: services/WorldClock.qml
+msgid "Budapest"
+msgstr "布达佩斯"
+
+#: services/WorldClock.qml
+msgid "Athens"
+msgstr "雅典"
+
+#: services/WorldClock.qml
+msgid "Stockholm"
+msgstr "斯德哥尔摩"
+
+#: services/WorldClock.qml
+msgid "Copenhagen"
+msgstr "哥本哈根"
+
+#: services/WorldClock.qml
+msgid "Oslo"
+msgstr "奥斯陆"
+
+#: services/WorldClock.qml
+msgid "Helsinki"
+msgstr "赫尔辛基"
+
+#: services/WorldClock.qml
+msgid "Dublin"
+msgstr "都柏林"
+
+#: services/WorldClock.qml
+msgid "Edinburgh"
+msgstr "爱丁堡"
+
+#: services/WorldClock.qml
+msgid "Kyiv"
+msgstr "基辅"
+
+#: services/WorldClock.qml
+msgid "Reykjavik"
+msgstr "雷克雅未克"
+
+#: services/WorldClock.qml
+msgid "Cairo"
+msgstr "开罗"
+
+#: services/WorldClock.qml
+msgid "Nairobi"
+msgstr "内罗毕"
+
+#: services/WorldClock.qml
+msgid "Lagos"
+msgstr "拉各斯"
+
+#: services/WorldClock.qml
+msgid "Johannesburg"
+msgstr "约翰内斯堡"
+
+#: services/WorldClock.qml
+msgid "Cape Town"
+msgstr "开普敦"
+
+#: services/WorldClock.qml
+msgid "Casablanca"
+msgstr "卡萨布兰卡"
+
+#: services/WorldClock.qml
+msgid "Washington, D.C."
+msgstr "华盛顿"
+
+#: services/WorldClock.qml
+msgid "Boston"
+msgstr "波士顿"
+
+#: services/WorldClock.qml
+msgid "Miami"
+msgstr "迈阿密"
+
+#: services/WorldClock.qml
+msgid "Atlanta"
+msgstr "亚特兰大"
+
+#: services/WorldClock.qml
+msgid "Chicago"
+msgstr "芝加哥"
+
+#: services/WorldClock.qml
+msgid "Houston"
+msgstr "休斯敦"
+
+#: services/WorldClock.qml
+msgid "Dallas"
+msgstr "达拉斯"
+
+#: services/WorldClock.qml
+msgid "Denver"
+msgstr "丹佛"
+
+#: services/WorldClock.qml
+msgid "Phoenix"
+msgstr "菲尼克斯"
+
+#: services/WorldClock.qml
+msgid "Las Vegas"
+msgstr "拉斯维加斯"
+
+#: services/WorldClock.qml
+msgid "Anchorage"
+msgstr "安克雷奇"
+
+#: services/WorldClock.qml
+msgid "Honolulu"
+msgstr "檀香山"
+
+#: services/WorldClock.qml
+msgid "Toronto"
+msgstr "多伦多"
+
+#: services/WorldClock.qml
+msgid "Montreal"
+msgstr "蒙特利尔"
+
+#: services/WorldClock.qml
+msgid "Vancouver"
+msgstr "温哥华"
+
+#: services/WorldClock.qml
+msgid "Mexico City"
+msgstr "墨西哥城"
+
+#: services/WorldClock.qml
+msgid "São Paulo"
+msgstr "圣保罗"
+
+#: services/WorldClock.qml
+msgid "Buenos Aires"
+msgstr "布宜诺斯艾利斯"
+
+#: services/WorldClock.qml
+msgid "Santiago"
+msgstr "圣地亚哥"
+
+#: services/WorldClock.qml
+msgid "Bogotá"
+msgstr "波哥大"
+
+#: services/WorldClock.qml
+msgid "Lima"
+msgstr "利马"
+
+#: services/WorldClock.qml
+msgid "Sydney"
+msgstr "悉尼"
+
+#: services/WorldClock.qml
+msgid "Melbourne"
+msgstr "墨尔本"
+
+#: services/WorldClock.qml
+msgid "Brisbane"
+msgstr "布里斯班"
+
+#: services/WorldClock.qml
+msgid "Perth"
+msgstr "珀斯"
+
+#: services/WorldClock.qml
+msgid "Auckland"
+msgstr "奥克兰"
+
+#: services/WorldClock.qml
+msgctxt "local time"
+msgid "Local"
+msgstr "本地"
+
+#: services/WorldClock.qml
+#, qt-format
+msgctxt "hours ahead or behind"
+msgid "%1h"
+msgstr "%1 小时"
+
+#: services/WorldClock.qml
+msgid "Yesterday"
+msgstr "昨天"
+
+#: services/WidgetHub.qml
+msgid "World Clock"
+msgstr "世界时钟"
+
+#: modules/background/WidgetCanvas.qml
+msgid "Customize Clock..."
+msgstr "自定义时钟..."
+
+#: modules/background/widgets/ClockEditor.qml
+msgid "Search cities"
+msgstr "搜索城市"
+
+#: modules/background/widgets/ClockEditor.qml
+msgctxt "all clocks"
+msgid "All"
+msgstr "全部"
+
+#: modules/background/widgets/ClockEditor.qml
+msgctxt "button"
+msgid "Done"
+msgstr "完成"
+
+#: modules/background/widgets/ClockWidget.qml
+msgctxt "date format"
+msgid "dddd"
+msgstr "dddd"
+
+#: modules/background/widgets/ClockWidget.qml
+msgctxt "date format"
+msgid "MMMM d"
+msgstr "M月d日"

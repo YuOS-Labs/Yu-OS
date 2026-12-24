@@ -23,6 +23,7 @@ Singleton {
     property bool previewActive: false
 
     readonly property string primaryScreenName: Quiet.primaryDisplayName
+    readonly property int cardGap: 16
 
     // Shared Pomodoro Focus Timer state (synchronized across Desktop card and Dock pill)
     readonly property var pomoPresets: [15, 25, 45, 60]
@@ -37,6 +38,37 @@ Singleton {
     property int statsTickRev: 0
 
     readonly property var systemItems: [
+        {
+            key: "clock",
+            kind: "clock",
+            isSystem: true,
+            appId: "system",
+            appName: Tr.tr("System"),
+            widgetId: "clock",
+            label: Tr.tr("Clock"),
+            sizes: ["small", "medium"],
+            size: "small",
+            desktopId: "",
+            iconSvg: "M8 2.5 A5.5 5.5 0 1 0 8 13.5 A5.5 5.5 0 1 0 8 2.5 Z M8 5.2 V8.2 L10.2 9.6",
+            iconSource: Quickshell.iconPath("preferences-system-time", true) || Quiet.icon("com.yuos.Settings"),
+            actions: []
+        },
+        {
+            key: "world_clock",
+            kind: "world_clock",
+            isSystem: true,
+            desktopOnly: true,
+            appId: "system",
+            appName: Tr.tr("System"),
+            widgetId: "world_clock",
+            label: Tr.tr("World Clock"),
+            sizes: ["small", "medium", "large"],
+            size: "medium",
+            desktopId: "",
+            iconSvg: "M8 2.5 A5.5 5.5 0 1 0 8 13.5 A5.5 5.5 0 1 0 8 2.5 Z M2.5 8 H13.5 M8 2.5 A8 8 0 0 0 8 13.5 A8 8 0 0 0 8 2.5",
+            iconSource: Quickshell.iconPath("preferences-system-time", true) || Quiet.icon("com.yuos.Settings"),
+            actions: []
+        },
         {
             key: "weather",
             kind: "weather",
@@ -94,21 +126,6 @@ Singleton {
             size: "small",
             desktopId: "",
             iconSvg: "M3.2 5.5 H4.8 M7.2 5.5 H8.8 M11.2 5.5 H12.8 M3.2 10.5 H4.8 M7.2 10.5 H8.8 M11.2 10.5 H12.8",
-            iconSource: Quickshell.iconPath("preferences-system-time", true) || Quiet.icon("com.yuos.Settings"),
-            actions: []
-        },
-        {
-            key: "clock",
-            kind: "clock",
-            isSystem: true,
-            appId: "system",
-            appName: Tr.tr("System"),
-            widgetId: "clock",
-            label: Tr.tr("Clock"),
-            sizes: ["small"],
-            size: "small",
-            desktopId: "",
-            iconSvg: "M8 2.5 A5.5 5.5 0 1 0 8 13.5 A5.5 5.5 0 1 0 8 2.5 Z M8 5.2 V8.2 L10.2 9.6",
             iconSource: Quickshell.iconPath("preferences-system-time", true) || Quiet.icon("com.yuos.Settings"),
             actions: []
         },
@@ -433,6 +450,23 @@ Singleton {
         return "";
     }
 
+    function isClock(key: string): bool {
+        return key === "clock" || key === "world_clock";
+    }
+
+    // Every card sits on one grid: two small ones and the gap are as wide as a medium.
+    function cardSize(size: string): var {
+        return {
+            width: size === "small" ? 172 : 360,
+            height: size === "large" ? 360 : 172
+        };
+    }
+
+    function sizeOf(entry: var): string {
+        const info = itemByKey(keyForDesktopEntry(entry));
+        return info?.sizes?.includes(entry?.size) ? entry.size : (info?.size ?? "small");
+    }
+
     function isValidDesktopEntry(entry: var): bool {
         return entry && typeof entry.id === "string" && keyForDesktopEntry(entry).length > 0;
     }
@@ -661,17 +695,16 @@ Singleton {
         return desktopSavedList(screenName).some(w => keyForDesktopEntry(w) === key);
     }
 
-    function addToDesktop(rawKey: string, requestedSize = "", screenName = "", canvasW = 1440): bool {
+    function addToDesktop(rawKey: string, requestedSize = "", screenName = "", canvasW = 1440, canvasH = 900): string {
         const scr = screenName || primaryScreenName;
         const saved = desktopSavedList(scr);
         if (saved.length >= 12) {
             Toaster.toast(Tr.tr("Widget limit reached"), Tr.tr("Remove a widget before adding another."), "error");
-            return false;
+            return "";
         }
         const key = normalizeKey(rawKey);
         const info = itemByKey(key);
-        const sizes = info?.sizes ?? ["small"];
-        const chosenSize = (requestedSize && sizes.includes(requestedSize)) ? requestedSize : (sizes[0] ?? "small");
+        const size = info?.sizes?.includes(requestedSize) ? requestedSize : (info?.size ?? "small");
 
         let seq = Date.now();
         const prefix = key.indexOf(":") > 0 ? "app" : key;
@@ -681,20 +714,28 @@ Singleton {
             id = `${prefix}-${seq.toString(36)}`;
         }
 
-        const smallW = 236;
-        const itemW = chosenSize === "small" ? smallW : 484;
-        const col = chosenSize === "small" ? (saved.length % 2) : 0;
-        const row = Math.floor(saved.length / 2);
-        const x = Math.max(12, Math.min(canvasW - itemW - 12, 24 + col * (smallW + 12)));
-        const y = Math.max(72, 84 + row * 184);
-
         const colon = key.indexOf(":");
-        const entry = colon > 0
-            ? { id: id, kind: "app", appId: key.slice(0, colon), widgetId: key.slice(colon + 1), size: chosenSize, x: x, y: y }
-            : { id: id, kind: key, size: chosenSize, x: x, y: y };
+        const kind = colon > 0 ? { kind: "app", appId: key.slice(0, colon), widgetId: key.slice(colon + 1) } : { kind: key };
+        const spot = freeSpot(saved, cardSize(size), canvasW, canvasH);
+        Quiet.saveWidgetLayout(scr, [...saved, Object.assign({ id, size }, kind, spot)]);
+        return id;
+    }
 
-        Quiet.saveWidgetLayout(scr, [...saved, entry]);
-        return true;
+    // The first gap on the grid, going across and then down.
+    function freeSpot(saved: var, card: var, canvasW: real, canvasH: real): var {
+        const step = cardSize("small").width + cardGap;
+        for (let y = 84; y + card.height <= canvasH - 12; y += step) {
+            for (let x = 24; x + card.width <= canvasW - 12; x += step) {
+                const taken = saved.some(widget => {
+                    const other = cardSize(sizeOf(widget));
+                    return x < widget.x + other.width + cardGap && widget.x < x + card.width + cardGap
+                        && y < widget.y + other.height + cardGap && widget.y < y + card.height + cardGap;
+                });
+                if (!taken)
+                    return { x, y };
+            }
+        }
+        return { x: 24, y: 84 };
     }
 
     function removeFromDesktopByKey(rawKey: string, screenName = ""): void {
@@ -783,6 +824,7 @@ Singleton {
             const frac = Math.max(0, Math.min(1, ((d - 1) + (now.getHours() + now.getMinutes() / 60) / 24) / Math.max(1, daysInMonth)));
             return {
                 label: Tr.formatDateTime(now, "MMM"),
+                total: daysInMonth,
                 fraction: frac,
                 percent: Math.round(frac * 100),
                 litDots: Math.round(frac * 24)
@@ -792,6 +834,7 @@ Singleton {
             const frac = Math.max(0, Math.min(1, (now.getHours() * 60 + now.getMinutes()) / 1440));
             return {
                 label: Tr.tr("Day"),
+                total: 24,
                 fraction: frac,
                 percent: Math.round(frac * 100),
                 litDots: Math.round(frac * 24)
@@ -802,6 +845,7 @@ Singleton {
         const frac = Math.max(0, Math.min(1, (now.getTime() - start.getTime()) / Math.max(1, end.getTime() - start.getTime())));
         return {
             label: String(y),
+            total: Math.round((end - start) / 86400000),
             fraction: frac,
             percent: Math.round(frac * 100),
             litDots: Math.round(frac * 24)

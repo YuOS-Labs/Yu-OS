@@ -1013,7 +1013,7 @@ StyledWindow {
                     readonly property bool isLight: Quiet.barPalette.light
                     readonly property real fScale: GlobalConfig.appearance.font.scale
                     readonly property string screenName: root.screen?.name ?? ""
-                    readonly property var catalog: WidgetHub.allItems
+                    readonly property var catalog: WidgetHub.allItems.filter(item => !item.desktopOnly)
 
                     function previewTempText(): string {
                         return WidgetHub.currentTempText(true);

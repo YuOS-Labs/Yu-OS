@@ -384,7 +384,7 @@ Scope {
 
                 property bool restacking: false
                 property string hyprSock2Path: ""
-                readonly property bool overlayActive: widgetCanvas.galleryVisible || widgetCanvas.menuOpen
+                readonly property bool overlayActive: widgetCanvas.galleryVisible || widgetCanvas.menuOpen || widgetCanvas.customizing
                 readonly property bool modal: overlayActive || widgetCanvas.editing || widgetCanvas.dragging
 
                 function scheduleRestack(): void {
@@ -464,7 +464,7 @@ Scope {
                         y: Math.max(0, rect.y - 6)
                         width: rect.width + 12
                         height: rect.height + 12
-                        radius: 18
+                        radius: 24
                     }
                 }
 
@@ -475,6 +475,8 @@ Scope {
                     onPressed: {
                         if (widgetCanvas.menuOpen)
                             widgetCanvas.closeContextMenu();
+                        else if (widgetCanvas.customizing)
+                            widgetCanvas.customizeId = "";
                         else if (widgetCanvas.galleryVisible)
                             widgetCanvas.galleryVisible = false;
                         else

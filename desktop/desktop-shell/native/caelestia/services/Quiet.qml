@@ -106,6 +106,7 @@ Singleton {
     readonly property bool barDockWidgets: preferences.barDockWidgets !== false
     readonly property var systemWidgetIds: [
         "clock",
+        "world_clock",
         "weather",
         "cpu_sparkline",
         "net_sparkline",

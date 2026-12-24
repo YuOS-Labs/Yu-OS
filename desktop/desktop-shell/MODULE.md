@@ -39,7 +39,9 @@ engine and private Qt runtime; they must not depend on a distribution
 | `native/caelestia/modules/drawers/{TopBar,DockWidgets,QuietMenu}.qml` | Per-output reserved edge, floating Dock, unified live Dock widget pills and locally anchored Quiet panels |
 | `native/caelestia/modules/drawers/{QuietPopup,NotificationPopup}.qml` | Popups that open where QuietMenu does; notification popups |
 | `native/caelestia/modules/drawers/UpdatePrompt.qml`, `native/caelestia/services/UpdateRestart.qml` | Restart prompt for prepared or installed updates, with a scheduled restart and snooze |
-| `native/caelestia/modules/background/WidgetCanvas.qml` | Per-display layout, Unified Widget Gallery and renderer for Desktop widget cards |
+| `native/caelestia/modules/background/WidgetCanvas.qml` | Per-display layout, editing and Unified Widget Gallery for Desktop widget cards |
+| `native/caelestia/modules/background/widgets/` | `WidgetCard` and one face per widget, shared by the desktop, the gallery and the clock editor |
+| `native/caelestia/services/WorldClock.qml`, `utils/scripts/world_zones.py` | Cities, UTC offsets, styles and colours of the clock widgets |
 | `native/caelestia/plugin/` | Original native C++ QML extensions |
 | `native/caelestia/plugin/src/Caelestia/I18n/` | `Tr` translation service; UI text is English source strings in `Tr.*` calls, with Simplified Chinese in `trs/zh_CN.po` |
 | `native/caelestia/plugin/cmake/libcava.cmake` | Build adapter for the pinned waveform DSP core |
@@ -84,14 +86,21 @@ Host exposes it read-only under `/usr`. The Shell migrates only the exact
 saved path to its retired bundled default; custom selections still take
 precedence. The wallpaper fills each display with an aspect-preserving crop.
 
-The desktop background can host Shell-owned Clock and MPRIS Now Playing
-widgets, plus App widgets from the verified Root catalog. Their position and
+The desktop background can host Shell-owned widgets such as Clock, World Clock,
+Weather and Now Playing, plus App widgets from the verified Root catalog. Their position and
 presence are persisted per display in the Shell's private preferences; edit
 mode supports moving, resizing declared sizes, and removing them. App
 providers/actions run only through the Root-controlled App Host route and
 return bounded declarative text/list data; the Shell never loads App QML,
 HTML, or executable content. System and third-party Apps use the same
 [SDK widget declaration](../../yuos-sdk/wire/v1/README.md#desktop-widget-declarations).
+
+Cards share one grid: small is 172×172, medium 360×172 and large 360×360, with
+16 between them. A new card takes the first free spot and a dropped one lines up
+with its neighbours. A World Clock shows up to four cities; each clock keeps its
+own style and colour, and the card its background, in that card's layout entry.
+QML's JavaScript has no time zone database, so `world_zones.py` supplies a year
+of UTC offsets once at startup.
 
 The top Dock reads public desktop entries for labels and artwork. Selected
 entries use transparent SVG overrides in the Shell's private `assets/dock/`
