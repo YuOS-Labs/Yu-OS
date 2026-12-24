@@ -647,7 +647,6 @@ pub(super) async fn publish(
     catalog: &store::Catalog,
 ) -> Result<Value, String> {
     let _publication = super::PUBLICATION.lock().await;
-    crate::yuosd::package_transactions::require_idle(None)?;
     let plan = pending
         .apt
         .as_ref()

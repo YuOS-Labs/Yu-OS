@@ -1438,10 +1438,6 @@ msgid "Turn on %1?"
 msgstr "开启 %1？"
 
 #: modules/review/PermissionReview.qml
-msgid "Close all apps to continue?"
-msgstr "关闭所有 App 以继续？"
-
-#: modules/review/PermissionReview.qml
 #, qt-format
 msgid "Let %1 approve requests?"
 msgstr "让 %1 批准请求？"

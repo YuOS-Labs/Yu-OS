@@ -249,10 +249,8 @@ impl WindowIntents {
                             let (app, action) = (self.registration.launch.app_id(), &request.action);
                             let (scope, intent) = (&target.capability.scope, request.invocation_id.as_str());
                             crate::i18n::tr(
-                                format!("GUI {app} requests {action:?} for {scope} in exact package intent {intent}. \
-                                    Critical package permission is not App delivery or all-App-stop consent."),
-                                format!("图形界面 {app} 请求对 {scope} 执行 {action:?}（确切的软件包意图 {intent}）。\
-                                    严重风险的软件包权限不表示同意交付 App 或停止所有 App。"),
+                                format!("GUI {app} requests {action:?} for {scope} in exact package intent {intent}."),
+                                format!("图形界面 {app} 请求对 {scope} 执行 {action:?}（确切的软件包意图 {intent}）。"),
                             )
                         }
                     },

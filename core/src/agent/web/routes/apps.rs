@@ -30,11 +30,6 @@ fn failure(message: impl Into<String>) -> ApiError {
 }
 
 fn project_app_review(review: &mut Value) -> Result<(), ApiError> {
-    if review.get("kind").and_then(Value::as_str) == Some("package_impact") {
-        return Err(failure(
-            "Package-impact confirmation belongs in OS Approvals, not App installation",
-        ));
-    }
     let revision = review
         .get("revision")
         .and_then(Value::as_u64)
@@ -133,9 +128,6 @@ fn app_confirmation_action(kind: ReviewKind) -> Result<ReviewAction, ApiError> {
         ReviewKind::Install => Ok(ReviewAction::ConfirmInstall),
         ReviewKind::Activation => Ok(ReviewAction::ConfirmActivation),
         ReviewKind::Update => Ok(ReviewAction::ConfirmUpdate),
-        ReviewKind::PackageImpact => Err(failure(
-            "Use top-level OS Approvals for the separate all-App stop confirmation",
-        )),
         ReviewKind::PhoneApproval => Err(failure("Confirm a phone in the OS dialog")),
         ReviewKind::Capability => Err(failure("App confirmation cannot grant a capability")),
     }

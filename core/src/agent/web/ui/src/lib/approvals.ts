@@ -1,5 +1,4 @@
 import { record, oneOf } from "./api-shapes";
-import { api } from "./api";
 import { t } from "./i18n";
 
 export const CHOICES = ["deny", "restore", "ask", "allow_once", "allow_session", "allow_forever"] as const;
@@ -11,64 +10,12 @@ export type ApprovalView = {
   target: string; reason: string; risk: string; choices: ApprovalChoice[];
   verb: string; details: { label: string; value: string }[]; diagnostic: string | null;
 };
-export type SystemReviewAction = "cancel" | "confirm_global_app_stop";
-export type SystemApprovalView = {
-  id: string; revision: string; kind: "package_impact"; status: ApprovalStatus;
-  status_message: string | null;
-  subject: { app_id: null; name: string; version: null; publisher: null };
-  initiator: string; context: { label: string; value: string }[];
-  disclosures: { label: string; value: string }[];
-  contract_digest: string; actions: SystemReviewAction[];
-};
 export type ApprovalBundle = {
   task_id?: string; reviews: ApprovalView[]; app_reviews: { id: string; label: string }[];
-  system_reviews: SystemApprovalView[];
 };
-
-function details(value: unknown): { label: string; value: string }[] {
-  if (!Array.isArray(value) || value.length > 4096) throw new Error(t("The OS review details are malformed."));
-  return value.map((detail: unknown) => {
-    if (!record(detail) || Object.keys(detail).some((key) => !["label", "value"].includes(key)) ||
-        typeof detail.label !== "string" || typeof detail.value !== "string") {
-      throw new Error(t("The OS review detail is malformed."));
-    }
-    return { label: detail.label, value: detail.value };
-  });
-}
-
-export function readSystemApproval(value: unknown): SystemApprovalView {
-  const keys = ["id", "revision", "kind", "status", "status_message", "subject", "initiator",
-    "context", "disclosures", "contract_digest", "actions"];
-  if (!record(value) || Object.keys(value).some((key) => !keys.includes(key)) ||
-      typeof value.id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(value.id) ||
-      typeof value.revision !== "string" || !/^[1-9][0-9]{0,19}$/.test(value.revision) ||
-      BigInt(value.revision) > 18446744073709551615n ||
-      value.kind !== "package_impact" || !oneOf(STATUSES, value.status) ||
-      !(value.status_message === null || typeof value.status_message === "string") ||
-      !record(value.subject) || Object.keys(value.subject).some((key) =>
-        !["app_id", "name", "version", "publisher"].includes(key)) ||
-      value.subject.app_id !== null || value.subject.version !== null || value.subject.publisher !== null ||
-      typeof value.subject.name !== "string" || !value.subject.name.trim() ||
-      typeof value.initiator !== "string" ||
-      typeof value.contract_digest !== "string" || !/^[a-f0-9]{64}$/.test(value.contract_digest) ||
-      !Array.isArray(value.actions) || !value.actions.every((action) =>
-        oneOf(["cancel", "confirm_global_app_stop"] as const, action)) ||
-      new Set(value.actions).size !== value.actions.length ||
-      (value.status !== "pending" && value.actions.length !== 0)) {
-    throw new Error(t("The separate OS package-impact review is malformed."));
-  }
-  return {
-    id: value.id, revision: value.revision, kind: value.kind, status: value.status,
-    status_message: value.status_message,
-    subject: { app_id: null, name: value.subject.name, version: null, publisher: null },
-    initiator: value.initiator, context: details(value.context), disclosures: details(value.disclosures),
-    contract_digest: value.contract_digest, actions: value.actions as SystemReviewAction[],
-  };
-}
 
 export function readApprovalBundle(value: unknown, taskId?: string): ApprovalBundle {
   if (!record(value) || !Array.isArray(value.reviews) || !Array.isArray(value.app_reviews) ||
-      !Array.isArray(value.system_reviews) || value.system_reviews.length > 100 ||
       (taskId !== undefined && value.task_id !== taskId)) {
     throw new Error(t("The OS approval response has an invalid identity or shape."));
   }
@@ -102,10 +49,9 @@ export function readApprovalBundle(value: unknown, taskId?: string): ApprovalBun
         typeof item.label !== "string") throw new Error(t("The OS App-review reference is malformed."));
     return { id: item.id, label: item.label };
   });
-  const systemReviews = value.system_reviews.map(readSystemApproval);
-  const identities = [...reviews, ...appReviews, ...systemReviews].map((review) => review.id);
+  const identities = [...reviews, ...appReviews].map((review) => review.id);
   if (new Set(identities).size !== identities.length) throw new Error(t("The OS review inventory repeats a request identity."));
-  return { ...(taskId ? { task_id: taskId } : {}), reviews, app_reviews: appReviews, system_reviews: systemReviews };
+  return { ...(taskId ? { task_id: taskId } : {}), reviews, app_reviews: appReviews };
 }
 
 export const APPROVAL_LABELS: Record<ApprovalChoice, string> = {
@@ -119,16 +65,8 @@ export const APPROVAL_STATUS_LABELS: Record<ApprovalStatus, string> = {
   completed: t("Authorized"), cancelled: t("Denied"), stale: t("Changed"),
   expired: t("Expired"), failed: t("Failed"),
 };
-export const SYSTEM_REVIEW_STATUS_LABELS: Record<ApprovalStatus, string> = {
-  pending: t("Separate OS confirmation required"), confirmed: t("Stop confirmation recorded"),
-  consumed: t("Stop confirmation used — package outcome separate"),
-  completed: t("OS review completed — package outcome separate"),
-  cancelled: t("Stop review cancelled"), stale: t("Changed — refresh"),
-  expired: t("Expired"), failed: t("Review failed"),
-};
-
 const AUTHORIZATION_PHASES = ["starting", "prompt", "verifying", "finished", "failed", "cancelled", "expired"] as const;
-const AUTHORIZATION_ACTIONS = ["confirm_install", "confirm_activation", "confirm_update", "confirm_global_app_stop"] as const;
+const AUTHORIZATION_ACTIONS = ["confirm_install", "confirm_activation", "confirm_update"] as const;
 export type AuthorizationAction = typeof AUTHORIZATION_ACTIONS[number];
 export type AuthorizationPhase = typeof AUTHORIZATION_PHASES[number];
 export type AuthorizationView = {
@@ -172,31 +110,3 @@ export function readAuthorization(value: unknown, expected: {
     phase: value.phase, prompt, message: value.message,
   };
 }
-
-export const systemReviewApi = {
-  async authorize(review: SystemApprovalView): Promise<AuthorizationView> {
-    if (review.status !== "pending" || !review.actions.includes("confirm_global_app_stop")) {
-      throw new Error(t("The current OS review does not offer all-App stop confirmation."));
-    }
-    const value = await api.post(
-      `/api/approvals/system-reviews/${encodeURIComponent(review.id)}/authorization`,
-      { revision: review.revision }, { signal: AbortSignal.timeout(10_000) },
-    );
-    return readAuthorization(value, {
-      review_id: review.id, revision: review.revision, choice: null, action: "confirm_global_app_stop",
-    });
-  },
-  async cancel(review: SystemApprovalView): Promise<SystemApprovalView> {
-    if (review.status !== "pending" || !review.actions.includes("cancel")) {
-      throw new Error(t("The current OS review does not offer cancellation."));
-    }
-    const next = readSystemApproval(await api.post(
-      `/api/approvals/system-reviews/${encodeURIComponent(review.id)}/cancel`,
-      { revision: review.revision },
-    ));
-    if (next.id !== review.id || next.status === "pending") {
-      throw new Error(t("The OS cancellation outcome is not confirmed; refresh instead of resubmitting."));
-    }
-    return next;
-  },
-};

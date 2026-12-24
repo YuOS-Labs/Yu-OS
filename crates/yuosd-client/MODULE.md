@@ -83,11 +83,7 @@ The contract supports headless subjects without a desktop manifest.
 The native desktop window shows the action, its scope and the supported
 decisions for one request at a time. Full technical disclosure remains
 available from the terminal and under **Request details** on the desktop.
-`package_impact` uses the separate `confirm_global_app_stop` action with no
-App subject or permission selections. It confirms only the shown exact
-transaction's all-App stop; Critical package authority, App delivery consent
-and completed package effects remain separate.
-`phone_approval` uses the separate `confirm_phone` action, also without
+`phone_approval` uses the separate `confirm_phone` action, without
 permission selections. It lets one phone approve later requests; its context
 carries the code the phone must also show.
 

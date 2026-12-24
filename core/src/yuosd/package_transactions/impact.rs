@@ -14,43 +14,19 @@ use crate::provenance::runtime::PackageRef;
 
 use super::backend::Plan;
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub(super) struct Impact {
-    pub plan_digest: String,
-    pub digest: String,
-    pub facts_digest: String,
     pub static_digest: String,
     pub affected_apps: Vec<String>,
-    pub all_apps: Vec<String>,
+    /// Why the evidence cannot be checked again before dpkg runs.
     pub uncertainties: Vec<String>,
     pub evidence: Vec<String>,
 }
 
 impl Impact {
-    pub(super) fn global(&self) -> bool {
-        !self.uncertainties.is_empty()
-    }
-
-    pub(super) fn needs_confirmation(&self) -> bool {
-        false
-    }
-
-    pub(super) fn retirement_apps(&self) -> &[String] {
-        if self.global() {
-            &self.all_apps
-        } else {
-            &self.affected_apps
-        }
-    }
-
     pub(super) fn summary(&self) -> Value {
         json!({
-            "impact_digest": self.digest,
-            "plan_digest": self.plan_digest,
-            "scope": if self.global() { "global_confirmation_required" } else { "affected_apps" },
-            "known_affected_apps": self.affected_apps,
-            "all_apps": self.all_apps,
+            "affected_apps": self.affected_apps,
             "uncertainties": self.uncertainties,
             "evidence": self.evidence,
         })
@@ -479,14 +455,7 @@ async fn facts(
 
 pub(super) async fn inspect(state: &DaemonState, plan: &Plan, id: &str) -> Result<Impact, String> {
     if !plan.payload_effects() {
-        return seal(
-            plan,
-            Vec::new(),
-            Vec::new(),
-            BTreeSet::new(),
-            Vec::new(),
-            json!({}),
-        );
+        return Ok(Impact::default());
     }
     let bindings = super::super::trust_withdrawal::retained_bindings(state, None).await?;
     let discovered = crate::apps::discover_all(&app_store::apps_root());
@@ -610,19 +579,6 @@ pub(super) async fn inspect(state: &DaemonState, plan: &Plan, id: &str) -> Resul
         }
     }
     descriptions.extend(uncertain.iter().cloned());
-    let retained = bindings
-        .iter()
-        .filter(|binding| {
-            binding.package.is_none()
-                || identities
-                    .get(&binding.app)
-                    .is_none_or(|current| current.as_ref() != binding.package.as_ref())
-        })
-        .map(|binding| {
-            serde_json::to_string(&(&binding.app, &binding.package))
-                .map_err(|error| error.to_string())
-        })
-        .collect::<Result<BTreeSet<_>, _>>()?;
     let snapshot = json!({
         "identities": identities,
         "roots": roots,
@@ -630,62 +586,22 @@ pub(super) async fn inspect(state: &DaemonState, plan: &Plan, id: &str) -> Resul
         "evidence": evidence,
         "paths": paths,
     });
-    let mut result = seal(
-        plan,
-        affected.into_iter().collect(),
-        all_apps.into_iter().collect(),
-        uncertain,
-        descriptions,
-        snapshot,
-    )?;
-    result.facts_digest = crate::crypto::sha256_hex(
-        &serde_json::to_vec(&(&result.static_digest, retained))
-            .map_err(|error| error.to_string())?,
-    );
-    result.digest = binding_digest(&result)?;
-    Ok(result)
+    Ok(Impact {
+        static_digest: digest(&snapshot)?,
+        affected_apps: affected.into_iter().collect(),
+        uncertainties: uncertain.into_iter().collect(),
+        evidence: descriptions,
+    })
 }
 
-fn seal(
-    plan: &Plan,
-    affected_apps: Vec<String>,
-    all_apps: Vec<String>,
-    uncertainties: BTreeSet<String>,
-    evidence: Vec<String>,
-    facts: Value,
-) -> Result<Impact, String> {
-    let facts_digest =
-        crate::crypto::sha256_hex(&serde_json::to_vec(&facts).map_err(|error| error.to_string())?);
-    let uncertainties = uncertainties.into_iter().collect::<Vec<_>>();
-    let mut result = Impact {
-        plan_digest: plan.delivery.digest.clone(),
-        digest: String::new(),
-        static_digest: facts_digest.clone(),
-        facts_digest,
-        affected_apps,
-        all_apps,
-        uncertainties,
-        evidence,
-    };
-    result.digest = binding_digest(&result)?;
-    Ok(result)
-}
-
-fn binding_digest(impact: &Impact) -> Result<String, String> {
+fn digest(facts: &Value) -> Result<String, String> {
     Ok(crate::crypto::sha256_hex(
-        &serde_json::to_vec(&(
-            &impact.plan_digest,
-            &impact.facts_digest,
-            &impact.affected_apps,
-            &impact.all_apps,
-            &impact.uncertainties,
-        ))
-        .map_err(|error| error.to_string())?,
+        &serde_json::to_vec(facts).map_err(|error| error.to_string())?,
     ))
 }
 
 pub(super) async fn verify_static(impact: &Impact, plan: &Plan, id: &str) -> Result<(), String> {
-    if impact.global() {
+    if !impact.uncertainties.is_empty() {
         return Ok(());
     }
     let (nodes, paths, evidence, uncertain) = facts(plan, id).await?;
@@ -727,10 +643,7 @@ pub(super) async fn verify_static(impact: &Impact, plan: &Plan, id: &str) -> Res
         );
     }
     let snapshot = json!({"identities":identities,"roots":roots,"owners":owners,"evidence":evidence,"paths":paths});
-    let digest = crate::crypto::sha256_hex(
-        &serde_json::to_vec(&snapshot).map_err(|error| error.to_string())?,
-    );
-    if digest != impact.static_digest {
+    if digest(&snapshot)? != impact.static_digest {
         return Err("Package/App/dependency impact evidence changed before dpkg".into());
     }
     Ok(())

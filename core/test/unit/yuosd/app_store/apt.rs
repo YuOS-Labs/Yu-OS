@@ -2149,38 +2149,6 @@ fn assert_children(id: &str, count: usize, success: bool) {
     }
 }
 
-async fn decide_global(
-    owner: u32,
-    view: &yuosd_client::system_review::SystemReview,
-    action: yuosd_client::system_review::ReviewAction,
-) -> crate::yuosd::protocol::Response {
-    crate::yuosd::client::request(
-        "/run/yuos/yuosd.sock",
-        Request::build(
-            crate::yuosd::routes::Command::SystemReviewDecide,
-            json!({"owner_uid": owner, "review": {
-                "id": view.id, "revision": view.revision, "action": action, "choices": [],
-            }}),
-        ),
-    )
-    .await
-    .unwrap()
-}
-
-async fn global_view(
-    peer: &mut RetainedPeer,
-    id: &str,
-) -> yuosd_client::system_review::SystemReview {
-    serde_json::from_value(
-        peer.result(
-            crate::yuosd::routes::Command::SystemReviewShow,
-            json!({"id": id}),
-        )
-        .await,
-    )
-    .unwrap()
-}
-
 async fn refused_recovery(peer: &mut RetainedPeer, id: &str) -> crate::yuosd::protocol::Response {
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     loop {
@@ -2396,10 +2364,8 @@ async fn private_apt_removal_retires_running_apps_and_retains_receipt() {
     let applied = peer.wait_phase(id, "applied").await;
     assert_eq!(applied["completion"]["confirmed"], true);
     assert_eq!(applied["session"], peer.session);
-    assert_eq!(applied["impact"]["scope"], "affected_apps");
     assert_eq!(applied["affected_apps"], json!(APPS));
     assert_eq!(applied["checked_retired_apps"], json!(APPS));
-    assert!(applied["global_stop_review_id"].is_null());
     assert_children(id, 1, true);
     running.assert_retired();
     other_owner.assert_retired();
@@ -2552,9 +2518,8 @@ async fn private_installed_product_web_calls_real_kv_without_model() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "Root private mount/PID/network namespaces, cgroup v2, ptrace and matching YUOS_APP_APT_TEST_YU/RUNNER/HOOK"]
-async fn private_apt_global_stop_is_separate_and_unreviewed_effect_is_not_applied() {
+async fn private_apt_failed_system_package_leaves_other_apps_and_requests_alone() {
     use crate::yuosd::routes::Command;
-    use yuosd_client::system_review::{ReviewAction, ReviewKind, ReviewStatus};
     let _lock = crate::test_env::lock_env();
     let fixture = Fixture::new();
     fixture.enable_processes();
@@ -2587,165 +2552,17 @@ async fn private_apt_global_stop_is_separate_and_unreviewed_effect_is_not_applie
         .await;
     assert_eq!(retained["transactions"].as_array().unwrap().len(), 1);
     assert_eq!(retained["transactions"][0]["request_id"], id);
-    let pending = peer.wait_phase(id, "awaiting_impact_confirmation").await;
-    let review_id = pending["global_stop_review_id"].as_str().unwrap();
-    let view = global_view(&mut peer, review_id).await;
-    assert_eq!(view.kind, ReviewKind::PackageImpact);
-    assert_eq!(view.status, ReviewStatus::Pending);
-    assert!(pending["app_reviews"].as_array().unwrap().is_empty());
-    assert_eq!(pending["impact"]["known_affected_apps"], json!([]));
-    assert_eq!(pending["impact"]["all_apps"], json!(APPS));
-    assert!(pending["impact"]["uncertainties"].as_array().unwrap().len() >= 2);
-    let before = dpkg_state();
-    assert!(
-        !decide_global(OWNER, &view, ReviewAction::ConfirmInstall)
-            .await
-            .ok
-    );
-    assert!(
-        !decide_global(FOREIGN_UID, &view, ReviewAction::ConfirmGlobalAppStop)
-            .await
-            .ok
-    );
-    let mut stale = view.clone();
-    stale.revision += 1;
-    assert!(
-        !decide_global(OWNER, &stale, ReviewAction::ConfirmGlobalAppStop)
-            .await
-            .ok
-    );
-    assert!(
-        !peer
-            .call(
-                Command::SystemReviewDecide,
-                json!({
-                    "owner_uid": OWNER, "review": {
-                        "id": view.id, "revision": view.revision,
-                        "action": ReviewAction::ConfirmGlobalAppStop, "choices": [],
-                    },
-                })
-            )
-            .await
-            .ok
-    );
-    peer.result(
-        Command::SystemReviewCancel,
-        json!({"review": {
-            "id": view.id, "revision": view.revision, "action": ReviewAction::Cancel, "choices": [],
-        }}),
-    )
-    .await;
-    peer.wait_phase(id, "not_applied").await;
-    alpha.assert_running();
-    beta.assert_running();
-    assert_eq!(dpkg_state(), before);
-    assert_eq!(
-        fixture.server.count(),
-        1,
-        "refused global stop still dispatched APT"
-    );
-    for app in APPS {
-        assert!(crate::yuosd::app_mutation::admit(app).is_ok());
-    }
 
-    let id = peer.accept("install", SIDE_EFFECT).await;
-    let pending = peer.wait_phase(&id, "awaiting_impact_confirmation").await;
-    let first_id = pending["global_stop_review_id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let first = global_view(&mut peer, &first_id).await;
-    assert!(
-        !decide_global(OWNER, &view, ReviewAction::ConfirmGlobalAppStop)
-            .await
-            .ok,
-        "a denied transaction's review approved a later request"
-    );
-    // Change real installed App impact while the first exact confirmation waits.
-    // This pre-existing quarantine is not approved by either stop confirmation.
-    let extra = Path::new("/usr/lib/yuos/apps/apt-preexisting-quarantine");
-    std::fs::create_dir(extra).unwrap();
-    std::fs::write(
-        extra.join("app.json"),
-        json!({
-            "schema_version": 2, "id": "apt-preexisting-quarantine",
-            "version": "1.0.0", "runtime": "python",
-            "name": {"en": "Private quarantine"}, "summary": {"en": "Impact change"},
-            "operations": {"probe": {"label": {"en": "Probe"}, "args": []}},
-        })
-        .to_string(),
-    )
-    .unwrap();
-    std::fs::write(
-        extra.join("main.py"),
-        "def run(command, args):\n    return {\"fixture\": True}\n",
-    )
-    .unwrap();
-    std::fs::copy(
-        Path::new("/usr/lib/yuos/apps").join(APPS[0]).join(".provenance.json"),
-        extra.join(".provenance.json"),
-    )
-    .unwrap();
-    assert!(crate::apps::discover_all(Path::new("/usr/lib/yuos/apps"))
-        .quarantined
-        .contains_key("apt-preexisting-quarantine"));
-    assert!(
-        decide_global(OWNER, &first, ReviewAction::ConfirmGlobalAppStop)
-            .await
-            .ok
-    );
-    let deadline = std::time::Instant::now() + Duration::from_secs(15);
-    let refreshed = loop {
-        let status = peer.status(&id).await;
-        if status["phase"] == "awaiting_impact_confirmation"
-            && status["global_stop_review_id"]
-                .as_str()
-                .is_some_and(|id| id != first_id)
-        {
-            break status;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "changed impact reused old approval: {status}"
-        );
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    };
-    assert_eq!(
-        global_view(&mut peer, &first_id).await.status,
-        ReviewStatus::Stale
-    );
-    assert!(
-        !decide_global(OWNER, &first, ReviewAction::ConfirmGlobalAppStop)
-            .await
-            .ok
-    );
-    alpha.assert_running();
-    beta.assert_running();
-    assert_eq!(fixture.server.count(), 1);
-    assert_eq!(dpkg_state(), before);
-    let current_id = refreshed["global_stop_review_id"].as_str().unwrap();
-    let current = global_view(&mut peer, current_id).await;
-    assert_ne!(current.contract_digest, first.contract_digest);
-    assert!(refreshed["impact"]["all_apps"]
-        .as_array()
-        .unwrap()
-        .contains(&json!("apt-preexisting-quarantine")));
-    assert!(
-        decide_global(OWNER, &current, ReviewAction::ConfirmGlobalAppStop)
-            .await
-            .ok
-    );
-    let failed = peer.wait_phase(&id, "indeterminate").await;
-    assert!(
-        failed["completion"].is_null(),
-        "all-App stop consent became App delivery consent"
-    );
+    // The package's install script adds an App that nobody reviewed.
+    let failed = peer.wait_phase(id, "indeterminate").await;
+    assert!(failed["completion"].is_null());
     assert!(
         failed["error"].as_str().unwrap().contains("quarantine"),
         "{failed}"
     );
-    assert_children(&id, 1, true);
-    let record = retained_record(&id);
+    assert_eq!(failed["affected_apps"], json!([]));
+    assert_children(id, 1, true);
+    let record = retained_record(id);
     assert!(record["plan"]["removed_apps"]
         .as_array()
         .unwrap()
@@ -2761,27 +2578,34 @@ async fn private_apt_global_stop_is_separate_and_unreviewed_effect_is_not_applie
     assert!(crate::apps::discover_all(Path::new("/usr/lib/yuos/apps"))
         .quarantined
         .contains_key("apt-unreviewed"));
-    alpha.assert_retired();
-    beta.assert_retired();
-    assert_eq!(
-        global_view(&mut peer, current_id).await.status,
-        ReviewStatus::Consumed
-    );
-    assert!(
-        !decide_global(OWNER, &current, ReviewAction::ConfirmGlobalAppStop)
-            .await
-            .ok
-    );
-    assert!(crate::yuosd::app_mutation::admit("otherwise-unaffected-app").is_err());
     let installed = dpkg_state();
-    refused_recovery(&mut peer, &id).await;
-    assert_eq!(peer.status(&id).await["phase"], "indeterminate");
+    refused_recovery(&mut peer, id).await;
+    assert_eq!(peer.status(id).await["phase"], "indeterminate");
     assert_eq!(dpkg_state(), installed);
     assert_eq!(
         fixture.server.count(),
         2,
         "outcome checking reran a successful maintainer effect"
     );
+
+    alpha.assert_running();
+    beta.assert_running();
+    for app in APPS {
+        assert!(crate::yuosd::app_mutation::admit(app).is_ok());
+    }
+    let next = peer.accept("remove", SIDE_EFFECT).await;
+    peer.wait_phase(&next, "applied").await;
+    alpha.assert_running();
+    beta.assert_running();
+
+    for (owner, app) in [(OWNER, APPS[0]), (FOREIGN_UID, APPS[1])] {
+        let fence = Arc::new(
+            crate::yuosd::app_mutation::fence_owner(app, owner).await.unwrap(),
+        );
+        crate::yuosd::app_store::retire_for_owner(&fixture.state, app, owner, fence)
+            .await
+            .unwrap();
+    }
     alpha.finish().await;
     beta.finish().await;
     drop(peer);

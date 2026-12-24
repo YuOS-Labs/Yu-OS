@@ -1,6 +1,6 @@
 //! Retained Root package work. Acceptance is not an installed-state receipt.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
@@ -19,7 +19,6 @@ use super::state::DaemonState;
 
 mod backend;
 mod impact;
-pub(crate) mod stop_review;
 #[cfg(test)]
 pub(crate) use backend::check_hook_fixture;
 #[cfg(test)]
@@ -27,7 +26,8 @@ pub(crate) use impact::dependency_fixture;
 
 const ROOT: &str = "/var/lib/yuos/package-transactions";
 const SCHEMA: u32 = 1;
-const MAX_RECORDS: usize = 1000;
+/// Finished requests that stay listed.
+const HISTORY: usize = 200;
 static ACCEPT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -229,7 +229,6 @@ enum Phase {
     Accepted,
     Planning,
     AwaitingAppConfirmation,
-    AwaitingImpactConfirmation,
     Retiring,
     CleanupPending,
     Dispatching,
@@ -238,17 +237,7 @@ enum Phase {
     NotApplied,
 }
 
-impl Phase {
-    fn blocks_admission(self) -> bool {
-        matches!(
-            self,
-            Self::Retiring | Self::CleanupPending | Self::Dispatching | Self::Indeterminate
-        )
-    }
-}
-
 #[derive(Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Record {
     schema_version: u32,
     request_id: String,
@@ -263,7 +252,6 @@ struct Record {
     accepted_at: String,
     affected_apps: Vec<String>,
     impact: Option<impact::Impact>,
-    global_review_id: Option<String>,
     cleanup_started: bool,
     cleanup_confirmed: bool,
     cleanup_inflight: Option<String>,
@@ -319,13 +307,12 @@ impl Drop for Controller {
     }
 }
 
-pub(super) fn initialize() -> Result<(), String> {
+fn initialize() -> Result<(), String> {
     if unsafe { libc::geteuid() } != 0 {
         return Err("Package transactions require the Root broker".into());
     }
     app_store::secure_directory(Path::new(ROOT), 0o700)?;
-    app_store::secure_directory(&Path::new(ROOT).join("requests"), 0o700)?;
-    app_store::secure_directory(&Path::new(ROOT).join("global-stop-reviews"), 0o700)
+    app_store::secure_directory(&Path::new(ROOT).join("requests"), 0o700)
 }
 
 fn valid_id(id: &str) -> bool {
@@ -372,11 +359,6 @@ fn records() -> Result<Vec<Record>, String> {
     for entry in
         std::fs::read_dir(Path::new(ROOT).join("requests")).map_err(|error| error.to_string())?
     {
-        if result.len() >= MAX_RECORDS {
-            return Err(
-                "Protected package transaction history reached its bounded capacity".into(),
-            );
-        }
         let entry = entry.map_err(|error| error.to_string())?;
         let file = entry.path();
         // `save` stages a record beside the published ones.
@@ -399,38 +381,34 @@ fn save(record: &Record) -> Result<(), String> {
     app_store::write_json(&path(&record.request_id)?, record)
 }
 
+fn running() -> Result<HashSet<String>, String> {
+    active()
+        .lock()
+        .map(|running| running.clone())
+        .map_err(|_| "Root package controller registry is unavailable".into())
+}
+
+/// Whether a running request is stopping or changing this App. Once the
+/// request ends, however it ends, the App can start again.
 pub(crate) fn pending(app: &str) -> Result<bool, String> {
-    for record in records()? {
-        if blocks_admission(&record) {
-            let impact = record
-                .impact
-                .as_ref()
-                .ok_or("Pending package effect has no protected impact binding")?;
-            if impact.global() || record.affected_apps.iter().any(|id| id == app) {
-                return Ok(true);
-            }
+    for id in running()? {
+        let record = read(&id)?;
+        if matches!(record.phase, Phase::Retiring | Phase::CleanupPending | Phase::Dispatching)
+            && record.affected_apps.iter().any(|id| id == app)
+        {
+            return Ok(true);
         }
     }
     Ok(false)
 }
 
-fn blocks_admission(record: &Record) -> bool {
-    record.flatpak_plan.is_none() && record.phase.blocks_admission()
-        && record
-            .plan
-            .as_ref()
-            .is_none_or(backend::Plan::payload_effects)
-}
-
-pub(crate) fn require_idle(except: Option<&str>) -> Result<(), String> {
-    if records()?
-        .iter()
-        .any(|record| Some(record.request_id.as_str()) != except && blocks_admission(record))
-    {
-        return Err(
-            "Reconcile the retained Root package effect before starting another payload mutation"
-                .into(),
-        );
+/// Drops the oldest finished requests.
+fn prune(mut records: Vec<Record>) -> Result<(), String> {
+    let running = running()?;
+    records.retain(|record| !running.contains(&record.request_id));
+    records.sort_by(|a, b| b.accepted_at.cmp(&a.accepted_at));
+    for record in records.iter().skip(HISTORY) {
+        std::fs::remove_file(path(&record.request_id)?).map_err(|error| error.to_string())?;
     }
     Ok(())
 }
@@ -544,7 +522,6 @@ fn projection(record: &Record) -> Value {
         "app_reviews": reviews,
         "plan": record.plan.as_ref().map(backend::Plan::summary),
         "impact": record.impact.as_ref().map(impact::Impact::summary),
-        "global_stop_review_id": record.global_review_id,
         "checked_retired_apps": record.retired_apps,
         "rollback": record.rollback,
         "completion": record.completion,
@@ -697,14 +674,15 @@ fn accept_locked(
         return Ok(receipt(record));
     }
     if let Operation::Flatpak { target, .. } = &operation {
+        let running = running()?;
         if retained.iter().any(|record| {
             matches!(&record.operation, Operation::Flatpak { target: other, .. }
                 if other.scope == target.scope
                 && (target.scope == super::packages::flatpak::Scope::System
                     || record.owner_uid == owner))
-                && !matches!(record.phase, Phase::Applied | Phase::NotApplied)
+                && running.contains(&record.request_id)
         }) {
-            return Err("Inspect or recover the existing Flatpak transaction before starting another for this installation".into());
+            return Err("Another Flatpak change is still running; try again when it ends".into());
         }
     }
     if let Operation::Restore {
@@ -727,11 +705,7 @@ fn accept_locked(
             return Err(format!("This inverse already has a protected Root request ({hint}); inspect it instead of replaying"));
         }
     }
-    if retained.len() >= MAX_RECORDS {
-        return Err(
-            "Protected package history must be reconciled before accepting more work".into(),
-        );
-    }
+    prune(retained)?;
     let authorized = authority.require_all(&operation.required_caps())?;
     let id = uuid::Uuid::new_v4().simple().to_string();
     let record = Record {
@@ -748,7 +722,6 @@ fn accept_locked(
         accepted_at: chrono::Utc::now().to_rfc3339(),
         affected_apps: Vec::new(),
         impact: None,
-        global_review_id: None,
         cleanup_started: false,
         cleanup_confirmed: false,
         cleanup_inflight: None,
@@ -797,6 +770,9 @@ fn accept_locked(
                     "Root package outcome remains unconfirmed");
             }
         }
+        if let Ok(downloads) = app_store::apt::directory(&record.request_id) {
+            let _ = std::fs::remove_dir_all(downloads);
+        }
     });
     Ok(response)
 }
@@ -809,28 +785,7 @@ async fn confirmations(record: &mut Record) -> Result<(), String> {
         record.phase = Phase::AwaitingAppConfirmation;
         save(record)?;
     }
-    backend::wait_for_reviews(record.owner_uid, plan).await?;
-    let impact = record
-        .impact
-        .as_ref()
-        .ok_or("Missing protected package impact")?;
-    if impact.needs_confirmation() {
-        if record.global_review_id.is_none() {
-            record.global_review_id = Some(stop_review::submit(
-                record.owner_uid,
-                &record.request_id,
-                impact,
-            )?);
-        }
-        record.phase = Phase::AwaitingImpactConfirmation;
-        save(record)?;
-        stop_review::wait(
-            record.owner_uid,
-            record.global_review_id.as_deref().unwrap(),
-        )
-        .await?;
-    }
-    Ok(())
+    backend::wait_for_reviews(record.owner_uid, plan).await
 }
 
 async fn execute(
@@ -900,45 +855,14 @@ async fn execute(
     let prepared =
         backend::prepare(record.owner_uid, &record.request_id, &record.operation, official_store).await?;
     record.plan = Some(prepared);
+    save(record)?;
+    confirmations(record).await?;
+    let _publication = app_store::PUBLICATION.lock().await;
     record.impact =
         Some(impact::inspect(state, record.plan.as_ref().unwrap(), &record.request_id).await?);
-    save(record)?;
-    let mut refreshes = 0;
-    let _publication = loop {
-        confirmations(record).await?;
-        let publication = app_store::PUBLICATION.lock().await;
-        backend::check_prepared(record.plan.as_ref().unwrap())?;
-        let current =
-            impact::inspect(state, record.plan.as_ref().unwrap(), &record.request_id).await?;
-        if current.digest == record.impact.as_ref().unwrap().digest {
-            break publication;
-        }
-        record.impact = Some(current);
-        record.global_review_id = None;
-        save(record)?;
-        drop(publication);
-        refreshes += 1;
-        if refreshes >= 3 {
-            return Err("App/package impact kept changing; no App stop was dispatched".into());
-        }
-    };
     let transaction = app_store::apt::TRANSACTION.lock().await;
     backend::check_prepared(record.plan.as_ref().unwrap())?;
     let payload = record.plan.as_ref().unwrap().payload_effects();
-    if payload {
-        require_idle(Some(&record.request_id))?;
-    }
-    if record.impact.as_ref().unwrap().needs_confirmation() {
-        stop_review::require_approved(
-            record.owner_uid,
-            record
-                .global_review_id
-                .as_deref()
-                .ok_or("Missing separate all-App stop review")?,
-            record.impact.as_ref().unwrap(),
-        )?;
-    }
-    backend::check_prepared(record.plan.as_ref().unwrap())?;
     let mut rollback = Vec::new();
     for package in record.operation.packages() {
         let before = super::packages::query_package_state(package).await?;
@@ -982,53 +906,8 @@ async fn execute(
     drop(transaction);
     if payload {
         record.phase = Phase::Retiring;
-        let mut apps: BTreeSet<_> = record
-            .impact
-            .as_ref()
-            .unwrap()
-            .retirement_apps()
-            .iter()
-            .cloned()
-            .collect();
-        apps.extend(
-            record
-                .plan
-                .as_ref()
-                .unwrap()
-                .delivery
-                .reviews
-                .iter()
-                .map(|review| review.app_id.clone()),
-        );
-        record.affected_apps = apps.into_iter().collect();
+        record.affected_apps = record.impact.as_ref().unwrap().affected_apps.clone();
         save(record)?;
-    }
-    let _admission = if payload && record.impact.as_ref().unwrap().global() {
-        Some(super::app_mutation::fence_all().await?)
-    } else {
-        None
-    };
-    if payload {
-        let current =
-            impact::inspect(state, record.plan.as_ref().unwrap(), &record.request_id).await?;
-        if current.digest != record.impact.as_ref().unwrap().digest {
-            return Err(
-                "The confirmed plan/impact changed before any App stop; prepare a new request"
-                    .into(),
-            );
-        }
-        if current.needs_confirmation() {
-            let _gate = app_store::apt::TRANSACTION.lock().await;
-            backend::check_prepared(record.plan.as_ref().unwrap())?;
-            stop_review::consume(
-                record.owner_uid,
-                record
-                    .global_review_id
-                    .as_deref()
-                    .ok_or("Missing separate all-App stop review")?,
-                &current,
-            )?;
-        }
     }
     for app in &record.affected_apps {
         if super::app_install::pending(app)? || app_store::delivery_pending(app)? {
@@ -1180,8 +1059,7 @@ pub(crate) async fn recover(params: Value, client: &ClientIdentity) -> Result<Va
         Phase::Applied | Phase::NotApplied => {}
         Phase::Accepted
         | Phase::Planning
-        | Phase::AwaitingAppConfirmation
-        | Phase::AwaitingImpactConfirmation => {
+        | Phase::AwaitingAppConfirmation => {
             record.phase = Phase::NotApplied;
             record.error = Some(
                 "Root preparation ended before payload dispatch; no effect was replayed".into(),
@@ -1234,30 +1112,6 @@ pub(crate) async fn recover(params: Value, client: &ClientIdentity) -> Result<Va
                     "Root App retirement is not confirmed",
                 ));
             }
-            let impact = record
-                .impact
-                .as_ref()
-                .ok_or_else(|| BrokerError::indeterminate("Missing protected package impact"))?;
-            if impact.needs_confirmation() {
-                stop_review::require_consumed(
-                    owner,
-                    record
-                        .global_review_id
-                        .as_deref()
-                        .ok_or_else(|| BrokerError::indeterminate("Missing all-App stop review"))?,
-                    impact,
-                )
-                .map_err(BrokerError::indeterminate)?;
-            }
-            let _admission = if impact.global() {
-                Some(
-                    super::app_mutation::fence_all()
-                        .await
-                        .map_err(BrokerError::indeterminate)?,
-                )
-            } else {
-                None
-            };
             let _delivery = app_store::DeliveryLock::acquire_for_readonly_recovery()
                 .map_err(BrokerError::indeterminate)?;
             let plan = record
@@ -1293,17 +1147,6 @@ pub(crate) async fn hook(
         .impact
         .as_ref()
         .ok_or_else(|| BrokerError::authorization("Missing protected package impact"))?;
-    if impact.needs_confirmation() {
-        stop_review::require_consumed(
-            record.owner_uid,
-            record
-                .global_review_id
-                .as_deref()
-                .ok_or_else(|| BrokerError::authorization("Missing all-App stop review"))?,
-            impact,
-        )
-        .map_err(BrokerError::authorization)?;
-    }
     impact::verify_static(
         impact,
         record

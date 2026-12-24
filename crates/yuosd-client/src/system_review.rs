@@ -52,7 +52,6 @@ pub enum ReviewKind {
     Activation,
     Capability,
     Update,
-    PackageImpact,
     PhoneApproval,
 }
 
@@ -153,7 +152,6 @@ pub enum ReviewAction {
     ConfirmInstall,
     ConfirmActivation,
     ConfirmUpdate,
-    ConfirmGlobalAppStop,
     ConfirmPhone,
     ApplyChoices,
 }
@@ -348,13 +346,6 @@ impl SystemReview {
             nonempty(&changes.summary, "update summary")?;
         }
         unique(&self.actions, "decision actions")?;
-        if self.kind == ReviewKind::PackageImpact
-            && (self.subject.app_id.is_some() || self.subject.version.is_some()
-                || self.subject.publisher.is_some() || !self.permissions.is_empty()
-                || self.changes.is_some() || self.contract_digest.is_none())
-        {
-            return Err(ReviewError("package impact confirmation cannot be an App or permission grant".into()));
-        }
         if self.status != ReviewStatus::Pending && !self.actions.is_empty() {
             return Err(ReviewError(
                 "a handled or stale review cannot offer decisions".into(),
@@ -365,7 +356,6 @@ impl SystemReview {
                 ReviewAction::ConfirmInstall => self.kind == ReviewKind::Install,
                 ReviewAction::ConfirmActivation => self.kind == ReviewKind::Activation,
                 ReviewAction::ConfirmUpdate => self.kind == ReviewKind::Update,
-                ReviewAction::ConfirmGlobalAppStop => self.kind == ReviewKind::PackageImpact,
                 ReviewAction::ConfirmPhone => self.kind == ReviewKind::PhoneApproval,
                 ReviewAction::Cancel | ReviewAction::ApplyChoices => true,
             };
@@ -494,7 +484,6 @@ pub enum ReviewText {
     Activation,
     Capability,
     Update,
-    PackageImpact,
     PhoneApproval,
     Pending,
     Confirmed,
@@ -508,7 +497,6 @@ pub enum ReviewText {
     ConfirmInstall,
     ConfirmActivation,
     ConfirmUpdate,
-    ConfirmGlobalAppStop,
     ConfirmPhone,
     ApplyChoices,
     Deny,
@@ -524,7 +512,6 @@ pub enum ReviewText {
     High,
     Critical,
     NoGrantNotice,
-    GlobalStopNotice,
     PhoneNotice,
     CapabilityNotice,
     AdministratorNotice,
@@ -578,7 +565,6 @@ impl ReviewText {
             Self::Activation => ("review-kind-activation", "Activation confirmation"),
             Self::Capability => ("review-kind-capability", "Permission choices"),
             Self::Update => ("review-kind-update", "Update confirmation"),
-            Self::PackageImpact => ("review-kind-package-impact", "All-App stop confirmation"),
             Self::PhoneApproval => ("review-kind-phone-approval", "Phone approval confirmation"),
             Self::Pending => ("review-pending", "Pending review"),
             Self::Confirmed => ("review-confirmed", "Confirmation recorded"),
@@ -592,7 +578,6 @@ impl ReviewText {
             Self::ConfirmInstall => ("review-confirm-install", "Confirm installation"),
             Self::ConfirmActivation => ("review-confirm-activation", "Confirm activation"),
             Self::ConfirmUpdate => ("review-confirm-update", "Confirm update"),
-            Self::ConfirmGlobalAppStop => ("review-confirm-global-app-stop", "Stop all Apps for this transaction"),
             Self::ConfirmPhone => ("review-confirm-phone", "Allow this phone to approve"),
             Self::ApplyChoices => ("review-apply-choices", "Apply selected permission choices"),
             Self::Deny => ("review-choice-deny", "Deny"),
@@ -611,7 +596,6 @@ impl ReviewText {
             Self::Critical => ("review-risk-critical", "Critical risk"),
             Self::NoGrantNotice => ("review-no-grant-notice", "This confirmation does not grant capabilities or AI consent."),
             Self::PhoneNotice => ("review-phone-notice", "This phone will be able to approve Yu Agent requests for this account. Continue only if the code matches the one on your phone."),
-            Self::GlobalStopNotice => ("review-global-stop-notice", "Permits only the shown all-App stop. Critical package authority and App delivery confirmations remain separate; this is not package success."),
             Self::CapabilityNotice => ("review-capability-notice", "Only explicit supported choices are submitted. Unselected permissions are unchanged."),
             Self::AdministratorNotice => ("review-administrator-notice", "An administrator must approve this request."),
             Self::DigestNotice => ("review-digest-notice", "The comparison digest and displayed JSON are not approval authority."),
@@ -658,7 +642,6 @@ impl ReviewKind {
             Self::Activation => ReviewText::Activation,
             Self::Capability => ReviewText::Capability,
             Self::Update => ReviewText::Update,
-            Self::PackageImpact => ReviewText::PackageImpact,
             Self::PhoneApproval => ReviewText::PhoneApproval,
         }
     }
@@ -712,7 +695,6 @@ impl ReviewAction {
             Self::ConfirmInstall => ReviewText::ConfirmInstall,
             Self::ConfirmActivation => ReviewText::ConfirmActivation,
             Self::ConfirmUpdate => ReviewText::ConfirmUpdate,
-            Self::ConfirmGlobalAppStop => ReviewText::ConfirmGlobalAppStop,
             Self::ConfirmPhone => ReviewText::ConfirmPhone,
             Self::ApplyChoices => ReviewText::ApplyChoices,
         }
@@ -774,7 +756,6 @@ pub fn format_terminal_with(
         "{}\n",
         label(match review.kind {
             ReviewKind::Capability => ReviewText::CapabilityNotice,
-            ReviewKind::PackageImpact => ReviewText::GlobalStopNotice,
             ReviewKind::PhoneApproval => ReviewText::PhoneNotice,
             _ => ReviewText::NoGrantNotice,
         })

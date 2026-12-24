@@ -59,8 +59,6 @@ Scope {
             return Tr.tr("Update %1?").arg(appName || Tr.tr("this app"));
         case "activation":
             return Tr.tr("Turn on %1?").arg(appName || Tr.tr("this app"));
-        case "package_impact":
-            return Tr.tr("Close all apps to continue?");
         case "phone_approval":
             return Tr.tr("Let %1 approve requests?").arg(appName || Tr.tr("this phone"));
         default: {
@@ -81,8 +79,6 @@ Scope {
         }
     }
     readonly property string message: {
-        if (review?.kind === "package_impact")
-            return review?.changes?.summary ?? "";
         if (review?.kind === "phone_approval")
             return Tr.tr("Allow it only if your phone shows %1").arg((review?.context ?? []).find(d => d.label === "Code")?.value ?? "");
         if (rootCommand)
@@ -105,8 +101,6 @@ Scope {
             return Tr.tr("Update");
         case "confirm_activation":
             return Tr.tr("Turn On");
-        case "confirm_global_app_stop":
-            return Tr.tr("Continue");
         default:
             return Tr.tr("Allow");
         }

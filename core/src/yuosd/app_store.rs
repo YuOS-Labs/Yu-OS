@@ -694,8 +694,6 @@ impl DeliveryLock {
     pub(crate) fn acquire() -> Result<Self, String> {
         let publication = PUBLICATION.try_lock()
             .map_err(|_| "Another checked Root payload controller is active")?;
-        #[cfg(target_os = "linux")]
-        super::package_transactions::require_idle(None)?;
         let mut delivery = Self::acquire_for_readonly_recovery()?;
         delivery.1 = Some(publication);
         Ok(delivery)

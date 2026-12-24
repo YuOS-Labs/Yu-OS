@@ -113,8 +113,6 @@ export function OsAuthorizationDialog({ initial, onFinished }: {
           <p className="break-words"><strong>{t("Target: ")}</strong>{received(current.target)}</p>
           <p className="text-xs text-muted-foreground">{current.choice !== null
             ? APPROVAL_LABELS[current.choice]
-            : current.action === "confirm_global_app_stop"
-            ? t("Only confirms the reviewed all-App stop. Unsaved work may be lost. App delivery and Critical package authority remain separate; this is not package success.")
             : current.action === "confirm_activation" ? t("Confirm opening this App; no capability is granted.")
             : t("Confirm the reviewed App installation; runtime permissions remain separately enforced.")}</p>
         </div>

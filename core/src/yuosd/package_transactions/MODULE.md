@@ -58,28 +58,15 @@ enters the Debian dispatch path.
   App-stop consent or an inferred completion after restart.
 - Before payload effects, Root derives the concrete App-payload/package
   dependency impact and retires only that closure, across owners. The caller
-  is included only when affected. Admission denial is scoped to the same set.
-  Missing managers or unchecked legacy custody cannot authorize dpkg.
-- Unbounded maintainer/trigger/APT-helper effects, ambiguous dependency
-  providers and shared runtime access require a **separate protected owner
-  all-App-stop confirmation**. The Root record binds this review to the exact
-  APT plan, installed/retained App identities, impact evidence and uncertainty
-  reasons. It uses its own `pg-` review and `confirm_global_app_stop` action
-  through the existing authenticated OS helper/presenter. App-install reviews,
-  Critical package permission, returned receipts and client booleans cannot
-  approve it. Changed impact requires a fresh displayed review.
-- Declared dependency users are evidence, not proof of exclusive shared-file
-  readers. In particular the current common read-only `/usr` runtime and
-  unmodelled Root helpers/triggers often prevent a narrower safe closure.
-  These cases wait for the separate confirmation instead of silently stopping
-  every App or claiming that maintainer effects were precisely derived.
-- The existing `admit(app)` return type and owner admission gate are preserved.
-  Its short global entry guard synchronizes pending checks and package-read
-  acquisition; per-App writes drain full in-flight registrations. The publication
-  reservation stabilizes the installed identity set, and retained/delivery IDs
-  extend that closure. A global barrier is used only for the separately
-  confirmed unbounded stop; bounded effects preserve unrelated admission.
-  Persistent scoped denial remains across cancellation or unknown outcomes.
+  is included only when affected. Every other App keeps running, whatever the
+  package's install scripts or shared files are: a running program keeps the
+  files it opened. Missing managers or unchecked legacy custody cannot
+  authorize dpkg.
+- An App that a request stops or changes cannot start until that request ends.
+  However it ends, the App can start again and later requests are accepted.
+  The publication reservation runs one request's effects at a time.
+- The newest 200 requests stay listed. A request's downloads are deleted when
+  it ends.
 - The tracked Root helper checks APT v3 install/configure/removal actions,
   exact archive bytes, fresh authenticated sources, current App-channel
   inventory and one-use App delivery confirmations before dpkg.
@@ -109,9 +96,9 @@ outside an affected App and do not require an Agent UI or model.
 
 Recovery checks outcomes without rerunning APT. It cannot clear missing child
 completion or interrupted checked cleanup merely because processes or local
-registry rows disappeared. Such records retain admission denial and require
-independent checked reconciliation. A stop before any cleanup/dispatch can be
-reported as not-applied from the durable phase evidence.
+registry rows disappeared. Such records keep their unknown outcome and hold
+nothing back. A stop before any cleanup/dispatch can be reported as not-applied
+from the durable phase evidence.
 
 Index update and hold/unhold remain synchronous metadata operations. A
 payload-capable inverse always uses this controller, even when its concrete
@@ -127,9 +114,9 @@ Root binds the signed selected GUI, live process, owner/session, canonical
 action/targets and invocation; a manifest is eligibility, not consent.
 Protected Critical decisions are consumed as one exact set for one retained
 controller acceptance, without widening the GUI grant or borrowing App-delivery
-or global-stop reviews. Review-only resumption cannot spend decisions or replay
-effects. Read-only recovery is retained before responding so it cannot wait
-on publication while its own GUI provider blocks checked retirement.
+reviews. Review-only resumption cannot spend decisions or replay effects.
+Read-only recovery is retained before responding so it cannot wait on
+publication while its own GUI provider blocks checked retirement.
 Per-window quotas and private review identities survive partial creation;
 all decisions carry the exact operation digest. After-death retirement fences
 creation, retires decisions outside the proposal lock and retains custody on
@@ -141,12 +128,9 @@ In an authorized owner's authenticated Yu OS Store window, **Install** or
 accepts it for that operation only. It checks the complete resolver plan, signed
 catalog, archives and publishers before recording delivery confirmations.
 The click permits no removals or downgrades and creates no standing permissions.
-Any required separate all-App stop confirmation still applies.
 
-The common retained-binding inventory, protected system-review decision
-channel and initialized custody managers are mandatory. Package impact consent
-has its own kind/action and never substitutes for App delivery confirmation.
-Unbounded work has no App-review/client-flag fallback.
+The common retained-binding inventory and initialized custody managers are
+mandatory.
 
 Focused existing Rust coverage is selected with:
 

@@ -700,10 +700,6 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
 }
 
 pub(in crate::yuosd) fn get(owner: u32, id: &str) -> Result<SystemReview, String> {
-    #[cfg(target_os = "linux")]
-    if id.starts_with("pg-") {
-        return super::super::package_transactions::stop_review::get_view(owner, id);
-    }
     if id.starts_with("ph-") {
         return super::super::phone_approvals::get_view(owner, id);
     }
@@ -723,8 +719,6 @@ pub(super) fn pending(owner: u32, limit: usize) -> Result<PendingReviews, String
         let at = request.requested_at;
         records.push((at, legacy(owner, LegacyReview::Pending(Box::new(request)))?));
     }
-    #[cfg(target_os = "linux")]
-    records.extend(super::super::package_transactions::stop_review::pending_views(owner)?);
     records.extend(super::super::phone_approvals::pending_view(owner)?);
     records.sort_by_key(|(at, review)| (*at, review.id.clone()));
     let pending = PendingReviews {
@@ -745,12 +739,10 @@ const WAIT: Duration = Duration::from_secs(60);
 #[cfg(target_os = "linux")]
 fn changes() -> Result<crate::watch::inotify_impl::InotifyFd, String> {
     let watch = crate::watch::inotify_impl::InotifyFd::new()?;
-    crate::yuosd::package_transactions::initialize()?;
     let [requests, apps] = approvals::review_dirs();
     for path in [
         requests,
         apps,
-        crate::yuosd::package_transactions::stop_review::directory(),
         crate::yuosd::phone_approvals::ROOT.into(),
     ] {
         crate::storage::ensure_private_dir(&path).map_err(|error| error.to_string())?;
