@@ -231,6 +231,9 @@ pub(crate) fn engine_version_from_lib_path(lib_path: &Path) -> Option<String> {
         Some("lib" | "bin") => parent.parent()?,
         _ => parent,
     };
+    if version_dir.parent()?.file_name()? != PKG_ENGINE_NAME {
+        return None;
+    }
     version_dir.file_name()?.to_str().map(str::to_string)
 }
 
