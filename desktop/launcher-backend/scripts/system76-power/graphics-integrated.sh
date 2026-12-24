@@ -3,7 +3,7 @@
 # name: Switch to Integrated Graphics
 # icon: preferences-system-symbolic
 # description: Use integrated GPU for display and applications
-# keywords: integrated graphics switch intel
+# keywords: integrated graphics switch intel 显卡 切换显卡
 
 gnome-terminal -- sh -c '
     if system76-power graphics integrated; then

@@ -2,7 +2,7 @@
 // Copyright © 2021 System76
 
 use crate::*;
-use freedesktop_desktop_entry::{self as fde, get_languages_from_env};
+use freedesktop_desktop_entry as fde;
 use futures::StreamExt;
 use pop_launcher::*;
 use serde::{Deserialize, Serialize};
@@ -141,7 +141,7 @@ impl<W: AsyncWrite + Unpin> App<W> {
                                 if let Ok(entry) = fde::DesktopEntry::from_str(
                                     path,
                                     &data,
-                                    Some(&get_languages_from_env()),
+                                    Some(&crate::languages()),
                                 ) {
                                     if let Some(icon) = entry.icon() {
                                         icon_name = Cow::Owned(icon.to_owned());

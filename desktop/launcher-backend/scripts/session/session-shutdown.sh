@@ -3,7 +3,7 @@
 # name: Power off
 # icon: system-shutdown
 # description: Shut down the system
-# keywords: power off shutdown poweroff
+# keywords: power off shutdown poweroff 关机
 
 set -eu
 

@@ -3,7 +3,7 @@
 # name: Lock
 # icon: locked
 # description: Lock the screen
-# keywords: lock
+# keywords: lock 锁定 锁屏
 
 set -eu
 

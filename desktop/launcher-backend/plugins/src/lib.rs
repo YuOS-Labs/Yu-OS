@@ -36,6 +36,22 @@ pub async fn or<T>(future1: impl Future<Output = T>, future2: impl Future<Output
         .0
 }
 
+/// The user's languages as desktop entries write them, such as `zh_CN`.
+///
+/// `freedesktop_desktop_entry::get_languages_from_env` keeps the `.UTF-8` of
+/// `LANG`, so it never finds `Name[zh_CN]`.
+pub fn languages() -> Vec<String> {
+    ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .find(|value| !value.is_empty())
+        .unwrap_or_default()
+        .split(':')
+        .filter_map(|tag| tag.split(['.', '@']).next())
+        .map(String::from)
+        .collect()
+}
+
 /// Fetch the mime for a given path
 pub fn mime_from_path(path: &Path) -> Cow<'static, str> {
     if path.is_dir() {

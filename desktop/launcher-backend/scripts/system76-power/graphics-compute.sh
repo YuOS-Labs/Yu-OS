@@ -3,7 +3,7 @@
 # name: Switch to Compute Graphics
 # icon: preferences-system-symbolic
 # description: Use integrated GPU for display; discrete for CUDA / OpenCL
-# keywords: compute graphics switch nvidia
+# keywords: compute graphics switch nvidia 显卡 切换显卡
 
 gnome-terminal -- sh -c '
     if system76-power graphics compute; then

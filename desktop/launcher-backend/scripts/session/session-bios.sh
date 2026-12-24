@@ -3,7 +3,7 @@
 # name: Enter BIOS
 # icon: system-restart
 # description: Reboot into BIOS
-# keywords: bios uefi reboot restart 
+# keywords: bios uefi reboot restart 重启
 
 set -eu
 

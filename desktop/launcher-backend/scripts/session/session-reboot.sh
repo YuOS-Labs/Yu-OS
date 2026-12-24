@@ -3,7 +3,7 @@
 # name: Restart
 # icon: system-restart
 # description: Reboot the system
-# keywords: power reboot restart
+# keywords: power reboot restart 重启 重新启动
 
 set -eu
 

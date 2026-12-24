@@ -3,7 +3,7 @@
 # name: Switch to NVIDIA Graphics
 # icon: preferences-system-symbolic
 # description: Use NVIDIA GPU for display and applications
-# keywords: nvidia graphics switch
+# keywords: nvidia graphics switch 显卡 切换显卡
 
 gnome-terminal -- sh -c '
     if system76-power graphics nvidia; then

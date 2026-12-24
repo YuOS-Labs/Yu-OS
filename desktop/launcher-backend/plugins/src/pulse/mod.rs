@@ -10,6 +10,7 @@ struct Selection {
     pub id: u32,
     pub name: String,
     pub description: String,
+    pub keywords: &'static str,
 }
 
 pub struct App {
@@ -26,16 +27,19 @@ impl Default for App {
                     id: 0,
                     name: "Toggle Mute".into(),
                     description: "Silence and unsilence the default audio sink".into(),
+                    keywords: "静音 取消静音",
                 },
                 Selection {
                     id: 1,
                     name: "Volume Up".into(),
                     description: "Raise volume 5%".into(),
+                    keywords: "调高音量 增大音量",
                 },
                 Selection {
                     id: 2,
                     name: "Volume Down".into(),
                     description: "Lower volume 5%".into(),
+                    keywords: "调低音量 减小音量",
                 },
             ],
         }
@@ -114,6 +118,7 @@ fn filter<'a>(
     selections.iter().filter(move |selection| {
         selection.name.to_ascii_lowercase().contains(query)
             || selection.description.to_ascii_lowercase().contains(query)
+            || selection.keywords.contains(query)
     })
 }
 

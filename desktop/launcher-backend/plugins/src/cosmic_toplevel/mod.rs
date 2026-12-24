@@ -126,7 +126,7 @@ impl<W: AsyncWrite + Unpin> App<W> {
             }
         });
 
-        let locales = fde::get_languages_from_env();
+        let locales = crate::languages();
 
         let desktop_entries = fde::Iter::new(fde::default_paths())
             .map(|path| DesktopEntry::from_path(path, Some(&locales)))

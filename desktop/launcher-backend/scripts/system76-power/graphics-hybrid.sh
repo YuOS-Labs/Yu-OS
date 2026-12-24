@@ -3,7 +3,7 @@
 # name: Switch to Hybrid Graphics
 # icon: preferences-system-symbolic
 # description: Use integrated GPU for display; applications may request discrete
-# keywords: integrated graphics switch intel nvidia hybrid
+# keywords: integrated graphics switch intel nvidia hybrid 显卡 切换显卡
 
 gnome-terminal -- sh -c '
     if system76-power graphics hybrid; then
