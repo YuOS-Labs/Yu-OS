@@ -10,7 +10,7 @@ use tokio::sync::Mutex;
 
 use crate::{EmbedError, EmbedRequest, EmbedResponse, Embedder};
 
-pub const LOCAL_MODEL: &str = "Qwen3-Embedding-0.6B";
+pub const LOCAL_MODEL: &str = "WeMM-Embedding-Omni-0.9B";
 pub const LOCAL_DIM: usize = 1024;
 pub const MAX_INPUTS: usize = 16;
 pub const MAX_INPUT_CHARS: usize = 8192;
@@ -269,7 +269,7 @@ impl LocalEmbedder {
 #[async_trait]
 impl Embedder for LocalEmbedder {
     fn name(&self) -> &str {
-        "qwen3-local"
+        "local"
     }
     fn model(&self) -> &str {
         LOCAL_MODEL

@@ -245,14 +245,6 @@ artifact_hash() {
 
 ENVIRONMENT_HASH="$(
     {
-        printf 'YUOS_QWEN3_SKIP_ENGINE=%s\0' "${YUOS_QWEN3_SKIP_ENGINE:-0}"
-        printf 'YUOS_QWEN3_HF_REPO=%s\0' "${YUOS_QWEN3_HF_REPO:-}"
-        printf 'YUOS_QWEN3_HF_REVISION=%s\0' "${YUOS_QWEN3_HF_REVISION:-}"
-        printf 'YUOS_QWEN3_MODEL_NAME=%s\0' "${YUOS_QWEN3_MODEL_NAME:-}"
-        printf 'YUOS_QWEN3_MODEL_VERSION=%s\0' "${YUOS_QWEN3_MODEL_VERSION:-}"
-        printf 'YUOS_QWEN3_MODEL_FILE=%s\0' "${YUOS_QWEN3_MODEL_FILE:-}"
-        printf 'YUOS_QWEN3_EXPECTED_SHA256=%s\0' "${YUOS_QWEN3_EXPECTED_SHA256:-}"
-        printf 'YUOS_QWEN3_LLAMA_CPP_VERSION=%s\0' "${YUOS_QWEN3_LLAMA_CPP_VERSION:-}"
         printf 'YUOS_APT_REPO_URL=%s\0' "${YUOS_APT_REPO_URL:-}"
         printf 'YUOS_APT_REPO_SUITE=%s\0' "${YUOS_APT_REPO_SUITE:-}"
         printf 'YUOS_APT_PUBLIC_KEY_FILE=%s\0' "${YUOS_APT_PUBLIC_KEY_FILE:-}"
@@ -278,8 +270,7 @@ source_hash=$SOURCE_HASH
 artifact_hash=$artifact
 environment_hash=$ENVIRONMENT_HASH
 yu_package_version=$YUOS_PACKAGE_VERSION
-qwen_llama_cpp_version=${LLAMA_CPP_VERSION:-unknown}
-qwen_skip_engine=${YUOS_QWEN3_SKIP_ENGINE:-0}
+llama_cpp_version=${LLAMA_CPP_VERSION:-unknown}
 EOF
 }
 STAMP_CONTENT="$(stamp_content)"

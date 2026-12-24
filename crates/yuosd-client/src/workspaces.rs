@@ -870,7 +870,7 @@ impl SearchResult {
         text("Workspace query", &self.query, 2048, false, true)?;
         if !(1..=50).contains(&self.limit)
             || self.hits.len() > self.limit
-            || self.model != "Qwen3-Embedding-0.6B"
+            || self.model != "WeMM-Embedding-Omni-0.9B"
             || self.score_kind != "cosine_similarity_not_confidence"
             || self.scope != "live_shared_sources_only"
         {
@@ -938,7 +938,7 @@ pub struct IndexStatus {
 impl IndexStatus {
     pub fn validate(&self) -> Result<(), String> {
         if self.schema != 1
-            || self.embedding.model != "Qwen3-Embedding-0.6B"
+            || self.embedding.model != "WeMM-Embedding-Omni-0.9B"
             || self.embedding.dim.is_some_and(|dim| dim != 1024)
             || (self.embedding.configured && self.embedding.dim != Some(1024))
             || !matches!(

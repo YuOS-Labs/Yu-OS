@@ -23,7 +23,7 @@ use super::adapter::{
 };
 use crate::model::host_memory::MIB;
 use crate::model::registry::Task;
-use crate::model::tasks::llama_stt::parse_qwen_asr_output;
+use crate::model::tasks::{llama_embed, llama_stt::parse_qwen_asr_output};
 
 pub const ENGINE_NAME: &str = "llama-cpp";
 
@@ -452,16 +452,19 @@ impl RuntimeAdapter for LlamaCppAdapter {
                     let mut tokens = instance
                         .post_json::<WireTokens>(
                             "/tokenize",
-                            &serde_json::json!({ "content": input, "add_special": true }),
+                            &serde_json::json!({
+                                "content": llama_embed::prompt(input),
+                                "add_special": true,
+                            }),
                         )
                         .await?
                         .tokens;
                     let limit = Self::context_size(spec) as usize - 1;
                     if tokens.len() > limit {
-                        // The vector is read from the closing token.
-                        let end = tokens[tokens.len() - 1];
-                        tokens.truncate(limit);
-                        tokens[limit - 1] = end;
+                        // Keep the end of the message and the closing token.
+                        let end = tokens.split_off(tokens.len() - 2);
+                        tokens.truncate(limit - end.len());
+                        tokens.extend(end);
                     }
                     let reply: WireEmbedResponse = instance
                         .post_json(

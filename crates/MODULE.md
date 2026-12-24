@@ -39,7 +39,7 @@ retain the caller-managed vector-space contract.
 
 Personal-file indexing uses `yuos-semantic/src/indexer.rs` and the same SQLite
 `SemanticStore`, not the historical `StubEmbedder` JSON corpus. The versioned
-`yuos-embed::local` pipe delegates fixed Qwen3 CPU inference to `yu`; these
+`yuos-embed::local` pipe delegates fixed CPU embedding inference to `yu`; these
 leaf crates do not import core or select a cloud provider. The shared
 `yuos-embed::file_source` helpers pin every path component without symlinks.
 Callers still supply owner identity and sharing policy.

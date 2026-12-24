@@ -1,4 +1,4 @@
-//! Local Qwen3-Embedding-0.6B inference via `llama.cpp` (`llama-server`).
+//! Local WeMM-Embedding-Omni-0.9B inference via `llama.cpp` (`llama-server`).
 //!
 //! Every caller shares the one instance that the Model Broker keeps loaded.
 //! Only isolated configurations, which do not use the broker, spawn their own
@@ -18,22 +18,29 @@ use yuos_embed::{EmbedError, EmbedRequest, EmbedResponse, EmbedUsage, Embedder};
 
 /// Canonical model name reported in [`EmbedResponse::model`] and used as the
 /// `SemanticStore` corpus stickiness key.
-pub const MODEL_NAME: &str = "Qwen3-Embedding-0.6B";
+pub const MODEL_NAME: &str = yuos_embed::local::LOCAL_MODEL;
 
-/// Default GGUF filename in `<models_dir>/qwen3-embedding-0.6b/v1/`.
-pub const DEFAULT_MODEL_FILE: &str = "Qwen3-Embedding-0.6B-Q8_0.gguf";
+/// Model catalog id, and the directory of the model in a model store.
+pub const MODEL_ID: &str = "wemm-embedding-omni-0.9b";
 
-/// Canonical hidden size for Qwen3-Embedding-0.6B.
+/// The model this one replaced.
+const PREVIOUS_MODEL_ID: &str = "qwen3-embedding-0.6b";
+
+/// Default GGUF filename in `<models_dir>/wemm-embedding-omni-0.9b/v1/`.
+pub const DEFAULT_MODEL_FILE: &str = "language-Q8_0.gguf";
+
+/// Canonical hidden size for WeMM-Embedding-Omni-0.9B.
 pub const HIDDEN_SIZE: usize = 1024;
 
-/// The context sets most of the resident memory: 0.9 GB with 2048 tokens and
-/// 1.6 GB with 8192. Longer text is embedded by its beginning.
+/// Longer text is embedded by its beginning. A longer context would also let one
+/// text keep the shared instance busy for a minute.
 const BROKER_CONTEXT_TOKENS: u32 = 2048;
 const DEFAULT_MAX_TOKENS: usize = 8192;
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 /// Covers one indexed text ahead in the queue, or reloading a crashed server.
 const ROUTER_TIMEOUT: Duration = Duration::from_secs(3);
+const DOWNLOAD_RETRY: Duration = Duration::from_secs(600);
 
 struct ServerProcess {
     child: Child,
@@ -68,8 +75,8 @@ impl LlamaEmbedder {
     }
 
     pub fn default_model_dir() -> PathBuf {
-        let user = crate::model::paths::user_model_version_dir("qwen3-embedding-0.6b", "v1");
-        let configured = crate::model::paths::model_version_dir("qwen3-embedding-0.6b", "v1");
+        let user = crate::model::paths::user_model_version_dir(MODEL_ID, "v1");
+        let configured = crate::model::paths::model_version_dir(MODEL_ID, "v1");
         if !crate::paths::uses_shared_user_stores() {
             // System Agent workers run with the daemon data root, while the
             // owner's downloaded models live in the owner's own store.
@@ -86,7 +93,7 @@ impl LlamaEmbedder {
         }
         #[cfg(unix)]
         {
-            let sys = PathBuf::from("/var/lib/yuos/models/qwen3-embedding-0.6b/v1");
+            let sys = PathBuf::from("/var/lib/yuos/models").join(MODEL_ID).join("v1");
             if find_gguf_file(&sys).is_ok() {
                 return sys;
             }
@@ -263,7 +270,7 @@ fn prepend_library_path(cmd: &mut Command, dir: &Path) {
 fn find_gguf_file(path: &Path) -> Result<PathBuf, String> {
     if !path.exists() {
         return Err(format!(
-            "model dir does not exist: {} (run `yu model import <model.gguf> --as qwen3-embedding-0.6b --task embed`)",
+            "model dir does not exist: {} (run `yu model download {MODEL_ID}`)",
             path.display()
         ));
     }
@@ -289,9 +296,8 @@ fn find_gguf_file(path: &Path) -> Result<PathBuf, String> {
     ggufs.sort();
     ggufs.into_iter().next().ok_or_else(|| {
         format!(
-            "{} contains no .gguf model file — install {} or run `yu model import <model.gguf> --as qwen3-embedding-0.6b --task embed`",
-            path.display(),
-            DEFAULT_MODEL_FILE
+            "{} contains no .gguf model file (run `yu model download {MODEL_ID}`)",
+            path.display()
         )
     })
 }
@@ -320,7 +326,7 @@ struct WireUsage {
 #[async_trait]
 impl Embedder for LlamaEmbedder {
     fn name(&self) -> &str {
-        "qwen3-local"
+        "local"
     }
 
     fn model(&self) -> &str {
@@ -411,7 +417,7 @@ impl Embedder for LlamaEmbedder {
         let url = format!("{}/v1/embeddings", server.base_url);
         let body = serde_json::json!({
             "model": self.model_name,
-            "input": request.inputs,
+            "input": request.inputs.iter().map(|text| prompt(text)).collect::<Vec<_>>(),
         });
         let resp = server
             .client
@@ -470,7 +476,7 @@ impl Embedder for LlamaEmbedder {
     }
 }
 
-/// Resolve the model directory or GGUF path for the local Qwen3 embedder.
+/// Resolve the model directory or GGUF path for the local embedder.
 pub fn resolve_model_dir(cfg: &crate::config::EmbedConfig) -> PathBuf {
     if let Some(custom) = cfg.model_dir.as_ref() {
         if !custom.is_empty() {
@@ -498,11 +504,17 @@ pub fn precheck(cfg: &crate::config::EmbedConfig) -> Result<(), String> {
     Ok(())
 }
 
+/// The model was trained on chat messages. The tokenizer adds the closing token
+/// that carries the vector.
+pub fn prompt(text: &str) -> String {
+    format!("<|im_start|>user\n{text}<|im_end|>")
+}
+
 /// The one embedding instance of this computer. Every caller shares it, and the
 /// broker keeps it loaded.
 pub fn broker_spec(model_path: PathBuf) -> ModelSpec {
     ModelSpec {
-        id: "embed:qwen3-embedding-0.6b".into(),
+        id: format!("embed:{MODEL_ID}"),
         task: crate::model::registry::Task::Embed,
         engine: crate::model::broker::llama_adapter::ENGINE_NAME.into(),
         model_path,
@@ -517,6 +529,26 @@ pub fn installed_spec() -> Option<ModelSpec> {
     let cfg = &crate::config::load_user_config().embed;
     precheck(cfg).ok()?;
     find_gguf_file(&resolve_model_dir(cfg)).ok().map(broker_spec)
+}
+
+/// Replaces the model that an earlier version of Yu OS installed. Downloads
+/// until it succeeds, because the network may still be down after login.
+pub async fn replace_previous_model() {
+    let previous = crate::model::paths::user_models_dir().join(PREVIOUS_MODEL_ID);
+    let system = Path::new("/var/lib/yuos/models").join(PREVIOUS_MODEL_ID);
+    if !previous.exists() && !system.exists() {
+        return;
+    }
+    while installed_spec().is_none() {
+        match crate::model::catalog::download(MODEL_ID, |_, _, _| {}).await {
+            Ok(_) => break,
+            Err(error) => {
+                eprintln!("yuos-model: cannot download {MODEL_ID}: {error}");
+                tokio::time::sleep(DOWNLOAD_RETRY).await;
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(previous);
 }
 
 /// Embedding call for pre-LLM semantic routing. Returns `None` when the broker

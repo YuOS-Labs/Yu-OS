@@ -1426,7 +1426,7 @@ fn apply_embed_local_rejects_missing_local_stack() {
         "--provider".into(),
         "local".into(),
         "--model".into(),
-        "qwen3-embedding-0.6b".into(),
+        "wemm-embedding-omni-0.9b".into(),
     ])
     .expect_err("local apply should fail when stack is unavailable");
     let envelope: serde_json::Value = serde_json::from_str(&err).expect("json envelope");

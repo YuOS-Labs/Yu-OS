@@ -100,6 +100,7 @@ pub struct SemanticRow {
 pub struct SemanticStore {
     conn: Arc<Mutex<Connection>>,
     embedder: Option<Arc<dyn Embedder>>,
+    reembedding: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl SemanticStore {
@@ -108,6 +109,7 @@ impl SemanticStore {
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
             embedder: None,
+            reembedding: Arc::default(),
         })
     }
 
@@ -130,6 +132,7 @@ impl SemanticStore {
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
             embedder,
+            reembedding: Arc::default(),
         })
     }
 
@@ -140,6 +143,7 @@ impl SemanticStore {
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
             embedder,
+            reembedding: Arc::default(),
         })
     }
 
@@ -324,6 +328,45 @@ impl SemanticStore {
         Ok(rowid)
     }
 
+    /// Recompute a batch of the oldest vectors that another model made, from
+    /// their stored text. Returns the number of rows updated. Only for the local
+    /// model: a cloud provider would charge for the text and receive all of it.
+    pub async fn reembed_outdated(&self) -> Result<usize, SemanticError> {
+        let embedder = self.embedder.as_ref().ok_or(SemanticError::Disabled)?;
+        if embedder.model() != crate::local::LOCAL_MODEL {
+            return Ok(0);
+        }
+        let _one_at_a_time = self.reembedding.lock().await;
+        let rows: Vec<(i64, String)> = self
+            .lock_conn()?
+            .prepare("SELECT id, text FROM semantic_docs WHERE model != ?1 ORDER BY id LIMIT ?2")?
+            .query_map(
+                params![embedder.model(), crate::local::MAX_INPUTS as i64],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?
+            .collect::<Result<_, _>>()?;
+        if rows.is_empty() {
+            return Ok(0);
+        }
+        let resp = embedder
+            .embed(EmbedRequest {
+                inputs: rows.iter().map(|(_, text)| text.clone()).collect(),
+            })
+            .await
+            .map_err(|e| SemanticError::Embed(e.to_string()))?;
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        for ((id, _), mut vector) in rows.iter().zip(resp.embeddings) {
+            normalise(&mut vector);
+            tx.execute(
+                "UPDATE semantic_docs SET model = ?1, dim = ?2, embedding = ?3 WHERE id = ?4",
+                params![resp.model, vector.len() as i64, encode_vec(&vector), id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(rows.len())
+    }
+
     /// Embed `query` and rank rows (optionally filtered by `namespace`)
     /// by cosine similarity. Returns the top `limit` hits, highest
     /// score first.
@@ -390,6 +433,7 @@ impl SemanticStore {
         // O(rows × dim) scoring work. Holding the connection mutex
         // across a busy CPU loop was starving other writers (notably
         // the FTS recorder) on long-corpus queries.
+        let mut other_model = None;
         let candidates: Vec<(SemanticHit, Vec<u8>, usize)> = {
             let conn = self.lock_conn()?;
             let sql = if namespace.is_some() {
@@ -415,10 +459,8 @@ impl SemanticStore {
                 let model: String = row.get(4)?;
                 if let Some(expected) = expected_model {
                     if model != expected {
-                        return Err(SemanticError::ModelMismatch {
-                            existing: model,
-                            incoming: expected.to_string(),
-                        });
+                        other_model = Some(model);
+                        continue;
                     }
                 }
                 let dim: i64 = row.get(5)?;
@@ -447,6 +489,14 @@ impl SemanticStore {
             }
             buf
         }; // mutex released here
+        if let (true, Some(existing), Some(expected)) =
+            (candidates.is_empty(), other_model, expected_model)
+        {
+            return Err(SemanticError::ModelMismatch {
+                existing,
+                incoming: expected.to_string(),
+            });
+        }
 
         let mut hits: Vec<SemanticHit> = Vec::with_capacity(candidates.len());
         for (mut hit, blob, dim) in candidates {

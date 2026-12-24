@@ -81,6 +81,9 @@ impl SemanticIndexer {
         let trusted_session = crate::proc::current_trusted_session_for_caps();
         crate::agent::runtime::background::spawn(async move {
             let run = async move {
+                // The store takes new rows only in the model of its first row, so
+                // the oldest rows are converted before this message is indexed.
+                let mut outdated = store.reembed_outdated().await;
                 match store.index(&namespace, &key, &text).await {
                     Ok(_) => {
                         tracing::trace!(
@@ -95,6 +98,9 @@ impl SemanticIndexer {
                             "semantic: index failed for {key} (session={session_id}): {e}"
                         );
                     }
+                }
+                while matches!(outdated, Ok(1..)) {
+                    outdated = store.reembed_outdated().await;
                 }
             };
             match trusted_session {

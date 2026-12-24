@@ -564,10 +564,10 @@ pub struct McpServerConfig {
 /// their chat credentials.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EmbedConfig {
-    /// `"auto"` (default — bundled local Qwen3 when available) |
+    /// `"auto"` (default — bundled local model when available) |
     /// `"agent-auto"` (derive from `[agent]` when possible) |
     /// `"none"` (explicit off) | `"openai"` | `"azure"` | `"ollama"` |
-    /// `"qwen3-local"` | other self-hosted alias. When `"auto"` and
+    /// `"local"` | other self-hosted alias. When `"auto"` and
     /// the bundled local stack is absent, embeddings are disabled until
     /// the user runs `yu agent setup embed`.
     #[serde(default = "default_embed_provider")]
@@ -601,8 +601,8 @@ pub struct EmbedConfig {
     pub request_timeout: u64,
 
     /// Local model directory or `.gguf` file path (used when
-    /// `provider = "local"` / `"qwen3-local"`). When unset, defaults to
-    /// `<models_dir>/qwen3-embedding-0.6b/v1/`.
+    /// `provider = "local"`). When unset, defaults to
+    /// `<models_dir>/wemm-embedding-omni-0.9b/v1/`.
     #[serde(default)]
     pub model_dir: Option<String>,
 }

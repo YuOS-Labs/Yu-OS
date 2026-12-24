@@ -122,6 +122,13 @@ case "$1" in
                 fi
                 deb-systemd-invoke restart yuosd.service >/dev/null 2>&1 || deb-systemd-invoke start yuosd.service >/dev/null 2>&1 || true
             fi
+            # The embedding model of earlier images. The Model Broker downloads its
+            # replacement for the owner and needs to see it until then.
+            for model in /home/*/.local/share/yuos/models/wemm-embedding-omni-0.9b/v1/manifest.json; do
+                if [ -f "$model" ]; then
+                    rm -rf /var/lib/yuos/models/qwen3-embedding-0.6b
+                fi
+            done
             # A computer bound to Yu cloud stays on the relay with nobody signed in:
             # lingering starts its owner's user services, yuos-cloud included, at boot.
             getent passwd | while IFS=: read -r uname _ uid _ _ home _; do

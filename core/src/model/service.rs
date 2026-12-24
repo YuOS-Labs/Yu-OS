@@ -58,14 +58,15 @@ async fn serve_async() -> Result<Value, String> {
 
     let broker = Arc::new(ModelBroker::with_default_adapters(slots));
 
-    if let Some(spec) = super::tasks::llama_embed::installed_spec() {
-        let broker = broker.clone();
-        tokio::spawn(async move {
-            if let Err(error) = broker.load(spec).await {
+    let embed_broker = broker.clone();
+    tokio::spawn(async move {
+        super::tasks::llama_embed::replace_previous_model().await;
+        if let Some(spec) = super::tasks::llama_embed::installed_spec() {
+            if let Err(error) = embed_broker.load(spec).await {
                 eprintln!("yuos-model: cannot load the embedding model: {error}");
             }
-        });
-    }
+        }
+    });
 
     // Event-driven eviction: kernel PSI (`poll(POLLPRI)`) for memory pressure
     // and exact idle deadlines with zero periodic polling when idle.

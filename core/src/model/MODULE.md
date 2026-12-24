@@ -25,8 +25,8 @@ implementations outside the conversational provider layer.
 | `host_memory.rs` | 64 GB gate for local LLMs (`llama_local`, loopback Ollama), host memory budgets, and per-process CPU + GPU memory accounting |
 | `import.rs` | Model import lifecycle |
 | `mod.rs` | CLI/task dispatch and exports |
-| `local_embedding.rs` | Versioned fixed-Qwen3 pipe for installed file indexers and Root-produced non-root owner helpers |
-| `tasks/llama_embed.rs` | The one resident `Qwen3-Embedding-0.6B` instance (`broker_spec`) and its callers |
+| `local_embedding.rs` | Versioned fixed-model embedding pipe for installed file indexers and Root-produced non-root owner helpers |
+| `tasks/llama_embed.rs` | The one resident `WeMM-Embedding-Omni-0.9B` instance (`broker_spec`) and its callers |
 | `tasks/decision.rs` | Bounded decision inference over the owner's private System One socket |
 | `tasks/llama_stt.rs` | Resident local `Qwen3-ASR-1.7B` speech-to-text over `$XDG_RUNTIME_DIR/yuos-stt/stt.sock` (`yuos-stt.service`) |
 | `tasks/stt/azure.rs` | Azure OpenAI deployment audio transport, shared by model CLI and Agent media |
@@ -51,7 +51,7 @@ Task callers depend on model-task interfaces, not engine implementation
 details. Engine packages are validated before loading; local failure must not
 silently fall back to fake embeddings or success-shaped output.
 
-The file-index pipe uses only the installed Qwen3 model slot and managed local
+The file-index pipe uses only the installed embedding model slot and managed local
 engines, independent of conversational/cloud embed configuration. It carries
 no file path, capability, provider credential or executable selector. Root
 parentage permits only fixed non-root CPU inference; Workspace file authority
@@ -62,8 +62,8 @@ and never sends state to a remote provider. Callers own any effects selected
 from its answers and must reauthorize them through their existing tools.
 
 Local embedding uses the installed `llama-cpp` engine (`llama-server
---embeddings --pooling last`) and the `Qwen3-Embedding-0.6B-Q8_0.gguf` model
-slot declared in `engine_pkg/mod.rs`. All callers share one instance with a
+--embeddings --pooling last`) and the `wemm-embedding-omni-0.9b` model of
+`catalog.rs`. All callers share one instance with a
 2048-token context; longer text is embedded by its beginning.
 
 Catalog downloads and local inference use the active user's shared
@@ -72,8 +72,8 @@ Catalog downloads and local inference use the active user's shared
 models and engines under `/var/lib/yuos`.
 
 Desktop images preinstall `melotts-zh-en` and `sherpa-onnx`, plus
-`qwen3-asr-1.7b`, `qwen3-embedding-0.6b` and `llama-cpp`, in `/var/lib/yuos`
-through the `melotts`, `qwen3-asr` and `qwen3-embedding` rootfs features. When the config has no `tts` section
+`qwen3-asr-1.7b`, `wemm-embedding-omni-0.9b` and `llama-cpp`, in `/var/lib/yuos`
+through the `melotts`, `qwen3-asr` and `wemm-embedding` rootfs features. When the config has no `tts` section
 and that model is available, TTS defaults to `local`/`melotts-zh-en`.
 Other systems run `yu model download melotts-zh-en`, then
 `yu agent setup tts apply --provider local --model melotts-zh-en --speed 1.0`.

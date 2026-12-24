@@ -70,13 +70,15 @@ agent message or memory item
   -> yu_recall_semantic
 ```
 
-The default local embedding task uses the bundled Qwen3-Embedding-0.6B model
-through ONNX Runtime GenAI and emits 1024-dimensional vectors. Embedding
+The default local embedding task uses the bundled WeMM-Embedding-Omni-0.9B model
+through the [Model Broker](model-broker.md) and emits 1024-dimensional vectors. Embedding
 provider `auto` prefers the configured local task and can use an
 OpenAI-compatible provider when configured.
 
 `SemanticStore` records the embedding model identity with stored vectors and
-rejects incompatible model changes instead of silently mixing vector spaces.
+never compares vectors of two models. When Yu OS replaces the local model, the
+Agent store recomputes its vectors from the stored text. Choosing another
+provider needs `yu agent semantic clear-all --yes` first.
 The default database is the Agent semantic store below the Yu OS data
 directory.
 

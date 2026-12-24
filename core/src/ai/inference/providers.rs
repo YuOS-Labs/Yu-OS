@@ -39,7 +39,7 @@ impl Target {
         let target = match verb {
             Verb::AI_EMBED => match config.embed.provider.as_str() {
                 "" | "auto" | "local" | "qwen3-local" => Self {
-                    provider: "qwen3-local".into(),
+                    provider: "local".into(),
                     model: llama_embed::MODEL_NAME.into(),
                     backend: Backend::LocalEmbed(config.embed.clone()),
                 },

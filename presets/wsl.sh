@@ -12,7 +12,7 @@
 # build artifact, distinct from the Ubuntu WSL you build it in.
 #
 # Uses the wsl target's own default feature set (base, yuos-core, browser,
-# systemd, apt-source, qwen3-embedding), so no FEATURES override is needed.
+# systemd, apt-source, wemm-embedding), so no FEATURES override is needed.
 #
 # Usage:
 #   sudo ./presets/wsl.sh

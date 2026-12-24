@@ -47,7 +47,7 @@ pub const MODEL_NAME: &str = "text-embedding-3-small";
 
 /// Build the configured embedder, if any. Returns `Ok(None)` when
 /// embedding is disabled (`provider="none"`), or when `provider="auto"`
-/// and neither the bundled local Qwen3 stack nor an embeddings-capable
+/// and neither the bundled local stack nor an embeddings-capable
 /// cloud `[agent]` provider is available. Returns an error if the
 /// config block names a provider that does not exist.
 pub fn build_default() -> Result<Option<Box<dyn Embedder>>, String> {
@@ -68,7 +68,7 @@ pub fn build_from_with_agent(
 ) -> Result<Option<Box<dyn Embedder>>, String> {
     match cfg.provider.as_str() {
         "none" => Ok(None),
-        // Default path: prefer the bundled local Qwen3 GGUF embedding stack
+        // Default path: prefer the bundled local GGUF embedding stack
         // when the image includes both the model and the llama-cpp runtime;
         // otherwise fall back to the user's configured cloud `[agent]` provider.
         "auto" | "" => system_local_default(cfg, agent),
@@ -82,7 +82,7 @@ pub fn build_from_with_agent(
         "openai" | "azure" | "xai" | "deepseek" | "openrouter" | "ollama" => {
             Ok(Some(Box::new(OpenAICompatEmbedder::from_config(cfg))))
         }
-        // Local Qwen3-Embedding-0.6B GGUF via llama.cpp (`llama-server`).
+        // Local WeMM-Embedding-Omni-0.9B GGUF via llama.cpp (`llama-server`).
         "qwen3-local" | "local" => Ok(Some(Box::new(super::llama_embed::build_from_config(cfg)))),
         other => Err(format!("unknown embed provider: {other}")),
     }
@@ -90,7 +90,7 @@ pub fn build_from_with_agent(
 
 /// Default (`provider = "auto"`) embedder resolution.
 ///
-/// 1. Prefer the bundled local Qwen3 GGUF stack when the image ships
+/// 1. Prefer the bundled local GGUF stack when the image ships
 ///    both the model and the llama-cpp runtime.
 /// 2. If that stack is unavailable, fall back to the user's configured
 ///    cloud `[agent]` provider when it speaks the OpenAI `/embeddings`
@@ -111,7 +111,7 @@ fn system_local_default(
     match derive_from_agent(cfg, agent) {
         Ok(Some(e)) => {
             tracing::info!(
-                "embed: bundled Qwen3 stack unavailable — deriving embeddings from the configured agent provider (set [embed].provider to choose explicitly)"
+                "embed: bundled local stack unavailable — deriving embeddings from the configured agent provider (set [embed].provider to choose explicitly)"
             );
             Ok(Some(e))
         }
@@ -121,13 +121,13 @@ fn system_local_default(
         // semantic recall off rather than failing the whole runtime.
         Ok(None) => {
             tracing::debug!(
-                "embed: no local Qwen3 stack and the agent provider is not embeddings-capable — semantic recall disabled until [embed].provider is set"
+                "embed: no local stack and the agent provider is not embeddings-capable — semantic recall disabled until [embed].provider is set"
             );
             Ok(None)
         }
         Err(e) => {
             tracing::debug!(
-                "embed: no local Qwen3 stack and agent-derived embeddings unavailable ({e}) — semantic recall disabled until [embed].provider is set"
+                "embed: no local stack and agent-derived embeddings unavailable ({e}) — semantic recall disabled until [embed].provider is set"
             );
             Ok(None)
         }

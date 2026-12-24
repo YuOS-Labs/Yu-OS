@@ -22,7 +22,7 @@ fn build_auto_returns_none_when_local_missing_and_no_cloud_agent() {
     let mut c = EmbedConfig::default();
     c.model_dir = Some(
         std::env::temp_dir()
-            .join("yuos-test-missing-qwen3-embedding-stack")
+            .join("yuos-test-missing-local-embedding-stack")
             .display()
             .to_string(),
     );
@@ -39,7 +39,7 @@ fn build_auto_falls_back_to_cloud_agent_when_local_missing() {
     let mut c = EmbedConfig::default();
     c.model_dir = Some(
         std::env::temp_dir()
-            .join("yuos-test-missing-qwen3-embedding-stack")
+            .join("yuos-test-missing-local-embedding-stack")
             .display()
             .to_string(),
     );

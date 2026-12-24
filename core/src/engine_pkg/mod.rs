@@ -44,7 +44,7 @@ pub const KNOWN_ENGINES: &[&str] = &["llama-cpp", "sherpa-onnx"];
 pub const SHERPA_ONNX_VERSION: &str = "v2.0.3";
 
 /// Known-good `llama.cpp` release verified against the bundled local
-/// Qwen3 embedding model.
+/// models.
 pub const LLAMA_CPP_KNOWN_GOOD_VERSION: &str = "b12934";
 
 pub fn is_known_engine(name: &str) -> bool {

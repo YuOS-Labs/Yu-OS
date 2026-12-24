@@ -98,11 +98,30 @@ instance. The pre-LLM router, semantic memory, the file index and Apps all use
 it, whichever provider `[embed]` selects for semantic memory. Its
 `idle_timeout_secs` is 0, which the broker never evicts.
 
-- It has a 2048-token context and holds 0.9 GB. An 8192-token context would hold
-  1.6 GB and let one long text occupy the instance for a minute. Longer text is
-  embedded by its first 2047 tokens.
+- The model is Tencent's `WeMM-Embedding-Omni-0.9B`. The download includes its
+  vision file, `mmproj.gguf`, which is not loaded: no caller sends images yet.
+- It has a 2048-token context and holds 1.3 GB. A longer context would let one
+  long text occupy the instance for a minute. Longer text is embedded by its
+  beginning.
 - A batch runs one text at a time, so a router query waits for the current text
   and not for the rest of the batch.
+
+### Replacing the Model
+
+A computer that still has the previous model, `qwen3-embedding-0.6b`, downloads
+the current one when the broker starts, retries every 10 minutes until that
+succeeds, and then deletes the owner's copy of the previous model. The next
+`yuos-core` update deletes the copy that came with the image. Until the download
+ends there is no local embedding: chat works without tool pre-routing, and the
+file index waits.
+
+Vectors of two models do not compare, so every store replaces its old ones:
+
+| Store | How |
+| --- | --- |
+| Router cache | Starts empty for the new model |
+| File index, system journal index | Cleared and indexed again |
+| Agent semantic memory | Recomputed from the stored text after the next message, 16 rows at a time; search covers the rows that are done |
 
 ## Protection From Low Memory
 

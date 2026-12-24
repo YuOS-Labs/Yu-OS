@@ -224,8 +224,8 @@ pub(super) fn embed_spec() -> &'static ModalitySpec {
                 label: "Local",
                 needs_credential: false,
                 default_env: "",
-                sample_models: &["qwen3-embedding-0.6b"],
-                default_model: "qwen3-embedding-0.6b",
+                sample_models: &[LOCAL_EMBED_MODEL],
+                default_model: LOCAL_EMBED_MODEL,
             },
             ProviderChoice {
                 name: "openai",
@@ -253,7 +253,7 @@ fn snapshot(block: &str) -> Value {
 }
 
 const LOCAL_EMBED_PROVIDER: &str = "local";
-const LOCAL_EMBED_MODEL: &str = "qwen3-embedding-0.6b";
+const LOCAL_EMBED_MODEL: &str = crate::model::tasks::llama_embed::MODEL_ID;
 const LOCAL_STT_PROVIDER: &str = "local";
 const LOCAL_STT_MODEL: &str = "qwen3-asr-1.7b";
 
@@ -739,10 +739,11 @@ pub(super) fn status_media(modality: Modality) -> Value {
         .to_string();
     if is_azure_stt && snap.get("model").is_none() {
         model = crate::config::SttConfig::default().model;
+    } else if matches!(modality, Modality::Embed) && is_local_embed_provider(&provider) {
+        // The saved name may be the model of an earlier version of Yu OS.
+        model = LOCAL_EMBED_MODEL.to_string();
     } else if model.is_empty() && !is_azure_stt {
-        if matches!(modality, Modality::Embed) && is_local_embed_provider(&provider) {
-            model = LOCAL_EMBED_MODEL.to_string();
-        } else if matches!(modality, Modality::Stt) && is_local_stt_provider(&provider) {
+        if matches!(modality, Modality::Stt) && is_local_stt_provider(&provider) {
             model = LOCAL_STT_MODEL.to_string();
         } else if let Some(choice) = spec.providers.iter().find(|p| p.name == provider) {
             model = choice.default_model.to_string();

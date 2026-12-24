@@ -25,19 +25,16 @@ async fn main() -> Result<()> {
         chunk_chars, chunk_overlap, "file chunks use the bounded local inference token budget"
     );
     let embedder = LocalEmbedder::default();
-    let status = embedder
+    // The model may still be downloading.
+    while !embedder
         .status()
         .await
         .map_err(anyhow::Error::msg)
-        .context("file index local embedding availability")?;
-    anyhow::ensure!(
-        status.configured,
-        "file embedding is not ready: {}",
-        status
-            .detail
-            .as_deref()
-            .unwrap_or("local model/runtime missing")
-    );
+        .context("file index local embedding availability")?
+        .configured
+    {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+    }
     let store = indexer::open_store(&indexer::database_path()?)?;
     let sweep = |config: &Config| {
         yuos_embed::walk::walk_filtered(&config.topdirs, 100_000, &|path| config.is_skipped(path))

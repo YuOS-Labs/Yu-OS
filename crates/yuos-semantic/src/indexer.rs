@@ -64,6 +64,13 @@ pub fn open_store(path: &Path) -> Result<SemanticStore> {
     }
     let store = SemanticStore::open(path, None)?;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    // Vectors of two models do not compare: index the files again.
+    if store
+        .pinned_model()?
+        .is_some_and(|model| model != yuos_embed::local::LOCAL_MODEL)
+    {
+        store.clear_all()?;
+    }
     Ok(store)
 }
 

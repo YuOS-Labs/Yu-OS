@@ -101,7 +101,7 @@ For another page, pass its `next_offset` as `--offset` and its digest as
 
 The independent personal-file index uses the owner's default
 `~/.local/state/yuos-semantic/semantic.db` and the pinned local
-Qwen3-Embedding-0.6B model. Broker reads do not accept a database selector;
+WeMM-Embedding-Omni-0.9B model. Broker reads do not accept a database selector;
 custom indexer XDG stores are not substituted automatically. Registering a
 tag's directory explicitly adds it to the existing owner indexer, including
 supported files not tagged here. Registration acknowledges configuration, not

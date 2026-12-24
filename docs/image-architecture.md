@@ -46,8 +46,8 @@ Examples:
   initramfs, and enables Azure serial-console boot diagnostics.
 - `desktop` adds authenticated Hyprland login and requires the signed Desktop
   Shell App independently of the platform.
-- `qwen3-embedding` supplies the fixed local Qwen3 model and its validated
-  ONNX Runtime/GenAI pair in the system registry for real personal-file vectors.
+- `wemm-embedding` supplies the fixed local embedding model and the validated
+  `llama-cpp` engine in the system registry for real personal-file vectors.
 
 In particular, `vm` does not create a user and `azure` does not contain the
 Yu OS application stack. Profiles compose those independent capabilities.

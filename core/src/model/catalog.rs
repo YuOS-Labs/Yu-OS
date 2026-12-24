@@ -131,19 +131,27 @@ macro_rules! melo_file {
 
 const CATALOG: &[CatalogModel] = &[
     CatalogModel {
-        id: "qwen3-embedding-0.6b",
-        name: "Qwen3-Embedding-0.6B",
+        id: super::tasks::llama_embed::MODEL_ID,
+        name: super::tasks::llama_embed::MODEL_NAME,
         task: Task::Embed,
         task_label: "embed",
         quant: "Q8_0",
         version: "v1",
-        files: &[CatalogFile {
-            filename: "Qwen3-Embedding-0.6B-Q8_0.gguf",
-            url: "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/370f27d7550e0def9b39c1f16d3fbaa13aa67728/Qwen3-Embedding-0.6B-Q8_0.gguf",
-            sha256: "06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439",
-            size_bytes: 639_150_592,
-        }],
-        arch: "qwen3",
+        files: &[
+            CatalogFile {
+                filename: "language-Q8_0.gguf",
+                url: "https://huggingface.co/tencent/WeMM-Embedding-Omni-0.9B-GGUF/resolve/2dad52f2b1d0f64e177fddc65dd1067a11582fed/language-Q8_0.gguf",
+                sha256: "f37cbdb2a1f0b29364f41d606cce5ea73ae95db65caa948587821bab21023834",
+                size_bytes: 1_268_517_216,
+            },
+            CatalogFile {
+                filename: "mmproj.gguf",
+                url: "https://huggingface.co/tencent/WeMM-Embedding-Omni-0.9B-GGUF/resolve/2dad52f2b1d0f64e177fddc65dd1067a11582fed/mmproj.gguf",
+                sha256: "849e9e10dc96d2a71e71efcc0a54fc63d6926e9a11dde028e6dff126b5eda925",
+                size_bytes: 204_986_688,
+            },
+        ],
+        arch: "qwen35",
         engine: Engine::Llama,
     },
     CatalogModel {

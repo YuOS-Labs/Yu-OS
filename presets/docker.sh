@@ -6,7 +6,7 @@
 # desktop UI, no boot/VM-only features — containers share the host kernel.
 #
 # Uses the docker target's own default feature set (base, yuos-core,
-# browser, systemd, apt-source, qwen3-embedding), so no FEATURES override
+# browser, systemd, apt-source, wemm-embedding), so no FEATURES override
 # is needed.
 #
 # Usage:

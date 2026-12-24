@@ -112,7 +112,7 @@ fn run_load(args: &[String]) -> Result<Value, String> {
         registry::Engine::SherpaOnnx => broker::onnx_adapter::ENGINE_NAME,
     };
 
-    let model_spec = if name == "qwen3-embedding-0.6b" {
+    let model_spec = if name == tasks::llama_embed::MODEL_ID {
         tasks::llama_embed::broker_spec(primary)
     } else {
         broker::adapter::ModelSpec {
@@ -398,14 +398,11 @@ fn parse_format(v: &str) -> Result<registry::Format, String> {
 fn embed_status_json() -> Value {
     let config = crate::config::current_snapshot();
     let cfg = &config.embed;
-    let configured = match embed::build_from(cfg) {
-        Ok(Some(e)) => e.is_configured(),
-        _ => false,
-    };
+    let embedder = embed::build_from(cfg).ok().flatten();
     json!({
         "provider": cfg.provider,
-        "model": cfg.model,
-        "configured": configured,
+        "model": embedder.as_ref().map_or(cfg.model.as_str(), |e| e.model()),
+        "configured": embedder.as_ref().is_some_and(|e| e.is_configured()),
     })
 }
 

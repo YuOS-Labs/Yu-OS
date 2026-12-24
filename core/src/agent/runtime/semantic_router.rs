@@ -2,7 +2,7 @@
 //! 1. **App launch**: a request that says nothing but "open" and the exact name
 //!    of an installed App ("打开终端", "open terminal") runs `yu_open_app` at
 //!    once. This is a text comparison; similarity never starts an App.
-//! 2. **Deferred MCP tool pre-routing**: the resident `Qwen3-Embedding-0.6B`
+//! 2. **Deferred MCP tool pre-routing**: the resident embedding model
 //!    ranks visible deferred App MCP tools against the user prompt (under 0.1 s)
 //!    and injects the Top-3 exact schemas into Turn-1 context so the LLM invokes
 //!    `yu_tool_call` directly without burning 1–2 cloud turns on
@@ -22,7 +22,9 @@ use crate::apps::desktop_index::{self, DesktopAppEntry};
 use crate::model::tasks::llama_embed::{embed_resident_fast, HIDDEN_SIZE, MODEL_NAME};
 
 const CACHE_VERSION: u32 = 1;
-const TOOL_MATCH_THRESHOLD: f32 = 0.44;
+// Both thresholds depend on the embedding model. Of 40 Chinese requests, 39 keep
+// their tool at 0.46; of 20 chat messages, 8 still get one.
+const TOOL_MATCH_THRESHOLD: f32 = 0.46;
 const SKILL_MATCH_THRESHOLD: f32 = 0.50;
 const SKILL_TRIGGER_BOOST: f32 = 0.12;
 const MAX_PREROUTED_TOOLS: usize = 3;

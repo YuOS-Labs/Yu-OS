@@ -688,14 +688,14 @@ scheduler bindings are excluded from portable continuity. See
 ### Local personal-file vector index
 
 The existing `yuos-semantic` CLI and user daemon now use real local
-Qwen3-Embedding-0.6B vectors in
+WeMM-Embedding-Omni-0.9B vectors in
 `$XDG_STATE_HOME/yuos-semantic/semantic.db` (default
 `~/.local/state/yuos-semantic/semantic.db`). The old `stub-sha256`
 `store.json` is preserved but is not queried or converted into trusted
 vectors. A first real reindex is required; neither an upgrade nor a Workspace
 tag uploads files to a provider.
 
-The `qwen3-embedding` image feature installs the validated `llama-cpp` engine
+The `wemm-embedding` image feature installs the validated `llama-cpp` engine
 in `/var/lib/yuos/engines`, beside the system model bundle. Package-only
 installations without that optional local bundle report missing model/runtime
 explicitly; the file pipeline never falls back to cloud embeddings or
@@ -711,11 +711,8 @@ removed-root snapshots. Protected OS state and credentials remain excluded
 even if the user clears optional skip patterns.
 
 File chunks are capped at 448 characters and the fixed model helper at 2048
-tokens. Status shows both configured and effective chunk sizes. The model
-needs about 3 GiB for a short input, so the semantic service's former 2 GiB
-ceiling could not run it; its existing process/model-child group now has
-`MemoryHigh=6G` and `MemoryMax=8G`. These are resource limits, not evidence
-that inference or an entire index sweep succeeded.
+tokens. Status shows both configured and effective chunk sizes. The model runs
+in the [Model Broker](model-broker.md), not in the semantic service.
 
 Each complete source is atomically indexed under its file SHA-256 revision.
 Search relevance and cached snapshots are not current-file attestation.
