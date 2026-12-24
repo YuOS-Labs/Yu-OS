@@ -277,6 +277,7 @@ impl ForkSource {
     /// The visible conversation so far, newest turns kept when bounded.
     fn transcript(&self) -> Result<Option<String>, String> {
         use crate::agent::memory::history;
+        use crate::agent::trust::{envelope, SourceKind};
 
         let rows = self
             .db
@@ -290,10 +291,15 @@ impl ForkSource {
                 continue;
             }
             let (role, text) = match row.role.as_str() {
-                "user" => (
-                    "User",
-                    history::agent_message_payload(&parsed.text).unwrap_or(parsed.text),
-                ),
+                "user" => match envelope::parse(&parsed.text) {
+                    Some(mail) if mail.source.kind() == SourceKind::AgentMessage => {
+                        ("Agent", mail.payload)
+                    }
+                    // The brief is labelled as the model's own text, so what an
+                    // external agent wrote stays out, as tool results do.
+                    Some(mail) if mail.source.kind() == SourceKind::AppToolResult => continue,
+                    _ => ("User", parsed.text),
+                },
                 "assistant" => (
                     "Assistant",
                     crate::agent::llm::accumulate::strip_inline_thoughts_text(&parsed.text),
