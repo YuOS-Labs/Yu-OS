@@ -235,18 +235,18 @@ Scope {
                             }
 
                             SequentialAnimation on opacity {
-                                running: pointer.visible && pointer.thinking
+                                running: pointer.visible && pointer.thinking && !Motion.reduced
                                 loops: Animation.Infinite
                                 onStopped: halo.opacity = 0
 
                                 NumberAnimation {
                                     to: 0.55
-                                    duration: 700
+                                    duration: Motion.ms(700)
                                     easing.type: Easing.InOutSine
                                 }
                                 NumberAnimation {
                                     to: 0.12
-                                    duration: 700
+                                    duration: Motion.ms(700)
                                     easing.type: Easing.InOutSine
                                 }
                             }
@@ -303,7 +303,7 @@ Scope {
                                 property: "progress"
                                 from: 0
                                 to: 1
-                                duration: 480
+                                duration: Motion.ms(480)
                                 easing.type: Easing.OutCubic
                             }
                             SequentialAnimation {
@@ -311,13 +311,13 @@ Scope {
                                     target: arrowShape
                                     property: "scale"
                                     to: 0.85
-                                    duration: 60
+                                    duration: Motion.ms(60)
                                 }
                                 NumberAnimation {
                                     target: arrowShape
                                     property: "scale"
                                     to: 1
-                                    duration: 140
+                                    duration: Motion.ms(140)
                                 }
                             }
                         }

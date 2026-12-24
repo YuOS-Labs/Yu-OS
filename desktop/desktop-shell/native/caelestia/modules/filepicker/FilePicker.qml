@@ -507,7 +507,7 @@ Scope {
 
             Behavior on reveal {
                 NumberAnimation {
-                    duration: 140
+                    duration: Motion.ms(140)
                     easing.type: Easing.OutCubic
                 }
             }

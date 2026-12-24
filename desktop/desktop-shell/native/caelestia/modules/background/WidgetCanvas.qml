@@ -239,7 +239,7 @@ Item {
 
             Behavior on scale {
                 NumberAnimation {
-                    duration: 120
+                    duration: Motion.ms(120)
                     easing.type: Easing.OutCubic
                 }
             }

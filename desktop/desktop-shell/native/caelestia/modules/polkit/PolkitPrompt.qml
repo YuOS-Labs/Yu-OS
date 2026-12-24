@@ -229,7 +229,7 @@ Scope {
 
             Behavior on reveal {
                 NumberAnimation {
-                    duration: 150
+                    duration: Motion.ms(150)
                     easing.type: Easing.OutCubic
                 }
             }
@@ -270,11 +270,11 @@ Scope {
                 SequentialAnimation {
                     id: shake
 
-                    NumberAnimation { target: card; property: "anchors.horizontalCenterOffset"; to: -9; duration: 42; easing.type: Easing.OutQuad }
-                    NumberAnimation { target: card; property: "anchors.horizontalCenterOffset"; to: 9; duration: 76; easing.type: Easing.InOutQuad }
-                    NumberAnimation { target: card; property: "anchors.horizontalCenterOffset"; to: -6; duration: 68; easing.type: Easing.InOutQuad }
-                    NumberAnimation { target: card; property: "anchors.horizontalCenterOffset"; to: 6; duration: 60; easing.type: Easing.InOutQuad }
-                    NumberAnimation { target: card; property: "anchors.horizontalCenterOffset"; to: 0; duration: 42; easing.type: Easing.InQuad }
+                    NumberAnimation { target: card; property: "anchors.horizontalCenterOffset"; to: -9; duration: Motion.ms(42); easing.type: Easing.OutQuad }
+                    NumberAnimation { target: card; property: "anchors.horizontalCenterOffset"; to: 9; duration: Motion.ms(76); easing.type: Easing.InOutQuad }
+                    NumberAnimation { target: card; property: "anchors.horizontalCenterOffset"; to: -6; duration: Motion.ms(68); easing.type: Easing.InOutQuad }
+                    NumberAnimation { target: card; property: "anchors.horizontalCenterOffset"; to: 6; duration: Motion.ms(60); easing.type: Easing.InOutQuad }
+                    NumberAnimation { target: card; property: "anchors.horizontalCenterOffset"; to: 0; duration: Motion.ms(42); easing.type: Easing.InQuad }
                 }
 
                 RectangularShadow {
@@ -478,7 +478,7 @@ Scope {
                                         : "transparent")
 
                                 Behavior on border.color {
-                                    ColorAnimation { duration: 110 }
+                                    ColorAnimation { duration: Motion.ms(110) }
                                 }
                             }
 
@@ -494,7 +494,7 @@ Scope {
                                     : (input.activeFocus ? Qt.alpha("#0066ff", 0.78) : overlay.fieldBorder)
 
                                 Behavior on border.color {
-                                    ColorAnimation { duration: 110 }
+                                    ColorAnimation { duration: Motion.ms(110) }
                                 }
 
                                 Text {
@@ -617,7 +617,7 @@ Scope {
                                     : Qt.rgba(1, 1, 1, 0.08)
 
                                 Behavior on color {
-                                    ColorAnimation { duration: 90 }
+                                    ColorAnimation { duration: Motion.ms(90) }
                                 }
 
                                 Text {

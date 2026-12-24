@@ -424,7 +424,7 @@ Scope {
             Behavior on progress {
                 enabled: !root.scrubbing
                 NumberAnimation {
-                    duration: 260
+                    duration: Motion.ms(260)
                     easing.type: Easing.OutCubic
                 }
             }
@@ -758,7 +758,7 @@ Scope {
 
                                             Behavior on color {
                                                 ColorAnimation {
-                                                    duration: 120
+                                                    duration: Motion.ms(120)
                                                 }
                                             }
                                         }
@@ -778,7 +778,7 @@ Scope {
 
                                                 Behavior on scale {
                                                     NumberAnimation {
-                                                        duration: 130
+                                                        duration: Motion.ms(130)
                                                         easing.type: Easing.OutCubic
                                                     }
                                                 }
@@ -895,7 +895,7 @@ Scope {
 
                                     Behavior on color {
                                         ColorAnimation {
-                                            duration: 140
+                                            duration: Motion.ms(140)
                                         }
                                     }
                                 }

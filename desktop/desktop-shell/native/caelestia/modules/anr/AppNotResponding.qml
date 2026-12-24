@@ -227,7 +227,7 @@ Scope {
 
             Behavior on reveal {
                 NumberAnimation {
-                    duration: 140
+                    duration: Motion.ms(140)
                     easing.type: Easing.OutCubic
                 }
             }
@@ -453,7 +453,7 @@ Scope {
                                     : Qt.rgba(1, 1, 1, 0.08)
 
                                 Behavior on color {
-                                    ColorAnimation { duration: 90 }
+                                    ColorAnimation { duration: Motion.ms(90) }
                                 }
 
                                 Text {

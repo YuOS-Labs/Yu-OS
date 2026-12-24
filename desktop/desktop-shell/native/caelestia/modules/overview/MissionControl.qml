@@ -720,7 +720,7 @@ Scope {
             Behavior on progress {
                 enabled: !root.scrubbing && !root.closingForSpaceSwitch
                 NumberAnimation {
-                    duration: 260
+                    duration: Motion.ms(260)
                     easing.type: Easing.OutCubic
                 }
             }
@@ -760,7 +760,7 @@ Scope {
                 target: overlay
                 property: "wsSlideX"
                 to: 0
-                duration: 320
+                duration: Motion.ms(320)
                 easing.type: Easing.OutQuart
                 onFinished: {
                     overlay.prevWsId = 0;
@@ -1444,7 +1444,7 @@ Scope {
 
                         Behavior on width {
                             NumberAnimation {
-                                duration: 240
+                                duration: Motion.ms(240)
                                 easing.type: Easing.OutCubic
                             }
                         }
@@ -1455,14 +1455,14 @@ Scope {
                                     property: "opacity"
                                     from: 0
                                     to: 1
-                                    duration: 240
+                                    duration: Motion.ms(240)
                                     easing.type: Easing.OutCubic
                                 }
                                 NumberAnimation {
                                     property: "scale"
                                     from: 0.72
                                     to: 1.0
-                                    duration: 260
+                                    duration: Motion.ms(260)
                                     easing.type: Easing.OutCubic
                                 }
                             }
@@ -1473,13 +1473,13 @@ Scope {
                                 NumberAnimation {
                                     property: "opacity"
                                     to: 0
-                                    duration: 180
+                                    duration: Motion.ms(180)
                                     easing.type: Easing.InCubic
                                 }
                                 NumberAnimation {
                                     property: "scale"
                                     to: 0.65
-                                    duration: 180
+                                    duration: Motion.ms(180)
                                     easing.type: Easing.InCubic
                                 }
                             }
@@ -1488,7 +1488,7 @@ Scope {
                         displaced: Transition {
                             NumberAnimation {
                                 properties: "x,y"
-                                duration: 240
+                                duration: Motion.ms(240)
                                 easing.type: Easing.OutCubic
                             }
                         }
@@ -1522,7 +1522,7 @@ Scope {
                                 Behavior on x {
                                     enabled: overlay.spaceDropSettling && !spaceSlot.isSpaceDragged
                                     NumberAnimation {
-                                        duration: 180
+                                        duration: Motion.ms(180)
                                         easing.type: Easing.OutCubic
                                     }
                                 }
@@ -1530,7 +1530,7 @@ Scope {
                                 Behavior on y {
                                     enabled: !spaceSlot.isSpaceDragged
                                     NumberAnimation {
-                                        duration: 140
+                                        duration: Motion.ms(140)
                                         easing.type: Easing.OutCubic
                                     }
                                 }
@@ -1550,7 +1550,7 @@ Scope {
 
                                     Behavior on scale {
                                         NumberAnimation {
-                                            duration: 120
+                                            duration: Motion.ms(120)
                                             easing.type: Easing.OutCubic
                                         }
                                     }
@@ -1772,14 +1772,14 @@ Scope {
 
                         Behavior on scale {
                             NumberAnimation {
-                                duration: 120
+                                duration: Motion.ms(120)
                                 easing.type: Easing.OutCubic
                             }
                         }
 
                         Behavior on color {
                             ColorAnimation {
-                                duration: 120
+                                duration: Motion.ms(120)
                             }
                         }
 
@@ -1882,7 +1882,7 @@ Scope {
                         Behavior on x {
                             enabled: overlay.reflowAnimating && !cardSlot.isDragged
                             NumberAnimation {
-                                duration: 200
+                                duration: Motion.ms(200)
                                 easing.type: Easing.OutCubic
                             }
                         }
@@ -1890,7 +1890,7 @@ Scope {
                         Behavior on y {
                             enabled: overlay.reflowAnimating && !cardSlot.isDragged
                             NumberAnimation {
-                                duration: 200
+                                duration: Motion.ms(200)
                                 easing.type: Easing.OutCubic
                             }
                         }
@@ -1898,7 +1898,7 @@ Scope {
                         Behavior on width {
                             enabled: overlay.reflowAnimating && !cardSlot.isDragged
                             NumberAnimation {
-                                duration: 200
+                                duration: Motion.ms(200)
                                 easing.type: Easing.OutCubic
                             }
                         }
@@ -1906,7 +1906,7 @@ Scope {
                         Behavior on height {
                             enabled: overlay.reflowAnimating && !cardSlot.isDragged
                             NumberAnimation {
-                                duration: 200
+                                duration: Motion.ms(200)
                                 easing.type: Easing.OutCubic
                             }
                         }
@@ -1914,7 +1914,7 @@ Scope {
                         Behavior on scale {
                             enabled: !cardSlot.isDragged
                             NumberAnimation {
-                                duration: 150
+                                duration: Motion.ms(150)
                                 easing.type: Easing.OutCubic
                             }
                         }

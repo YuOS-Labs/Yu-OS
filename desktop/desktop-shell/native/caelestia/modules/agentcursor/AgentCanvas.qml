@@ -307,14 +307,14 @@ Scope {
 
         Behavior on opacity {
             NumberAnimation {
-                duration: 200
+                duration: Motion.ms(200)
                 easing.type: Easing.OutCubic
             }
         }
 
         Behavior on drawn {
             NumberAnimation {
-                duration: 420
+                duration: Motion.ms(420)
                 easing.type: Easing.InOutCubic
             }
         }

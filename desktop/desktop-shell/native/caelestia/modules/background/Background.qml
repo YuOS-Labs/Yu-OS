@@ -119,7 +119,7 @@ Scope {
 
                         Behavior on opacity {
                             NumberAnimation {
-                                duration: 500
+                                duration: Motion.ms(500)
                                 easing.type: Easing.OutCubic
                             }
                         }

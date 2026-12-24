@@ -185,7 +185,7 @@ Rectangle {
                     Behavior on width {
                         enabled: !barMouse.pressed
                         NumberAnimation {
-                            duration: 70
+                            duration: Motion.ms(70)
                             easing.type: Easing.OutCubic
                         }
                     }

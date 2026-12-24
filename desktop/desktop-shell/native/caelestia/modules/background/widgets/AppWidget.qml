@@ -445,7 +445,7 @@ Face {
 
                     Behavior on color {
                         ColorAnimation {
-                            duration: 140
+                            duration: Motion.ms(140)
                         }
                     }
 
@@ -459,7 +459,7 @@ Face {
 
                         Behavior on x {
                             NumberAnimation {
-                                duration: 140
+                                duration: Motion.ms(140)
                                 easing.type: Easing.OutCubic
                             }
                         }

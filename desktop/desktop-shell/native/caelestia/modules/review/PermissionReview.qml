@@ -260,7 +260,7 @@ Scope {
 
             Behavior on reveal {
                 NumberAnimation {
-                    duration: 160
+                    duration: Motion.ms(160)
                     easing.type: Easing.OutCubic
                 }
             }
@@ -510,7 +510,7 @@ Scope {
 
                                                             Behavior on color {
                                                                 ColorAnimation {
-                                                                    duration: 120
+                                                                    duration: Motion.ms(120)
                                                                 }
                                                             }
 
