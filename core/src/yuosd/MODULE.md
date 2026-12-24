@@ -284,8 +284,8 @@ registers its broker-authorized MCP child.
 client with the existing Critical `sys.package` grant for the exact requested
 package. Global actions still require explicit wildcard authority. The `pkg`
 App and Store have no identity-based entitlement: every client retains its own
-grant and audit/session identity. Default Agent and unregistered-launcher
-ceilings remain denied, and a mismatched owner or missing session fails before
+grant and audit/session identity. The default Agent ceiling remains denied,
+and a mismatched owner or missing session fails before
 grant spending. Package effects are system-wide, not confined to that owner's
 home; owner binding controls attribution and access to session state.
 `system.package.restore` retains its peer-session/transient authorization and
@@ -516,9 +516,8 @@ correlation, human-response lifetime and checked Close/helper retirement.
 is the daemon's own record of authority it handed out, and it is never parsed
 from a request: it binds an authenticated principal (uid, pid, that pid's start
 time, and the cgroup `/proc` reports), a subject (session, App, task), an
-audience, an exact `CapSet`, an issuer, issue and expiry instants, a remaining
-use budget, revocation state, and lineage back to the parent it was attenuated
-from.
+audience, an exact `CapSet`, an issuer, a remaining use budget, revocation
+state, and lineage back to the parent it was attenuated from.
 
 A grant is referenced by an opaque handle: 32 bytes of kernel entropy, stored
 only as its SHA-256, rendered as `<grant-handle>` under `Debug`/`Display`, and
@@ -535,7 +534,7 @@ every dimension: child caps ⊆ parent caps, audience ⊆ parent audience, expir
 later, use budget no larger, owner unchanged, depth bounded, children bounded.
 `Scope::Wild` cannot be introduced for a verb that addresses a real resource
 namespace even when the parent holds it — only where the catalog says `Wild` is
-the canonical scope. Revocation and expiry cascade to every descendant;
+the canonical scope. Revocation cascades to every descendant;
 exhausting a use budget retires only the grant that was spent, because its
 children were already clamped to it.
 
@@ -546,8 +545,8 @@ Work that must outlive a restart is a scheduled job, re-issued from root-owned
 durable provenance through `session_scope.rs` and `system_caps.rs`, never from a
 serialized handle. Grants are bounded globally, per owner, per session and per
 process, and are swept on every entry point plus a periodic tick, so a process
-that exits, a session that finishes, a task that is cancelled, a worker lease
-that lapses and a deadline that passes all drop their rows.
+that exits, a session that finishes, a task that is cancelled and a worker lease
+that lapses all drop their rows. Time alone never does.
 
 `server.rs` calls `authority::authorize` after the typed decode and before
 dispatch. It is not optional: every route declares an `RouteAuthority` — an
@@ -571,9 +570,11 @@ by the opaque handle itself. `PeerSession` is the seam for callers that
 legitimately hold no standing grant — the rollback client finishing a mutation
 it already recorded, an agent runtime refreshing a credential its session was
 granted: the middleware authenticates the root-owned registry row from the
-peer's process ancestry and start time, then mints a single-use, two-minute
-grant so the capability spend, the audit trail and the obligation are identical
-to every other route.
+peer's process ancestry and start time, then mints a single-use grant that is
+withdrawn when the request ends, so the capability spend, the audit trail and
+the obligation are identical to every other route. Only the daemon's own
+sessions act with its trust there; an App or MCP session is held to the
+capabilities it was granted.
 
 Whether a `PeerSession` route sees an App session's *transient* capabilities —
 the ones `app_session.set_transient` grants for exactly one MCP tool call — is
@@ -599,7 +600,7 @@ but they now run *through* the same decision instead of each re-reading the
 process registry and re-deriving five checks of their own. Thirty hand-copied
 policies were thirty places for one to drift.
 
-Every issuance, attenuation, use, exhaustion, expiry and revocation is recorded
+Every issuance, attenuation, use, exhaustion and revocation is recorded
 through typed facts in `authority/audit.rs`. A grant is named by a keyed,
 non-reversible reference; capabilities are recorded as verb plus scope kind plus
 a digest of the canonical scope, so `secret.read:openai/prod` is distinguishable
@@ -681,10 +682,11 @@ App and MCP session rows are root-owned authority that privileged providers
 later trust. `app_sessions.rs` therefore mints them from the installed manifest
 plus schema-validated arguments, bounded by the launcher authority resolved
 from the peer's process ancestry. An unresolvable ancestry fails closed. A
-launcher with no registered session receives an unprivileged, home-bounded
-policy ceiling from `system_caps.rs`; anything above it needs an approved
-permission grant, which only the privileged approval helper can create. That
-grant is bound to an identity the daemon derives from the peer itself — the
+launcher with no registered session is a person starting the App themselves and
+withholds nothing, so the App's declared permissions, its publisher's ceiling
+and the owner's App policy decide what it receives. A permission that still
+needs a decision waits for an approved grant, which only the privileged approval
+helper can create. That grant is bound to an identity the daemon derives from the peer itself — the
 authenticated parent session, or the peer's exact uid/pid/start-time — never to
 a session string the request supplied and never to anything a sibling process
 shares.
@@ -872,7 +874,7 @@ Nothing carries between processes: knowing a request id authorises nothing.
 Mutating a registered session requires the opaque grant handle issued at
 registration. It references a launch grant bound to the launching process, is
 resolved by the route middleware against the credentials the kernel stamped on
-that message, expires, and is revoked — together with the session grant derived
+that message, and is revoked — together with the session grant derived
 from it — when the session is deregistered. Binding is one-shot because the
 authority refuses a second claim on a live session index, not because a boolean
 was flipped. Nothing about the handle appears in any durable record.
@@ -881,12 +883,13 @@ Caller-supplied capabilities may only narrow the ceiling.
 `system_caps.rs` owns the same rule for the system Agent. `BASELINE` records one
 explicit decision per catalog verb, so a verb the catalog gains without a
 decision is denied; catalog risk is one input, not the rule. The default set is
-the owner's canonical passwd home plus that owner's daemon-side Agent state
-root, its own memory and process-registry rows, read-only status of the owner's
-own device, the owner-partitioned data stores, the model, and verbs that carry
-no resource. Global filesystem access, arbitrary hosts and browser navigation,
-process spawn/exec, credentials, system/package/service/identity/storage/mount/
-power mutation, cron persistence, device control, agent spawn/delegate, and the
+routine work: the owner's canonical passwd home plus that owner's daemon-side
+Agent state root, network and browsing, programs run as the owner, the desktop
+and its devices, schedules, sub-agents, its own memory and process-registry
+rows, read-only status of the owner's own device, the owner-partitioned data
+stores, and the model. Global filesystem access, deleting files or data,
+credentials, system/package/service/identity/storage/mount/power mutation,
+delegating authority, secret browser input, page scripting, overlays and the
 shared local IPC channels are denied. `sys.observe` is not ambient merely
 because it is read-only: `OBSERVABLE_DEVICE_DOMAINS` is exhaustive, and the
 window list, the account database, systemd units, firewall state and snapshot
@@ -998,7 +1001,7 @@ policy; `yuosd::authority` asserts the descriptor and the route family agree.
 
 For an authority change, cover the adversarial side explicitly: handle guessing
 and theft, a same-uid sibling, pid reuse, the wrong audience or session,
-expired/revoked/exhausted grants, parent revocation cascades, attenuation that
+revoked/exhausted grants, parent revocation cascades, attenuation that
 widens caps/audience/expiry/budget or introduces `Wild`, lineage depth and
 count, concurrent double-use, all-or-none multi-capability spends, a forged
 persisted approval record, and a fresh daemon holding nothing.

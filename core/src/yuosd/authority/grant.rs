@@ -329,8 +329,8 @@ impl Issuer {
 /// Remaining uses of a grant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Uses {
-    /// Bounded only by expiry and revocation. Used for the session-long
-    /// authority a running App holds over its own provider routes.
+    /// Bounded only by revocation and the life of its process. Used for
+    /// the authority a running App holds over its own provider routes.
     Unbounded,
     /// Exactly `n` more uses. Reaching zero retires the grant in the
     /// same transaction that spent it, so a one-shot cannot be spent
@@ -393,17 +393,10 @@ impl Grant {
         self.id
     }
 
-    pub fn is_expired(&self, _now: Instant) -> bool {
-        false
-    }
-
-    /// A grant is usable when it is not revoked, not expired, not
-    /// exhausted, and its process is still the one it was bound to.
-    pub fn is_live(&self, now: Instant) -> bool {
-        !self.revoked
-            && !self.is_expired(now)
-            && !self.uses.is_exhausted()
-            && self.principal.is_live()
+    /// A grant is usable when it is not revoked, not exhausted, and its
+    /// process is still the one it was bound to. Time alone never ends it.
+    pub fn is_live(&self) -> bool {
+        !self.revoked && !self.uses.is_exhausted() && self.principal.is_live()
     }
 }
 
@@ -514,7 +507,7 @@ impl Attenuation {
     /// more than it may have gets an error instead of a silently
     /// narrowed grant it will later be surprised by.
     pub fn check(&self, parent: &Grant, now: Instant) -> Result<Instant, AttenuationError> {
-        if !parent.is_live(now) {
+        if !parent.is_live() {
             return Err(AttenuationError::ParentNotLive);
         }
         if parent.depth + 1 > MAX_LINEAGE_DEPTH {

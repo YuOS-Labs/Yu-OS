@@ -1236,7 +1236,8 @@ executable. No caller-supplied path can select a GUI. Unknown or invalid names
 are refused before execution.
 Non-interactive named launchers without `YUOS_SESSION` use authenticated Root
 registration without creating an Admin/bootstrap session. Root derives the
-actual parent or bounded unregistered-launcher policy, not caller environment.
+actual parent, or the owner's own authority when there is none, not caller
+environment.
 
 `desktop.entry` overrides only the default GUI's package-relative file. Without
 it, top-level `entry` or the runtime default is used. Ordinary operations and
@@ -1424,8 +1425,8 @@ Root independently derives the owner and canonical target before authorization.
 
 Panel hosting separately requires `ui.panel` with fixed canonical Wild scope,
 for example `"scope":{"kind":"fixed","scope":{"kind":"wild"}}`. This High-risk
-resourceless right is absent from System Agent and default/unregistered launcher
-ceilings; normal exact-owner approval remains necessary. `ui.window`, a panel
+resourceless right is absent from the System Agent ceiling; normal exact-owner
+approval remains necessary. `ui.window`, a panel
 label, `panel_applet` and clipboard rights do not imply it. Root projects
 LayerShell only from the actual installed instance's live grant; selection
 read/write, capture, virtual keyboard and global input remain independent.

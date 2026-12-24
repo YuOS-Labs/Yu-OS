@@ -278,58 +278,6 @@ fn unregistered_launcher_falls_back_to_daemon_policy_not_a_claimed_authority() {
     assert_eq!(authority.caps, unregistered_ceiling());
 }
 
-#[test]
-fn unregistered_ceiling_excludes_machine_mutating_authority() {
-    let ceiling = unregistered_ceiling();
-    for verb in [
-        Verb::SYS_CONFIG,
-        Verb::SYS_PACKAGE,
-        Verb::SYS_IDENTITY,
-        Verb::SYS_SERVICE,
-        Verb::SYS_STORAGE,
-        Verb::SYS_MOUNT,
-        Verb::SYS_SNAPSHOT,
-        Verb::SYS_SECURITY,
-        Verb::SYS_POWER,
-        Verb::NET_FIREWALL,
-        Verb::NET_MANAGE,
-        Verb::DATA_BACKUP,
-        Verb::SECRET_READ,
-        Verb::SECRET_WRITE,
-        Verb::SECRET_GRANT,
-    ] {
-        assert!(
-            !ceiling.verbs().contains(&verb),
-            "{} must never be delegated to an unregistered launcher",
-            verb.as_str()
-        );
-        assert!(!ceiling.covers(&Cap::new(verb, Scope::Wild)));
-        assert!(!ceiling.covers(&Cap::new(verb, Scope::name("**"))));
-        assert!(!ceiling.covers(&Cap::new(verb, Scope::path("/**"))));
-    }
-}
-
-#[test]
-fn unregistered_ceiling_has_no_global_filesystem_authority() {
-    let ceiling = unregistered_ceiling();
-    for verb in [Verb::FS_READ, Verb::FS_META, Verb::FS_WRITE] {
-        assert!(
-            !ceiling.covers(&Cap::new(verb, Scope::path("/**"))),
-            "{} must not be granted globally",
-            verb.as_str()
-        );
-        assert!(!ceiling.covers(&Cap::new(verb, Scope::path("/etc/shadow"))));
-        assert!(!ceiling.covers(&Cap::new(verb, Scope::Wild)));
-        assert!(
-            ceiling.covers(&Cap::new(verb, Scope::path("/home/u/notes.txt"))),
-            "{} inside the caller's home stays available",
-            verb.as_str()
-        );
-    }
-    assert!(!ceiling.covers(&Cap::new(Verb::FS_DELETE, Scope::path("/home/u/notes.txt"))));
-    assert!(!ceiling.covers(&Cap::new(Verb::FS_EXEC, Scope::path("/home/u/x.sh"))));
-}
-
 // ---------------------------------------------------------------------------
 // Grant identity
 // ---------------------------------------------------------------------------

@@ -1177,8 +1177,8 @@ privileged call behind an authenticated one.
 Authority lives in one place and is held rather than described.
 `core/src/yuosd/authority/` issues **grants**: daemon-owned records that bind an
 authenticated principal (uid, pid, that pid's start time, cgroup), a subject
-(session, App, task), an audience, an exact `CapSet`, an issuer, issue and
-expiry instants, a use budget, revocation state, and lineage.
+(session, App, task), an audience, an exact `CapSet`, an issuer, a use budget,
+revocation state, and lineage.
 
 ```text
 register / approve / delegate
@@ -1207,7 +1207,7 @@ root-owned durable provenance through `core/src/yuosd/session_scope.rs` and the
 narrow delegation policy in `core/src/yuosd/system_caps.rs` — never from a
 serialized handle or a promoted `CapSet`. Grants are bounded per owner, session
 and process, and swept when a process exits, a session finishes or is cancelled,
-a worker lease lapses, or a deadline passes.
+or a worker lease lapses.
 
 `core/src/caps/` remains the vocabulary: verbs, scopes, catalog, manifests and
 the `require` gate. It describes authority; the broker authority decides it.

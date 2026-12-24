@@ -316,7 +316,6 @@ fn package_clients_require_exact_live_authority_and_do_not_gain_defaults() {
     let uid = unsafe { libc::geteuid() };
     let cap = Cap::new(Verb::SYS_PACKAGE, Scope::name("fixture"));
     assert!(!crate::yuosd::system_caps::system_agent_caps(uid, &home).covers(&cap));
-    assert!(!crate::yuosd::system_caps::local_launcher_ceiling(&home).covers(&cap));
 
     for app in ["pkg", "yuos-store", "independent-package-client"] {
         for caps in [

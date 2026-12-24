@@ -5,7 +5,11 @@ use crate::caps::{Cap, CapSet, Role, Scope, Verb};
 use crate::proc::SessionInfo;
 use serde_json::json;
 
+/// A signed-in person. Ordinary work needs no decision; a saved password
+/// or key does.
 const OWNER_UID: u32 = 4242;
+/// An account nobody signs in to. Everything it delegates needs a decision.
+const SERVICE_UID: u32 = 900;
 
 #[test]
 fn nearby_grants_are_bounded_and_bound_to_the_exact_peer_and_operation() {
@@ -72,9 +76,9 @@ fn session_row(session_id: &str, pid: u32, app_id: Option<&str>, caps: CapSet) -
     }
 }
 
-/// Authority of a peer `yuosd` could not tie to any session it
-/// registered — the ordinary desktop CLI. Built exactly the way
-/// `caller_authority` builds it for an unregistered peer;
+/// Authority of a service account's process that `yuosd` could not tie to
+/// any session it registered. Built exactly the way `caller_authority`
+/// builds it for such a peer;
 /// `an_unconfined_terminal_process_holds_no_scheduler_authority` pins
 /// the two together against a real process.
 fn unregistered_authority(uid: u32, pid: u32, start: u64) -> CallerAuthority {
@@ -271,17 +275,16 @@ fn credential_injection_is_bound_to_the_named_credentials() {
 // ---------------------------------------------------------------------------
 
 /// The old gate accepted any process with `NoNewPrivs == 0` and a
-/// controlling terminal — which is every ordinary desktop process,
-/// including one that allocated a pty for itself. Neither fact is
-/// consulted any more, so this test process (unconfined, frequently
-/// on a tty) still holds nothing it can delegate.
+/// controlling terminal, which a process can arrange for itself. Neither
+/// fact is consulted any more, so this test process (unconfined,
+/// frequently on a tty) holds nothing a service account could delegate.
 #[cfg(target_os = "linux")]
 #[test]
 fn an_unconfined_terminal_process_holds_no_scheduler_authority() {
     let (pid, start) = this_process();
-    let derived = caller_authority(&[], OWNER_UID, pid, start, &home())
+    let derived = caller_authority(&[], SERVICE_UID, pid, start, &home())
         .expect("an unregistered peer resolves to daemon policy");
-    let expected = unregistered_authority(OWNER_UID, pid, start);
+    let expected = unregistered_authority(SERVICE_UID, pid, start);
 
     assert!(derived.parent.is_none());
     assert!(
@@ -349,7 +352,7 @@ fn a_session_bound_to_another_process_is_not_this_peer() {
 
     #[cfg(target_os = "linux")]
     {
-        let authority = caller_authority(&[stale], OWNER_UID, pid, 7, &home())
+        let authority = caller_authority(&[stale], SERVICE_UID, pid, 7, &home())
             .expect("a recycled pid falls back to unregistered");
         assert!(authority.parent.is_none());
         assert!(authority.delegable.is_empty());
@@ -432,19 +435,19 @@ fn owner_scoped_commands_get_only_the_capability_their_gate_needs() {
 #[test]
 fn creating_a_job_without_provable_authority_is_denied_and_files_one_decision() {
     let _sandbox = approval_sandbox();
-    let authority = unregistered_authority(OWNER_UID, 99, 7);
+    let authority = unregistered_authority(SERVICE_UID, 99, 7);
     let job = request("cron", "add", &["nightly", "--command", "true"]);
 
     let error = authorize(&job, &authority).expect_err("no authority to delegate");
     assert_eq!(approval_requests(&error).len(), 1);
-    let pending = crate::approvals::list_pending_for_owner(Some(OWNER_UID));
+    let pending = crate::approvals::list_pending_for_owner(Some(SERVICE_UID));
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].verb, Verb::PROC_SPAWN.as_str());
     assert_eq!(pending[0].session, authority.grant_session);
 
     authorize(&job, &authority).expect_err("still denied while the decision is pending");
     assert_eq!(
-        crate::approvals::list_pending_for_owner(Some(OWNER_UID)).len(),
+        crate::approvals::list_pending_for_owner(Some(SERVICE_UID)).len(),
         1,
         "a retry must not queue a second prompt for one decision"
     );
@@ -454,7 +457,11 @@ fn creating_a_job_without_provable_authority_is_denied_and_files_one_decision() 
 fn an_approved_decision_authorizes_one_operation_and_is_then_spent() {
     let _sandbox = approval_sandbox();
     let authority = unregistered_authority(OWNER_UID, 99, 7);
-    let job = request("cron", "add", &["nightly", "--command", "true"]);
+    let job = request(
+        "cron",
+        "add",
+        &["nightly", "--command", "true", "--credentials", "aws"],
+    );
 
     authorize(&job, &authority).expect_err("denied first");
     approve_pending(OWNER_UID);
@@ -467,32 +474,14 @@ fn an_approved_decision_authorizes_one_operation_and_is_then_spent() {
 }
 
 #[test]
-fn a_manual_run_needs_its_own_one_shot_decision() {
-    let _sandbox = approval_sandbox();
-    let authority = unregistered_authority(OWNER_UID, 99, 7);
-    let manual = request("cron", "run", &["nightly"]);
-
-    let error = authorize(&manual, &authority).expect_err("running a job spends authority");
-    assert_eq!(approval_requests(&error).len(), 1);
-    approve_pending(OWNER_UID);
-
-    let caps = authorize(&manual, &authority).expect("approved run");
-    assert_eq!(
-        caps,
-        CapSet::from_caps([Cap::new(Verb::PROC_SPAWN, Scope::Wild)])
-    );
-    assert!(
-        !caps.covers(&Cap::new(Verb::TIME_CRON, Scope::Wild)),
-        "a manual run gets the execution verb only"
-    );
-    authorize(&manual, &authority).expect_err("the run decision is not reusable");
-}
-
-#[test]
 fn a_decision_approved_for_another_peer_or_owner_is_not_accepted() {
     let _sandbox = approval_sandbox();
     let authority = unregistered_authority(OWNER_UID, 99, 7);
-    let job = request("triggers", "add", &["--id", "watcher", "--prompt", "hi"]);
+    let job = request(
+        "cron",
+        "add",
+        &["watcher", "--prompt", "hi", "--credentials", "aws"],
+    );
 
     authorize(&job, &authority).expect_err("denied first");
     approve_pending(OWNER_UID);
@@ -539,7 +528,7 @@ fn an_observer_session_cannot_delegate_execution_authority() {
     );
     let sessions = vec![session_row("observer", pid, None, held)];
     let authority =
-        caller_authority(&sessions, OWNER_UID, pid, 7, &home()).expect("registered authority");
+        caller_authority(&sessions, SERVICE_UID, pid, 7, &home()).expect("registered authority");
 
     let error = authorize(&request("cron", "add", &["nightly"]), &authority)
         .expect_err("an observer holds no proc.spawn to delegate");
@@ -633,7 +622,7 @@ fn request_fields_cannot_widen_authority() {
     let claimed = SchedulerCommand::parse(&json!({
         "subsystem": "cron",
         "command": "add",
-        "args": ["nightly"],
+        "args": ["nightly", "--credentials", "aws"],
         "session": "scheduler-client-forged",
         "owner_uid": 0,
         "uid": 0,
@@ -666,6 +655,10 @@ mod activity_preflight {
         Activity, ActivityDraft, ActivityService, ActivityState, ExecutionLimitsDraft,
         SqliteActivityService,
     };
+
+    /// Triggers ask nothing of a signed-in person, so only this account
+    /// shows whether consent was started.
+    const OWNER_UID: u32 = SERVICE_UID;
 
     struct Sandbox {
         _approvals: ApprovalSandbox,

@@ -1125,7 +1125,7 @@ fn view_of(grant: &Grant, now: Instant) -> GrantView {
 /// Everything a presented grant has to prove before it decides
 /// anything.
 ///
-/// Order matters: liveness first, so a revoked or expired grant is
+/// Order matters: liveness first, so a revoked or exhausted grant is
 /// never probed for its bindings; then the process identity the kernel
 /// reported for *this* message; then the audience; then the subject.
 fn check_presentation(

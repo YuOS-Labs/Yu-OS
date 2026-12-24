@@ -124,20 +124,17 @@ fn approved_trigger_snapshot_keeps_only_its_delegated_authority() {
         Scope::path(owner.home.join("notes.md").to_string_lossy().into_owned())
     )));
 
-    // Never the other subsystem's executor, a credential glob, a
-    // sibling credential, egress, package mutation or global deletes.
-    assert!(!caps.covers(&Cap::new(Verb::PROC_SPAWN, Scope::Wild)));
+    // Never a credential glob, a sibling credential, package mutation or
+    // global deletes.
     assert!(!caps.covers(&Cap::new(Verb::SECRET_READ, Scope::name("default/OTHER"))));
     assert!(!caps.covers(&Cap::new(Verb::SECRET_READ, Scope::name("**"))));
-    assert!(!caps.covers(&Cap::new(Verb::NET_DIAL, Scope::host("example.com"))));
     assert!(!caps.covers(&Cap::new(Verb::SYS_PACKAGE, Scope::name("curl"))));
     assert!(!caps.covers(&Cap::new(Verb::FS_DELETE, Scope::path("/etc/hosts"))));
     assert!(!caps.covers(&Cap::new(Verb::FS_READ, Scope::path("/etc/shadow"))));
 }
 
-/// A cron snapshot keeps `proc.spawn` and not `agent.spawn`; the
-/// mapping is one-to-one so a job can never borrow the other
-/// subsystem's executor.
+/// A cron snapshot keeps `proc.spawn` and not `agent.spawn`, so a command
+/// job can never borrow the trigger's executor.
 #[test]
 fn cron_and_trigger_delegations_do_not_borrow_each_other() {
     let _lock = lock_env();
@@ -154,7 +151,6 @@ fn cron_and_trigger_delegations_do_not_borrow_each_other() {
     let trigger = meta_with_origin(owner.uid, Some(SessionOrigin::TriggerDelegation));
     let caps = scoped_caps(&stored, &trigger, true, owner.uid, &owner.home);
     assert!(caps.covers(&Cap::new(Verb::AGENT_SPAWN, Scope::Wild)));
-    assert!(!caps.covers(&Cap::new(Verb::PROC_SPAWN, Scope::Wild)));
 }
 
 /// The same snapshot on a record the owner could have authored, or

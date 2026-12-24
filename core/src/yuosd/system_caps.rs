@@ -36,8 +36,6 @@
 //!   here is rewritten when a user says yes.
 
 use crate::caps::{Cap, CapSet, Scope, ScopeKind, Verb};
-#[cfg(test)]
-use crate::caps::Risk;
 use crate::session::SessionOrigin;
 use std::path::{Path, PathBuf};
 
@@ -177,6 +175,10 @@ const BASELINE: &[(Verb, Baseline)] = &[
     (Verb::DATA_KV_DELETE, Baseline::Denied),
     (Verb::DATA_DB_READ, Baseline::AnyName),
     (Verb::DATA_DB_WRITE, Baseline::AnyName),
+    // How another App adds to the owner's calendar. The Agent uses the
+    // Calendar App's own tools instead.
+    (Verb::DATA_CALENDAR_INVITATION, Baseline::Denied),
+    (Verb::DATA_CALENDAR_WRITE, Baseline::Denied),
     (Verb::DATA_LOG_READ, Baseline::AnyName),
     (Verb::DATA_LOG_WRITE, Baseline::AnyName),
     (Verb::DATA_INBOX_READ, Baseline::AnyName),
@@ -425,49 +427,12 @@ fn is_exact_secret_name(name: &str) -> bool {
         && !name.ends_with('/')
 }
 
-/// Authority that must never be delegated to a launcher the daemon
-/// could not tie to a registered session, regardless of catalog risk.
+/// Ceiling for an App a person starts themselves, from the terminal or
+/// the desktop, outside any session `yuosd` registered.
 ///
-/// Every verb here mutates machine-wide state, controls desktop overlays
-/// or hands out credentials, which is exactly the escalation an
-/// unauthenticated local process would gain by asking for an App that
-/// declares it. Obtaining one of these requires an authenticated parent
-/// session or an approved permission grant.
-const LOCAL_LAUNCH_DENIED_VERBS: &[Verb] = &[
-    Verb::SYS_PERMISSIONS,
-    Verb::SYS_CONFIG,
-    Verb::SYS_PACKAGE,
-    Verb::SYS_IDENTITY,
-    Verb::SYS_SERVICE,
-    Verb::SYS_STORAGE,
-    Verb::SYS_MOUNT,
-    Verb::SYS_SNAPSHOT,
-    Verb::SYS_SECURITY,
-    Verb::SYS_POWER,
-    Verb::NET_FIREWALL,
-    Verb::NET_MANAGE,
-    Verb::DATA_BACKUP,
-    Verb::SECRET_READ,
-    Verb::SECRET_WRITE,
-    Verb::SECRET_GRANT,
-    Verb::UI_PANEL,
-];
-
-/// Ceiling `yuosd` delegates to a launcher it could not tie to a
-/// registered session — the interactive `yu` CLI and the desktop
-/// launcher.
-///
-/// This is a *policy* value owned by the daemon, not something a caller
-/// may assert, and it is deliberately unprivileged: low/medium-risk
-/// verbs only, never the machine-mutating set above, and never global
-/// filesystem authority. Path scopes are bounded to the caller's own
-/// home so an App launched without an authenticated parent cannot read
-/// or write outside it. Anything beyond this ceiling has to come from
-/// an authenticated parent session or an approved permission grant.
-///
-/// Unlike [`system_agent_caps`] this describes a process the user
-/// started themselves, in their own session — not an Agent acting on
-/// model output — so it stays risk-derived.
+/// It is that person's own authority and withholds nothing. What the App
+/// may do is decided by the permissions it declares, its publisher's
+/// ceiling and the owner's App policy.
 pub fn local_launcher_ceiling(owner_home: &Path) -> CapSet {
     let _ = owner_home;
     let mut caps = CapSet::new();

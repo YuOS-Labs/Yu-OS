@@ -350,8 +350,8 @@ fn task_session_reuse_requires_owner_and_refreshes_caps() {
     )));
     // The refresh restores daemon policy, not ambient authority.
     assert!(!refreshed.covers(&crate::caps::Cap::new(
-        crate::caps::Verb::NET_DIAL,
-        crate::caps::Scope::host("example.com")
+        crate::caps::Verb::SYS_PACKAGE,
+        crate::caps::Scope::name("curl")
     )));
     assert!(!refreshed.covers(&crate::caps::Cap::new(
         crate::caps::Verb::FS_READ,

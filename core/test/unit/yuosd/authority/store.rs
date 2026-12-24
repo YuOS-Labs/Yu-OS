@@ -267,6 +267,12 @@ fn app_permission_revocation_blocks_live_spending_and_retires_only_target_app() 
     let dir = tempfile::tempdir().unwrap();
     let _env = crate::test_env::TestEnvVarGuard::set("YUOS_DATA_DIR", dir.path());
     let store = store();
+    let read_cap = || Cap::new(Verb::DATA_KV_READ, Scope::name("notes"));
+    let issuance = |session: &str, audience: &[Audience]| {
+        let mut request = issuance(session, audience);
+        request.caps = caps(&[read_cap()]);
+        request
+    };
     let (_, target) = store
         .issue(issuance("policy-target", &[Audience::SystemService]))
         .unwrap();
@@ -437,23 +443,6 @@ fn a_grant_is_refused_for_another_session() {
     assert_eq!(
         store.resolve(&handle, &other).unwrap_err(),
         AuthorityError::Subject
-    );
-}
-
-#[test]
-fn an_expired_grant_is_refused() {
-    let store = store();
-    let mut request = issuance("app-1", &[Audience::SystemService]);
-    request.lifetime = Duration::from_millis(1);
-    let (handle, _) = store.issue(request).unwrap();
-    let handle = handle.into_wire();
-
-    std::thread::sleep(Duration::from_millis(5));
-    assert_eq!(
-        store
-            .resolve(&handle, &presentation(Audience::SystemService))
-            .unwrap_err(),
-        AuthorityError::Expired
     );
 }
 
@@ -1105,19 +1094,6 @@ fn a_grant_bound_to_a_dead_process_is_refused() {
         "a grant whose process is gone authorises nothing"
     );
     // ... and the row does not linger.
-    assert_eq!(store.sweep_now(), 1);
-    assert_eq!(store.len(), 0);
-}
-
-#[test]
-fn the_sweep_drops_expired_grants() {
-    let store = store();
-    let mut request = issuance("app-1", &[Audience::SystemService]);
-    request.lifetime = Duration::from_millis(1);
-    store.issue(request).unwrap();
-    assert_eq!(store.len(), 1);
-
-    std::thread::sleep(Duration::from_millis(5));
     assert_eq!(store.sweep_now(), 1);
     assert_eq!(store.len(), 0);
 }

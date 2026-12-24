@@ -46,8 +46,8 @@ fn system_review_refuses_a_user_owned_broker_before_sending_any_data() {
         Request::build(super::super::routes::Command::AppSessionRelay,
             serde_json::json!({
                 "session_id":"ordinary-app","handle":"launcher-only",
-                "command":"system.desktop-preferences.control",
-                "params":{"session":"ordinary-app","action":"read","namespace":"compositor","version":1}
+                "command":"system.package.control",
+                "params":{"session":"ordinary-app","action":"remove","package":"nano"}
             })),
     ] {
         let directory = tempfile::tempdir().unwrap();
