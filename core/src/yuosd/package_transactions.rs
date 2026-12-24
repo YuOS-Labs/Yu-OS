@@ -379,6 +379,10 @@ fn records() -> Result<Vec<Record>, String> {
         }
         let entry = entry.map_err(|error| error.to_string())?;
         let file = entry.path();
+        // `save` stages a record beside the published ones.
+        if file.extension() != Some(std::ffi::OsStr::new("json")) {
+            continue;
+        }
         let id = file
             .file_stem()
             .and_then(|value| value.to_str())

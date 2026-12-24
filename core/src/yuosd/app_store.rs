@@ -56,6 +56,10 @@ fn records() -> Result<Vec<Prepared>, String> {
             return Err("App Store installation history exceeds its bounded capacity".into());
         }
         let path = entry.path();
+        // `write_json` stages a record beside the published ones.
+        if path.extension() != Some(std::ffi::OsStr::new("json")) {
+            continue;
+        }
         let id = path
             .file_stem()
             .and_then(|value| value.to_str())
@@ -838,6 +842,9 @@ pub(crate) fn delivery_pending(app: &str) -> Result<bool, String> {
         }
         let entry = entry.map_err(|error| error.to_string())?;
         let path = entry.path();
+        if path.extension() != Some(std::ffi::OsStr::new("json")) {
+            continue;
+        }
         let id = path.file_stem().and_then(|value| value.to_str()).ok_or("Invalid App delivery state name")?;
         if request_path(id)? != path {
             return Err("Unexpected App delivery state file".into());
