@@ -610,8 +610,7 @@ impl Registry {
                         &launches,
                         hooks,
                     );
-                    let host_exited = pidfd_exited(host_pidfd.as_fd()).unwrap_or(true);
-                    let needs_retirement = result.is_err() && host_exited;
+                    let needs_retirement = result.is_err() && host_exits(&host_pidfd);
                     if let Err(error) = result {
                         tracing::error!(%error, "display authority retired after failure");
                     }
@@ -1075,6 +1074,21 @@ fn reply_target(reply: &CompositorReply, expected: Epoch) -> Result<(InstanceId,
         return Err(Error::Protocol("GUI response used a stale epoch"));
     }
     Ok((instance, kind))
+}
+
+/// Whether the display host is gone. A dying host closes its connection a
+/// moment before it counts as exited.
+fn host_exits(host: &OwnedFd) -> bool {
+    let limit = Instant::now() + Duration::from_secs(2);
+    loop {
+        if pidfd_exited(host.as_fd()).unwrap_or(true) {
+            return true;
+        }
+        if Instant::now() >= limit {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 fn retire_display(
