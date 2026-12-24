@@ -567,6 +567,12 @@ fn is_meaningful_transcript(text: &str, reply: Reply) -> bool {
     !without(text, ignored).is_empty()
 }
 
+/// Whether half a sentence may already say which App to open.
+pub(crate) fn may_open(text: &str) -> bool {
+    let text = text.to_lowercase();
+    ["打开", "启动", "运行", "open ", "launch ", "start ", "run "].iter().any(|word| text.contains(word))
+}
+
 /// The user wants what the AI drew on the desktop gone.
 pub(crate) fn is_clear(text: &str) -> bool {
     ["清", "擦", "clear", "erase"].iter().any(|word| text.to_lowercase().contains(word))

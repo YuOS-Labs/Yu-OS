@@ -299,6 +299,8 @@ pub enum Message {
         text: Option<String>,
         sample_count: Option<usize>,
     },
+    /// The App opened while the user was still speaking.
+    LiveVoiceOpened(Option<String>),
     LiveVoiceTranscribed {
         generation: u64,
         result: Result<(String, bool, BridgeEndpoint), String>,
@@ -428,6 +430,8 @@ pub struct App {
     live_voice: LiveVoiceState,
     pub(crate) wake: wake::WakeState,
     last_live_stopped_by_ptt: Option<std::time::Instant>,
+    opening_heard_app: bool,
+    heard_app: Option<String>,
     live_input: String,
     live_sheet_expanded: bool,
     voice_hud: VoiceHudState,
@@ -535,6 +539,8 @@ impl Application for App {
             live_voice: LiveVoiceState::default(),
             wake: wake::WakeState::load(),
             last_live_stopped_by_ptt: None,
+            opening_heard_app: false,
+            heard_app: None,
             live_input: String::new(),
             live_sheet_expanded: false,
             voice_hud: VoiceHudState::default(),
@@ -1632,11 +1638,19 @@ impl Application for App {
                 sample_count,
             } => {
                 self.live_voice.apply_partial(generation, text, sample_count);
+                let early = self.open_heard_app();
                 if self.flags.overlay && self.live_voice.is_active() {
-                    operation::snap_to_end(VOICE_SCROLL_ID.clone())
+                    Task::batch([early, operation::snap_to_end(VOICE_SCROLL_ID.clone())])
                 } else {
-                    Task::none()
+                    early
                 }
+            }
+            Message::LiveVoiceOpened(name) => {
+                self.opening_heard_app = false;
+                if self.live_voice.is_listening() || self.live_voice.is_transcribing() {
+                    self.heard_app = name;
+                }
+                Task::none()
             }
             Message::LiveVoiceTranscribed { generation, result } => {
                 self.handle_live_voice_transcribed(generation, result)
@@ -4264,6 +4278,20 @@ impl App {
         self.start_live_voice()
     }
 
+    fn open_heard_app(&mut self) -> Task<Message> {
+        let speech = self.live_voice.preview_text();
+        if self.opening_heard_app
+            || self.heard_app.is_some()
+            || self.live_reply_running()
+            || !self.live_voice.is_listening()
+            || !live_voice::may_open(speech)
+        {
+            return Task::none();
+        }
+        self.opening_heard_app = true;
+        effects::open_heard_app(speech.to_owned())
+    }
+
     fn live_reply_running(&self) -> bool {
         self.stream.is_active()
             || self.stream.is_cancelling()
@@ -4331,6 +4359,7 @@ impl App {
                 None
             }
         };
+        let opened = self.heard_app.take();
         let reply = if self.voice_hud_reply().0.ends_with(['?', '？']) {
             live_voice::Reply::Asked
         } else if self.live_reply_running() {
@@ -4356,6 +4385,14 @@ impl App {
             return self.stop_stream();
         }
         self.cancel_voice_reply();
+        if let Some(app) = opened {
+            let note = format!("\"{app}\" is already open: it was opened while the user was still speaking.");
+            let context = match self.overlay.pending_context() {
+                Some(context) => format!("{context}\n\n{note}"),
+                None => note,
+            };
+            self.overlay.set_pending_context(Some(context));
+        }
         self.error = None;
         self.live_input.clear();
         self.live_sheet_expanded = true;

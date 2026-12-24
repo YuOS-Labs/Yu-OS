@@ -90,6 +90,23 @@ pub(crate) fn speak_voice_reply(
     )
 }
 
+/// Opens the App that a sentence starts with, before the sentence is over.
+pub(crate) fn open_heard_app(speech: String) -> Task<Message> {
+    Task::perform(
+        async move {
+            let output = tokio::process::Command::new("/usr/local/bin/yu")
+                .args(["open", "--heard", &speech])
+                .stdin(Stdio::null())
+                .output()
+                .await
+                .ok()?;
+            let opened: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
+            opened["name"].as_str().map(str::to_owned)
+        },
+        |name| cosmic::Action::App(Message::LiveVoiceOpened(name)),
+    )
+}
+
 pub(crate) fn hold_task(endpoint: BridgeEndpoint, task_id: String, held: bool) -> Task<Message> {
     Task::perform(
         async move {

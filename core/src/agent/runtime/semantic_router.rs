@@ -2,6 +2,8 @@
 //! 1. **App launch**: a request that says nothing but "open" and the exact name
 //!    of an installed App ("打开终端", "open terminal") runs `yu_open_app` at
 //!    once. This is a text comparison; similarity never starts an App.
+//!    Live Voice asks the same of half a sentence (`yu open --heard`), so the App
+//!    is there before the user stops speaking.
 //! 2. **Deferred MCP tool pre-routing**: the resident embedding model
 //!    ranks visible deferred App MCP tools against the user prompt (under 0.1 s)
 //!    and injects the Top-3 exact schemas into Turn-1 context so the LLM invokes
@@ -194,6 +196,31 @@ fn launch_target(prompt: &str) -> Option<String> {
     let app = strip(&text, OPEN)?;
     let app = strip(&app, &["一下", "the ", "my "]).unwrap_or(app);
     (!app.is_empty()).then_some(app)
+}
+
+/// The App a request starts by opening, heard while the user is still speaking. Its name
+/// must be complete, so there has to be more after it: "打开微信，给…" but not "打开微信读…".
+pub(crate) fn heard_app(speech: &str) -> Option<String> {
+    app_before_more(&desktop_index::load_index(), &launch_target(speech)?)
+}
+
+fn app_before_more(apps: &[DesktopAppEntry], heard: &str) -> Option<String> {
+    const MORE: &[&str] = &[
+        "然后", "并", "再", "给", "把", "帮", "里", "上", "搜", "查", "找", "看", "播", "放", "发", "去",
+        "and ", "then ", "to ",
+    ];
+    let goes_on = |rest: &str| {
+        let more = rest.trim_start_matches(|c: char| c.is_whitespace() || "，,。.、；;：:！!".contains(c));
+        let paused = !rest.trim_start().starts_with(more);
+        !more.is_empty() && (paused || MORE.iter().any(|word| more.starts_with(word)))
+    };
+    apps.iter()
+        .flat_map(|app| [&app.name, &app.name_zh].map(|name| (name.trim().to_lowercase(), app)))
+        .filter(|(name, _)| !name.is_empty())
+        .filter(|(name, _)| heard.strip_prefix(name.as_str()).is_some_and(goes_on))
+        .max_by_key(|(name, _)| name.len())
+        .and_then(|(name, _)| desktop_index::find_by_name(apps, &name))
+        .map(|app| app.app_id.clone())
 }
 
 fn tool_descriptor_text(entry: &CatalogEntry) -> String {
