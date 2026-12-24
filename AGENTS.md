@@ -208,8 +208,9 @@ Documentation-only changes do not require code tests.
   remain centralized. Use AI verb-only needs; the owner chooses the model and
   monthly budget in Settings, not the App manifest.
   Use the named [SDK model calls](yuos-sdk/api.html#python-mod-ai) in examples.
-- Ordinary Apps can use their own data, owner-selected files and default
-  public egress as described in the [App guide](docs/app-development.md).
+- Ordinary Apps can use their own data and owner-selected files without a
+  permission. Anything else, including the network, is declared in
+  `permissions` as described in the [App guide](docs/app-development.md).
   App→App calls exist only as the controlled, mutually declared mechanism in
   [ARCHITECTURE.md](ARCHITECTURE.md#controlled-app-to-app-calls): caller
   `app_calls`, provider `app_access`, signed-package caller identity, target

@@ -15,7 +15,7 @@
 //!   granted, paired with an explicit direction;
 //! * the environment is a closed allowlist of `(name, value)` pairs,
 //!   never the launcher's ambient environment;
-//! * the network policy names exact endpoints, never a raw URL.
+//! * the network policy is all or nothing, never a list of hosts.
 //!
 //! The policy is also the audit record: [`LaunchPolicy::digest`] is a
 //! stable content digest and [`LaunchPolicy::audit_facts`] projects
@@ -101,6 +101,8 @@ impl TrustTier {
 pub enum MountMode {
     ReadOnly,
     ReadWrite,
+    /// An empty directory, over whatever the host keeps at the target.
+    Empty,
 }
 
 impl MountMode {
@@ -108,6 +110,7 @@ impl MountMode {
         match self {
             MountMode::ReadOnly => "ro",
             MountMode::ReadWrite => "rw",
+            MountMode::Empty => "empty",
         }
     }
 }
@@ -233,44 +236,26 @@ impl Mount {
             expect_identity: None,
         }
     }
-}
 
-/// One exact egress endpoint the operation is allowed to reach.
-#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, serde::Serialize)]
-pub struct Endpoint {
-    /// Lowercase DNS name or literal IP. Never a glob.
-    pub host: String,
-    pub port: u16,
-}
-
-impl Endpoint {
-    pub fn new(host: impl Into<String>, port: u16) -> Self {
+    /// Hide `path` from a worker that is given a folder above it.
+    pub fn empty(path: PathBuf) -> Self {
         Self {
-            host: host.into().to_ascii_lowercase(),
-            port,
+            source: path.clone(),
+            target: path,
+            mode: MountMode::Empty,
+            class: MountClass::System,
+            expect_identity: None,
         }
     }
-
-    pub fn authority(&self) -> String {
-        format!("{}:{}", self.host, self.port)
-    }
 }
 
-/// Egress model. Direct networking is never granted to a hostile
-/// worker: the sandbox always owns a private network namespace, and
-/// approved traffic leaves through the brokered proxy instead.
+/// What a worker may reach over the network.
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 #[serde(tag = "mode", rename_all = "kebab-case")]
 pub enum NetworkPolicy {
-    /// Private network namespace, loopback only, no broker.
+    /// Private network namespace, loopback only.
     Denied,
-    /// Private network namespace plus a per-launch egress broker that
-    /// admits exactly these endpoints.
-    Brokered { endpoints: Vec<Endpoint> },
-    /// The ordinary owner-launched App's outbound-only Internet proxy.
-    PublicInternet,
-    /// Retained for parsing/auditing historical policies. Every current
-    /// worker rejects host-network sharing.
+    /// The host network, not limited to particular hosts.
     HostShared,
 }
 
@@ -278,20 +263,7 @@ impl NetworkPolicy {
     pub const fn as_str(&self) -> &'static str {
         match self {
             NetworkPolicy::Denied => "denied",
-            NetworkPolicy::Brokered { .. } => "brokered",
-            NetworkPolicy::PublicInternet => "public-internet",
             NetworkPolicy::HostShared => "host-shared",
-        }
-    }
-
-    pub(crate) const fn uses_egress_broker(&self) -> bool {
-        false
-    }
-
-    pub fn endpoints(&self) -> &[Endpoint] {
-        match self {
-            NetworkPolicy::Brokered { endpoints } => endpoints,
-            _ => &[],
         }
     }
 }
@@ -360,17 +332,15 @@ impl Limits {
 }
 
 /// Syscall filter strength. Both profiles deny the same
-/// kernel-control syscall groups; the network profile exists only so
-/// audit can distinguish a launch that was allowed to open sockets to
-/// the broker relay from one that was not.
+/// kernel-control syscall groups.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SeccompProfile {
     /// Deny namespace, mount, module, tracing, keyring, io_uring, BPF
     /// and time-control syscalls.
     Strict,
-    /// `Strict` plus the socket syscalls the loopback broker relay
-    /// needs. Still inside a private network namespace.
+    /// `Strict` plus Internet sockets, for a worker that shares the host
+    /// network.
     StrictNetwork,
 }
 
@@ -480,7 +450,6 @@ impl LaunchPolicy {
             },
             "network": {
                 "mode": self.network.as_str(),
-                "endpoints": self.network.endpoints().len(),
             },
             "limits": {
                 "memory_bytes": self.limits.memory_bytes,
@@ -512,9 +481,6 @@ impl LaunchPolicy {
         }
         if !self.workdir.is_absolute() {
             return Err("worker launch workdir must be absolute".to_string());
-        }
-        for endpoint in self.network.endpoints() {
-            validate_endpoint(endpoint)?;
         }
         let mut targets: Vec<&Path> = Vec::with_capacity(self.mounts.len());
         for mount in &self.mounts {
@@ -569,50 +535,6 @@ fn validate_env_name(name: &str) -> Result<(), String> {
         .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
     {
         return Err(format!("invalid worker environment name `{name}`"));
-    }
-    Ok(())
-}
-
-/// An endpoint is only ever produced from a manifest `Host` scope that
-/// the authority already granted. It still has to be exact: a glob
-/// would make the egress broker's identity check meaningless.
-pub fn validate_endpoint(endpoint: &Endpoint) -> Result<(), String> {
-    if endpoint.port == 0 {
-        return Err("worker egress endpoint must name a port".to_string());
-    }
-    let host = &endpoint.host;
-    if host.is_empty() || host.len() > 253 {
-        return Err("worker egress endpoint host is out of range".to_string());
-    }
-    if host.contains('*') || host.contains('/') || host.contains('@') {
-        return Err(format!("worker egress endpoint `{host}` is not exact"));
-    }
-    if host.parse::<std::net::IpAddr>().is_ok() {
-        return Ok(());
-    }
-    let labels: Vec<&str> = host.split('.').collect();
-    if labels.len() < 2 {
-        return Err(format!(
-            "worker egress endpoint `{host}` is not a routable name"
-        ));
-    }
-    for label in labels {
-        if label.is_empty() || label.len() > 63 {
-            return Err(format!(
-                "worker egress endpoint `{host}` has an empty label"
-            ));
-        }
-        if !label
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-        {
-            return Err(format!("worker egress endpoint `{host}` is not a DNS name"));
-        }
-        if label.starts_with('-') || label.ends_with('-') {
-            return Err(format!(
-                "worker egress endpoint `{host}` has a stray hyphen"
-            ));
-        }
     }
     Ok(())
 }

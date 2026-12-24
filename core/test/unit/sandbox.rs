@@ -5,10 +5,10 @@ fn exec_args(args: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn defaults_deny_egress_and_keep_the_workspace_read_only() {
-    let request = parse_exec(&exec_args(&["--", "echo", "hi"])).expect("parse");
+fn a_read_only_request_is_isolated_with_bounded_limits() {
+    let request = parse_exec(&exec_args(&["--ro", "--", "echo", "hi"])).expect("parse");
+    assert!(request.isolated);
     assert!(request.read_only);
-    assert!(request.endpoints.is_empty());
     assert_eq!(request.command, vec!["echo".to_string(), "hi".to_string()]);
     assert_eq!(request.limits.memory_bytes, DEFAULT_MEMORY_BYTES);
     assert_eq!(request.limits.pids_max, DEFAULT_PIDS_MAX);
@@ -20,45 +20,10 @@ fn defaults_deny_egress_and_keep_the_workspace_read_only() {
 }
 
 #[test]
-fn unrestricted_network_is_refused_rather_than_granted() {
-    let error = parse_exec(&exec_args(&["--network", "--", "curl", "https://x"])).unwrap_err();
-    assert!(error.contains("--allow-host"), "{error}");
-}
-
-#[test]
-fn egress_is_only_ever_a_list_of_exact_endpoints() {
-    let request = parse_exec(&exec_args(&[
-        "--allow-host",
-        "api.example.com:443",
-        "--",
-        "curl",
-        "https://api.example.com",
-    ]))
-    .expect("parse");
-    assert_eq!(
-        request.endpoints,
-        vec![Endpoint::new("api.example.com", 443)]
-    );
-
-    for bad in ["*.example.com:443", "api.example.com", "api.example.com:0"] {
-        assert!(
-            parse_exec(&exec_args(&["--allow-host", bad, "--", "true"])).is_err(),
-            "{bad} accepted"
-        );
-    }
-}
-
-#[test]
-fn no_network_clears_previously_granted_endpoints() {
-    let request = parse_exec(&exec_args(&[
-        "--allow-host",
-        "api.example.com:443",
-        "--no-network",
-        "--",
-        "true",
-    ]))
-    .expect("parse");
-    assert!(request.endpoints.is_empty());
+fn refusing_network_isolates_the_command() {
+    let request = parse_exec(&exec_args(&["--no-network", "--", "curl", "https://x"])).expect("parse");
+    assert!(request.isolated);
+    assert!(parse_exec(&exec_args(&["--allow-host", "example.com:443", "--", "true"])).is_err());
 }
 
 #[test]

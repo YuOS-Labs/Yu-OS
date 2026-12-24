@@ -1495,7 +1495,7 @@ fn shipped_manifest(id: &str) -> crate::caps::manifest::Manifest {
 fn every_shipped_mcp_app_resolves_its_entry_and_its_calls() {
     let paths = crate::caps::args::PathContext {
         home: std::path::PathBuf::from("/home/tester"),
-        cwd: None,
+        cwd: Some(std::path::PathBuf::from("/home/tester")),
     };
     for &id in SHIPPED_PYTHON_MCP_APPS
         .iter()

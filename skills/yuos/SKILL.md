@@ -39,7 +39,7 @@ namespaces:
 
 | Tool | Purpose |
 |---|---|
-| `yu_sandbox` | Run untrusted code in a Linux-namespace sandbox ([details](sandbox.md)) |
+| `yu_sandbox` | Run untrusted code with `--isolated`, in a Linux-namespace sandbox ([details](sandbox.md)) |
 | `yu_proc` | Spawn and manage processes by session ([details](process.md)) |
 | `yu_ipc` | Messages, locks, barriers, streaming pipes ([details](ipc.md)) |
 | `yu_watch` | Event-driven file/process/service watching ([details](watch.md)) |

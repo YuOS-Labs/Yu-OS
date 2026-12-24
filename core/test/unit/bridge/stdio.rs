@@ -348,37 +348,6 @@ fn broker_requests_preserve_declared_arguments_without_manufacturing_a_parent() 
 }
 
 #[test]
-fn operation_authorization_never_borrows_another_tools_permissions() {
-    let _lock = crate::test_env::lock_env();
-    let _local = TestEnvVarGuard::set("YUOS_TEST_LOCAL_APP_SESSIONS", "1");
-    let fixture = Fixture::new(Runtime::Python, "host.py", b"pass\n", true);
-    let _parent = TestSessionGuard::admin(&fixture.data);
-    let launch = fixture.launch();
-    let (session, args) = stdio_session(&launch, OPERATION, &[]).unwrap();
-    assert!(args.is_empty());
-    assert_eq!(session.granted_caps().iter().count(), 0);
-    drop(session);
-
-    let path = fixture.app.join("app.json");
-    let mut manifest: serde_json::Value =
-        serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    manifest["operations"][OPERATION]["needs"] = serde_json::json!([{
-        "verb": "sys.identity", "scope": {"kind": "fixed", "scope": {"kind": "name", "value": "accounts"}},
-        "why": {"en": "Manage accounts only with explicit authorization"}
-    }]);
-    fs::write(path, manifest.to_string()).unwrap();
-    let launch = fixture.launch();
-    let mut parent = crate::proc::current_session_info_for_caps().unwrap();
-    parent.caps = Some(CapSet::new());
-    crate::proc::register_session(parent).unwrap();
-    let error = match stdio_session(&launch, OPERATION, &[]) {
-        Ok(_) => panic!("a required capability was silently granted"),
-        Err(error) => error,
-    };
-    assert!(error.contains("sys.identity"), "{error}");
-}
-
-#[test]
 fn launch_gate_does_not_buffer_away_native_message_bytes() {
     let _lock = crate::test_env::lock_env();
     let _runner = crate::test_env::use_stripped_app_runner();

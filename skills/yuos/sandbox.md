@@ -1,6 +1,6 @@
 # Sandboxed Execution
 
-Use the `yu_sandbox` tool — **not the shell** — to run any model-generated, user-supplied, or otherwise untrusted code. It is the only operation in this skill set that requires the dedicated tool; there is no `yu sandbox` CLI command.
+Use the `yu_sandbox` tool with `--isolated` — **not the shell** — to run any model-generated, user-supplied, or otherwise untrusted code. Without `--isolated` the command runs on the host with the user's full access. It is the only operation in this skill set that requires the dedicated tool; there is no `yu sandbox` CLI command.
 
 ## When to use
 
@@ -19,12 +19,12 @@ For trusted long-running processes, use the `yu_proc` tool (`spawn`) instead —
 {
   "command": "exec",
   "args": [
+    "--isolated",
+    "--workspace", "/home/me/scratch",
     "--mem", "512M",
     "--cpu", "50",
     "--pids", "100",
     "--timeout", "300",
-    "--no-network",
-    "--seccomp-profile", "minimal",
     "--", "python3", "script.py"
   ]
 }
@@ -32,14 +32,13 @@ For trusted long-running processes, use the `yu_proc` tool (`spawn`) instead —
 
 | Flag | Meaning |
 |---|---|
+| `--isolated` | Run in the sandbox: no network, and no host files but the workspace. |
+| `--workspace <dir>` | The folder the command sees, read-only. Your home folder without its credential stores by default. |
+| `--rw` | Let the command change files in the workspace. |
 | `--mem <limit>` | Memory cap (e.g. `512M`, `1G`). OOM → exit code 137. |
 | `--cpu <percent>` | CPU quota, e.g. `50` for 50%. |
 | `--pids <max>` | Cap on processes inside the sandbox. |
 | `--timeout <secs>` | Kill after N seconds → exit code 124. |
-| `--no-network` | Disable network namespace. |
-| `--ro` | Remount root read-only. |
-| `--workspace <dir>` | Working directory inside the sandbox. |
-| `--seccomp-profile <p>` | `minimal`, `network`, or `full`. |
 | `--` | Separator before the actual command. |
 
-The result envelope is `{exit_code, stdout, stderr, isolated, network, ...}`. `isolated: false` means the host doesn't support namespaces and the call ran as a plain subprocess; do not treat such a run as safe.
+The result envelope is `{exit_code, stdout, stderr, isolated, network, ...}`. `isolated: false` means the call ran on the host as a plain subprocess; do not treat such a run as safe. A host that cannot isolate refuses the call.

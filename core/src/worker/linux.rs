@@ -77,6 +77,10 @@ impl PinnedSources {
         let mut files = Vec::with_capacity(mounts.len());
         let mut pinned = Vec::with_capacity(mounts.len());
         for mount in mounts {
+            if mount.mode == MountMode::Empty {
+                pinned.push(mount.clone());
+                continue;
+            }
             let before = std::fs::symlink_metadata(&mount.source)
                 .map_err(|error| format!("inspect worker mount source: {error}"))?;
             if before.file_type().is_symlink() {
@@ -310,10 +314,10 @@ impl WorkerSandbox for LinuxSandbox {
         match which("bwrap") {
             None => missing.push("bubblewrap (`bwrap`) is not installed".to_string()),
             Some(path) => {
-                if !bwrap_disables_userns(&path) {
+                if !bwrap_is_recent(&path) {
                     missing.push(
-                        "bubblewrap is too old: `--disable-userns` (0.8+) is required so a \
-                         worker cannot re-enter a user namespace"
+                        "bubblewrap is too old: `--disable-userns` and `--bind-fd` are required so a worker can \
+                         neither re-enter a user namespace nor inherit a host descriptor"
                             .to_string(),
                     );
                 }
@@ -638,7 +642,7 @@ fn build_bwrap_args_with_seccomp(
     push!("--unshare-ipc");
     push!("--unshare-uts");
     push!("--unshare-cgroup-try");
-    if policy.network != NetworkPolicy::PublicInternet {
+    if policy.network != NetworkPolicy::HostShared {
         push!("--unshare-net");
     }
     // Re-entering a user namespace is the standard way back to
@@ -704,14 +708,33 @@ fn build_bwrap_args_with_seccomp(
     }
 
     for mount in mounts {
-        push!(match (mount.class, mount.mode) {
+        // bubblewrap closes a descriptor it is given to bind. Named only
+        // inside a path it would stay open in the worker, and `..` from it
+        // leads back to the whole host.
+        let pinned = mount.source.strip_prefix("/proc/self/fd").ok();
+        match (mount.class, mount.mode, pinned) {
+            (_, MountMode::Empty, _) => {
+                push!("--size", policy.limits.file_size_bytes, "--tmpfs");
+            }
             // A device node is only usable when the bind carries
             // `nodev` off, and only the desktop tier can hold one.
-            (MountClass::Device, _) => "--dev-bind",
-            (_, MountMode::ReadOnly) => "--ro-bind",
-            (_, MountMode::ReadWrite) => "--bind",
-        });
-        push!(mount.source.display(), mount.target.display());
+            (MountClass::Device, _, _) => {
+                push!("--dev-bind", mount.source.display());
+            }
+            (_, MountMode::ReadOnly, Some(descriptor)) => {
+                push!("--ro-bind-fd", descriptor.display());
+            }
+            (_, MountMode::ReadWrite, Some(descriptor)) => {
+                push!("--bind-fd", descriptor.display());
+            }
+            (_, MountMode::ReadOnly, None) => {
+                push!("--ro-bind", mount.source.display());
+            }
+            (_, MountMode::ReadWrite, None) => {
+                push!("--bind", mount.source.display());
+            }
+        }
+        push!(mount.target.display());
     }
 
     // The root tmpfs itself becomes read-only after every bind is in
@@ -1060,17 +1083,18 @@ fn user_namespaces_enabled() -> bool {
     }
 }
 
-/// Does this `bwrap` support `--disable-userns`?
+/// Does this `bwrap` support `--disable-userns` and `--bind-fd`?
 ///
-/// Without it a worker that already has code execution can call
+/// Without the first, a worker that already has code execution can call
 /// `unshare(CLONE_NEWUSER)`, regain `CAP_SYS_ADMIN` in the fresh
 /// namespace and mount over the policy's read-only binds — the classic
-/// escape. bubblewrap grew the flag in 0.8, so an older one is a
-/// missing facility rather than a smaller sandbox.
+/// escape. Without the second it inherits a descriptor of every bind
+/// source. bubblewrap has both since 0.10, so an older one is a missing
+/// facility rather than a smaller sandbox.
 ///
 /// Probed once and cached: the answer cannot change while the process
 /// runs, and an App launch must not pay for a `--help` every time.
-fn bwrap_disables_userns(path: &Path) -> bool {
+fn bwrap_is_recent(path: &Path) -> bool {
     static SUPPORTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *SUPPORTED.get_or_init(|| {
         Command::new(path)
@@ -1080,7 +1104,7 @@ fn bwrap_disables_userns(path: &Path) -> bool {
             .map(|output| {
                 let text = String::from_utf8_lossy(&output.stdout).into_owned()
                     + &String::from_utf8_lossy(&output.stderr);
-                text.contains("--disable-userns")
+                text.contains("--disable-userns") && text.contains("--bind-fd")
             })
             .unwrap_or(false)
     })

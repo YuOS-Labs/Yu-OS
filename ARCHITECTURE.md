@@ -750,14 +750,12 @@ acknowledgement polling or integration with the OS durable notification queue.
 `gateway-webhook` completes the three planned Notification Delivery source
 moves. Its JSON/raw POST, target flag/default lookup, independent HMAC signing
 and existing grants are unchanged, including wildcard network authority.
-Shared OS egress still gates exact hosts and blocks private destinations and
-redirects. Relocation does not add inbound reception or reliable delivery.
+Relocation does not add inbound reception or reliable delivery.
 `gateway-homeassistant` belongs to a separate Home Integration product, not
 the messaging/delivery groups. Its send/call/status REST contract and grants
 are preserved; canonical parsing now keeps flags separate from service/text
 positionals. Home Assistant remains external: no server source, device state,
-automations or UI are imported. Shared OS egress retains its private-address
-block and runtime capability checks.
+automations or UI are imported.
 The remaining Apps
 stay here until their own paired migration. The App
 repository pins SDK/runtime source independently and does not import a sibling
@@ -801,10 +799,10 @@ require fixed whole-store read authority, not borrowed named-key grants; see
 [the compatibility note](docs/updating.md#app-data-moves-into-per-app-directories).
 
 HTTP owns the complete `net` client at `capabilities/http/apps/net`. The two
-existing MCP/CLI tools keep their request validation, bounded responses,
-atomic download behavior and exact endpoint/output needs. The OS supplies SDK/runtime, per-hop host/port
-authorization, brokered transport, sandbox authority and signed installation. No network provider,
-credential store, other App implementation or user state moves with the client.
+existing MCP/CLI tools keep their request validation, bounded responses and
+atomic download behavior. The OS supplies SDK/runtime, sandbox authority and
+signed installation. No network provider, credential store, other App
+implementation or user state moves with the client.
 
 AI Helpers owns the complete `summarize` client at
 `capabilities/ai-helpers/apps/summarize`, not an AI provider or another product's
@@ -983,7 +981,7 @@ The terminal exposes `yu agent notes search <query> [name] [limit]` and
 
 `context/budget.rs` counts policy, fenced prelude, original input and the exposed
 tool schemas against the configured input target and known model/fallback
-windows after response headroom. Unknown models retain the configured input
+windows after a fixed safety reserve. Unknown models retain the configured input
 target rather than an invented window. This does not replace durable compaction,
 origin tracking, memory repair or trust accounting; the protected original
 request and tool pairs still use those existing invariants.
@@ -1722,12 +1720,13 @@ Packets carry source revisions and are recorded exactly as injected audit data,
 with selection/omission metadata kept separately. Neither packet records nor
 compaction records are replayed as user-authored history or fed back into
 memory/Skill curation. A new request refreshes its profile even in an existing
-session. Historical system/tool rows replay as untrusted data, never new system
-authority. These changes do not implement cross-store erasure or replace the
-existing broker's per-operation authorization.
+session. Historical system rows replay as untrusted data, never new system
+authority; stored tool calls and results are not replayed. These changes do not
+implement cross-store erasure or replace the existing broker's per-operation
+authorization.
 
 `context/budget.rs` bounds the complete request by the configured input target
-and any known model/fallback windows after response headroom. Unknown models
+and any known model/fallback windows after a fixed safety reserve. Unknown models
 retain the configured input target without an invented window size. Compression
 preserves the exact current input and tool pairs, records the generated handoff,
 and retains history on summarization failure; a remaining oversized request
@@ -2267,12 +2266,8 @@ then reads host interface and route state or performs bounded DNS resolution
 and DNS-pinned TCP probes. TCP and staged diagnosis require an explicit port;
 there is no worker-network or direct-socket fallback.
 
-The separate [worker egress broker](core/src/worker/MODULE.md#networking)
-resolves authorized CONNECT names through fixed system `getent`/NSS lookup
-children. It owns their output, deadline and cancellation/reaping before a
-tunnel can finish. All returned TCP addresses still pass the public-address
-gate before the first pinned address is connected; the helper grants no
-direct-worker network access and is not a second DNS server.
+There is no network proxy for sandboxed Apps; see
+[worker networking](core/src/worker/MODULE.md#networking).
 
 Apps may use gated AI, controlled system services, and shared libraries. App
 processes and App-owned agents cannot discover App services, launch other

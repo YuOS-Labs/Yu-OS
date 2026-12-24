@@ -131,19 +131,19 @@ Before allocating an oversized body, the transport reserves one of two
 oversized-request slots, held through dispatch. Typed image validation still
 enforces four originals and 20 MiB decoded total before task side effects.
 
-An install review can record a separate lasting Allow or Don't allow choice
-for supported, exact GUI needs. Root applies the choice only after consuming
-the verified package confirmation. Choice identity includes owner, App,
-publisher, tier, capability scope and using surfaces. A signed package or
-package confirmation alone grants no runtime access. Direct GUI launches
-can apply the saved policy within their current package, declaration and
-provider bounds. MCP, Agent and background requests retain their own consent.
+An install review can record a lasting Allow or Don't allow choice for each
+declared permission, except those only Settings turns on, such as full disk
+access. Root writes the choices to the owner's one record of App permissions
+when it consumes the verified package confirmation. That record applies to the
+App's windows, commands and MCP service alike. A signed package or package
+confirmation alone grants no runtime access.
 
 The private OS-started Settings GUI can change those choices at the shown
-App revision. Disabling access revokes the existing session and waits for
-checked retirement. The generic `system.app-permissions` service and its
-MCP client can still inspect, revoke and request restoration of legacy deny
-gates; `sys.permissions:manage` alone cannot make lasting choices.
+App revision. Any change revokes the App's grants and waits for its checked
+retirement; if the App has not stopped, the choice stays saved and Settings
+says so. Through the generic `system.app-permissions` service and its MCP
+client, a request only files an approval that the owner answers. It cannot
+ask for a permission that only Settings turns on.
 
 Desktop preference resources likewise have no fixed consumer identity.
 `system.desktop-preferences.control` selects a closed OS namespace/version,
@@ -360,37 +360,6 @@ and forged fields, restarts both worker and private daemon, preserves both old
 JSON namespaces without reading them, and verifies real native presentation,
 acknowledgement and dismissal. It shares the native fixture's broker and
 delivery consumer rather than implementing another notification provider.
-
-`system.media-player.control` accepts independently authorized sessions, not
-only the `yuos-player` App. Status spends
-`desktop.media.observe:yuos-player`; the six playback actions spend only
-`desktop.media.control:yuos-player`. The scope names the fixed playback
-target, not the caller. Neither is in the default System Agent authority.
-The existing Medium-risk local-launch ceiling and authenticated manifest/grant
-derivation are unchanged. Each App keeps its own identity, session and
-permission-denial policy. The fixed helper runs with the
-owner's UID, no supplementary groups or GUI environment, inherited
-NoNewPrivileges, a five-second ceiling and a root-parent socket. After
-discovery it waits for a fresh broker grant check before dispatch. Only the
-installed native executable's owner/PID-bound MPRIS endpoint is eligible;
-missing, spoofed or multiple instances fail closed. No media is opened and
-no other player is selected. Accepted playback actions cannot be rolled back
-by a later cancellation.
-
-Private-bus unit tests cover independently authorized clients, exact scopes,
-owner/executable identity, all seven actions, live UI metadata,
-missing/ambiguous instances and a caller grant revoked at the dispatch gate.
-Authority tests retain separate read/control grants, owner/session attribution,
-per-App denials and grant-use limits; private worker relays expose neither
-human approval nor App registration. The ignored
-`media_player_actual_native_mcp_crosses_worker_relay` test takes explicitly
-built `YUOS_MEDIA_PLAYER_BINARY`, `YUOS_MEDIA_PLAYER_MPRIS_FIXTURE`,
-`YUOS_MEDIA_PLAYER_MANIFEST` and `YUOS_MEDIA_PLAYER_YU` inputs and exercises
-the real strict worker, private relay, typed authority and native backend.
-`core/test/support/media_player_helper.py` separately exercises the installed
-executable and actual dropped-owner helper under a private mount namespace;
-run its documented command as root. Neither fixture uses live user media or
-the user's bus. These checks do not claim interactive Wayland acceptance.
 
 System review records live under the existing root-owned approvals root.
 `system.review.prepare` re-verifies the source using the authenticated owner's
@@ -749,7 +718,7 @@ tracks App-owned provider dispatch. Task-owned scopes remain children of the
 authenticated Host's existing aggregate governor; its limits are not widened.
 The launcher's private OS cleanup socket is authenticated to its exact
 kernel peer, never to an App-supplied result. Retirement awaits actual process
-and recursive-cgroup emptiness, Root provider completion, local broker/egress
+and recursive-cgroup emptiness, Root provider completion, local broker
 drainage, runtime cleanup and authoritative row/provenance cleanup.
 Pidfd/cgroup/ptrace unavailability refuses binding; no rlimit-only ordinary
 App fallback or new capability grant is introduced.

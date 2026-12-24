@@ -1,10 +1,9 @@
 //! Per-launch runtime directory.
 //!
 //! Every sandboxed worker gets one private directory on the host that
-//! holds only the endpoints the policy grants it: the narrow broker
-//! socket and, when egress is approved, the egress-broker socket. The
-//! directory is created `0700` and owned by the account the worker
-//! runs as, then removed when the launch ends.
+//! holds only its narrow broker socket. The directory is created `0700`
+//! and owned by the account the worker runs as, then removed when the
+//! launch ends.
 //!
 //! It is deliberately *not* under `/run/yuos`: that tree belongs to the
 //! root broker, and a worker must never be able to enumerate it.

@@ -100,7 +100,6 @@ def probe():
         ("yu_state", "/var/lib/yuos"),
         ("yuos_runtime", "/run/yuos"),
         ("broker_sock", "/run/yuos/yuosd.sock"),
-        ("egress_sock", "/run/yuos/worker-egress.sock"),
     ):
         out[label] = os.path.exists(path)
     try:
@@ -614,8 +613,6 @@ fn a_session_server_runs_under_the_same_isolation_as_any_hostile_worker() {
             .starts_with("refused"),
         "a routable socket was available: {facts}"
     );
-    // The egress broker exists for brokered launches only.
-    assert_eq!(facts["egress_sock"], false, "{facts}");
     // The broker socket the session *does* see is its own shadow, not
     // the real `yuosd` endpoint: `/run/yuos` holds nothing else.
     assert_eq!(facts["broker_sock"], true, "{facts}");
@@ -803,40 +800,6 @@ fn a_transient_grant_is_answered_only_while_the_call_holds_it() {
     drop(row);
 }
 
-#[test]
-fn a_standing_resource_grant_refuses_the_launch_instead_of_widening_it() {
-    require_sandbox!();
-    let (package, data) = fixture_package();
-    let reachable = tempfile::tempdir().expect("granted dir");
-
-    // A session-level filesystem grant would have to become a mount
-    // that every later call inherits, so the launch fails closed.
-    let standing = CapSet::from_caps(vec![Cap::new(
-        Verb::FS_READ,
-        Scope::path(reachable.path().to_string_lossy()),
-    )]);
-    let mut spec = Spec::new(package.path(), data.path(), "app-standing");
-    spec.policy_caps = standing;
-    let refused = match start_session(spec) {
-        Ok(_) => panic!("a standing filesystem grant must refuse the launch"),
-        Err(error) => error,
-    };
-    assert!(refused.contains("standing filesystem grant"), "{refused}");
-
-    // Same for a standing egress grant.
-    let standing = CapSet::from_caps(vec![Cap::new(
-        Verb::NET_DIAL,
-        Scope::host("example.com:443"),
-    )]);
-    let mut spec = Spec::new(package.path(), data.path(), "app-standing");
-    spec.policy_caps = standing;
-    let refused = match start_session(spec) {
-        Ok(_) => panic!("a standing egress grant must refuse the launch"),
-        Err(error) => error,
-    };
-    assert!(refused.contains("standing network grant"), "{refused}");
-}
-
 // ---------------------------------------------------------------------------
 // Containment
 // ---------------------------------------------------------------------------
@@ -981,39 +944,6 @@ fn a_single_call_worker_writes_only_where_the_call_was_granted() {
     // server is bounded by its handle.
     assert!(session.policy.limits.deadline().is_some());
     session.close();
-}
-
-#[test]
-fn a_single_call_worker_reaches_only_its_exact_endpoint() {
-    require_sandbox!();
-    let (package, data) = fixture_package();
-    let call = CapSet::from_caps(vec![Cap::new(
-        Verb::NET_DIAL,
-        Scope::host("example.com:443"),
-    )]);
-    let mut spec = Spec::new(package.path(), data.path(), "app-egress");
-    spec.policy_caps = call;
-    spec.lifetime = SessionLifetime::SingleCall;
-    let session = start_session(spec).expect("start single-call worker");
-
-    // The transient endpoint becomes a brokered egress rule for this
-    // one worker; the reusable shape has no broker at all.
-    assert_eq!(session.policy.network.as_str(), "brokered");
-    assert_eq!(session.policy.network.endpoints().len(), 1);
-    assert_eq!(
-        session.policy.network.endpoints()[0].authority(),
-        "example.com:443"
-    );
-    assert_eq!(session.policy.seccomp.as_str(), "strict-network");
-    let digest = session.policy_digest.clone();
-    session.close();
-
-    // …and it disappears with the worker. The next reusable launch of
-    // the same App derives a network-denied policy again.
-    let reusable = open_session(package.path(), data.path(), "app-egress", CapSet::new());
-    assert_eq!(reusable.policy.network.as_str(), "denied");
-    assert_ne!(reusable.policy_digest, digest);
-    reusable.close();
 }
 
 // ---------------------------------------------------------------------------

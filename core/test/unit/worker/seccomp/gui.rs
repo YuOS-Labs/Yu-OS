@@ -54,10 +54,9 @@ fn connect_and_pidfd_signals_cannot_run_without_root_mediation() {
 }
 
 #[test]
-fn gui_filter_refuses_alias_listeners_datagrams_and_filter_takeover() {
+fn gui_filter_refuses_datagrams_other_families_and_filter_takeover() {
     let denied = SECCOMP_RET_ERRNO | libc::EPERM as u32;
     for number in [
-        libc::SYS_bind,
         libc::SYS_seccomp,
         libc::SYS_process_madvise,
         libc::SYS_process_mrelease,
@@ -83,7 +82,7 @@ fn gui_filter_refuses_alias_listeners_datagrams_and_filter_takeover() {
             denied
         );
         assert_eq!(
-            evaluate(number, AUDIT_ARCH, [libc::AF_INET as u64, 1, 0, 0, 0, 0]),
+            evaluate(number, AUDIT_ARCH, [libc::AF_NETLINK as u64, 1, 0, 0, 0, 0]),
             denied
         );
         assert_eq!(

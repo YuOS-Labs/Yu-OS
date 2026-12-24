@@ -59,14 +59,6 @@ fn headless_tier_cannot_carry_a_display_mount() {
 }
 
 #[test]
-fn sandboxed_tier_cannot_share_the_host_network() {
-    let mut policy = sample();
-    policy.network = NetworkPolicy::HostShared;
-    let error = policy.validate().unwrap_err();
-    assert!(error.contains("host network"), "{error}");
-}
-
-#[test]
 fn duplicate_mount_targets_are_refused() {
     let mut policy = sample();
     policy.mounts.push(Mount::read_write(
@@ -108,9 +100,7 @@ fn digest_changes_with_every_isolation_relevant_field() {
     assert_ne!(baseline, writable.digest());
 
     let mut networked = sample();
-    networked.network = NetworkPolicy::Brokered {
-        endpoints: vec![Endpoint::new("api.example.com", 443)],
-    };
+    networked.network = NetworkPolicy::HostShared;
     assert_ne!(baseline, networked.digest());
 
     let mut loosened = sample();
@@ -133,21 +123,6 @@ fn audit_facts_carry_no_paths_or_values() {
     assert_eq!(facts["network"]["mode"], "denied");
     // Names are safe and useful; values are not present.
     assert_eq!(facts["env_names"][0], "PATH");
-}
-
-#[test]
-fn endpoints_must_be_exact() {
-    for bad in [
-        Endpoint::new("*.example.com", 443),
-        Endpoint::new("example.com", 0),
-        Endpoint::new("localhost", 443),
-        Endpoint::new("", 443),
-        Endpoint::new("-bad.example.com", 443),
-    ] {
-        assert!(validate_endpoint(&bad).is_err(), "{bad:?} must be rejected");
-    }
-    validate_endpoint(&Endpoint::new("API.Example.com", 443)).expect("exact host");
-    validate_endpoint(&Endpoint::new("93.184.216.34", 443)).expect("literal address");
 }
 
 #[test]

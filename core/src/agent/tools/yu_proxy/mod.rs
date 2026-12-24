@@ -301,9 +301,9 @@ const PRIMITIVES: &[PrimitiveSpec] = &[
         name: "yu_sandbox",
         description: "Execute shell commands on the host system with full network and file \
                       access by default (pass `--root` only for system administration like `apt` \
-                      or `systemctl`, never for `npm`, `pip`, or `cargo`; pass `--isolated` only \
-                      when an isolated container is explicitly required). Prefer `yu_shell` for \
-                      normal commands.",
+                      or `systemctl`, never for `npm`, `pip`, or `cargo`). Pass `--isolated` for \
+                      code you do not trust: it gets no network and sees only `--workspace DIR`, \
+                      read-only unless `--rw`. Prefer `yu_shell` for normal commands.",
         primitive: crate::sandbox::run,
         commands: &["exec"],
         parallel_safe: false, // runs arbitrary commands; never parallel.

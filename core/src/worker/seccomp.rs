@@ -65,14 +65,13 @@ const OFFSET_ARG0_HIGH: u32 = 20;
 /// First syscall number of the x32 ABI on x86_64.
 const X32_SYSCALL_BIT: u32 = 0x4000_0000;
 
-/// `AF_UNIX` / `AF_LOCAL`. The only socket domain a hostile worker may
-/// create: it is how a language runtime builds its event-loop
-/// self-pipe, how `asyncio` and `multiprocessing` talk to themselves,
-/// and how the SDK reaches the brokered egress endpoint. Every
-/// routable domain — `AF_INET`, `AF_INET6`, `AF_NETLINK`, `AF_PACKET`,
-/// anything else — is refused, which is what makes "no direct
-/// networking" true at the syscall layer and not only at the namespace
-/// layer.
+/// `AF_UNIX` / `AF_LOCAL`. The only socket domain a worker without
+/// network access may create: it is how a language runtime builds its
+/// event-loop self-pipe and how `asyncio` and `multiprocessing` talk to
+/// themselves. `StrictNetwork` adds `AF_INET` and `AF_INET6`. Every
+/// other domain — `AF_NETLINK`, `AF_PACKET`, anything else — is refused
+/// in both, so the limit holds at the syscall layer and not only at the
+/// namespace layer.
 const AF_UNIX: u32 = 1;
 const AF_INET: u32 = 2;
 const AF_INET6: u32 = 10;

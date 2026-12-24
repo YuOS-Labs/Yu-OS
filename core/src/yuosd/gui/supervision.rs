@@ -14,7 +14,7 @@ use yuos_display_registry::runtime::{Runtime, Socket};
 use crate::worker::{
     linux::{GuiPreparation, LinuxSandbox},
     native_fs::picker::{PickerMount, PICKER_PATH},
-    policy::{Mount, MountClass},
+    policy::{Mount, MountClass, MountMode},
     LaunchResources,
 };
 
@@ -97,7 +97,6 @@ impl Supervised {
             &sandbox_caps,
             job.instance,
             &runtime.socket(Socket::WaylandTransport),
-            job.registration.owner_public_egress,
         )?;
         plan.launch.policy.env.insert(
             "YUOS_OWNER_HOME".to_string(),
@@ -141,6 +140,7 @@ impl Supervised {
     fn prepare_resources(&mut self) -> Result<(), String> {
         let mut launch = self.launch.take().ok_or("GUI sandbox plan is unavailable")?;
         if self.job.registration.official {
+            launch.policy.mounts.retain(|mount| mount.mode != MountMode::Empty);
             let system_bus = std::path::PathBuf::from("/run/dbus/system_bus_socket");
             if !launch.policy.mounts.iter().any(|mount| mount.target == system_bus)
                 && std::fs::symlink_metadata(&system_bus)

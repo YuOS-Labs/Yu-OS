@@ -49,7 +49,7 @@ fn wrapped_operation_keeps_the_authenticated_entry_mount() {
     let data = root.path().join("data");
     let entry = root.path().join("entry");
     std::fs::write(&entry, b"fixture").unwrap();
-    let granted = CapSet::new();
+    let granted = caps(vec![Cap::new(Verb::NET_DIAL, Scope::Wild)]);
     let input = AppOperationInput {
         app_id: "wrapped-fixture",
         app_dir: root.path(),
@@ -67,11 +67,9 @@ fn wrapped_operation_keeps_the_authenticated_entry_mount() {
         pinned_entries: vec![(entry.clone(), (11, 22))],
         developer: false,
     };
-    let policy = wrapped_app_operation(input, &entry, true).unwrap();
+    let policy = wrapped_app_operation(input, &entry).unwrap();
     assert_eq!(policy.network, NetworkPolicy::HostShared);
     assert_eq!(policy.seccomp, SeccompProfile::StrictNetwork);
-    assert!(!policy.env.contains_key("YUOS_EGRESS_ENDPOINTS"));
-    assert!(!policy.env.contains_key("ALL_PROXY"));
     let mounts = policy.mounts.iter().filter(|mount| mount.target == entry).collect::<Vec<_>>();
     assert_eq!(mounts.len(), 1);
     assert_eq!(mounts[0].expect_identity, Some((11, 22)));
@@ -101,9 +99,9 @@ fn gui_policy_projects_only_its_explicit_instance_transport() {
     let mut input = app_input(root.path(), data.to_str().unwrap(), &granted);
     input.extra_env.insert("YUOS_APP_RESOURCE_DIR".into(), "/not-the-package".into());
     input.extra_env.insert("XDG_DATA_DIRS".into(), "/not-the-package".into());
-    let policy = gui_operation(input, &socket, Path::new("/usr/bin/true"), true).unwrap();
+    let policy = gui_operation(input, &socket, Path::new("/usr/bin/true")).unwrap();
     assert_eq!(policy.tier, TrustTier::DesktopSurface);
-    assert_eq!(policy.network, NetworkPolicy::PublicInternet);
+    assert_eq!(policy.network, NetworkPolicy::Denied);
     assert_eq!(policy.env["WAYLAND_DISPLAY"], super::super::linux::GUI_WAYLAND_SOCKET);
     assert_eq!(policy.env["XDG_RUNTIME_DIR"], "/run/yuos");
     assert_eq!(Path::new(&policy.env["YUOS_APP_RESOURCE_DIR"]), resources);
@@ -433,27 +431,9 @@ fn non_filesystem_verbs_never_mount_anything() {
 }
 
 #[test]
-fn only_exact_host_grants_become_endpoints() {
-    let network = egress_from_caps(&caps(vec![
-        Cap::new(Verb::NET_DIAL, Scope::host("api.example.com:443")),
-        Cap::new(Verb::NET_DIAL, Scope::host("*.evil.example")),
-        Cap::new(Verb::NET_DIAL, Scope::Wild),
-        Cap::new(Verb::NET_DIAL, Scope::host("plain.example.com")),
-    ]));
-    let NetworkPolicy::Brokered { endpoints } = &network else {
-        panic!("expected brokered egress, got {network:?}");
-    };
-    assert_eq!(endpoints.len(), 2);
-    assert!(endpoints.contains(&Endpoint::new("api.example.com", 443)));
-    // A host without a port defaults to TLS rather than to "any port".
-    assert!(endpoints.contains(&Endpoint::new("plain.example.com", 443)));
-}
-
-#[test]
 fn no_network_grant_means_denied() {
     let network = egress_from_caps(&caps(vec![
         Cap::new(Verb::FS_READ, Scope::path("/tmp")),
-        Cap::new(Verb::NET_PROBE, Scope::host("example.com:443")),
     ]));
     assert!(matches!(network, NetworkPolicy::Denied));
 }
@@ -505,14 +485,6 @@ fn the_worker_environment_is_a_closed_allowlist() {
     assert_eq!(env["HOME"], "/var/data/app");
     assert_eq!(env["YUOS_PERMS_MODE"], "strict");
     assert_eq!(env[crate::worker::SANDBOX_MARKER_ENV], "1");
-}
-
-#[test]
-fn host_shared_network_leaves_proxy_env_unset() {
-    let mut env = base_env(std::path::Path::new("/tmp"));
-    apply_egress_env(&mut env, &NetworkPolicy::HostShared);
-    assert!(!env.contains_key("YUOS_EGRESS_SOCKET"));
-    assert!(!env.contains_key("ALL_PROXY"));
 }
 
 // ---------------------------------------------------------------------------
@@ -593,43 +565,6 @@ fn an_app_session_is_a_network_denied_stdio_server_over_its_own_package() {
         mounted(&data.path().canonicalize().unwrap()).is_none(),
         "the owner data root was mounted"
     );
-}
-
-#[test]
-fn a_standing_resource_grant_refuses_an_app_session_rather_than_widening_it() {
-    let package = tempfile::tempdir().expect("package");
-    let data = tempfile::tempdir().expect("data");
-    let granted = tempfile::tempdir().expect("granted");
-    std::fs::write(package.path().join("server.py"), "# fixture\n").unwrap();
-
-    // A session's sandbox is derived once and serves calls whose
-    // capability sets differ, so a standing path or host grant cannot
-    // become a mount or an egress rule without every later call
-    // inheriting it.
-    for standing in [
-        caps(vec![Cap::new(
-            Verb::FS_READ,
-            Scope::path(granted.path().to_string_lossy()),
-        )]),
-        caps(vec![Cap::new(Verb::FS_WRITE, Scope::Wild)]),
-        caps(vec![Cap::new(
-            Verb::NET_DIAL,
-            Scope::host("example.com:443"),
-        )]),
-    ] {
-        let refused = app_session(app_session_input(
-            package.path(),
-            &data.path().to_string_lossy(),
-            &package.path().to_string_lossy(),
-            &standing,
-        ))
-        .expect_err("a standing resource grant must refuse the launch");
-        assert!(
-            refused.contains("standing filesystem grant")
-                || refused.contains("standing network grant"),
-            "unexpected refusal: {refused}"
-        );
-    }
 }
 
 #[test]

@@ -7,7 +7,7 @@ use yuos_display_control::{Epoch, ProcessIdentity};
 
 use crate::bridge::AppLaunch;
 use crate::caps::{Cap, CapSet, Scope, Verb};
-use yuos_display_registry::registry::{GuiControl, GuiLauncher, Registry};
+use yuos_display_registry::registry::{GuiControl, Registry};
 use yuos_display_registry::SHELL_APP;
 use crate::yuosd::preinstalled::{self, Defaults};
 
@@ -25,7 +25,6 @@ pub(crate) struct Draft {
     delegation: BoundDelegation,
     pub(super) desktop_shell: bool,
     system_menu_app: bool,
-    owner_public_egress: bool,
     pub(super) owner_settings: bool,
     pub(super) owner_launch: bool,
 }
@@ -44,7 +43,6 @@ pub(crate) struct Registration {
     pub(crate) owner_settings: bool,
     pub(crate) official: bool,
     pub(crate) owner_launch: bool,
-    pub(crate) owner_public_egress: bool,
     pub session_id: String,
     pub caps: CapSet,
     defaults: Option<Defaults>,
@@ -108,16 +106,14 @@ impl Draft {
             .map_err(|error| error.to_string())?
             .for_process(&launcher)
             .map_err(|error| error.to_string())?;
-        let supervised_launcher = if gui_entry.is_none() && launcher_authority.parent.is_none() {
-            display
+        let system_launcher = gui_entry.is_none()
+            && launcher_authority.parent.is_none()
+            && display
                 .lock()
                 .map_err(|_| "display registry lock poisoned")?
                 .gui_launcher(&launcher)
                 .map_err(|error| error.to_string())?
-        } else {
-            None
-        };
-        let system_launcher = supervised_launcher.is_some();
+                .is_some();
         let desktop_shell = system_launcher && launch.app_id() == SHELL_APP;
         if desktop_shell
             && (entry != "bin/yuos-desktop-shell"
@@ -140,18 +136,6 @@ impl Draft {
             && launcher_authority.workspace.is_none()
             && client.extension_host.is_none()
             && (system_launcher || client.attended_local);
-        let owner_public_egress = !desktop_shell
-            && (owner_settings
-                || launch.is_official()
-                || (!system_menu_app
-                    && !launch.manifest().permissions.contains(&crate::caps::AppPermission::Network)
-                    && match supervised_launcher {
-                        Some(origin) => origin == GuiLauncher::OwnerSelection,
-                        None => client.attended_local,
-                    }
-                    && super::allows_owner_public_egress(
-                        client, launcher_authority, launch.package().envelope_sha256().is_some(),
-                    )));
         let control = GuiControl::of(&display).map_err(|error| error.to_string())?;
         let home = crate::paths::verified_home_for_uid(control.owner_uid)?;
         let generation =
@@ -173,7 +157,6 @@ impl Draft {
             control,
             desktop_shell,
             system_menu_app,
-            owner_public_egress,
             owner_settings,
             owner_launch,
             delegation: BoundDelegation {
@@ -211,7 +194,6 @@ impl Draft {
             owner_settings: self.owner_settings,
             official,
             owner_launch: self.owner_launch,
-            owner_public_egress: self.owner_public_egress,
             defaults,
             session_id,
             caps,
@@ -443,12 +425,16 @@ impl Registration {
         }
         // Session grants are unbounded; this rechecks the real grant and App policy,
         // rather than treating a cached CapSet or a successful preflight as authority.
+        // The policy decides permissions: an App without file access keeps its own folder.
+        let unconditional = self.launch.manifest().expand_coarse_caps(&self.home, &[]);
+        let permitted: Vec<_> = view
+            .caps
+            .iter()
+            .filter(|cap| !unconditional.covers(cap))
+            .cloned()
+            .collect();
         let view = authority::authority()
-            .consume(
-                view.id,
-                &view.caps.iter().cloned().collect::<Vec<_>>(),
-                &presentation,
-            )
+            .consume(view.id, &permitted, &presentation)
             .map_err(|error| error.to_string())?;
         Ok(view)
     }

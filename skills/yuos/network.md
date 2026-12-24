@@ -27,4 +27,4 @@ Prevent the agent from blowing through API quotas.
 { "command": "rate-limit-remove", "args": ["api.openai.com"] }
 ```
 
-Untrusted code should always be run through `yu_sandbox` with `--no-network`, not just gated by netfilter rules.
+Untrusted code should always be run through `yu_sandbox` with `--isolated`, which has no network, not just gated by netfilter rules.

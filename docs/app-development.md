@@ -451,6 +451,10 @@ Only a human-only App may stop at `id`, `version`, and `name.en`
 required, other locales (`zh-CN`, …) are optional fallbacks
 ([`i18n/text.rs:42-90`](../core/src/i18n/text.rs)).
 
+App ids that start with `yuos-` belong to Yu OS and are refused at installation
+from any other publisher. Launcher files under `resources/usr/share/applications`
+start the App by its exported program name, such as `Exec=hello %U`.
+
 Entry point:
 
 ```python
@@ -995,14 +999,12 @@ so changing release numbers or explanations alone does not imply a permission
 change. The digest is a comparison key, **not an approval token or a grant**.
 
 The same install screen asks **Always allow** or **Don't allow** for each
-new supported GUI permission. The choice is separate from the package
-confirmation and remains saved until changed in Settings. An unchanged choice
-for the same publisher is carried forward; broader scopes or new uses need
-their own choice. Optional denied features stay unavailable, and a required
-denial prevents that launch. Argument-bound access, selected file contents,
-and Agent-run operations do not inherit standing GUI permission. A
-third-party App's system permissions are not install choices; an
-administrator approves each use. The optional
+new permission. The choice is separate from the package confirmation, applies
+to the App's windows, commands and MCP service, and remains saved until changed
+in Settings. An unchanged choice for the same publisher is carried forward.
+Full disk access, accessibility and input monitoring are never offered here:
+only Settings turns them on. A third-party App's system permissions are not
+install choices; an administrator approves each use. The optional
 system AI choice described below is bound to the exact package and model, not
 carried forward like ordinary GUI choices.
 
@@ -1130,9 +1132,6 @@ Set explicitly only when overriding defaults
 | `YUOS_KERNEL_BIN` | Override the public SDK's default CLI executable for development. Does not select caller identity; explicit installed-binary clients do not use it. | `yu` (from `$PATH`) |
 | `YUOS_SESSION` | Session id for grouped multi-call audit. | unset |
 | `YUOS_WORKER_SANDBOX` | Set to `1` inside every sandboxed operation. Read it to detect the sandbox; do not rely on it for security. | (auto) |
-| `YUOS_EGRESS_SOCKET` | Unix-domain egress proxy socket for an eligible ordinary App or an exact `net.dial` grant. | unset |
-| `YUOS_EGRESS_ENDPOINTS` | Comma-separated `host:port` list for legacy exact-host egress only. | unset |
-| `ALL_PROXY` | Unix-domain SOCKS5 proxy URL for eligible ordinary Apps, with broker-side DNS (supported by curl/libcurl). | unset |
 
 Everything else is cleared. An operation starts from an empty
 environment and receives only the variables above plus a fixed `PATH`,
@@ -1148,37 +1147,25 @@ this while writing the manifest:
 
 * **Filesystem.** Only the app package (read-only), the app data
   directory (read-write), the `yu` binary and SDK trees (read-only),
-  and the paths the operation's `needs[]` actually granted. A
-  `fs.read` grant is a read-only mount, `fs.write` and `fs.delete` are
-  read-write, and a `from-arg` scope is mounted at the same absolute
-  path the argument named. A wildcard scope maps to no mount at all: the
-  capability check passes and the path is still not there. Never assume
+  and the folders its permissions cover. The `files` permission mounts
+  the owner's Documents, Downloads, Pictures, Music, Videos and Desktop
+  folders read-write, at the same absolute paths as on the host. Never assume
   `$HOME` is the user's home — inside the sandbox it is the app's own
   data directory.
 * **App data.** `YUOS_DATA_DIR` is the app's own partition of the owner's
   data root, `<data-root>/apps/<app-id>`. Neither the root nor another
   app's partition is mounted, so two apps cannot read each other's
-  files even though they run as the same user. State a bundled app
-  wrote to the data root before isolation is moved into that partition
-  once, automatically, before its first sandboxed run
-  ([`docs/updating.md`](updating.md) covers the cases that stop and ask).
+  files even though they run as the same user.
 * **Agent memory.** Apps cannot read or write Agent memory; the Agent
   owns it. To record what the App did, publish a structured App event
   with `yuos_sdk.events.publish`; the Agent audits Apps through the
   `yu_app_activity` tool, which reads App events and system operations.
-* **Network.** Ordinary signed GUI and CLI Apps launched directly by the
-  owner can use the outbound public TCP proxy without a manifest need,
-  approval, or SDK. Curl/libcurl uses the provided `ALL_PROXY` on versions
-  that support a Unix-domain SOCKS5 proxy; clients that speak HTTP
-  `CONNECT` over a Unix socket can use `YUOS_EGRESS_SOCKET`. Clients
-  still verify TLS; direct IP sockets, UDP/QUIC, listening ports,
-  localhost, private/LAN addresses and cloud metadata remain unavailable.
-  Agent/MCP and unsigned developer launches do not inherit this default.
-  Legacy `net.dial` declarations retain normal authorization; exact grants
-  admit only the listed endpoint(s), and wildcard hosts grant no egress.
-  `net.probe` still authorizes only a bounded daemon-mediated check,
-  not a socket. See [worker networking](../core/src/worker/MODULE.md#networking)
-  for routing and compatibility details.
+* **Network.** Declare the `network` permission when the App needs the
+  network. It is granted without a prompt, and the owner can switch it off.
+  The App then opens ordinary sockets itself: there is no proxy to configure,
+  and access is not limited to particular hosts. An App without it, and an
+  unsigned developer App, has no network. See
+  [worker networking](../core/src/worker/MODULE.md#networking).
 * **Filesystem globs.** `*` matches one segment and is expanded entry
   by entry, so `Documents/*` exposes the entries in `Documents` and not
   their children. `**` covers a subtree and is refused outright when
@@ -1369,9 +1356,6 @@ The existing `yu __gui-file-picker` bridge supports `open`, `status`, and
 `cancel` with the same request ID. Use `mode: "file"` (the default) and wait
 for `status: "selected"` before opening the returned `uri`:
 
-- `access: "native_read"` means the file is readable through the GUI's
-  existing consented Home view. This applies only to eligible declared native
-  reads, with their existing file revision and lease checks.
 - `access: "read_only_snapshot"` means the URI names an isolated, read-only
   copy under `/run/yuos/opened-files` inside this GUI. Open it as an ordinary
   file for reading; it is not the original and does not reflect later edits.
@@ -1385,9 +1369,8 @@ Home. Symlinks, nested mounts, multiply linked files, and private App or
 system data are not supported. An unavailable view or an unsupported choice
 produces an error, not a host path presented as readable. The picker grants
 no Home listing, sibling-file access, write, create, or save permission.
-Folder and Save remain separate modes with their existing `ui.prompt` policy.
-Their returned URI is a selection, not an unrestricted filesystem grant;
-the existing native write/create and save reservation process still applies.
+Folder and Save remain separate modes. Their returned URI is a selection, not
+filesystem access.
 
 A GUI requiring a bounded owner-relative filesystem request can instead use
 the common Need binding:
@@ -1461,17 +1444,14 @@ an App preflight is never a substitute for actual provider enforcement.
 
 An App's signed `mcp.entry` runs through the isolated owner/App service Host.
 Its declared lifecycle controls service reuse; the existing owner/App data
-partition persists independently of a task or leased execution UID. A service
-never mounts the union of all its tools' host paths or receives lifetime
-network access.
+partition persists independently of a task or leased execution UID. The folders
+and network it can reach come from the App's own permissions and stay the same
+until the service restarts.
 
-Each `tools/call` is checked against `mcp.tools[].args` and `needs`, receives
-canonical arguments, and carries a single-use, action-bound authorization.
-No caller authority is copied into the App. Broker-mediated effects can
-use a reusable child with no standing target authority; direct-resource calls
-receive a freshly authorized call-scoped sandbox. Exact grants, RPC and
-clearing retain their ordinary serialized lifecycle. There is no in-worker
-or unsandboxed fallback.
+Each `tools/call` is checked against `mcp.tools[].args`, receives canonical
+arguments, and carries a single-use, action-bound authorization. No caller
+authority is copied into the App. Grants, RPC and clearing retain their
+ordinary serialized lifecycle. There is no in-worker or unsandboxed fallback.
 
 Activity constraints belong to the individual invocation, not the shared
 service Host. Root rechecks the pinned policy before broker effects and

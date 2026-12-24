@@ -974,8 +974,6 @@ async fn hosted_app_and_mcp_lifecycle_is_isolated_and_fail_closed() {
         "private extension boundary fixture".to_string(),
     )
     .expect("fixture activation review");
-    yu::approvals::system_review::decide(uid, &review.id, true, Some(package))
-        .expect("fixture owner decision");
     yu::approvals::system_review::consume(uid, &review.id, package)
         .expect("fixture activation confirmation");
     let registration_path = std::env::var("YUOS_EXTENSION_BOUNDARY_REGISTRATIONS").unwrap();

@@ -75,9 +75,8 @@ fn every_escape_syscall_is_denied() {
 
 #[test]
 fn socket_creation_is_filtered_by_domain_rather_than_refused() {
-    // Both profiles allow `AF_UNIX` and nothing else: a runtime's event
-    // loop needs a self-pipe, and the SDK reaches the egress broker over
-    // a Unix socket, but no routable domain may be created at all.
+    // Both profiles allow `AF_UNIX`: a runtime's event loop needs a
+    // self-pipe. Only `StrictNetwork` adds the Internet domains.
     for profile in [SeccompProfile::Strict, SeccompProfile::StrictNetwork] {
         let denied = denied_syscalls(profile);
         assert!(!denied.contains(&libc::SYS_socket));

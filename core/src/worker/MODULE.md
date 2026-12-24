@@ -36,13 +36,13 @@ No product-specific USER/SHELL override or raw host passwd mount is supplied.
 
 ## Trust tiers
 
-| Tier | Selected for | Sandbox | Display | Egress |
+| Tier | Selected for | Sandbox | Display | Network |
 | --- | --- | --- | --- | --- |
-| `AppOperation` | one manifest operation | yes | no | brokered, exact hosts |
-| `DesktopSurface` | one declared default/named GUI entry and its literal selector | yes | yes | brokered, exact hosts |
-| `McpServer` | App Mesh services, configured MCP servers, and adapters | yes | no | denied |
-| `AgentExec` | `yu_sandbox exec` | yes | no | brokered, exact hosts |
-| `TrustedDesktopSession` | the fixed vendor App session servers that need the session bus | yes | one exact socket | denied |
+| `AppOperation` | one manifest operation | yes | no | see [Networking](#networking) |
+| `DesktopSurface` | one declared default/named GUI entry and its literal selector | yes | yes | see [Networking](#networking) |
+| `McpServer` | App Mesh services, configured MCP servers, and adapters | yes | no | App services with the `network` permission only |
+| `AgentExec` | `yu_sandbox exec --isolated` | yes | no | none |
+| `TrustedDesktopSession` | the fixed vendor App session servers that need the session bus | yes | one exact socket | as `McpServer` |
 
 The tier is assigned by trusted code from how the worker is
 *installed*, never from a manifest field. Official vendor-signed Apps and
@@ -76,7 +76,7 @@ and developer packages and explicit `--isolated` executions are sandboxed.
 | `cgroup.rs` | cgroup v2 governor and `cgroup.kill` teardown |
 | `app_custody.rs` | Ordinary App pre-sandbox gate and authenticated OS Host resource-retirement acknowledgement, separate from raw App stdio |
 | `gui_transport/` | Mandatory inherited GUI syscall mediation and trusted runner bootstrap |
-| `native_fs/` | Filtered Home metadata, independent selected file reads/writes and target-only reserved save; private test-only watches/faults, bound PID/cgroup, canonical effects and checked retirement, never a completed filesystem |
+| `native_fs/` | Read-only snapshots of files the owner selected in the OS chooser, served to one window |
 | `broker.rs` | Per-launch narrow broker endpoint |
 | `exec.rs` | Bounded run, bind-gated App startup, input/output limits and descendant cleanup |
 | `runtime.rs` | Private per-launch runtime directory |
@@ -138,7 +138,7 @@ it to a Root-owned checked cgroup, retains its pidfd and authenticates the
 launcher's private cleanup channel. Only the successful bind releases that gate;
 the existing inner App gate still preserves exact stdin framing. Root's
 retirement independently checks the process/cgroup and provider calls, then
-requires the OS Host to acknowledge checked local broker/egress/runtime cleanup.
+requires the OS Host to acknowledge checked local broker/runtime cleanup.
 Task App children retain their Host's aggregate limits in nested scopes.
 Missing required kernel facilities fail closed, including Root's ability to
 hold the gate stopped during attachment; no App permission is added.
@@ -151,7 +151,7 @@ their existing custody path and do not silently become ordinary workers.
 The response selects the mandatory path, not execution authority: Root must
 still verify the real gate, pidfd, cgroup and Host connection during binding.
 
-Before any broker or egress answer, managed App Host proxies ask Root to recheck
+Before any broker answer, managed App Host proxies ask Root to recheck
 their bound session through the process-bound relay handle. Root retains the
 running record, positive publisher trust and live owner-denial checks. A normal
 UID App Host never opens Root's running-state lock or supplies its own positive
@@ -249,13 +249,6 @@ owner-wide notification administration, arbitrary icons/files or a raw bus.
 The existing desktop bridge alone consumes channel leases and returns genuine
 user acknowledgement/dismissal, separately from delivery receipts.
 
-Media Player remains a normal hostile MCP worker, with no session bus or
-GUI transport. Its exact named observation/control grants only admit the
-typed OS media route; the owner/App-bound provider rechecks them at dispatch.
-The real native fixture in `yuosd::media_player` exercises derived strict
-policy, this module's actual private relay, typed authority and live native
-MPRIS state without touching the user's session.
-
 Mounts come from the capabilities the authority already granted:
 
 - `fs.read` / `fs.meta` / `fs.watch` / `fs.exec` on a `Path` scope →
@@ -275,7 +268,12 @@ Mounts come from the capabilities the authority already granted:
   parent;
 - `Scope::Wild`, `/`-rooted scopes and deep or partial globs (`a/*/b`,
   `**/c`, `*.txt`) mount nothing, so a capability check can pass and the
-  path still does not exist;
+  path still does not exist. The `full-disk` permission is the exception:
+  it binds the owner's home, `/media`, `/mnt` and `/srv` read-write, except
+  `~/.config/yuos` and `~/.local/share/yuos`, which hold the credential
+  vault with its key, AI consent and other Apps' data;
+- the file capabilities every App holds for its own data partition add no
+  mount, because that partition is already bound (see below);
 - a scope resolving into a kernel-owned root or a credential store
   (`/proc`, `/sys`, `/run/yuos`, `/var/lib/yuos`, `~/.ssh`, `~/.gnupg`, …)
   fails the launch instead of being silently skipped.
@@ -296,9 +294,9 @@ write access to that record or its lock. The ordinary socket-backed launcher
 path remains unchanged outside this gateway.
 
 For App-owned persistent sessions, the same provider uses streamed stdio and
-server limits. Only package/runtime/private App data are mounted for the
-session lifetime; per-call capabilities do not create standing host-file or
-network access. The task host freshly authorizes mediated calls and rotates
+server limits. Mounts and network come from the permissions the App holds when
+the session starts and stay fixed for its lifetime; per-call capabilities never
+change them. The task host freshly authorizes mediated calls and rotates
 their grants. Its endpoint threads obtain current capabilities from root,
 including grant expiry and process binding, without depending on task-local
 owner paths that a newly spawned thread does not inherit.
@@ -331,11 +329,13 @@ session registry stay outside on purpose; a worker has no route to them.
 
 Every bind source is then **pinned**: opened `O_PATH | O_NOFOLLOW`,
 re-checked against the `st_dev`/`st_ino` validation saw, and handed to
-bubblewrap as `/proc/self/fd/N`. A path swapped for a symlink, another
+bubblewrap with `--bind-fd`. A path swapped for a symlink, another
 directory or a fresh mount between validation and setup fails the launch
-rather than being followed.
+rather than being followed. bubblewrap closes each descriptor after its
+bind: one left open in the worker would lead back to the whole host.
 
-For an App Mesh single-call worker, validation starts at daemon authorization:
+`yuosd` currently serves every App Mesh call from the reusable session. For a
+`SessionLifetime::SingleCall` worker, validation starts at daemon authorization:
 the canonical source/target, mode, class and `st_dev`/`st_ino` of every
 capability-derived mount are bound into the call ticket. Session derivation
 must reproduce that exact snapshot, then the provider performs the descriptor
@@ -349,97 +349,23 @@ transient grant.
 
 ## Networking
 
-A worker has no direct route: its network namespace is empty and seccomp
-admits only `AF_UNIX` sockets. `AF_INET`, `AF_INET6`, `AF_NETLINK` and
-`AF_PACKET` cannot be created. The proxy does not enable IP sockets or
-listening ports in the worker. The BPF program checks both words of the
-socket-domain argument.
+There is no network proxy. The launch policy decides what a worker can reach:
 
-Root can select `public-internet` for an ordinary, signed, directly
-owner-launched Linux GUI or CLI entry without a declared network need.
-It is a launch mode, not a capability the App can request or pass on.
-Agent executions, MCP/service workers, delegated or App-induced starts,
-unsigned developer content and daemonless execution never receive it.
-A surface with a legacy `net.dial` need keeps its exact-host policy even
-if a conditional or optional need was not granted.
+- `host-shared`: Apps with the `network` permission. Seccomp admits `AF_UNIX`,
+  `AF_INET` and `AF_INET6` sockets, and access is not limited to particular
+  hosts.
+- `denied`: every other App, however it is started, unsigned developer Apps,
+  configured MCP servers,
+  adapters and isolated Agent commands. The worker has its own network namespace
+  with loopback only, and seccomp admits only `AF_UNIX` sockets.
 
-The per-launch `YUOS_EGRESS_SOCKET` accepts HTTP `CONNECT` in both modes
-and SOCKS5 `CONNECT` only in public mode. `ALL_PROXY` points stock
-curl/libcurl at that Unix-domain SOCKS5 socket, with DNS done by the
-broker. Clients requiring a TCP proxy listener, UDP/QUIC or raw sockets
-are unsupported. The broker resolves once, checks **all** DNS answers and
-dials a pinned numeric address; the client still owns TLS and hostname
-verification. Each new tunnel, including one opened for a redirect, is
-checked independently.
-
-Public mode additionally excludes local-use names, special-use addresses
-and known cloud platform addresses. Linux must resolve the candidate
-through a unicast default route via a gateway, not to a local service, an
-on-link peer, the gateway itself, or a more-specific route. A family
-without a route is skipped; any blocked answer fails the whole request.
-This can exclude custom VPN/point-to-point or split routes. The host's
-trusted routing/firewall must not redirect Internet traffic back to
-private services. Exact mode keeps its existing public-IP check and only
-matches explicit `host:port` grants.
-
-The egress lifetime retains the TCP socket before its single nonblocking
-connection attempt. Retirement can therefore interrupt an in-progress connect,
-not only an established relay. The wait keeps the existing connection deadline
-and checks cancellation at most every 50 ms; timeout/error releases the pending
-socket without retrying another connection.
-
-Name resolution runs in one owned `/usr/bin/getent` process using `ahosts`,
-`--no-addrconfig` and `--no-idn`, not an uncancellable in-process
-`getaddrinfo` thread.
-It uses the system NSS/hosts/DNS configuration and includes both address
-families; only TCP records enter the all-address public-IP check.
-Literal IPs need no subprocess. Lookup has a five-second deadline, 64-KiB
-stdout/4-KiB stderr ceilings and at most 64 distinct TCP addresses. Overflow,
-malformed output and lookup failure are errors, never partial results or a
-different resolver fallback. Cancellation is checked at most every 50 ms and
-kills/reaps the lookup before its tunnel finishes; a checked endpoint retirement
-still fails if its connections have not actually exited. The helper also dies
-with its creating parent thread on Linux. Agent declares the `libc-bin` runtime
-dependency; no DNS server, direct-worker IP socket or new scope is granted.
-
-The ignored `worker::net_broker::tests::retiring_endpoint_cancels_a_pending_tcp_connect`
-case requires Root in a private network namespace with `93.184.216.34/32`
-assigned to loopback. It fills a real listener queue, observes SYN-SENT and
-requires checked endpoint retirement within one second. Never run that setup
-against the real network; CI creates and discards its own namespace.
-
-The ignored `public_internet_uses_the_unix_proxy_and_excludes_local_routes`
-case requires Root, curl and private mount/network namespaces. Use two
-network namespaces with only a veth pair between them. The synthetic
-HTTP server at `93.184.216.34:18080` in the peer namespace returns
-`fixture-egress`. The broker's only uplink `egress-app` has a default
-gateway to that peer, a local address `93.184.216.35` and an on-link
-`93.184.216.36` route. Bind fixture hosts entries for
-`public-egress.example` (the server address) and `mixed-egress.example`
-(the server address plus loopback) inside the broker namespace only.
-
-The three ignored `worker::net_broker::tests::dns::*` cases also require Root
-with private mount/network namespaces and loopback up. They bind synthetic
-NSS/hosts/resolver files only inside those namespaces, compare real system
-lookup results, refuse mixed public/private answers, and stall a real local
-DNS exchange. Retirement must finish within one second with the resolver reaped;
-an independent shorter query deadline must also terminate its process.
-
-Bundled consumers include `calendar` and `search` over HTTP and `yuos-mail`
-over IMAP/SMTP. Sandboxed connections use the network broker.
-`netdiag` never receives a network transport. Its MCP worker submits a
-closed diagnostic request through the per-launch relay; `yuosd` reads the
-host interface and route view, resolves the exact authorized target, and
-performs bounded TCP probes against that one resolution.
-The App repository's `tests/shared/test_no_direct_network.py` contract rejects
-new direct dials in sandboxed App consumers. OS process fixtures stage the
-exact external product payload before exercising real egress
-isolation; they mount neither App nor OS source checkouts.
+`AF_NETLINK`, `AF_PACKET` and every other family are refused in both. The BPF
+program checks both words of the socket-domain argument.
 
 ## Failing closed
 
 `prepare` refuses — never downgrades — when bubblewrap is missing or
-older than 0.8 (no `--disable-userns`), unprivileged user namespaces
+too old for `--disable-userns` and `--bind-fd`, unprivileged user namespaces
 are disabled, seccomp is unavailable, no resource governor can be
 established, the policy does not validate, or a mount source is a
 symlink, socket, FIFO or device node. `yu` on a non-Linux host refuses

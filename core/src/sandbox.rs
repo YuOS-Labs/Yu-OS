@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 
 use crate::caps::scope::{MAX_ROOT_EXEC_SCOPE_BYTES, ROOT_EXEC_PREFIX};
 use crate::caps::{require_or_json, Scope, Verb};
-use crate::worker::{Endpoint, Limits};
+use crate::worker::Limits;
 
 const DEFAULT_MEMORY_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const DEFAULT_CPU_PERCENT: u32 = 100;
@@ -87,7 +87,6 @@ struct ExecRequest {
     as_root: bool,
     read_only: bool,
     workspace: String,
-    endpoints: Vec<Endpoint>,
     limits: Limits,
     command: Vec<String>,
 }
@@ -108,10 +107,6 @@ fn cmd_exec(args: &[String]) -> Result<Value, String> {
     if !request.read_only {
         require_or_json(Verb::FS_WRITE, workspace_scope).map_err(|value| value.to_string())?;
     }
-    for endpoint in &request.endpoints {
-        require_or_json(Verb::NET_DIAL, Scope::host(endpoint.authority()))
-            .map_err(|value| value.to_string())?;
-    }
     exec_sandboxed(request)
 }
 
@@ -119,11 +114,10 @@ fn cmd_exec(args: &[String]) -> Result<Value, String> {
 fn parse_exec(args: &[String]) -> Result<ExecRequest, String> {
     let mut isolated = false;
     let mut as_root = false;
-    let mut read_only = false;
+    let mut read_only = None;
     let mut workspace = crate::paths::current_home_override()
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_else(|| crate::config::current_snapshot().home.clone());
-    let mut endpoints: Vec<Endpoint> = Vec::new();
     let mut limits = Limits::operation();
     limits.memory_bytes = DEFAULT_MEMORY_BYTES;
     limits.cpu_percent = DEFAULT_CPU_PERCENT;
@@ -144,23 +138,24 @@ fn parse_exec(args: &[String]) -> Result<ExecRequest, String> {
                 i += 1;
             }
             "--sudo" => return Err("--sudo is no longer supported; use --root".to_string()),
+            // Nothing on the host would hold the command to these two.
             "--no-network" => {
-                endpoints.clear();
+                isolated = true;
+                i += 1;
+            }
+            "--ro" => {
+                isolated = true;
+                read_only = Some(true);
                 i += 1;
             }
             "--network" => {
                 i += 1;
             }
-            "--allow-host" if i + 1 < args.len() => {
-                endpoints.push(parse_endpoint(&args[i + 1])?);
-                i += 2;
-            }
-            "--ro" => {
-                read_only = true;
-                i += 1;
+            "--allow-host" => {
+                return Err("an isolated command has no network".to_string());
             }
             "--rw" => {
-                read_only = false;
+                read_only = Some(false);
                 i += 1;
             }
             "--workspace" | "--workdir" if i + 1 < args.len() => {
@@ -202,10 +197,9 @@ fn parse_exec(args: &[String]) -> Result<ExecRequest, String> {
                 i += 2;
             }
             "--seccomp-profile" if i + 1 < args.len() => {
-                // The profile is no longer selectable: every hostile
-                // worker gets the same filter, and the only variation
-                // is whether brokered egress was granted. The flag is
-                // still accepted so an older tool call does not fail.
+                // The profile is no longer selectable: every isolated
+                // command gets the same filter. The flag is still
+                // accepted so an older tool call does not fail.
                 let profile = args[i + 1].to_lowercase();
                 if !["minimal", "network", "full", "strict"].contains(&profile.as_str()) {
                     return Err("seccomp profile must be: minimal, network, full".into());
@@ -230,9 +224,9 @@ fn parse_exec(args: &[String]) -> Result<ExecRequest, String> {
     Ok(ExecRequest {
         isolated,
         as_root,
-        read_only,
+        // An isolated command changes files only when asked to.
+        read_only: read_only.unwrap_or(isolated),
         workspace,
-        endpoints,
         limits,
         command: args[cmd_idx..].to_vec(),
     })
@@ -429,18 +423,6 @@ pub fn exec_host_direct(
     Ok(result)
 }
 
-fn parse_endpoint(value: &str) -> Result<Endpoint, String> {
-    let (host, port) = value
-        .rsplit_once(':')
-        .ok_or_else(|| format!("--allow-host needs HOST:PORT, got `{value}`"))?;
-    let port = port
-        .parse::<u16>()
-        .map_err(|_| format!("invalid port in `{value}`"))?;
-    let endpoint = Endpoint::new(host, port);
-    crate::worker::policy::validate_endpoint(&endpoint)?;
-    Ok(endpoint)
-}
-
 fn parse_memory_limit(value: &str) -> Result<u64, String> {
     let (number, multiplier) = match value.as_bytes().last().copied() {
         Some(b'K' | b'k') => (&value[..value.len() - 1], 1024_u64),
@@ -485,7 +467,6 @@ fn exec_sandboxed(request: ExecRequest) -> Result<Value, String> {
         workspace: workspace.clone(),
         writable: !read_only,
         argv: request.command,
-        endpoints: request.endpoints,
         limits,
     })
     .inspect_err(|error| {

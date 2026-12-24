@@ -19,12 +19,7 @@ fn policy() -> LaunchPolicy {
             "/home/user/private/notes.txt",
             MountClass::Input,
         )],
-        network: NetworkPolicy::Brokered {
-            endpoints: vec![crate::worker::policy::Endpoint::new(
-                "smtp.example.com",
-                465,
-            )],
-        },
+        network: NetworkPolicy::HostShared,
         env: std::collections::BTreeMap::from([(
             "YUOS_SESSION".to_string(),
             "app-9f3c".to_string(),
@@ -42,7 +37,6 @@ fn launch_facts_name_no_path_argument_or_value() {
     let facts = policy().audit_facts().to_string();
     for sensitive in [
         "/home/user/private/notes.txt",
-        "smtp.example.com",
         "app-9f3c",
         "print(open",
     ] {
@@ -62,8 +56,7 @@ fn launch_facts_keep_the_reconstructable_shape() {
         .unwrap_or_default()
         .starts_with("sha256:"));
     assert_eq!(facts["tier"], "app-operation");
-    assert_eq!(facts["network"]["mode"], "brokered");
-    assert_eq!(facts["network"]["endpoints"], 1);
+    assert_eq!(facts["network"]["mode"], "host-shared");
     assert_eq!(facts["mounts"]["classes"]["input"], 1);
     assert_eq!(facts["seccomp"], "strict-network");
     assert_eq!(facts["limits"]["pids_max"], policy.limits.pids_max);

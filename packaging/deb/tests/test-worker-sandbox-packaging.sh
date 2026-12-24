@@ -30,14 +30,15 @@ assert_contains() {
     grep -Fq -- "$pattern" "$file" || fail "$reason ($file is missing '$pattern')"
 }
 
-# The launcher refuses to start a worker without `--disable-userns`,
-# which bubblewrap grew in 0.8. A package that depends on an older one
-# would install an agent that cannot run an App.
-assert_contains "$CONTROL" 'bubblewrap (>= 0.8.0)' \
-    "yuos-core must depend on a bubblewrap that can disable nested user namespaces"
+# The launcher refuses to start a worker without `--disable-userns` and
+# `--bind-fd`, which bubblewrap has since 0.10 and Ubuntu 24.04 carries in
+# this 0.9 update. A package that depends on an older one would install an
+# agent that cannot run an App.
+assert_contains "$CONTROL" 'bubblewrap (>= 0.9.0-1ubuntu0.1)' \
+    "yuos-core must depend on a bubblewrap that can isolate a worker"
 
 # The flags the dependency exists for.
-for flag in --disable-userns --assert-userns-disabled --unshare-pid --unshare-net --seccomp; do
+for flag in --disable-userns --assert-userns-disabled --unshare-pid --unshare-net --bind-fd --ro-bind-fd --seccomp; do
     assert_contains "$PROVIDER" "\"$flag\"" \
         "the Linux worker provider must pass $flag"
 done

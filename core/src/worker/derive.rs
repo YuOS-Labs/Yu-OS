@@ -24,14 +24,14 @@
 //!
 //! ## Network
 //!
-//! Only exact `host[:port]` grants become egress endpoints. A glob
-//! host cannot be pinned to an address, so it grants nothing.
+//! Any granted network capability shares the host network. Without one
+//! the worker has no network, however it was started.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use super::policy::{
-    AuthorizedMount, Endpoint, LaunchPolicy, Limits, Mount, MountClass, NetworkPolicy,
+    AuthorizedMount, LaunchPolicy, Limits, Mount, MountClass, NetworkPolicy,
     SeccompProfile, StdioPlan, TrustTier,
 };
 use crate::caps::{CapSet, Scope, Verb};
@@ -73,6 +73,10 @@ const FORBIDDEN_COMPONENTS: &[&str] = &[
     ".config/yuos",
     ".local/share/yuos",
 ];
+
+/// Hidden from an App with full disk access: the credential vault with its
+/// key, every App's own data, and the owner's Yu OS settings and AI consent.
+const HIDDEN_FROM_FULL_DISK: &[&str] = &[".config/yuos", ".local/share/yuos"];
 
 /// Ceiling on how many mounts one launch may derive from its granted
 /// path scopes. A segment glob is expanded by enumerating the directory
@@ -152,8 +156,8 @@ pub struct McpServerInput<'a> {
 /// that request was granted *are* its policy, and both die together.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SessionLifetime {
-    /// Long-lived stdio server. Mounts and egress come from the
-    /// standing grant only, which names no resource.
+    /// Long-lived stdio server. Mounts and egress come from what the
+    /// session holds at rest, never from one call.
     Reusable,
     /// One request, one worker. Mounts and egress are derived from the
     /// exact capability set the authority bound to that request.
@@ -188,8 +192,7 @@ pub struct AppSessionInput<'a> {
     /// Arguments after the program.
     pub argv: Vec<String>,
     /// For [`SessionLifetime::Reusable`], the capabilities the
-    /// authority granted the *session* — used to reject a grant whose
-    /// shape this launch cannot express, never to widen the sandbox.
+    /// authority granted the *session*.
     /// For [`SessionLifetime::SingleCall`], the exact set bound to the
     /// one request this worker exists to serve.
     pub caps: &'a CapSet,
@@ -221,19 +224,11 @@ pub struct AgentExecInput {
     pub workspace: PathBuf,
     pub writable: bool,
     pub argv: Vec<String>,
-    pub endpoints: Vec<Endpoint>,
     pub limits: Limits,
 }
 
 /// Derive the policy for one headless App operation.
 pub fn app_operation(input: AppOperationInput<'_>) -> Result<LaunchPolicy, String> {
-    app_operation_with_egress(input, false)
-}
-
-fn app_operation_with_egress(
-    input: AppOperationInput<'_>,
-    owner_public_egress: bool,
-) -> Result<LaunchPolicy, String> {
     if input.desktop {
         return Err("GUI policies require a Root-owned instance display binding".to_string());
     }
@@ -270,18 +265,15 @@ fn app_operation_with_egress(
     mounts.extend(runtime_mounts());
     mounts.extend(program_mount(&input.program));
     if !input.developer {
-        mounts.extend(granted_path_mounts(input.caps)?);
+        mounts.extend(app_path_mounts(input.caps, input.app_id)?);
     }
     let mut env = base_env(&data_dir);
     dedupe_mounts(&mut mounts);
 
-    let exact = egress_from_caps(input.caps);
     let network = if input.developer {
         NetworkPolicy::Denied
-    } else if owner_public_egress {
-        NetworkPolicy::HostShared
     } else {
-        exact
+        egress_from_caps(input.caps)
     };
     let seccomp = seccomp_for(&network);
     env.insert("YUOS_APP_ID".to_string(), input.app_id.to_string());
@@ -298,7 +290,6 @@ fn app_operation_with_egress(
     for (name, value) in input.extra_env {
         env.insert(name, value);
     }
-    apply_egress_env(&mut env, &network);
 
     let limits = if matches!(input.stdio, StdioPlan::Streamed) {
         Limits::server()
@@ -325,9 +316,8 @@ fn app_operation_with_egress(
 pub(crate) fn wrapped_app_operation(
     input: AppOperationInput<'_>,
     inner_program: &Path,
-    owner_public_egress: bool,
 ) -> Result<LaunchPolicy, String> {
-    let mut policy = app_operation_with_egress(input, owner_public_egress)?;
+    let mut policy = app_operation(input)?;
     policy.mounts.extend(program_mount(inner_program));
     dedupe_mounts(&mut policy.mounts);
     Ok(policy)
@@ -339,13 +329,12 @@ pub(crate) fn gui_operation(
     mut input: AppOperationInput<'_>,
     display: &Path,
     inner_program: &Path,
-    owner_public_egress: bool,
 ) -> Result<LaunchPolicy, String> {
     use std::os::unix::fs::{FileTypeExt, MetadataExt};
 
     let app_dir = canonical_dir(input.app_dir, "App package")?;
     input.desktop = false;
-    let mut policy = app_operation_with_egress(input, owner_public_egress)?;
+    let mut policy = app_operation(input)?;
     policy.tier = TrustTier::DesktopSurface;
     policy.limits = Limits::desktop();
     policy.mounts.extend(program_mount(inner_program));
@@ -468,9 +457,8 @@ pub fn mcp_server(input: McpServerInput<'_>) -> Result<LaunchPolicy, String> {
 /// egress rules cannot be revised on a live worker, so deriving them
 /// from *any* per-call set would leave the first call's filesystem and
 /// network reach standing for every later call — including calls the
-/// authority denied. A reusable policy mounts no host path and opens no
-/// egress at all. A standing grant that *would* need one is refused rather than
-/// honoured.
+/// authority denied. A reusable policy uses only what the session holds
+/// at rest: the permissions the owner gave the App.
 ///
 /// A [`SessionLifetime::SingleCall`] worker exists for exactly one
 /// request. Its mounts and egress come from the capability set the
@@ -510,12 +498,12 @@ pub fn app_session(input: AppSessionInput<'_>) -> Result<LaunchPolicy, String> {
 
     let network = match input.lifetime {
         SessionLifetime::Reusable => {
-            mounts.extend(granted_path_mounts(input.caps)?);
+            mounts.extend(app_path_mounts(input.caps, input.app_id)?);
             egress_from_caps(input.caps)
         }
         SessionLifetime::SingleCall => {
             if input.authorized_mounts.is_empty() {
-                mounts.extend(granted_path_mounts(input.caps)?);
+                mounts.extend(app_path_mounts(input.caps, input.app_id)?);
             } else {
                 mounts.extend(bind_authorized_path_mounts(
                     input.caps,
@@ -552,7 +540,6 @@ pub fn app_session(input: AppSessionInput<'_>) -> Result<LaunchPolicy, String> {
     for (name, value) in input.extra_env {
         env.insert(name, value);
     }
-    apply_egress_env(&mut env, &network);
 
     let seccomp = seccomp_for(&network);
     Ok(LaunchPolicy {
@@ -577,42 +564,6 @@ pub fn app_session(input: AppSessionInput<'_>) -> Result<LaunchPolicy, String> {
     })
 }
 
-/// Refuse a session grant this launch shape cannot express.
-///
-/// A filesystem or network capability in a *standing* session grant
-/// would have to become a mount or an egress rule to mean anything, and
-/// a long-lived worker cannot have either revised later. Rather than
-/// widen the initial policy — which every subsequent call would inherit
-/// — the launch fails closed and says why. The scope shape does not
-/// change that: a wildcard filesystem grant held at rest is a broader
-/// claim than a path one, not a narrower one.
-fn reject_standing_resource_grants(caps: &CapSet, app_id: &str) -> Result<(), String> {
-    for cap in caps.iter() {
-        let resource = match cap.verb {
-            Verb::FS_READ
-            | Verb::FS_WRITE
-            | Verb::FS_DELETE
-            | Verb::FS_META
-            | Verb::FS_WATCH
-            | Verb::FS_EXEC => "filesystem",
-            Verb::NET_DIAL | Verb::NET_LISTEN => "network",
-            _ => match &cap.scope {
-                Scope::Path(_) => "filesystem",
-                Scope::Host(_) => "network",
-                _ => continue,
-            },
-        };
-        return Err(format!(
-            "App `{app_id}` session holds a standing {resource} grant (`{}`); \
-             session workers receive resources per call through the broker, \
-             so a standing grant cannot be honoured without widening every \
-             later call's sandbox",
-            cap.verb.as_str()
-        ));
-    }
-    Ok(())
-}
-
 /// Derive the policy for a model-authored command.
 pub fn agent_exec(input: AgentExecInput) -> Result<LaunchPolicy, String> {
     let workspace = canonical_dir(&input.workspace, "sandbox workspace")?;
@@ -623,16 +574,12 @@ pub fn agent_exec(input: AgentExecInput) -> Result<LaunchPolicy, String> {
     } else {
         Mount::read_only(workspace.clone(), workspace.clone(), MountClass::Input)
     });
+    if let Some(home) = owner_home() {
+        mounts.extend(hide_stores(&home, &workspace, FORBIDDEN_COMPONENTS));
+    }
 
-    let network = if input.endpoints.is_empty() {
-        NetworkPolicy::Denied
-    } else {
-        NetworkPolicy::Brokered {
-            endpoints: sorted_endpoints(input.endpoints),
-        }
-    };
-    let mut env = base_env(&workspace);
-    apply_egress_env(&mut env, &network);
+    let network = NetworkPolicy::Denied;
+    let env = base_env(&workspace);
     let seccomp = seccomp_for(&network);
     let mut argv = input.argv;
     if argv.is_empty() {
@@ -785,25 +732,51 @@ fn base_env(home: &Path) -> BTreeMap<String, String> {
     env
 }
 
-fn apply_egress_env(_env: &mut BTreeMap<String, String>, _network: &NetworkPolicy) {}
-
 fn seccomp_for(network: &NetworkPolicy) -> SeccompProfile {
     match network {
         NetworkPolicy::Denied => SeccompProfile::Strict,
-        NetworkPolicy::Brokered { .. }
-        | NetworkPolicy::PublicInternet
-        | NetworkPolicy::HostShared => SeccompProfile::StrictNetwork,
+        NetworkPolicy::HostShared => SeccompProfile::StrictNetwork,
     }
+}
+
+/// Mounts for the host paths an App was granted.
+///
+/// Every App also holds the file capabilities of its own data
+/// partition. They need no mount here: the partition is already mounted
+/// as the App's data directory.
+fn app_path_mounts(caps: &CapSet, app_id: &str) -> Result<Vec<Mount>, String> {
+    let own_data = format!("/.local/share/yuos/apps/{app_id}/**");
+    let host_paths: CapSet = caps
+        .iter()
+        .filter(|cap| !matches!(&cap.scope, Scope::Path(path) if path.ends_with(&own_data)))
+        .cloned()
+        .collect();
+    granted_path_mounts(&host_paths)
+}
+
+fn owner_home() -> Option<PathBuf> {
+    crate::paths::current_home_override()
+        .or_else(|| std::env::var_os("YUOS_OWNER_HOME").map(PathBuf::from))
+        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+}
+
+/// Cover the `stores` of this home that mounting `folder` would expose.
+fn hide_stores(home: &Path, folder: &Path, stores: &[&str]) -> Vec<Mount> {
+    stores
+        .iter()
+        .filter_map(|store| home.join(store).canonicalize().ok())
+        .filter(|store| store.starts_with(folder))
+        .map(Mount::empty)
+        .collect()
 }
 
 /// Turn granted `Path` and coarse `files` / `full-disk` capabilities into bind mounts.
 pub fn granted_path_mounts(caps: &CapSet) -> Result<Vec<Mount>, String> {
     let mut writable: BTreeSet<PathBuf> = BTreeSet::new();
     let mut readable: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut hidden: Vec<Mount> = Vec::new();
 
-    let owner_home = crate::paths::current_home_override()
-        .or_else(|| std::env::var_os("YUOS_OWNER_HOME").map(PathBuf::from))
-        .or_else(|| std::env::var_os("HOME").map(PathBuf::from));
+    let owner_home = owner_home();
 
     let full_disk = caps.covers(&crate::caps::Cap::new(Verb::FS_READ, Scope::Wild))
         && caps.covers(&crate::caps::Cap::new(Verb::FS_WRITE, Scope::Wild));
@@ -811,6 +784,7 @@ pub fn granted_path_mounts(caps: &CapSet) -> Result<Vec<Mount>, String> {
         if let Some(home) = &owner_home {
             if let Ok(canonical) = home.canonicalize() {
                 if canonical.is_dir() && reject_special(&canonical).is_ok() {
+                    hidden = hide_stores(home, &canonical, HIDDEN_FROM_FULL_DISK);
                     writable.insert(canonical);
                 }
             }
@@ -892,6 +866,7 @@ pub fn granted_path_mounts(caps: &CapSet) -> Result<Vec<Mount>, String> {
         }
         mounts.push(Mount::read_only(path.clone(), path, MountClass::Input));
     }
+    mounts.extend(hidden);
     if mounts.len() > MAX_GRANTED_MOUNTS {
         return Err(format!(
             "granted paths expand to {} mounts, above the {MAX_GRANTED_MOUNTS} the sandbox allows",
@@ -1277,15 +1252,12 @@ pub fn egress_from_caps(caps: &CapSet) -> NetworkPolicy {
     }
 }
 
-fn sorted_endpoints(mut endpoints: Vec<Endpoint>) -> Vec<Endpoint> {
-    endpoints.sort();
-    endpoints.dedup();
-    endpoints
-}
-
+/// Keep the first mount of each target, and put a folder before anything
+/// mounted inside it: a later mount covers an earlier one.
 fn dedupe_mounts(mounts: &mut Vec<Mount>) {
     let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
     mounts.retain(|mount| seen.insert(mount.target.clone()));
+    mounts.sort_by(|left, right| left.target.cmp(&right.target));
 }
 
 fn canonical_dir(path: &Path, what: &str) -> Result<PathBuf, String> {

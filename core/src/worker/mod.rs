@@ -9,13 +9,15 @@
 //!
 //! ## Trust tiers
 //!
-//! | Tier | Example | Sandbox | Display | Egress |
-//! | --- | --- | --- | --- | --- |
-//! | `AppOperation` | `yu app fs read` | yes | no | brokered, exact hosts |
-//! | `DesktopSurface` | `yu app notes --gui` | yes | yes | brokered, exact hosts |
-//! | `McpServer` | a configured stdio MCP server, an adapter, an App session server | yes | no | denied |
-//! | `AgentExec` | `yu_sandbox exec` | yes | no | brokered, exact hosts |
-//! | `TrustedDesktopSession` | a vendor App session server that needs the session bus | yes | one exact socket | denied |
+//! | Tier | Example | Sandbox | Display |
+//! | --- | --- | --- | --- |
+//! | `AppOperation` | `yu app fs read` | yes | no |
+//! | `DesktopSurface` | `yu app notes --gui` | yes | yes |
+//! | `McpServer` | a configured stdio MCP server, an adapter, an App session server | yes | no |
+//! | `AgentExec` | `yu_sandbox exec --isolated` | yes | no |
+//! | `TrustedDesktopSession` | a vendor App session server that needs the session bus | yes | one exact socket |
+//!
+//! [`NetworkPolicy`] is derived separately, from the network permission.
 //!
 //! Official vendor-signed Apps and Yu Agent host shell commands run
 //! natively as the logged-in user; third-party and developer packages
@@ -54,7 +56,7 @@ pub mod trusted_desktop;
 
 pub use exec::{run_captured, WorkerOutput};
 pub use policy::{
-    AuthorizedMount, Endpoint, LaunchPolicy, Limits, Mount, MountClass, MountMode, NetworkPolicy,
+    AuthorizedMount, LaunchPolicy, Limits, Mount, MountClass, MountMode, NetworkPolicy,
     SeccompProfile, StdioPlan, TrustTier,
 };
 pub use provider::{

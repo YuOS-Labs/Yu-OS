@@ -1,6 +1,6 @@
 use super::*;
 
-use crate::worker::policy::{Endpoint, Limits, Mount, MountClass, SeccompProfile, StdioPlan};
+use crate::worker::policy::{Limits, Mount, MountClass, SeccompProfile, StdioPlan};
 use std::collections::BTreeMap;
 
 fn policy(network: NetworkPolicy) -> LaunchPolicy {
@@ -172,12 +172,9 @@ fn every_namespace_is_named_explicitly() {
 }
 
 #[test]
-fn brokered_egress_still_runs_in_a_private_network_namespace() {
-    let args = args(&policy(NetworkPolicy::Brokered {
-        endpoints: vec![Endpoint::new("api.example.com", 443)],
-    }));
-    assert!(args.contains(&"--unshare-net".to_string()));
-    assert!(!args.contains(&"--share-net".to_string()));
+fn a_worker_with_network_access_keeps_the_host_network() {
+    let args = args(&policy(NetworkPolicy::HostShared));
+    assert!(!args.contains(&"--unshare-net".to_string()));
 }
 
 #[test]

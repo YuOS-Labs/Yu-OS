@@ -158,8 +158,8 @@ struct ActiveSession {
     /// Reuse re-derives the policy the same session would get now and
     /// refuses the child if the two differ.
     policy_digest: String,
-    /// The broker endpoint, egress broker, cgroup and launch directory
-    /// the sandbox owns. Dropping it closes the worker's only route to
+    /// The broker endpoint, cgroup and launch directory the sandbox
+    /// owns. Dropping it closes the worker's only route to
     /// kernel authority and releases its runtime directory; killing
     /// through it reaches the whole cgroup and process group rather
     /// than the direct child alone.

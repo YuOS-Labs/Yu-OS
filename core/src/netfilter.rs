@@ -9,7 +9,7 @@
 /// For full enforcement, combine with:
 ///   - An HTTP proxy that calls `yu netfilter check` before forwarding
 ///   - The agent's sandbox tool, which can run subprocesses with
-///     `--no-network` for complete isolation (see
+///     `--isolated`, without any network (see
 ///     `crate::agent::tools::yu_proxy::yu_sandbox`)
 ///
 /// Storage: `$YUOS_DATA_DIR/netfilter/rules.json`

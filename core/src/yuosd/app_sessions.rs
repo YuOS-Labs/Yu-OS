@@ -660,20 +660,6 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
         "root_custody": kind != LaunchKind::Gui && !client.extension_host.as_ref().is_some_and(|host|
             host.purpose == crate::extension_host::protocol::HostPurpose::AppService),
     });
-    #[cfg(target_os = "linux")]
-    if kind == LaunchKind::Operation {
-        response["owner_public_egress"] = json!(
-            !app.manifest
-                .permissions
-                .contains(&crate::caps::AppPermission::Network)
-                && (launcher.parent.is_some() || client.attended_local)
-                && allows_owner_public_egress(
-                    client,
-                    &launcher,
-                    package.envelope_sha256().is_some()
-                )
-        );
-    }
     if kind == LaunchKind::Gui {
         let data_dir = crate::paths::RoutedPathContext::for_owner(uid, home)
             .scope_sync(crate::paths::user_data_dir);
@@ -2113,19 +2099,6 @@ fn require_owner_app_launcher(
         ));
     }
     Ok(())
-}
-
-#[cfg(target_os = "linux")]
-fn allows_owner_public_egress(
-    client: &ClientIdentity,
-    launcher: &LauncherAuthority,
-    signed: bool,
-) -> bool {
-    signed
-        && require_owner_app_launcher(client, launcher).is_ok()
-        && client.execution_uid.is_none()
-        && launcher.activity.is_none()
-        && launcher.workspace.is_none()
 }
 
 pub(super) async fn require_direct_owner_launcher(
