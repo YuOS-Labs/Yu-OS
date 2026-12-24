@@ -122,7 +122,9 @@ rasterizer rather than Qt's distance-field text.
 
 The Dock updates its model by desktop ID without resetting unchanged rows.
 A muted dot shows a running App; only a window reported as focused on that
-output gets a solid accent mark and selected background. A hollow mark
+output gets a solid accent mark and selected background. The Dock has one such
+mark, which slides from App to App; status buttons share their highlights the
+same way through `Glide`. A hollow mark
 indicates that a focus or launch request is still in progress. It clears when
 the request settles, not when a window is assumed to have opened.
 The bar and Quiet panels share light/dark surfaces and rounded controls.

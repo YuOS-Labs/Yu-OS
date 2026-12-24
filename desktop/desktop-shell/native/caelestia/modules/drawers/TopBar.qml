@@ -30,6 +30,12 @@ StyledWindow {
     property string activeWidgetPopupId: ""
     property var genieOverlay: null
     property DockItem hoveredApp
+    // The focused App. Its mark slides over from the one before: the edge in front arrives
+    // first and the one behind catches up.
+    property DockItem activeApp
+    property Item statusHovered
+    property Item statusOpen
+    property DockItem markedApp
     property string previewDesktopId: ""
     property real previewAnchorPos: 0
     property bool previewPopupHovered: false
@@ -354,6 +360,51 @@ StyledWindow {
                 magAnim.running = false;
         }
     }
+
+    function markPos(app: DockItem): real {
+        return isVertical ? app.y : app.x;
+    }
+
+    onActiveAppChanged: {
+        if (!activeApp) {
+            markIdle.restart();
+            return;
+        }
+        markIdle.stop();
+        if (activeApp === markedApp)
+            return;
+        // An icon that has just joined is not in its place yet.
+        const moved = markedApp ? markPos(markedApp) - activeApp.index * itemStep : 0;
+        markedApp = activeApp;
+        markStart.throwFrom(moved, moved > 0);
+        markEnd.throwFrom(moved, moved < 0);
+    }
+
+    // Between two windows nothing has the focus for a moment. After longer than that the
+    // mark appears in place instead of coming from an App that lost it long ago.
+    Timer {
+        id: markIdle
+
+        interval: 200
+        onTriggered: root.markedApp = null
+    }
+
+    component MarkEdge: Spring {
+        // How far the edge still is from where it belongs.
+        function throwFrom(distance: real, leads: bool): void {
+            if (Motion.reduced)
+                return;
+            stiffness = leads ? 640 : 330;
+            damping = leads ? 43 : 30;
+            value += distance;
+            running = true;
+        }
+
+        mass: 0.8
+    }
+
+    readonly property MarkEdge markStart: MarkEdge {}
+    readonly property MarkEdge markEnd: MarkEdge {}
 
     function openMenu(name: string, button: Item): void {
         const at = button.mapToItem(null, button.width / 2, button.height / 2);
@@ -1042,6 +1093,36 @@ StyledWindow {
                         reuseItems: true
                         model: Quiet.dock
 
+                        add: Transition {
+                            NumberAnimation {
+                                properties: "scale,opacity"
+                                from: 0
+                                to: 1
+                                duration: Motion.ms(320)
+                                easing.type: Easing.OutBack
+                            }
+                        }
+                        remove: Transition {
+                            NumberAnimation {
+                                properties: "scale,opacity"
+                                to: 0
+                                duration: Motion.ms(110)
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+                        displaced: Transition {
+                            NumberAnimation {
+                                properties: "y"
+                                duration: Motion.ms(260)
+                                easing.type: Easing.OutCubic
+                            }
+                            NumberAnimation {
+                                properties: "scale,opacity"
+                                to: 1
+                                duration: Motion.ms(160)
+                            }
+                        }
+
                         moveDisplaced: Transition {
                             NumberAnimation {
                                 properties: "y"
@@ -1049,6 +1130,13 @@ StyledWindow {
                                 easing.type: Easing.OutBack
                                 easing.overshoot: 1.05
                             }
+                        }
+
+                        ActiveCard {
+                            bar: root
+                        }
+                        ActiveMark {
+                            bar: root
                         }
 
                         delegate: DockItem {
@@ -1068,6 +1156,11 @@ StyledWindow {
                     color: root.isLightBar ? Qt.rgba(0, 0, 0, 0.12) : Qt.rgba(1, 1, 1, 0.16)
                 }
 
+                StatusHighlights {
+                    anchors.fill: verticalStatus
+                    visible: verticalStatus.visible
+                }
+
                 Column {
                     id: verticalStatus
                     visible: root.isVertical
@@ -1076,7 +1169,7 @@ StyledWindow {
                     anchors.horizontalCenter: barSurface.horizontalCenter
                     spacing: root.statusSpacing
 
-                    QuietButton {
+                    StatusButton {
                         id: verticalTrayOverflow
                         visible: Quiet.trayItems.length > 0
                         barTone: true
@@ -1085,7 +1178,7 @@ StyledWindow {
                         height: root.statusIconBtnWidth
                         padding: 0
                         anchors.horizontalCenter: parent.horizontalCenter
-                        highlighted: root.menuPage === "tray" || root.menuPage === "traymenu"
+                        open: root.menuPage === "tray" || root.menuPage === "traymenu"
                         Accessible.name: Tr.tr("Show hidden icons")
                         onClicked: {
                             const p = verticalTrayOverflow.mapToItem(null, 0, 0);
@@ -1100,7 +1193,7 @@ StyledWindow {
                         }
                     }
 
-                    QuietButton {
+                    StatusButton {
                         visible: Ime.available
                         barTone: true
                         cornerRadius: root.cardRadius
@@ -1123,14 +1216,14 @@ StyledWindow {
                         }
                     }
 
-                    QuietButton {
+                    StatusButton {
                         barTone: true
                         cornerRadius: root.cardRadius
                         width: root.btnSize
                         height: root.statusIconBtnWidth
                         padding: 0
                         anchors.horizontalCenter: parent.horizontalCenter
-                        highlighted: root.menuPage === "notifications" || root.menuPage === "notificationhistory"
+                        open: root.menuPage === "notifications" || root.menuPage === "notificationhistory"
                         Accessible.name: Tr.tr("Notifications")
                         onClicked: root.openMenu("notifications", this)
 
@@ -1160,7 +1253,7 @@ StyledWindow {
                         }
                     }
 
-                    QuietButton {
+                    StatusButton {
                         visible: Privacy.anyActive
                         barTone: true
                         cornerRadius: root.cardRadius
@@ -1184,14 +1277,14 @@ StyledWindow {
                         }
                     }
 
-                    QuietButton {
+                    StatusButton {
                         barTone: true
                         cornerRadius: root.cardRadius
                         width: root.btnSize
                         height: root.statusIconBtnWidth
                         padding: 0
                         anchors.horizontalCenter: parent.horizontalCenter
-                        highlighted: root.menuPage === "control"
+                        open: root.menuPage === "control"
                         Accessible.name: Tr.tr("Control Center")
                         onClicked: root.openMenu("control", this)
                         contentItem: Item {
@@ -1205,14 +1298,14 @@ StyledWindow {
                         }
                     }
 
-                    QuietButton {
+                    StatusButton {
                         barTone: true
                         cornerRadius: root.cardRadius
                         width: Math.max(root.btnSize, 32)
                         height: Math.max(root.statusIconBtnWidth, vClockCol.implicitHeight + root.statusBtnPad * 2)
                         padding: 0
                         anchors.horizontalCenter: parent.horizontalCenter
-                        highlighted: root.menuPage === "overview"
+                        open: root.menuPage === "overview"
                         Accessible.name: Tr.tr("Desktop overview")
                         onClicked: root.openMenu("overview", this)
 
@@ -1245,14 +1338,14 @@ StyledWindow {
                         }
                     }
 
-                    QuietButton {
+                    StatusButton {
                         barTone: true
                         cornerRadius: root.cardRadius
                         width: root.btnSize
                         height: root.statusIconBtnWidth
                         padding: 0
                         anchors.horizontalCenter: parent.horizontalCenter
-                        highlighted: ["power", "switch", "logout"].includes(root.menuPage)
+                        open: ["power", "switch", "logout"].includes(root.menuPage)
                         Accessible.name: Tr.tr("Power menu")
                         onClicked: root.openMenu("power", this)
                         contentItem: Item {
@@ -1358,6 +1451,36 @@ StyledWindow {
                         reuseItems: true
                         model: Quiet.dock
 
+                        add: Transition {
+                            NumberAnimation {
+                                properties: "scale,opacity"
+                                from: 0
+                                to: 1
+                                duration: Motion.ms(320)
+                                easing.type: Easing.OutBack
+                            }
+                        }
+                        remove: Transition {
+                            NumberAnimation {
+                                properties: "scale,opacity"
+                                to: 0
+                                duration: Motion.ms(110)
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+                        displaced: Transition {
+                            NumberAnimation {
+                                properties: "x"
+                                duration: Motion.ms(260)
+                                easing.type: Easing.OutCubic
+                            }
+                            NumberAnimation {
+                                properties: "scale,opacity"
+                                to: 1
+                                duration: Motion.ms(160)
+                            }
+                        }
+
                         moveDisplaced: Transition {
                             NumberAnimation {
                                 properties: "x"
@@ -1371,6 +1494,13 @@ StyledWindow {
                             orientation: Qt.Vertical
                             onWheel: event => dock.contentX = Math.max(0,
                                 Math.min(dock.contentWidth - dock.width, dock.contentX - event.angleDelta.y))
+                        }
+
+                        ActiveCard {
+                            bar: root
+                        }
+                        ActiveMark {
+                            bar: root
                         }
 
                         delegate: DockItem {
@@ -1390,6 +1520,11 @@ StyledWindow {
                     color: root.isLightBar ? Qt.rgba(0, 0, 0, 0.12) : Qt.rgba(1, 1, 1, 0.16)
                 }
 
+                StatusHighlights {
+                    anchors.fill: status
+                    visible: status.visible
+                }
+
                 Row {
                     id: status
                     visible: !root.isVertical
@@ -1400,7 +1535,7 @@ StyledWindow {
                     height: root.btnSize
                     spacing: root.statusSpacing
 
-                    QuietButton {
+                    StatusButton {
                         id: horizontalTrayOverflow
                         visible: Quiet.trayItems.length > 0
                         barTone: true
@@ -1409,7 +1544,7 @@ StyledWindow {
                         height: root.btnSize
                         padding: 0
                         anchors.verticalCenter: parent.verticalCenter
-                        highlighted: root.menuPage === "tray" || root.menuPage === "traymenu"
+                        open: root.menuPage === "tray" || root.menuPage === "traymenu"
                         Accessible.name: Tr.tr("Show hidden icons")
                         onClicked: {
                             const p = horizontalTrayOverflow.mapToItem(null, 0, 0);
@@ -1424,7 +1559,7 @@ StyledWindow {
                         }
                     }
 
-                    QuietButton {
+                    StatusButton {
                         visible: Quiet.barShowMedia && Players.active !== null && !(Quiet.barDockWidgets && Quiet.activeDockWidgets.includes("now_playing"))
                         barTone: true
                         cornerRadius: root.cardRadius
@@ -1434,7 +1569,7 @@ StyledWindow {
                         leftPadding: root.statusBtnPad
                         rightPadding: root.statusBtnPad
                         anchors.verticalCenter: parent.verticalCenter
-                        highlighted: root.menuPage === "overview" && root.activeWidgetPopupId === ""
+                        open: root.menuPage === "overview" && root.activeWidgetPopupId === ""
                         Accessible.name: Tr.tr("Now playing")
                         onClicked: root.openMenu("overview", this)
 
@@ -1469,7 +1604,7 @@ StyledWindow {
                         }
                     }
 
-                    QuietButton {
+                    StatusButton {
                         visible: Ime.available
                         barTone: true
                         cornerRadius: root.cardRadius
@@ -1492,7 +1627,7 @@ StyledWindow {
                         }
                     }
 
-                    QuietButton {
+                    StatusButton {
                         barTone: true
                         cornerRadius: root.cardRadius
                         width: (Quiet.barShowBadges && Notifs.notClosed.length > 0)
@@ -1501,7 +1636,7 @@ StyledWindow {
                         height: root.btnSize
                         padding: 0
                         anchors.verticalCenter: parent.verticalCenter
-                        highlighted: root.menuPage === "notifications" || root.menuPage === "notificationhistory"
+                        open: root.menuPage === "notifications" || root.menuPage === "notificationhistory"
                         Accessible.name: Tr.tr("Notifications")
                         onClicked: root.openMenu("notifications", this)
 
@@ -1534,7 +1669,7 @@ StyledWindow {
                         }
                     }
 
-                    QuietButton {
+                    StatusButton {
                         visible: Privacy.anyActive
                         barTone: true
                         cornerRadius: root.cardRadius
@@ -1562,7 +1697,7 @@ StyledWindow {
                         }
                     }
 
-                    QuietButton {
+                    StatusButton {
                         barTone: true
                         cornerRadius: root.cardRadius
                         height: root.btnSize
@@ -1571,7 +1706,7 @@ StyledWindow {
                         leftPadding: root.statusBtnPad
                         rightPadding: root.statusBtnPad
                         anchors.verticalCenter: parent.verticalCenter
-                        highlighted: root.menuPage === "control"
+                        open: root.menuPage === "control"
                         Accessible.name: Tr.tr("Control Center")
                         onClicked: root.openMenu("control", this)
 
@@ -1682,7 +1817,7 @@ StyledWindow {
                         }
                     }
 
-                    QuietButton {
+                    StatusButton {
                         barTone: true
                         cornerRadius: root.cardRadius
                         height: root.btnSize
@@ -1691,7 +1826,7 @@ StyledWindow {
                         leftPadding: root.statusBtnPad
                         rightPadding: root.statusBtnPad
                         anchors.verticalCenter: parent.verticalCenter
-                        highlighted: root.menuPage === "overview" && root.activeWidgetPopupId === ""
+                        open: root.menuPage === "overview" && root.activeWidgetPopupId === ""
                         Accessible.name: Tr.tr("Desktop overview")
                         onClicked: root.openMenu("overview", this)
 
@@ -1736,14 +1871,14 @@ StyledWindow {
                         }
                     }
 
-                    QuietButton {
+                    StatusButton {
                         barTone: true
                         cornerRadius: root.cardRadius
                         width: root.statusIconBtnWidth
                         height: root.btnSize
                         padding: 0
                         anchors.verticalCenter: parent.verticalCenter
-                        highlighted: ["power", "switch", "logout"].includes(root.menuPage)
+                        open: ["power", "switch", "logout"].includes(root.menuPage)
                         Accessible.name: Tr.tr("Power menu")
                         contentItem: Item {
                             StatusIcon {
@@ -1832,6 +1967,8 @@ StyledWindow {
                 return true;
             return appActive || Quiet.windowsFor(desktopId).some(tl => tl.activated);
         }
+        // Only the strip on show carries the mark; the other direction has icons too.
+        readonly property bool marked: isActive && vertical === bar.isVertical
         readonly property real liftDir: (Quiet.barPosition === "bottom" || Quiet.barPosition === "right") ? -1.0 : 1.0
         readonly property real magScale: bar.magScaleAt(index)
         readonly property real magShift: bar.magShiftAt(index)
@@ -1852,6 +1989,13 @@ StyledWindow {
         function clearHover(): void {
             if (app.bar.hoveredApp === app)
                 app.bar.hoveredApp = null;
+        }
+
+        function mark(): void {
+            if (marked)
+                app.bar.activeApp = app;
+            else if (app.bar.activeApp === app)
+                app.bar.activeApp = null;
         }
 
         function triggerLaunchBounce(): void {
@@ -1961,9 +2105,10 @@ StyledWindow {
         width: bar.itemWidth
         height: bar.itemHeight
         padding: 0
+        horizontalPadding: 0
         z: reordering ? 20 : (magScale > 1.02 ? Math.round(magScale * 10) : 0)
         down: dragArea.pressed && (dragArea.pressedButtons & Qt.LeftButton) && !reordering
-        highlighted: reordering || isActive
+        highlighted: reordering
         Accessible.name: Quiet.title(desktopId)
         Accessible.description: waiting ? Tr.tr("Waiting for Yu OS") : ""
         onHoveredChanged: {
@@ -1972,9 +2117,18 @@ StyledWindow {
             else
                 clearHover();
         }
+        onMarkedChanged: mark()
+        Component.onCompleted: mark()
+        ListView.onReused: {
+            scale = 1;
+            opacity = 1;
+            mark();
+        }
         ListView.onPooled: {
             clearHover();
             stopLaunchBounce();
+            if (app.bar.activeApp === app)
+                app.bar.activeApp = null;
         }
 
         transform: Translate {
@@ -2013,7 +2167,7 @@ StyledWindow {
             }
 
             Rectangle {
-                readonly property real length: app.highlighted ? 16 : app.waiting ? 8 : 6
+                readonly property real length: app.waiting ? 8 : 6
 
                 z: 2
                 x: !app.vertical ? (parent.width - width) / 2
@@ -2022,10 +2176,10 @@ StyledWindow {
                 width: app.vertical ? 3 : length
                 height: app.vertical ? length : 3
                 radius: 1.5
-                color: app.highlighted ? Quiet.barAccent : app.waiting ? "transparent" : Quiet.barInk
-                opacity: app.highlighted || app.waiting ? 1.0 : 0.62
+                color: app.waiting ? "transparent" : Quiet.barInk
+                opacity: app.waiting ? 1.0 : 0.62
                 border.color: Quiet.barAccent
-                border.width: app.waiting && !app.highlighted ? 1 : 0
+                border.width: app.waiting ? 1 : 0
                 visible: app.isRunning || app.waiting
 
                 Behavior on width {
@@ -2123,6 +2277,95 @@ StyledWindow {
                 }
                 dragArea.moved = false;
             }
+        }
+    }
+
+    // The status buttons share one highlight for the pointer and one for the open menu.
+    component StatusHighlights: Item {
+        Glide {
+            row: root.statusHovered
+            radius: root.cardRadius
+            color: Quiet.barField
+        }
+        Glide {
+            row: root.statusOpen
+            radius: root.cardRadius
+            color: Quiet.barSelected
+        }
+    }
+
+    component StatusButton: QuietButton {
+        id: entry
+
+        property bool open
+
+        function mark(slot: string, on: bool): void {
+            if (on)
+                root[slot] = entry;
+            else if (root[slot] === entry)
+                root[slot] = null;
+        }
+
+        suppressHoverBg: true
+        onHoveredChanged: mark("statusHovered", hovered)
+        onOpenChanged: mark("statusOpen", open)
+    }
+
+    // What marks the focused App, in the coordinates of the strip it lies in.
+    component ActiveSpan: Item {
+        id: span
+
+        required property var bar
+        property real length
+        readonly property DockItem app: bar.markedApp
+        readonly property real slot: bar.isVertical ? bar.itemHeight : bar.itemWidth
+        readonly property real middle: app ? bar.markPos(app) + slot / 2 + app.magShift + app.dropShift : 0
+        readonly property real start: middle - length / 2 + bar.markStart.value
+        readonly property real end: middle + length / 2 + bar.markEnd.value
+        readonly property real stretch: Math.max(0, end - start - length)
+
+        opacity: bar.activeApp && !Quiet.reordering ? 1 : 0
+        visible: opacity > 0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Motion.ms(140)
+            }
+        }
+    }
+
+    component ActiveCard: ActiveSpan {
+        id: card
+
+        length: slot
+        z: -1
+
+        Rectangle {
+            x: card.bar.isVertical ? 0 : card.start
+            y: card.bar.isVertical ? card.start : 0
+            width: card.bar.isVertical ? card.bar.itemWidth : card.end - card.start
+            height: card.bar.isVertical ? card.end - card.start : card.bar.itemHeight
+            radius: card.bar.cardRadius
+            color: Quiet.barSelected
+        }
+    }
+
+    component ActiveMark: ActiveSpan {
+        id: mark
+
+        readonly property real thick: 3 - Math.min(0.8, stretch / 60)
+
+        length: 16
+        z: 30
+
+        Rectangle {
+            x: !mark.bar.isVertical ? mark.start
+                : Quiet.barPosition === "left" ? 0 : mark.bar.itemWidth - width
+            y: mark.bar.isVertical ? mark.start : mark.bar.itemHeight - height
+            width: mark.bar.isVertical ? mark.thick : mark.end - mark.start
+            height: mark.bar.isVertical ? mark.end - mark.start : mark.thick
+            radius: mark.thick / 2
+            color: Quiet.barAccent
         }
     }
 
