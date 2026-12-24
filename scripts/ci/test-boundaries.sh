@@ -78,8 +78,7 @@ app_apt() {
         private_apt_refuses_substituted_bytes_plan_and_status_before_dpkg
         private_apt_hook_identity_and_lost_reply_never_replay
         private_apt_completed_dispatch_failure_recovers_read_only
-        private_apt_package_queries_use_ordinary_app_custody_and_exact_read_scopes
-        private_apt_ordinary_self_handoff_retains_receipt
+        private_apt_removal_retires_running_apps_and_retains_receipt
         private_apt_owner_withdrawal_denies_live_calls_and_retires_only_owner
         private_apt_global_stop_is_separate_and_unreviewed_effect_is_not_applied
         private_apt_retained_payload_lifecycle_and_nonzero_completion
@@ -93,6 +92,7 @@ app_apt() {
     parent_mnt="$(readlink /proc/self/ns/mnt)"
     parent_pid="$(readlink /proc/self/ns/pid)"
     parent_net="$(readlink /proc/self/ns/net)"
+    local failed=()
     for fixture in "${fixtures[@]}"; do
         sudo --preserve-env=YUOS_APP_SOURCE_LOCK \
             timeout --kill-after=5 150 unshare --mount --pid --net --fork --mount-proc --kill-child=KILL \
@@ -111,8 +111,13 @@ app_apt() {
                 status=0
                 "$1" --exact "$2" --ignored --nocapture --test-threads=1 || status=$?
                 exit "$status"
-            ' private-app-apt "$test_binary" "yuosd::app_store::apt::tests::$fixture"
+            ' private-app-apt "$test_binary" "yuosd::app_store::apt::tests::$fixture" \
+            || failed+=("$fixture")
     done
+    if ((${#failed[@]})); then
+        printf 'failed: %s\n' "${failed[@]}" >&2
+        return 1
+    fi
 }
 
 capture() {

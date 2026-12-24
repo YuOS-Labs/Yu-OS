@@ -114,7 +114,7 @@ jobs:
         run: bash scripts/ci/test-boundaries.sh extensions
 
       - name: Run Yu OS core tests
-        # A failed boundary check above must not hide the result of these.
+        # One failed check must not hide the results of the ones after it.
         if: ${{ !cancelled() }}
         # `--test-threads=1` because many tests in `yu` mutate process-wide
         # env vars (`YUOS_DATA_DIR`, `YUOS_SESSION`, `YUOS_PERMS_MODE`, …).
@@ -133,21 +133,27 @@ jobs:
           cd core && cargo test --no-fail-fast -- --test-threads=1
 
       - name: Test ordinary App bind gate
+        if: ${{ !cancelled() }}
         run: bash scripts/ci/test-boundaries.sh app-bind
 
       - name: Test official App APT delivery and protected plan custody
+        if: ${{ !cancelled() }}
         run: bash scripts/ci/test-boundaries.sh app-apt
 
       - name: Test nearby transport and owner-file boundaries without wireless hardware
+        if: ${{ !cancelled() }}
         run: bash scripts/ci/test-boundaries.sh nearby
 
       - name: Test OS-owned Capture helpers and checked interactive portal retirement
+        if: ${{ !cancelled() }}
         run: bash scripts/ci/test-boundaries.sh capture
 
       - name: Install Python test dependencies
+        if: ${{ !cancelled() }}
         run: python3 -m pip install --disable-pip-version-check pytest
 
       - name: Run Python tests
+        if: ${{ !cancelled() }}
         env:
           PYTHONPATH: yuos-sdk/python/src
         run: >-

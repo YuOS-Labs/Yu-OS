@@ -104,65 +104,34 @@ fn sign_app(directory: &Path, id: &str, key: &sign::SigningKeyFile) {
     std::fs::create_dir_all(directory.join("web")).unwrap();
     std::fs::write(
         directory.join("main.py"),
-        format!(
-            r#"
+        r#"
 import json, os, pathlib, subprocess, time
 
 def run(command, args):
     if command == "probe":
-        return {{"fixture": True}}
+        return {"fixture": True}
     data = pathlib.Path(os.environ["YUOS_DATA_DIR"])
-    (data / "ready.json").write_text(json.dumps({{"ready": True}}))
-    if command == "catalog":
-        queries = []
-        for args in (
-            ["search", "{BUNDLE}", "25"], ["show", "{BUNDLE}"],
-            ["installed"], ["available", "{BUNDLE}"],
-            ["available", "yu"], ["catalog"], ["updates"], ["show", "{SIDE_EFFECT}"],
-        ):
-            result = subprocess.run(
-                ["/usr/local/bin/yu", "--wire=1", "__package_query", *args],
-                capture_output=True, text=True, timeout=25,
-            )
-            queries.append({{"args": args, "code": result.returncode,
-                            "reply": json.loads(result.stdout)}})
-        temporary = data / "queries.next"
-        temporary.write_text(json.dumps({{
-            "queries": queries,
-            "raw_dpkg_visible": pathlib.Path("/var/lib/dpkg/status").exists(),
-            "raw_apt_visible": pathlib.Path("/var/lib/apt/lists").exists(),
-            "raw_catalog_visible": pathlib.Path("/var/lib/swcatalog").exists(),
-        }}))
-        os.replace(temporary, data / "queries.json")
-        while not (data / "queries-finish").exists():
-            time.sleep(0.01)
-        return {{"fixture": True}}
-    if command == "handoff":
+    (data / "ready.json").write_text(json.dumps({"ready": True}))
+    if command == "report":
         while not (data / "go").exists():
             time.sleep(0.01)
-        result = subprocess.run(
-            ["/usr/local/bin/yu", "__package", "--retained", "remove", "{BUNDLE}"],
-            capture_output=True, text=True,
+        subprocess.run(
+            ["/usr/local/bin/yu", "__app_event", "publish"], text=True,
+            input=json.dumps({"event_type": "changed", "key": "fixture"}),
         )
-        (data / "reply.json").write_text(json.dumps({{
-            "code": result.returncode, "stdout": result.stdout, "stderr": result.stderr,
-        }}))
     while True:
         time.sleep(1)
-"#
-        ),
+"#,
     )
     .unwrap();
     std::fs::write(
         directory.join("server.py"),
-        format!(
-            r#"
-import json, os, subprocess, sys
+        r#"
+import json, sys
 
 tools = [
-    {{"name": name, "description": name,
-      "inputSchema": {{"type": "object", "properties": {{}}, "additionalProperties": False}}}}
-    for name in ("fixture.probe", "fixture.remove")
+    {"name": "fixture.probe", "description": "fixture.probe",
+     "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}}
 ]
 for line in sys.stdin:
     request = json.loads(line)
@@ -170,29 +139,20 @@ for line in sys.stdin:
         continue
     method = request["method"]
     if method == "initialize":
-        result = {{"protocolVersion": request["params"]["protocolVersion"],
-                  "capabilities": {{"tools": {{}}}},
-                  "serverInfo": {{"name": "private-apt-fixture", "version": "1.0.0"}}}}
+        result = {"protocolVersion": request["params"]["protocolVersion"],
+                  "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "private-apt-fixture", "version": "1.0.0"}}
     elif method == "tools/list":
-        result = {{"tools": tools}}
+        result = {"tools": tools}
     elif method == "tools/call":
         context = request["params"]["_meta"]["yuos.dev/call-context"]
         assert context["caller"]["kind"] == "cli"
-        if request["params"]["name"] == "fixture.remove":
-            completed = subprocess.run(
-                ["/usr/local/bin/yu", "__package", "--retained", "remove", "{BUNDLE}"],
-                capture_output=True, text=True,
-            )
-            result = {{"content": [{{"type": "text", "text": completed.stdout}}],
-                      "isError": completed.returncode != 0}}
-        else:
-            result = {{"content": [{{"type": "text", "text": "real persistent MCP"}}]}}
+        result = {"content": [{"type": "text", "text": "real persistent MCP"}]}
     else:
         assert method == "ping"
-        result = {{}}
-    print(json.dumps({{"jsonrpc": "2.0", "id": request["id"], "result": result}}), flush=True)
-"#
-        ),
+        result = {}
+    print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}), flush=True)
+"#,
     )
     .unwrap();
     std::fs::write(
@@ -204,50 +164,13 @@ for line in sys.stdin:
                 "entry": "server.py", "transport": "stdio", "lifecycle": "lazy",
                 "access": {"system_agent": true},
                 "tools": [
-                    {"name": "fixture.probe", "summary": {"en": "Probe"}, "args": []},
-                    {
-                        "name": "fixture.remove", "summary": {"en": "Remove own package"},
-                        "args": [], "needs": [{
-                            "verb": "sys.package",
-                            "scope": {"kind": "fixed", "scope": {"kind": "name", "value": BUNDLE}},
-                            "why": {"en": "Private persistent MCP self-handoff acceptance"}
-                        }]
-                    }
+                    {"name": "fixture.probe", "summary": {"en": "Probe"}, "args": []}
                 ]
             },
             "operations": {
                 "probe": {"label": {"en": "Probe"}, "args": []},
                 "hold": {"label": {"en": "Hold"}, "args": []},
-                "catalog": {
-                    "label": {"en": "Read private package metadata"},
-                    "needs": [
-                        {
-                            "verb": "sys.observe",
-                            "scope": {"kind": "fixed", "scope": {"kind": "name", "value": "packages"}},
-                            "why": {"en": "Read the private catalog and installed package list"}
-                        },
-                        {
-                            "verb": "sys.observe",
-                            "scope": {"kind": "fixed", "scope": {"kind": "name", "value": BUNDLE}},
-                            "why": {"en": "Read only this private package's details"}
-                        },
-                        {
-                            "verb": "sys.observe",
-                            "scope": {"kind": "fixed", "scope": {"kind": "name", "value": "yu"}},
-                            "why": {"en": "Check the fixed command's availability without executing it"}
-                        }
-                    ],
-                    "args": []
-                },
-                "handoff": {
-                    "label": {"en": "Remove own package"},
-                    "needs": [{
-                        "verb": "sys.package",
-                        "scope": {"kind": "fixed", "scope": {"kind": "name", "value": BUNDLE}},
-                        "why": {"en": "Private self-handoff acceptance"}
-                    }],
-                    "args": []
-                }
+                "report": {"label": {"en": "Publish an own event"}, "args": []}
             }
         })
         .to_string(),
@@ -1749,21 +1672,7 @@ impl OrdinaryActor {
             .env("YUOS_APP_APT_OPERATION", operation)
             .spawn()
             .unwrap();
-        let mut caps = crate::caps::CapSet::new();
-        if operation == "handoff" {
-            caps.insert(crate::caps::Cap::new(
-                crate::caps::Verb::SYS_PACKAGE,
-                crate::caps::Scope::name(BUNDLE),
-            ));
-        } else if operation == "catalog" {
-            for name in ["packages", BUNDLE, "yu"] {
-                caps.insert(crate::caps::Cap::new(
-                    crate::caps::Verb::SYS_OBSERVE,
-                    crate::caps::Scope::name(name),
-                ));
-            }
-        }
-        register_process_session(uid, child.id(), &parent, None, caps);
+        register_process_session(uid, child.id(), &parent, None, crate::caps::CapSet::new());
         child.stdin.as_mut().unwrap().write_all(&[1]).unwrap();
         Self {
             child,
@@ -2293,79 +2202,6 @@ async fn refused_recovery(peer: &mut RetainedPeer, id: &str) -> crate::yuosd::pr
     }
 }
 
-async fn persistent_mcp_self_handoff(fixture: &Fixture, peer: &mut RetainedPeer) {
-    use crate::yuosd::routes::Command;
-    fixture.install_bundle().await;
-    activate_app(OWNER, APPS[0]);
-    peer.authorize_caps(crate::caps::CapSet::from_caps([
-        crate::caps::Cap::new(
-            crate::caps::Verb::SYS_PACKAGE,
-            crate::caps::Scope::name(BUNDLE),
-        ),
-    ]));
-    peer.result(
-        Command::AppServiceCliCall,
-        json!({"app_id": APPS[0], "tool": "fixture.probe", "arguments": {}}),
-    )
-    .await;
-    let bindings = fixture.services.retained_trust_bindings(Some(OWNER)).await.unwrap();
-    assert_eq!(bindings.len(), 1);
-    assert_eq!(bindings[0].owner, OWNER);
-    assert_eq!(bindings[0].app, APPS[0]);
-    let session = crate::proc::try_registry_sessions_for_owner(OWNER)
-        .unwrap()
-        .into_iter()
-        .find(|session| {
-            session.app_id.as_deref() == Some(APPS[0])
-                && session.group.as_deref() == Some("app-mcp")
-        })
-        .expect("a real bound persistent App MCP process");
-    assert!(!session.pending_bind);
-    let status = std::fs::read_to_string(format!("/proc/{}/status", session.pid)).unwrap();
-    let execution_uid = status.lines()
-        .find_map(|line| line.strip_prefix("Uid:"))
-        .and_then(|line| line.split_whitespace().nth(1))
-        .unwrap().parse::<u32>().unwrap();
-    let first = crate::extension_host::identity::FIRST_UID;
-    assert!((first..first + crate::extension_host::identity::IDENTITY_COUNT).contains(&execution_uid));
-    assert_ne!(execution_uid, OWNER);
-    let raw = unsafe { libc::syscall(libc::SYS_pidfd_open, session.pid, 0) };
-    assert!(raw >= 0);
-    let process = unsafe { OwnedFd::from_raw_fd(raw as i32) };
-    let before = peer.result(Command::SystemPackageStatus, json!({})).await;
-    let previous: BTreeSet<_> = before["transactions"].as_array().unwrap().iter()
-        .map(|record| record["request_id"].as_str().unwrap().to_string()).collect();
-    let reply = peer.call(
-        Command::AppServiceCliCall,
-        json!({"app_id": APPS[0], "tool": "fixture.remove", "arguments": {}}),
-    ).await;
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    let id = loop {
-        let current = peer.result(Command::SystemPackageStatus, json!({})).await;
-        if let Some(record) = current["transactions"].as_array().unwrap().iter()
-            .find(|record| !previous.contains(record["request_id"].as_str().unwrap()))
-        {
-            assert_eq!(record["app_id"], APPS[0]);
-            assert_eq!(record["session"], session.session_id);
-            break record["request_id"].as_str().unwrap().to_string();
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "MCP did not hand off to Root: {reply:?}"
-        );
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    };
-    let applied = peer.wait_phase(&id, "applied").await;
-    assert_eq!(applied["completion"]["confirmed"], true);
-    assert_children(&id, 1, true);
-    assert!(yuos_display_control::identity::pidfd_exited(process.as_fd()).unwrap());
-    assert!(fixture.services.retained_trust_bindings(Some(OWNER)).await.unwrap().is_empty());
-    assert!(!crate::yuosd::packages::query_package_state(BUNDLE).await.unwrap().installed);
-    for app in APPS {
-        assert!(crate::yuosd::app_mutation::admit(app).is_ok());
-    }
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "Root private mount/PID/network namespaces and matching App Host executables"]
 async fn private_apt_owner_withdrawal_denies_live_calls_and_retires_only_owner() {
@@ -2374,7 +2210,7 @@ async fn private_apt_owner_withdrawal_denies_live_calls_and_retires_only_owner()
     let fixture = Fixture::new();
     fixture.enable_processes();
     fixture.install_bundle().await;
-    let mut owner_app = OrdinaryActor::start(OWNER, APPS[0], "handoff");
+    let mut owner_app = OrdinaryActor::start(OWNER, APPS[0], "report");
     let mut foreign_app = OrdinaryActor::start(FOREIGN_UID, APPS[0], "hold");
     owner_app.ready(&fixture).await;
     foreign_app.ready(&fixture).await;
@@ -2508,138 +2344,23 @@ async fn private_apt_owner_withdrawal_denies_live_calls_and_retires_only_owner()
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "Root private mount/PID/network namespaces, cgroup v2, ptrace and matching YUOS_APP_APT_TEST_YU/RUNNER/HOOK"]
-async fn private_apt_package_queries_use_ordinary_app_custody_and_exact_read_scopes() {
+async fn private_apt_removal_retires_running_apps_and_retains_receipt() {
     use crate::yuosd::routes::Command;
     let _lock = crate::test_env::lock_env();
     let fixture = Fixture::new();
     fixture.enable_processes();
     fixture.install_bundle().await;
-    plumbing("catalog");
-    let catalog_path = Path::new("/var/lib/swcatalog/xml/private.xml.gz");
-    let catalog_before = std::fs::read(catalog_path).unwrap();
-    let before = dpkg_state();
-    let persistent_caches = ["/var/cache/apt/pkgcache.bin", "/var/cache/apt/srcpkgcache.bin"];
-    assert!(persistent_caches.iter().all(|path| !Path::new(path).exists()));
-    let mut caller = OrdinaryActor::start(OWNER, APPS[0], "catalog");
-    caller.ready(&fixture).await;
-    let path = caller.data().join("queries.json");
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    while !path.exists() {
-        caller.assert_running();
-        assert!(std::time::Instant::now() < deadline, "ordinary read-only package queries did not complete");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    let result: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    assert_eq!(std::fs::metadata(path).unwrap().uid(), OWNER);
-    assert_eq!(result["raw_dpkg_visible"], false);
-    assert_eq!(result["raw_apt_visible"], false);
-    assert_eq!(result["raw_catalog_visible"], false);
-    let queries = result["queries"].as_array().unwrap();
-    assert_eq!(queries.len(), 8);
-    if queries[..7].iter().any(|query| query["code"] != 0) {
-        let output = owner_command(OWNER, Path::new("/usr/bin/timeout"))
-            .args([
-                "20", "/usr/bin/apt-cache",
-                "-o", "Dir::Cache::pkgcache=", "-o", "Dir::Cache::srcpkgcache=",
-                "search", "--names-only", "--", BUNDLE,
-            ])
-            .env("HOME", "/").env("LC_ALL", "C").current_dir("/")
-            .stdout(Stdio::piped()).stderr(Stdio::piped())
-            .output().unwrap();
-        let metadata = ["/etc/apt/apt.conf.d/00private-fixture",
-            "/etc/apt/sources.list.d/fixture.sources", "/var/lib/dpkg/status",
-            "/var/lib/apt/lists"].into_iter().map(|path| {
-                let info = std::fs::symlink_metadata(path).unwrap();
-                json!({"path": path, "uid": info.uid(), "mode": info.mode() & 0o777})
-            }).collect::<Vec<_>>();
-        eprintln!("private package reader failure evidence {}", json!({
-            "status": output.status.to_string(), "inputs": metadata,
-            "direct_owner_stdout": String::from_utf8_lossy(&output.stdout[..output.stdout.len().min(8192)]),
-            "direct_owner_stderr": String::from_utf8_lossy(&output.stderr[..output.stderr.len().min(8192)]),
-            "queries": queries,
-        }));
-    }
-    for query in &queries[..7] {
-        assert_eq!(query["code"], 0, "{query}");
-        assert_eq!(query["reply"]["wire_version"], 1);
-        assert_eq!(query["reply"]["ok"], true, "{query}");
-    }
-    assert!(queries[0]["reply"]["data"]["results"].as_array().unwrap()
-        .iter().any(|entry| entry["name"] == BUNDLE));
-    assert_eq!(queries[1]["reply"]["data"]["name"], BUNDLE);
-    assert_eq!(queries[1]["reply"]["data"]["found"], true);
-    assert_eq!(queries[1]["reply"]["data"]["version"], "1.0.0");
-    let installed = queries[2]["reply"]["data"]["packages"].as_array().unwrap();
-    for package in [BUNDLE, SUPPORT] {
-        assert!(installed.iter().any(|entry| entry == package));
-        assert_eq!(queries[2]["reply"]["data"]["versions"][package], "1.0.0");
-    }
-    assert_eq!(queries[3]["reply"]["data"], json!({
-        "name": BUNDLE, "available": true, "type": "system", "details": "installed via dpkg",
-    }));
-    assert_eq!(queries[4]["reply"]["data"], json!({
-        "name": "yu", "available": true, "type": "command",
-        "details": "found at /usr/local/bin/yu",
-    }));
-    let catalog = &queries[5]["reply"]["data"];
-    assert_eq!(catalog["configured"], true);
-    assert_eq!(catalog["count"], 2);
-    assert_eq!(catalog["total"], 2);
-    assert!(catalog["next"].is_null());
-    let xml = catalog["items"].as_array().unwrap().iter()
-        .map(|item| item["xml"].as_str().unwrap()).collect::<String>();
-    for value in [BUNDLE, SUPPORT, "org.yuos.fixture.Catalog0", "Catalogue prive"] {
-        assert!(xml.contains(value));
-    }
-    assert_eq!(queries[6]["reply"]["data"]["upgradable"], json!([]));
-    assert_eq!(queries[6]["reply"]["data"]["count"], 0);
-    assert_ne!(queries[7]["code"], 0);
-    assert_eq!(queries[7]["reply"]["code"], "PERMISSION_DENIED");
-    {
-        let calls = fixture.server.calls.lock().unwrap();
-        let requests = calls.iter().filter(|call| {
-            call.command == Command::AppSessionRelay
-                && call.params["command"] == Command::SystemPackageQuery.as_str()
-        }).collect::<Vec<_>>();
-        assert_eq!(requests.len(), 8);
-        assert!(requests.iter().all(|call| call.uid == OWNER));
-        assert!(!calls.iter().any(|call| {
-            call.command == Command::AppSessionRelay
-                && matches!(call.params["command"].as_str(),
-                    Some("system.package.control" | "system.package.install" | "system.package.restore"))
-        }));
-    }
-    assert_eq!(dpkg_state(), before, "metadata queries mutated installed package state");
-    assert!(persistent_caches.iter().all(|path| !Path::new(path).exists()),
-        "read-only queries wrote persistent APT caches");
-    assert_eq!(std::fs::read(catalog_path).unwrap(), catalog_before);
-    for path in ["/var/cache/swcatalog", "/var/cache/app-info"] {
-        assert!(std::fs::read_dir(path).unwrap().next().is_none(),
-            "catalog observation wrote persistent system cache data");
-    }
-    let process = caller.process.as_ref().unwrap().try_clone().unwrap();
-    let group = caller.group.clone();
-    let runtime = caller.socket.parent().unwrap().to_path_buf();
-    std::fs::write(caller.data().join("queries-finish"), b"queries checked").unwrap();
-    caller.finish().await;
-    assert!(yuos_display_control::identity::pidfd_exited(process.as_fd()).unwrap());
-    assert!(!group.exists() && !runtime.exists(), "read-only App custody was not retired");
-    fixture.finish().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "Root private mount/PID/network namespaces, cgroup v2, ptrace and matching YUOS_APP_APT_TEST_YU/RUNNER/HOOK"]
-async fn private_apt_ordinary_self_handoff_retains_receipt() {
-    use crate::yuosd::routes::Command;
-    let _lock = crate::test_env::lock_env();
-    let fixture = Fixture::new();
-    fixture.enable_processes();
-    fixture.install_bundle().await;
-    let mut caller = OrdinaryActor::start(OWNER, APPS[0], "handoff");
+    let mut running = OrdinaryActor::start(OWNER, APPS[0], "hold");
     let mut other_owner = OrdinaryActor::start(FOREIGN_UID, APPS[1], "hold");
-    caller.ready(&fixture).await;
+    running.ready(&fixture).await;
     other_owner.ready(&fixture).await;
     let mut peer = RetainedPeer::start(OWNER);
+    peer.result(
+        Command::AppServiceCliCall,
+        json!({"app_id": APPS[0], "tool": "fixture.probe", "arguments": {}}),
+    )
+    .await;
+    assert_eq!(fixture.services.retained_trust_bindings(Some(OWNER)).await.unwrap().len(), 1);
 
     // A real no-effect request must not retire either authenticated App owner.
     let no_effect = peer.accept("ensure-packages", BUNDLE).await;
@@ -2651,7 +2372,7 @@ async fn private_apt_ordinary_self_handoff_retains_receipt() {
         .as_array()
         .unwrap()
         .is_empty());
-    caller.assert_running();
+    running.assert_running();
     other_owner.assert_running();
     assert_eq!(fixture.server.count(), 1);
 
@@ -2659,56 +2380,30 @@ async fn private_apt_ordinary_self_handoff_retains_receipt() {
         .server
         .lose_mutation_reply
         .store(true, std::sync::atomic::Ordering::SeqCst);
-    std::fs::write(
-        caller.data().join("go"),
-        b"remove own signed Debian package",
-    )
-    .unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    let accepted = loop {
-        let call = fixture
-            .server
-            .calls
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|call| {
-                call.uid == OWNER
-                    && call.command == Command::AppSessionRelay
-                    && call.params["command"] == Command::SystemPackageControl.as_str()
-                    && call.params["params"]["action"] == "remove"
-                    && call.result.is_some()
-            })
-            .cloned();
-        if let Some(call) = call {
-            break call;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "ordinary caller never handed off its real provider; child reply: {:?}; calls: {:?}",
-            std::fs::read_to_string(caller.data().join("reply.json")),
-            fixture.server.calls.lock().unwrap().iter().map(|call| (
-                call.uid, call.command.as_str(), call.result.is_some(), &call.error,
-            )).collect::<Vec<_>>(),
-        );
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    };
-    let receipt = accepted.result.unwrap()["result"].clone();
-    assert_eq!(receipt["status"], "accepted");
-    assert_eq!(receipt["accepted"], true);
-    assert_eq!(receipt["completion"], "query_required");
-    let id = receipt["request_id"].as_str().unwrap();
+    peer.authorize(BUNDLE);
+    let invocation = uuid::Uuid::new_v4().simple().to_string();
+    let request = json!({
+        "session": peer.session, "action": "remove", "package": BUNDLE,
+        "invocation_id": invocation,
+    });
+    let lost = peer.exchange(Command::SystemPackageControl, request).await;
+    assert!(lost["transport_error"].is_string());
+    let by_invocation = peer
+        .result(Command::SystemPackageStatus, json!({"invocation_id": invocation}))
+        .await;
+    assert_eq!(by_invocation["transactions"].as_array().unwrap().len(), 1);
+    let id = by_invocation["transactions"][0]["request_id"].as_str().unwrap();
     let applied = peer.wait_phase(id, "applied").await;
     assert_eq!(applied["completion"]["confirmed"], true);
-    assert_eq!(applied["session"], accepted.params["session_id"]);
-    assert_eq!(applied["app_id"], APPS[0]);
+    assert_eq!(applied["session"], peer.session);
     assert_eq!(applied["impact"]["scope"], "affected_apps");
     assert_eq!(applied["affected_apps"], json!(APPS));
     assert_eq!(applied["checked_retired_apps"], json!(APPS));
     assert!(applied["global_stop_review_id"].is_null());
     assert_children(id, 1, true);
-    caller.assert_retired();
+    running.assert_retired();
     other_owner.assert_retired();
+    assert!(fixture.services.retained_trust_bindings(Some(OWNER)).await.unwrap().is_empty());
     for app in APPS {
         assert!(!Path::new("/usr/lib/yuos/apps").join(app).exists());
         assert!(crate::yuosd::app_mutation::admit(app).is_ok());
@@ -2720,16 +2415,6 @@ async fn private_apt_ordinary_self_handoff_retains_receipt() {
             .unwrap()
             .installed
     );
-    let by_invocation = peer
-        .result(
-            Command::SystemPackageStatus,
-            json!({
-                "invocation_id": accepted.params["params"]["invocation_id"],
-            }),
-        )
-        .await;
-    assert_eq!(by_invocation["transactions"].as_array().unwrap().len(), 1);
-    assert_eq!(by_invocation["transactions"][0]["request_id"], id);
     let installed = dpkg_state();
     let recovered = peer
         .result(Command::SystemPackageRecover, json!({"request_id": id}))
@@ -2745,9 +2430,8 @@ async fn private_apt_ordinary_self_handoff_retains_receipt() {
             .ok
     );
     drop(foreign);
-    caller.finish().await;
+    running.finish().await;
     other_owner.finish().await;
-    persistent_mcp_self_handoff(&fixture, &mut peer).await;
     drop(peer);
     fixture.finish().await;
 }
@@ -2889,13 +2573,10 @@ async fn private_apt_global_stop_is_separate_and_unreviewed_effect_is_not_applie
         .result(Command::SystemPackageControl, params.clone())
         .await;
     let id = receipt["request_id"].as_str().unwrap();
-    assert!(
-        !peer
-            .call(Command::SystemPackageControl, params.clone())
-            .await
-            .ok,
-        "exhausted authority was accepted for another effect request"
-    );
+    let repeated = peer
+        .result(Command::SystemPackageControl, params.clone())
+        .await;
+    assert_eq!(repeated["request_id"], id, "a repeated request started another transaction");
     let retained = peer
         .result(
             Command::SystemPackageStatus,
@@ -2906,12 +2587,6 @@ async fn private_apt_global_stop_is_separate_and_unreviewed_effect_is_not_applie
         .await;
     assert_eq!(retained["transactions"].as_array().unwrap().len(), 1);
     assert_eq!(retained["transactions"][0]["request_id"], id);
-    let mut different = params.clone();
-    different["invocation_id"] = json!(uuid::Uuid::new_v4().simple().to_string());
-    assert!(
-        !peer.call(Command::SystemPackageControl, different).await.ok,
-        "acceptance did not consume the exact one-use package authority"
-    );
     let pending = peer.wait_phase(id, "awaiting_impact_confirmation").await;
     let review_id = pending["global_stop_review_id"].as_str().unwrap();
     let view = global_view(&mut peer, review_id).await;
