@@ -222,7 +222,7 @@ For an N1x laptop with pre-release `0.x` firmware, choose the **N1x firmware fra
 
 On an N1x with a known factory GPU memory reservation, `sudo /usr/lib/yuos/hw/yuos-n1x-setup gpu-memory` sets the firmware reservation to 4 GiB and requires a reboot. The installer does not change this system-wide EFI setting automatically; the command refuses unfamiliar firmware data.
 
-The N1x image extracts ASUS ProArt P14 H7407BA amplifier firmware and speaker tuning from the pinned ASUS driver download, preserving the original Cirrus payloads. The driver selects them only for the CS35L56 SoundWire subsystem `1043:33A1`; an uncompressed kernel firmware match takes precedence when available.
+The N1x image extracts ASUS ProArt P14 H7407BA amplifier firmware and speaker tuning from the pinned ASUS driver download, preserving the original Cirrus payloads. The installer installs them only on that model. The driver selects them only for the CS35L56 SoundWire subsystem `1043:33A1`; an uncompressed kernel firmware match takes precedence when available.
 
 Apple provisioning must first create and enroll a dedicated Asahi boot chain without overwriting macOS or recovery. The rootfs archive is for that Linux root and ESP only. It carries the matched stage-two image built from pinned m1n1 and U-Boot source at `/usr/lib/yuos/asahi/boot.bin` (`boot-j700.bin` for MacBook Neo); it does not activate either image or replace an enrolled Apple Stage 1.
 

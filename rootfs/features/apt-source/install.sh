@@ -85,6 +85,11 @@ else
 deb [signed-by=/usr/share/keyrings/yuos-archive-keyring.gpg check-valid-until=yes allow-insecure=no allow-weak=no allow-downgrade-to-insecure=no by-hash=yes] $YUOS_APT_REPO_URL $YUOS_APT_REPO_SUITE main
 EOF
 fi
+# N1x images also get the source of their kernel and drivers.
+if [ -e "$ROOTFS/usr/lib/yuos/hw/yuos-n1x-setup" ]; then
+    install -m0644 "$PROJECT_DIR/packaging/deb/yuos-base/yuos-drivers-n1x.sources" \
+        "$ROOTFS/etc/apt/sources.list.d/yuos-drivers-n1x.sources"
+fi
 
 cat > "$ROOTFS/etc/apt/apt.conf.d/50yuos-repository" <<'EOF'
 // Yu OS repository freshness.

@@ -1,0 +1,7 @@
+Types: deb
+URIs: https://github.com/YuOS-Labs/Yu-OS/releases/download/
+Suites: drivers-n1x/
+Signed-By: /usr/share/keyrings/yuos-archive-keyring.gpg
+Allow-Insecure: no
+Allow-Weak: no
+Allow-Downgrade-To-Insecure: no

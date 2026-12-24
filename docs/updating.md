@@ -1114,18 +1114,28 @@ errors, not permission to use an unconfined fallback. See the
 
 ### Kernel and drivers on NVIDIA N1x
 
-N1x computers also check a [signed driver source](../packaging/README.md#n1x-driver-source).
+N1x computers also have a [signed driver source](../packaging/README.md#n1x-driver-source)
+in `/etc/apt/sources.list.d/yuos-drivers-n1x.sources`. N1x images include it,
+and `yuos-base` adds it on installed N1x computers. Other computers never get
+it. **Check for updates** in System Updates, automatic updates and APT all read
+it, and update only the driver packages that are already installed. Packages
+for another model are not installed. The installer adds the ASUS ProArt P14
+speaker firmware only on that model. Driver setup removes it from other N1x
+computers at the next boot after `yuos-base` is updated.
+
 A newer `yuos-nvidia-platform` appears in the same list and brings the kernel it
 was built for, about 440 MB together. That kernel installs beside the running
-one and starts by default from the next boot. The update keeps the running
-kernel too and removes other Yu OS kernels, except those on hold.
+one and starts by default from the next boot. Automatic updates also remove
+other Yu OS kernels, except the running one and those on hold. After an update
+from System Updates, Debian's daily unattended upgrade removes a kernel that the
+driver no longer needs once it is not running.
 
 If the new kernel does not start, choose the previous one in the boot menu. Its
 desktop needs the NVIDIA version that is now installed; after an update to
 another version, sign in on a console instead.
 
-If the driver source cannot be reached, Yu OS updates continue without it.
-Rolling Yu OS back leaves the kernel and drivers as they are.
+If the driver source cannot be reached, automatic Yu OS updates continue
+without it. Rolling Yu OS back leaves the kernel and drivers as they are.
 
 ### Local AI models and engine
 

@@ -165,8 +165,10 @@ fi
 if [[ $platform == aarch64-n1x ]]; then
     audio=("$artifacts"/yuos-proart-p14-audio_*.deb)
     test -f "${audio[0]}"
+    # The installer adds it only on a ProArt P14.
+    install -Dm0644 -t "$ROOTFS/usr/share/yuos/driver-cache/asus-proart-p14" "${audio[0]}"
     # systemd-boot alone brings its signed EFI binary, under another name.
-    packages+=("$inside/${audio[0]##*/}" systemd-boot systemd-boot-efi)
+    packages+=(systemd-boot systemd-boot-efi)
 fi
 ensure_rootfs_apt_lists "$ROOTFS" -qq
 chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 \

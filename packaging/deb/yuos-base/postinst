@@ -17,6 +17,17 @@ enable_if_previously_enabled() {
 
 case "$1" in
     configure)
+        # Only N1x computers see their kernel and driver source. Driver setup
+        # then removes driver packages that belong to another N1x model.
+        if [ -e "$DPKG_ROOT/usr/lib/yuos/hw/yuos-n1x-setup" ]; then
+            install -m0644 "$DPKG_ROOT/usr/share/yuos/apt/yuos-drivers-n1x.sources" \
+                "$DPKG_ROOT/etc/apt/sources.list.d/yuos-drivers-n1x.sources"
+            if [ -e "$DPKG_ROOT/var/lib/dpkg/info/yuos-proart-p14-audio.list" ]; then
+                install -d "$DPKG_ROOT/var/lib/yuos/driver-setup"
+                touch "$DPKG_ROOT/var/lib/yuos/driver-setup/pending"
+            fi
+        fi
+
         # Service management only applies to the running system; under
         # DPKG_ROOT there is no init to talk to.
         if [ -z "$DPKG_ROOT" ]; then

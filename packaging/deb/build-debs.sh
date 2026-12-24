@@ -697,6 +697,8 @@ install -Dm0644 "$SCRIPT_DIR/yuos-base/90-backports-hardware-enablement" \
 HARDWARE_SRC="$SCRIPT_DIR/yuos-base/hardware"
 install -Dm0755 "$HARDWARE_SRC/yuos-hardware-setup" "$BASE_STAGE/usr/sbin/yuos-hardware-setup"
 install -Dm0755 "$HARDWARE_SRC/yuos-driver-setup" "$BASE_STAGE/usr/lib/yuos/hw/yuos-driver-setup"
+install -Dm0644 "$SCRIPT_DIR/yuos-base/yuos-drivers-n1x.sources" \
+    "$BASE_STAGE/usr/share/yuos/apt/yuos-drivers-n1x.sources"
 install -Dm0755 "$HARDWARE_SRC/import-board-firmware" "$BASE_STAGE/usr/sbin/yuos-import-board-firmware"
 install -Dm0755 "$HARDWARE_SRC/yuos-qnn-run" "$BASE_STAGE/usr/bin/yuos-qnn-run"
 install -Dm0755 "$HARDWARE_SRC/yuos-input-initramfs" \

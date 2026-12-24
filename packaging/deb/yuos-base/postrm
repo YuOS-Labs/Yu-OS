@@ -18,6 +18,7 @@ case "$1" in
             rm -f -- "$config"
             dpkg-trigger --no-await update-initramfs
         fi
+        rm -f "${DPKG_ROOT:-}/etc/apt/sources.list.d/yuos-drivers-n1x.sources"
         ;;
     remove|abort-install|disappear)
         for path in /usr/lib/os-release /etc/os-release; do

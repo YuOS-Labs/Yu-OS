@@ -34,6 +34,7 @@ SNAPDRAGON = "surface-laptop-7-snapdragon"
 LAPTOP8 = "surface-laptop-8-snapdragon"
 PRO11 = "surface-pro-11-snapdragon"
 QCOM_AUDIO = "qualcomm-model-audio"
+PROART = "asus-proart-p14"
 FRAMEWORK = "framework-laptop-16"
 DELL_HAPTICS = "dell-xps-haptics"
 CAMLINK = "elgato-camlink-4k"
@@ -57,6 +58,7 @@ PACKS = {
     LAPTOP8: (AUDIO,),
     PRO11: (AUDIO, *CAMERA),
     QCOM_AUDIO: (AUDIO,),
+    PROART: (),
     FRAMEWORK: (),
     DELL_HAPTICS: (),
     CAMLINK: (),
@@ -73,6 +75,7 @@ LOCAL_PACKAGES = {
     LAPTOP8: "yuos-surface-laptop-8-snapdragon",
     PRO11: "yuos-surface-pro-11-snapdragon",
     QCOM_AUDIO: "yuos-qualcomm-model-audio",
+    PROART: "yuos-proart-p14-audio",
     FRAMEWORK: "yuos-framework-qmk-hid",
     DELL_HAPTICS: "yuos-dell-xps-haptics",
     CAMLINK: "yuos-elgato-camlink",
@@ -82,10 +85,18 @@ LOCAL_PACKAGES = {
     TUXEDO: "tuxedo-drivers-dkms",
     BROADCOM: BROADCOM_DRIVER,
 }
+# Installed packages that belong to other machines.
+MODEL_PACKAGES = {
+    "yuos-surface-snapdragon-radio": {SNAPDRAGON, LAPTOP8, PRO11},
+    "yuos-proart-p14-audio": {PROART},
+}
 
 
 def detect_board(sysfs, arch):
     if arch == "arm64":
+        dmi = sysfs / "class/dmi/id"
+        if any("H7407BA" in path.read_text() for path in (dmi / "product_name", dmi / "board_name") if path.is_file()):
+            return PROART
         try:
             compatible = (sysfs / "firmware/devicetree/base/compatible").read_bytes().split(b"\0")
         except FileNotFoundError:
@@ -387,13 +398,16 @@ def init_alsa_audio():
             subprocess.run(["/usr/bin/amixer", "-q", "sset", ctl, "unmute"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
 
+def remove_other_models(packs):
+    for package, owners in MODEL_PACKAGES.items():
+        if not owners.intersection(packs) and Path(f"/var/lib/dpkg/info/{package}.list").is_file():
+            subprocess.run(["/usr/bin/dpkg", "--purge", package], check=True)
+
+
 def install_offline():
     packs = detect()
     remove_media_keyboard(packs)
-    if not {SNAPDRAGON, LAPTOP8, PRO11}.intersection(packs) and Path(
-        "/var/lib/dpkg/info/yuos-surface-snapdragon-radio.list"
-    ).is_file():
-        subprocess.run(["/usr/bin/dpkg", "--purge", "yuos-surface-snapdragon-radio"], check=True)
+    remove_other_models(packs)
     for pack in packs:
         payload = sorted((CACHE / pack).glob("*.deb"))
         if not payload:
@@ -425,6 +439,7 @@ def online():
     if not PENDING.is_file():
         return
     packs = detect()
+    remove_other_models(packs)
     pack = packs[0] if packs else None
     packages = missing(packs)
     job = firmware_job(packs)

@@ -693,10 +693,14 @@ kernel, NVIDIA driver and ProArt P14 firmware of the
 [`aarch64-n1x` profile](../docs/image-architecture.md#experimental-vendor-kernels).
 They are too large for the Pages site, so the packages and their index, signed
 with the OS archive key, are files of the `drivers-n1x` GitHub prerelease. APT
-reads it as a flat source:
+reads it as a flat source. Only N1x computers have it, in
+`/etc/apt/sources.list.d/yuos-drivers-n1x.sources`:
 
 ```text
-deb [signed-by=/usr/share/keyrings/yuos-archive-keyring.gpg] https://github.com/YuOS-Labs/Yu-OS/releases/download/ drivers-n1x/
+Types: deb
+URIs: https://github.com/YuOS-Labs/Yu-OS/releases/download/
+Suites: drivers-n1x/
+Signed-By: /usr/share/keyrings/yuos-archive-keyring.gpg
 ```
 
 The run number becomes `YUOS_DRIVER_REVISION`, the last part of both versions
