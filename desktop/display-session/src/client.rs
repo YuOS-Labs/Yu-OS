@@ -82,6 +82,7 @@ fn desktop_session(subscription: &Subscription) -> Result<(), Error> {
         command
             .env("XDG_CURRENT_DESKTOP", yuos_display_registry::DESKTOP_NAMES)
             .env("XDG_SESSION_DESKTOP", "Hyprland")
+            .env("DESKTOP_SESSION", yuos_display_registry::DESKTOP_SESSION)
             .env("GDK_BACKEND", "wayland")
             .env("QT_QPA_PLATFORM", "wayland")
             .env("MOZ_ENABLE_WAYLAND", "1")
@@ -95,6 +96,7 @@ fn desktop_session(subscription: &Subscription) -> Result<(), Error> {
             "WAYLAND_DISPLAY",
             "XDG_CURRENT_DESKTOP",
             "XDG_SESSION_DESKTOP",
+            "DESKTOP_SESSION",
             "XDG_SESSION_TYPE",
             "BROWSER",
         ])

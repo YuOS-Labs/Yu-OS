@@ -16,7 +16,9 @@ use yuos_display_control::{
     Connection, Epoch, Error, InstanceId, KernelLogin, Listener, ProcessIdentity,
 };
 use yuos_display_registry::containment::{self, Containment};
-use yuos_display_registry::{registry::parent_pid, DESKTOP_NAMES, OWNER_MENU_YU_ARG0, SHELL_APP};
+use yuos_display_registry::{
+    registry::parent_pid, DESKTOP_NAMES, DESKTOP_SESSION, OWNER_MENU_YU_ARG0, SHELL_APP,
+};
 
 use super::locker::{Locker, Status as LockStatus, LOCK_START_MS};
 use super::session::SessionWatcher;
@@ -1579,6 +1581,7 @@ fn spawn_desktop_process(
         .env("WAYLAND_DISPLAY", display)
         .env("XDG_SESSION_TYPE", "wayland")
         .env("XDG_CURRENT_DESKTOP", DESKTOP_NAMES)
+        .env("DESKTOP_SESSION", DESKTOP_SESSION)
         .env("BROWSER", "/usr/local/bin/yuos-open-browser")
         .env("GTK_IM_MODULE", "fcitx")
         .env("QT_IM_MODULE", "fcitx")
@@ -1849,6 +1852,7 @@ fn spawn_compositor(
         .env("XDG_SESSION_TYPE", "wayland")
         .env("XDG_CURRENT_DESKTOP", "Hyprland")
         .env("XDG_SESSION_DESKTOP", "Hyprland")
+        .env("DESKTOP_SESSION", DESKTOP_SESSION)
         .env("LIBINPUT_QUIRKS_DIR", "/usr/share/yuos-hyprland/libinput")
         .env("YUOS_DISPLAY_CONTROL_FD", "3")
         .current_dir(home)
