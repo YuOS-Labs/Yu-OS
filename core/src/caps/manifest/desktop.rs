@@ -41,6 +41,20 @@ impl Manifest {
     /// executable or selector supplied by the caller.
     pub fn gui_entry(&self, name: Option<&str>) -> Result<GuiEntry<'_>, String> {
         let Some(desktop) = self.desktop.as_ref() else {
+            // `desktop` is optional: `--gui` starts the App's own entry, and the
+            // SDK answers for an App that has no desktop function.
+            if name.is_none() && !self.operations.is_empty() {
+                return Ok(GuiEntry {
+                    name: None,
+                    entry: self
+                        .entry
+                        .as_deref()
+                        .unwrap_or_else(|| self.runtime.default_entry()),
+                    exec: "--gui",
+                    label: &self.name,
+                    panel_applet: false,
+                });
+            }
             return Err(format!("App `{}` declares no desktop surface", self.id));
         };
         if let Some(name) = name {
@@ -78,6 +92,7 @@ impl Manifest {
             .desktop
             .as_ref()
             .is_some_and(|desktop| selector == desktop.exec || selector == "--gui")
+            || (self.desktop.is_none() && !self.operations.is_empty() && selector == "--gui")
         {
             return self.gui_entry(None).map(Some);
         }

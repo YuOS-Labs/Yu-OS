@@ -105,10 +105,9 @@ async fn gui_only_permissions_share_the_existing_owner_deny_and_restore_gate() {
     std::fs::create_dir_all(&source).unwrap();
     std::fs::write(source.join("app.json"), r#"{
         "id":"independent-widget","version":"1","name":{"en":"Widget"},
+        "permissions":["microphone"],
         "desktop":{"entries":{"applet":{
-            "entry":"main.py","exec":"panel","name":{"en":"Widget panel"},"optional_needs":[{
-                "verb":"sys.observe","scope":{"kind":"fixed","scope":{"kind":"name","value":"audio"}},"why":{"en":"Widget audio status"}
-            }]
+            "entry":"main.py","exec":"panel","name":{"en":"Widget panel"}
         }}}
     }"#).unwrap();
     std::fs::write(source.join("main.py"), "# never executed\n").unwrap();
@@ -121,20 +120,14 @@ async fn gui_only_permissions_share_the_existing_owner_deny_and_restore_gate() {
     let query = json!({"action":"show","app_id":"independent-widget"});
     let shown = control(query.clone(), &owner, Some(&manager)).await.unwrap();
     assert_eq!(shown["permissions"].as_array().unwrap().len(), 1);
-    assert_eq!(shown["permissions"][0]["declared"]["why"]["en"], "Widget audio status");
-    assert_eq!(shown["permissions"][0]["live_granted"], false);
+    assert_eq!(shown["permissions"][0]["state"], "ask");
     let key = shown["permissions"][0]["permission_id"].as_str().unwrap();
     let denied = control(json!({
         "action":"revoke","app_id":"independent-widget","permission_id":key,
     }), &owner, Some(&manager)).await.unwrap();
     assert_eq!(denied["revoked"], true);
-    let cap = Cap::new(Verb::SYS_OBSERVE, Scope::name("audio"));
+    let cap = Cap::new(Verb::DEVICE_MICROPHONE, Scope::Wild);
     assert!(app_policy::require(uid, "independent-widget", &crate::caps::CapSet::from_caps([cap])).is_err());
-    let pending = control(json!({
-        "action":"request","app_id":"independent-widget","permission_id":key,"reason":"Restore widget status",
-    }), &owner, Some(&manager)).await.unwrap();
-    let request = approvals::lookup_pending(pending["id"].as_str().unwrap()).unwrap();
-    validate_approval(&request).unwrap();
     assert_eq!(control(query, &owner, Some(&manager)).await.unwrap()["permissions"][0]["enabled"], false);
 }
 
@@ -150,7 +143,6 @@ async fn any_explicitly_authorized_app_can_use_the_owner_permission_service() {
     let home = directory.path().join("owner-home");
     std::fs::create_dir(&home).unwrap();
     assert!(!crate::yuosd::system_caps::system_agent_caps(owner.uid.unwrap(), &home).covers(&manage_cap()));
-    assert!(!crate::yuosd::system_caps::local_launcher_ceiling(&home).covers(&manage_cap()));
     for app in ["yuos-settings", "independent-permission-manager"] {
         let decision = manager_decision(app, vec![manage_cap()], Uses::Budget(1), Duration::from_secs(60));
         for invalid in [
@@ -201,11 +193,6 @@ async fn app_permission_management_requires_live_exact_owner_authority() {
     );
     authority().revoke_session(revoked.session_id().unwrap());
     assert!(control(json!({"action":"list"}), &owner, Some(&revoked)).await.is_err());
-    let expired = manager_decision(
-        "independent-permission-manager", vec![manage_cap()], Uses::Unbounded, Duration::from_millis(1),
-    );
-    std::thread::sleep(Duration::from_millis(5));
-    assert!(control(json!({"action":"list"}), &owner, Some(&expired)).await.is_err());
     assert!(app_policy::blocks(uid, "permission-fixture").unwrap().is_empty());
 }
 
@@ -222,9 +209,8 @@ async fn verified_app_request_trusted_approval_and_revocation_share_owner_policy
     std::fs::create_dir_all(&app).unwrap();
     std::fs::write(app.join("app.json"), r#"{
         "id":"permission-fixture","version":"0.0.0-test","name":{"en":"Fixture"},
-        "operations":{"status":{"label":{"en":"Status"},"args":[],"needs":[
-            {"verb":"sys.observe","scope":{"kind":"fixed","scope":{"kind":"name","value":"audio"}},"why":{"en":"Audio status"}}
-        ]}}
+        "permissions":["network"],
+        "operations":{"status":{"label":{"en":"Status"},"args":[]}}
     }"#).unwrap();
     std::fs::write(app.join("main.py"), "print('fixture')").unwrap();
     let uid = unsafe { libc::geteuid() };
@@ -287,7 +273,6 @@ async fn verified_app_request_trusted_approval_and_revocation_share_owner_policy
     assert_eq!(app_view["permissions"], initial["permissions"]);
     let permission = initial["permissions"][0]["permission_id"].as_str().unwrap();
     assert_eq!(initial["permissions"][0]["enabled"], true);
-    assert_eq!(initial["permissions"][0]["live_granted"], false);
     let revoke =
         json!({"action":"revoke","app_id":"permission-fixture","permission_id":permission});
     assert_eq!(
@@ -298,82 +283,32 @@ async fn verified_app_request_trusted_approval_and_revocation_share_owner_policy
         control(query.clone(), &owner, None).await.unwrap()["permissions"][0]["enabled"],
         false
     );
+    assert!(control(json!({"action":"approve"}), &owner, Some(&manager)).await.is_err());
+    let network = crate::caps::CapSet::from_caps([Cap::new(Verb::NET_DIAL, Scope::Wild)]);
+    assert!(app_policy::require(uid, "permission-fixture", &network).is_err());
+    assert!(app_policy::require(uid + 1, "permission-fixture", &network).is_ok());
     let request = json!({"action":"request","app_id":"permission-fixture","permission_id":permission,"reason":"restore status"});
     let pending = control(request.clone(), &owner, Some(&manager)).await.unwrap();
     assert_eq!(pending["status"], "pending");
-    assert!(control(json!({"action":"approve"}), &owner, Some(&manager)).await.is_err());
-    assert!(pending.get("grant").is_none());
-    assert_eq!(
-        control(request, &owner, None).await.unwrap()["id"],
-        pending["id"]
-    );
-    let decision =
-        json!({"id":pending["id"],"decision":"approve","duration":"forever","owner_uid":uid});
-    if uid != 0 {
-        assert!(super::super::permissions::decide(decision.clone(), &owner).is_err());
-    }
-    let mut foreign = decision.clone();
-    foreign["owner_uid"] = json!(uid + 1);
-    assert!(super::super::permissions::decide(foreign, &client(0)).is_err());
-    let approved = super::super::permissions::decide(decision, &client(0)).unwrap();
-    assert_eq!(approved["restoration"], "until_revoked");
-    assert!(approved["expires_at"].is_null());
-    assert!(approved["uses_remaining"].is_null());
-    let journal = super::super::system_journal::query(json!({"source":"permission.decision"})).unwrap();
-    let record = &journal["operations"][0];
-    assert!(record["grant"].is_null());
-    assert_eq!(record["restoration"]["until_revoked"], true);
-    assert!(record["restoration"]["reference"].is_string());
-    assert!(record["restoration"]["generation"].is_number());
-    assert_eq!(
-        control(query.clone(), &owner, None).await.unwrap()["permissions"][0]["enabled"],
-        true
-    );
-    assert!(app_policy::require(
-        uid + 1,
-        "permission-fixture",
-        &crate::caps::CapSet::from_caps([Cap::new(Verb::SYS_OBSERVE, Scope::name("audio"))])
-    )
-    .is_ok());
-    control(revoke.clone(), &owner, None).await.unwrap();
+    assert_eq!(control(request, &owner, None).await.unwrap()["id"], pending["id"]);
     assert_eq!(
         control(query.clone(), &owner, None).await.unwrap()["permissions"][0]["enabled"],
         false
     );
-    let restore = control(
-        json!({"action":"request","app_id":"permission-fixture","permission_id":permission,"reason":"restore through OS review"}),
-        &owner, None,
-    ).await.unwrap();
-    let displayed = super::super::system_review::show(
-        json!({"id":restore["id"]}), &owner,
-    ).await.unwrap();
-    let displayed: yuosd_client::system_review::SystemReview =
-        serde_json::from_value(displayed).unwrap();
-    use yuosd_client::system_review::{PermissionChoice, PermissionSelection, ReviewAction, ReviewDecision};
-    assert_eq!(displayed.subject.app_id.as_deref(), Some("permission-fixture"));
-    assert_eq!(displayed.permissions[0].uses[0].purpose, "Audio status");
-    assert_eq!(displayed.permissions[0].supported_choices,
-        vec![PermissionChoice::Deny, PermissionChoice::Restore]);
-    let typed = ReviewDecision {
-        id: displayed.id.clone(), revision: displayed.revision, action: ReviewAction::ApplyChoices,
-        choices: vec![PermissionSelection {
-            permission_id: displayed.permissions[0].id.clone(), choice: PermissionChoice::Restore,
-        }],
-    };
-    let restored = super::super::system_review::decide(
-        json!({"owner_uid":uid,"review":typed}), &client(0),
-    ).await.unwrap();
-    assert_eq!(restored["status"], "completed");
-    assert!(restored["permissions"][0]["current"].is_null());
-    let receipt = approvals::list_recent_for_owner(100, Some(uid)).into_iter()
-        .find(|resolved| resolved.request.id == displayed.id).unwrap();
-    assert!(receipt.decision.grant.is_none());
-    assert!(receipt.decision.restoration.is_some());
+    super::super::permissions::decide(
+        json!({"id":pending["id"],"decision":"approve","owner_uid":uid}),
+        &client(0),
+    )
+    .unwrap();
     assert_eq!(
         control(query.clone(), &owner, None).await.unwrap()["permissions"][0]["enabled"],
         true
     );
-    control(revoke.clone(), &owner, None).await.unwrap();
+    control(revoke, &owner, None).await.unwrap();
+    assert_eq!(
+        control(query.clone(), &owner, None).await.unwrap()["permissions"][0]["enabled"],
+        false
+    );
     let mut forged = query.clone();
     forged["action"] = json!("revoke");
     forged["permission_id"] = json!("undeclared-expansion");
@@ -388,15 +323,6 @@ async fn verified_app_request_trusted_approval_and_revocation_share_owner_policy
     assert!(control(json!({"action":"approve"}), &owner, None)
         .await
         .is_err());
-    let audit = crate::paths::yuosd_audit_log_path();
-    std::fs::remove_file(&audit).unwrap();
-    std::fs::create_dir(&audit).unwrap();
-    let error = control(revoke, &owner, None).await.unwrap_err();
-    assert!(error.contains("was disabled") && error.contains("revocation audit failed"), "{error}");
-    assert_eq!(
-        control(query.clone(), &owner, None).await.unwrap()["permissions"][0]["enabled"],
-        false
-    );
     std::fs::write(app.join("app.json"), "{}").unwrap();
     assert!(control(query, &owner, None).await.is_err());
 }

@@ -200,7 +200,7 @@ struct ServiceRuntime {
     client: Option<Arc<crate::extension_host::client::ExtensionHostClient>>,
     host_session_id: String,
     package: PackageRef,
-    permission_policy: Vec<crate::approvals::app_policy::Block>,
+    permission_policy: crate::approvals::app_policy::PolicySnapshot,
     expires_at_ms: u64,
     always_on_ready: bool,
     retiring: bool,
@@ -421,7 +421,7 @@ impl AppServiceManager {
         }
         slot.lifecycle = prepared.lifecycle;
         let permission_policy =
-            crate::approvals::app_policy::blocks(prepared.owner_uid, &prepared.app_id)
+            crate::approvals::app_policy::snapshot(prepared.owner_uid, &prepared.app_id)
                 .map_err(BrokerError::unavailable)?;
         let (retire_runtime, host_exited) =
             slot.runtime.as_mut().map_or((false, false), |runtime| {
@@ -646,7 +646,7 @@ impl AppServiceManager {
                 "App service still holds its previous runtime",
             ));
         }
-        let permission_policy = crate::approvals::app_policy::blocks(spec.owner_uid, &spec.app_id)
+        let permission_policy = crate::approvals::app_policy::snapshot(spec.owner_uid, &spec.app_id)
             .map_err(RuntimeStartError::admission)?;
         let app = current_app(&spec.app_id).map_err(RuntimeStartError::admission)?;
         super::trust_withdrawal::check_package(
@@ -1202,7 +1202,7 @@ impl AppServiceManager {
                 let lifecycle = app.manifest.mcp.as_ref()?.lifecycle;
                 Some((package, lifecycle))
             });
-            let current_policy = crate::approvals::app_policy::blocks(key.owner_uid, &key.app_id)
+            let current_policy = crate::approvals::app_policy::snapshot(key.owner_uid, &key.app_id)
                 .map_err(|error| {
                     tracing::warn!(
                         owner = key.owner_uid,

@@ -55,11 +55,10 @@ Eligible signed builds use their declared local permissions without a first-use
 prompt. Updates that do not match the OS selection use the ordinary review;
 publisher trust alone does not carry these defaults forward. Existing owner
 denials and independent confirmation for protected actions are unchanged.
-The OS Shell appears in the brokered permission list under `desktop-shell`;
-legacy owner denials remain effective, but earlier publisher grants are not
-transferred. Supported legacy denials become ordinary owner/App deny gates,
-which can be restored through the existing trusted approval flow. A failed
-Shell verification is reported as quarantined.
+The OS Shell appears in the brokered permission list under `desktop-shell`. It
+is part of the OS and takes no App permission choices, so grants and denials
+saved for the earlier Shell package no longer apply. A failed Shell
+verification is reported as quarantined.
 
 Shell App UI/private-library source links are removed without deleting native
 UX: matching App packages retain the three panel binaries/resources and
@@ -781,9 +780,8 @@ owner-private store is inside its sandbox.
 New App-service Hosts bind this existing owner/App partition instead of using
 a disposable Host-local data store. Root uses a private idmapped mount so a
 leased service UID can access the same files while their on-disk UID/GID remain
-the owner's. Existing private-directory and legacy-state migration logic is
-reused; data is neither copied nor recursively chowned. Only the runtime view
-is unmounted at retirement.
+the owner's. Existing private-directory logic is reused; data is neither copied
+nor recursively chowned. Only the runtime view is unmounted at retirement.
 
 Task Hosts no longer run ordinary App operations or mount App data. The
 System Agent relays only enabled MCP tools to the separate owner/App service
@@ -814,16 +812,10 @@ to use an empty temporary store. Older Host-private scratch data is not
 automatically imported or merged; a restart is not recovery of that transient
 state. No App/SDK release or production pin is changed here.
 
-Root-coordinated legacy migration now checks the routed owner's UID rather
-than the Root launcher's UID. Existing data is moved by the original bounded
-rename contract, not copied or chowned. Invalid, linked, foreign-owned or
-oversized migration markers fail explicitly; temporary marker publication no
-longer follows a predictable `.new` path.
-
 The relocation of `net` to `yuos-app/capabilities/http/apps/net`
 installs `/usr/lib/yuos/apps/net` via the signed `yuos-cap-http` package. Its two MCP/CLI
-contracts, exact endpoint/output needs, size limits and download behavior are
-unchanged. `yuos-core` supplies policy, SDK/runtime and brokered egress. There is no new local store, data migration, provider copy,
+contracts, size limits and download behavior are unchanged. `yuos-core` supplies
+policy and SDK/runtime. There is no new local store, data migration, provider copy,
 runtime source download or independent updater.
 
 The relocation of `db` to
@@ -831,8 +823,7 @@ The relocation of `db` to
 Its `db` identity and five MCP/CLI tools are unchanged;
 SQLite files remain at `$YUOS_DATA_DIR/db/<name>.db`, normally
 `<data-root>/apps/db/db/<name>.db`. Existing grants are not widened or joined
-with KV, and neither KV state nor Agent memory is imported. The OS-owned
-pre-isolation migration below remains unchanged.
+with KV, and neither KV state nor Agent memory is imported.
 
 KV's source now belongs to `yuos-app/capabilities/storage-sdk/apps/kv`,
 installed by the signed `yuos-cap-storage-sdk` package at `/usr/lib/yuos/apps/kv`. Its
@@ -857,26 +848,15 @@ grant. A list pattern or union of named keys no longer authorizes enumeration.
 Existing grants are not rewritten or widened; callers without whole-store read
 must use exact-key reads or obtain normal OS consent for that authority.
 
-The state bundled Apps wrote before that — `calendar/`, `db/`, `kv.json`,
-`launcher/`, `logs/`, `notifications.json`, `trash/`, the `exec` App's captured
-`proc/stdout.*` and `proc/stderr.*`, and each gateway's
-`apps/gateway-*/state.json` — is moved into the new directory automatically,
-once, the first time that App runs. The move is a rename on the same
-filesystem, so nothing is copied and nothing is duplicated. No action is needed
-and no output is printed when it succeeds.
+State that a bundled App wrote directly to the data root before App workers were
+isolated, such as `calendar/`, `db/` or `kv.json`, is no longer moved into the new
+directory automatically. It is neither read nor deleted. To keep using it, close
+the App and move it, for example:
 
-It stops and reports instead of guessing when:
-
-- the App already has a file of the same name in its new directory *and* the
-  old one is still in the data root — keep whichever is current and delete the
-  other, then run the App again;
-- the old path is a symlink, a hardlinked file, or a socket, FIFO or device
-  node — move it across by hand;
-- the old path is owned by another user, or sits on a different filesystem from
-  the data root — move it across by hand.
-
-In every one of those cases nothing has been changed and the App's existing
-state is still where it was. An interrupted move is finished by the next run.
+```bash
+mkdir -p ~/.local/share/yuos/apps/calendar
+mv ~/.local/share/yuos/calendar ~/.local/share/yuos/apps/calendar/
+```
 
 To see where an App's data now lives:
 
@@ -902,22 +882,6 @@ floor is migrated by this source change. Restore still validates the recorded
 package/version/hold state before executing its inverse. Package effects remain
 system-wide; this change is not per-user package isolation, App installation
 review, or release authorization.
-
-## Brokered egress DNS lifetime
-
-Agent explicitly depends on `libc-bin` for `/usr/bin/getent`. Its CONNECT
-broker runs system NSS lookup in an owned process with a five-second query
-deadline, bounded output and at most 64 distinct TCP addresses. No new DNS
-server, App environment setting, SDK wire change or capability grant is needed.
-Installed hosts/NSS/resolver configuration is not rewritten.
-
-Endpoint retirement cancels and reaps a pending lookup rather than leaving an
-uncancellable resolver thread behind. Checked retirement still reports an
-error if its connections have not exited. Existing exact host/port matching,
-all-address public-IP validation, pinned TCP connection and TLS hostname
-verification remain unchanged. Lookup failure/overflow has no alternate
-resolver or partial-result fallback. This change applies to worker egress,
-not the separate network-diagnostics provider.
 
 ## Root-managed desktop session lifetime
 

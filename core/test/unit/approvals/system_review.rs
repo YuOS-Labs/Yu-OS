@@ -43,16 +43,7 @@ impl Environment {
             "name": {"en": "Review App"},
         });
         if network {
-            manifest["operations"] = serde_json::json!({
-                "fetch": {
-                    "label": {"en": "Fetch"},
-                    "needs": [{
-                        "verb": "net.dial",
-                        "scope": {"kind": "fixed", "scope": {"kind": "host", "value": "example.com"}},
-                        "why": {"en": "Fetch the selected information"}
-                    }]
-                }
-            });
+            manifest["permissions"] = serde_json::json!(["network"]);
         }
         self.package_from_manifest(&path, manifest)
     }
@@ -97,9 +88,7 @@ fn install_ai_is_hidden_without_an_optional_request_and_bound_to_verified_delive
     let mut manifest = serde_json::json!({
         "id": "review-app", "version": "1.0.0", "schema_version": 2,
         "name": {"en": "Review App"},
-        "mcp": {"tools": [{"name": "review.inspect", "summary": {"en": "Inspect"}, "needs": [
-            {"verb": "ai.chat.untrusted", "scope": {"kind": "fixed", "scope": {"kind": "name", "value": "$configured-ai-model"}}}
-        ]}]},
+        "mcp": {"tools": [{"name": "review.inspect", "summary": {"en": "Inspect"}}]},
         "ai": {"budget": {"monthly_units": 1000}, "origins": ["external-content"]}
     });
     let mcp_only = environment.package_from_manifest(&environment.directory.path().join("only-mcp"), manifest.clone());
@@ -109,15 +98,10 @@ fn install_ai_is_hidden_without_an_optional_request_and_bound_to_verified_delive
     assert!(!serde_json::to_value(&disclosure).unwrap()["ai_policy"].as_object().unwrap().contains_key("budget"));
     assert!(no_ai_choice.permission_review().unwrap().permissions.iter().all(|permission|
         no_ai_choice.ai_choice(permission, &mcp_only.ceiling()).unwrap().is_none()));
-    assert!(!has_install_gui_ai(owner, &mcp_only, &model, Verb::AI_CHAT_UNTRUSTED).unwrap());
+    assert!(!has_install_gui_ai(owner, &mcp_only, &model, Verb::AI_CHAT).unwrap());
 
     manifest["ai"].as_object_mut().unwrap().remove("budget");
-    manifest["desktop"] = serde_json::json!({
-        "optional_needs": [
-            {"verb": "ai.chat.untrusted"},
-            {"verb": "ai.decide"}
-        ]
-    });
+    manifest["permissions"] = serde_json::json!(["ai"]);
     let package = environment.package_from_manifest(&environment.directory.path().join("optional-ai"), manifest);
     let delivery = DeliveryReview {
         digest: "a".repeat(64),
@@ -131,47 +115,21 @@ fn install_ai_is_hidden_without_an_optional_request_and_bound_to_verified_delive
     });
     let (permission, (choice, cap)) = choices.next().unwrap();
     assert!(choices.next().is_none());
-    assert!(permission.uses.iter().all(|usage| usage.optional && usage.entry.starts_with("gui:")));
+    assert!(permission.uses.iter().all(|usage| usage.optional));
     assert_eq!(cap.scope, crate::caps::Scope::name("owner-model"));
     assert!(decide(owner, &review.id, true, Some(&package)).is_err());
     decide_with_permissions(owner, &review.id, true, Some(&package), [(choice.clone(), true)].into()).unwrap();
     consume_delivery(owner, &review.id, &package, &delivery.digest).unwrap();
-    let allows = |model: &InstallModel| has_install_gui_ai(owner, &package, model, Verb::AI_CHAT_UNTRUSTED).unwrap();
+    let allows = |model: &InstallModel| has_install_gui_ai(owner, &package, model, Verb::AI_CHAT).unwrap();
     assert!(!allows(&model));
     assert!(complete_install(owner, &review.id, &PackageRef::of(&package), Some(&"b".repeat(64))).is_err());
     complete_install(owner, &review.id, &PackageRef::of(&package), Some(&delivery.digest)).unwrap();
     assert!(allows(&model));
-    assert!(!has_install_gui_ai(owner.wrapping_add(1), &package, &model, Verb::AI_CHAT_UNTRUSTED).unwrap());
+    assert!(!has_install_gui_ai(owner.wrapping_add(1), &package, &model, Verb::AI_CHAT).unwrap());
     assert!(!allows(&environment.model("changed-model")));
     environment.model("owner-model");
     revoke_installed_gui_ai(owner, &package, &model, &choice).unwrap();
     assert!(!allows(&model));
-
-    let binding = PackageRef::of(&package);
-    let (manifest, _) = snapshot(&package).unwrap();
-    let mut config = crate::config::YuConfig::default();
-    config.agent.model = "owner-model".into();
-    config.decision.model = "local-decision".into();
-    let choices = |owner, config: &crate::config::YuConfig| {
-        crate::ai::consent::gui_ai_choices(owner, &package, &manifest, config).unwrap()
-    };
-    let pending = choices(owner, &config);
-    assert!(pending.iter().all(|choice| !choice.enabled));
-    let decision = pending.iter().find(|choice| choice.cap.verb == Verb::AI_DECIDE).unwrap();
-    crate::approvals::app_policy::set_choice(
-        owner, &binding, decision.id.clone(), decision.cap.clone(), true,
-    ).unwrap();
-    let enabled = choices(owner, &config);
-    assert_eq!(enabled.iter().filter(|choice| choice.enabled).count(), 1);
-    assert!(enabled.iter().any(|choice| choice.id == decision.id && choice.enabled));
-    assert!(choices(owner.wrapping_add(1), &config).iter().all(|choice| !choice.enabled));
-    config.decision.model = "another-model".into();
-    assert!(choices(owner, &config).iter().all(|choice| !choice.enabled));
-    config.decision.model = "local-decision".into();
-    crate::approvals::app_policy::set_choice(
-        owner, &binding, decision.id.clone(), decision.cap.clone(), false,
-    ).unwrap();
-    assert!(choices(owner, &config).iter().all(|choice| !choice.enabled));
 }
 
 #[test]
@@ -206,7 +164,9 @@ fn system_review_confirmation_is_consumed_once_without_execution_authority() {
     let environment = Environment::new();
     let package = environment.package("1.0.0", true);
     let review = submit(1000, ReviewKind::AppInstall, &package, "terminal".into()).unwrap();
-    let approved = decide(1000, &review.id, true, Some(&package)).unwrap();
+    let approved = decide_with_permissions(
+        1000, &review.id, true, Some(&package), [("network".into(), true)].into(),
+    ).unwrap();
     assert_eq!(approved.state, ReviewState::Approved);
     assert_eq!(approved.decided_by, Some(1000));
     let retry = submit(
@@ -233,51 +193,6 @@ fn system_review_confirmation_is_consumed_once_without_execution_authority() {
             .unwrap()
             .permissions_granted
     );
-}
-
-#[test]
-fn system_desktop_preserves_only_legacy_owner_denials() {
-    let environment = Environment::new();
-    let package = environment.package("1.0.0", false);
-    let mut record = submit(1000, ReviewKind::AppInstall, &package, "terminal".into()).unwrap();
-    record.package.id = "desktop-shell".into();
-    record.package.tier = TrustTier::Vendor.as_str().into();
-    record.package.publisher_key_id = Some("old-publisher".into());
-    record.manifest.id = "desktop-shell".into();
-    record.contract_digest = record.permission_review().unwrap().contract_digest;
-    record.state = ReviewState::Consumed;
-    record.decided_by = Some(1000);
-    record.decided_at = Some(record.requested_at);
-    record.permission_choices.insert("review-denied".into(), false);
-    record.permission_choices.insert("review-restored".into(), false);
-    record.permission_choices.insert("review-allowed".into(), true);
-    save(&record).unwrap();
-
-    let cap = crate::caps::Cap::new(
-        crate::caps::Verb::SYS_OBSERVE,
-        crate::caps::Scope::name("audio"),
-    );
-    super::super::app_policy::set_choice(
-        1000, &record.package, "review-restored".into(), cap.clone(), true,
-    ).unwrap();
-    let mut preinstalled = record.package.clone();
-    preinstalled.publisher_key_id = Some("preinstalled-publisher".into());
-    super::super::app_policy::set_choice(
-        1000, &preinstalled, "settings-denied".into(), cap.clone(), false,
-    ).unwrap();
-    super::super::app_policy::set_choice(
-        1001, &preinstalled, "other-owner".into(), cap, false,
-    ).unwrap();
-
-    let mut system = record.package.clone();
-    system.tier = "system-desktop".into();
-    system.publisher_key_id = None;
-    let choices = permission_choices(1000, &system).unwrap();
-    assert_eq!(choices.get("review-denied"), Some(&false));
-    assert_eq!(choices.get("settings-denied"), Some(&false));
-    assert!(!choices.contains_key("review-restored"));
-    assert!(!choices.contains_key("review-allowed"));
-    assert!(!choices.contains_key("other-owner"));
 }
 
 #[test]
@@ -321,11 +236,8 @@ fn official_apt_confirmation_needs_no_permission_choices_and_binds_exact_install
     std::fs::write(source.join("app.json"), serde_json::json!({
         "id": "review-app", "version": "1.0.0", "schema_version": 2,
         "name": {"en": "Review App"},
-        "desktop": {"exec": "--gui", "needs": [{
-            "verb": "sys.observe",
-            "scope": {"kind": "fixed", "scope": {"kind": "name", "value": "hardware"}},
-            "why": {"en": "Show a hardware summary"}
-        }]}
+        "permissions": ["network"],
+        "desktop": {"exec": "--gui"}
     }).to_string()).unwrap();
     std::fs::write(source.join("main.py"), "# fixture only\n").unwrap();
     crate::test_env::sign_test_package(&source, PackageKind::App, "review-app");
@@ -346,7 +258,7 @@ fn official_apt_confirmation_needs_no_permission_choices_and_binds_exact_install
         crate::provenance::verify::verify_package(&source, &VerifyOptions::new(PackageKind::App), &trust)
             .unwrap();
     let unbound = submit(1000, ReviewKind::AppInstall, &package, "local directory".into()).unwrap();
-    assert!(decide(1000, &unbound.id, true, Some(&package)).is_err());
+    consume(1000, &unbound.id, &package).unwrap();
     let plan = DeliveryReview {
         digest: "a".repeat(64),
         packages: vec![DeliveryPackage {
@@ -356,8 +268,7 @@ fn official_apt_confirmation_needs_no_permission_choices_and_binds_exact_install
         }],
     };
     let unconfirmed = submit_delivery(1000, &package, "App Store".into(), plan.clone()).unwrap();
-    assert_eq!(unconfirmed.state, ReviewState::Pending);
-    decide(1000, &unconfirmed.id, true, Some(&package)).unwrap();
+    assert_eq!(unconfirmed.state, ReviewState::Approved);
     let plan = DeliveryReview { digest: "c".repeat(64), ..plan };
     let review = submit_confirmed_official_install(
         1000, &package, "Official Store selection".into(), plan.clone(),

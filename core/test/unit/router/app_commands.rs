@@ -312,15 +312,11 @@ fn install_review_only_reports_permissions_without_publishing() {
         "review",
         r#"{
             "id": "review", "version": "1.0.0", "name": {"en": "Review"},
+            "permissions": ["network"],
             "operations": {
                 "fetch": {
                     "label": {"en": "Fetch"},
-                    "args": [{"name": "url", "kind": "text", "required": true}],
-                    "needs": [{
-                        "verb": "net.dial",
-                        "scope": {"kind": "from-arg", "arg": "url", "transform": "url-host"},
-                        "why": {"en": "Connect to the selected service"}
-                    }]
+                    "args": [{"name": "url", "kind": "text", "required": true}]
                 }
             }
         }"#,
@@ -346,7 +342,7 @@ fn install_review_only_reports_permissions_without_publishing() {
     );
     assert_eq!(
         result["permission_review"]["permissions"][0]["scope"]["kind"],
-        "from-arg"
+        "wild"
     );
     assert!(result["provenance"].is_object());
     assert!(!destination.exists());
@@ -871,12 +867,12 @@ fn dev_and_pack_run_and_package_unsigned_app_with_string_needs() {
   "id": "hello-dev",
   "version": "0.1.0",
   "name": {"en": "Hello Dev"},
+  "permissions": ["ai"],
   "ai": {},
   "operations": {
     "echo": {
       "label": {"en": "Echo text"},
-      "args": [{"name": "text", "kind": "text", "required": true}],
-      "needs": ["ai.chat"]
+      "args": [{"name": "text", "kind": "text", "required": true}]
     }
   }
 }"#,

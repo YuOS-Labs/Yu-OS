@@ -11,10 +11,10 @@ pub const SESSION_PREFIX: &str = "app-permission:";
 pub const COARSE_SESSION_PREFIX: &str = "app-coarse:";
 pub const APP_CALL_SESSION_PREFIX: &str = "app-call:";
 
-use crate::apps::permission_review::{PermissionReview, RequestedPermission};
+use crate::apps::permission_review::RequestedPermission;
 use crate::caps::{AppPermission, PermissionTier};
 use crate::i18n::LocalizedStr;
-use crate::provenance::{Ceiling, runtime::PackageRef};
+use crate::provenance::Ceiling;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -261,23 +261,9 @@ pub fn effective_coarse_state(
 
 pub(crate) type Choices = BTreeMap<String, bool>;
 
-fn choice_key(owner: u32, package: &PackageRef) -> Option<String> {
-    let publisher = package.publisher_key_id.as_deref()?;
-    Some(format!("{owner}/{}/{}/{publisher}", package.id, package.tier))
-}
-
-pub(crate) fn choices(owner: u32, package: &PackageRef) -> Result<Choices, String> {
-    choice_key(owner, package).map_or_else(|| Ok(Choices::new()), |key| super::generations::app_choices(&key))
-}
-
-pub(crate) fn set_choice(
-    owner: u32, package: &PackageRef, id: String, cap: Cap, allowed: bool,
-) -> Result<(), String> {
-    let key = choice_key(owner, package).ok_or("lasting App permissions require a verified publisher")?;
-    super::ensure_dirs().map_err(|error| error.to_string())?;
-    crate::filelock::with_exclusive_path_lock(&super::grant_lock_path(), || {
-        super::generations::write_app_choice(&key, owner, &package.id, id, cap, allowed)
-    })
+/// Every switch this owner saved for one App, by permission name.
+pub(super) fn saved_choices(owner: u32, app_id: &str) -> Result<Choices, String> {
+    Ok(read_coarse_store_unlocked(owner)?.apps.remove(app_id).unwrap_or_default())
 }
 
 impl RequestedPermission {
@@ -286,55 +272,12 @@ impl RequestedPermission {
     }
 
     pub(crate) fn persistent_cap(&self, ceiling: &Ceiling) -> Option<Cap> {
+        // Only Settings turns these on; installing an App never offers them.
+        if self.permission.tier() == PermissionTier::SettingsOnly {
+            return None;
+        }
         let cap = self.permission.representative_cap();
         ceiling.allows_cap(&cap).then_some(cap)
-    }
-}
-
-#[derive(Default)]
-pub(crate) struct InstalledPolicy {
-    allowed: CapSet,
-    denied: CapSet,
-}
-
-impl InstalledPolicy {
-    pub(crate) fn from_app(owner: u32, app: &crate::apps::App, home: &std::path::Path) -> Result<Self, String> {
-        Self::from_package(owner, app.require_verified()?, &app.manifest, home)
-    }
-
-    pub(crate) fn from_package(
-        owner: u32, package: &crate::provenance::VerifiedPackage, manifest: &crate::caps::Manifest,
-        _home: &std::path::Path,
-    ) -> Result<Self, String> {
-        let decisions = super::system_review::permission_choices(owner, &PackageRef::of(package))?;
-        let mut policy = Self::default();
-        if decisions.is_empty() {
-            return Ok(policy);
-        }
-        let review = PermissionReview::from_manifest(manifest)?;
-        let ceiling = package.ceiling();
-        for permission in review.permissions {
-            if let (Some(&allowed), Some(cap)) =
-                (decisions.get(&permission.decision_id()?), permission.persistent_cap(&ceiling))
-            {
-                if allowed { policy.allowed.insert(cap); }
-                else { policy.denied.insert(cap); }
-            }
-        }
-        Ok(policy)
-    }
-
-    pub(crate) fn allows(&self, cap: &Cap) -> bool {
-        self.allowed.iter().any(|allowed| allowed == cap) && !self.denies(cap)
-    }
-
-    pub(crate) fn denies(&self, cap: &Cap) -> bool {
-        self.denied.iter().any(|denied| denied.covers(cap) || cap.covers(denied))
-    }
-
-    pub(crate) fn require(&self, caps: &CapSet) -> Result<(), String> {
-        let _ = caps;
-        Ok(())
     }
 }
 
@@ -500,6 +443,14 @@ pub fn blocks(uid: u32, app: &str) -> Result<Vec<Block>, String> {
     super::generations::app_blocks(uid, app)
 }
 
+/// Everything the owner decided about one App's permissions. A running Host
+/// that started under another snapshot must restart.
+pub(crate) type PolicySnapshot = (Vec<Block>, BTreeMap<AppPermission, bool>);
+
+pub(crate) fn snapshot(uid: u32, app: &str) -> Result<PolicySnapshot, String> {
+    Ok((blocks(uid, app)?, coarse_choices(uid, app)?))
+}
+
 pub fn revoke(uid: u32, app: &str, cap: Cap) -> Result<Block, String> {
     if !supported(cap.verb) {
         return Err("this permission requires containment of direct resources and cannot yet be managed".into());
@@ -528,9 +479,13 @@ pub fn require(uid: u32, app: &str, caps: &CapSet) -> Result<(), String> {
         }
     }
     for block in blocks(uid, app)? {
-        if caps
-            .iter()
-            .any(|cap| block.cap.covers(cap) || cap.covers(&block.cap))
+        // A switch turned on since then replaces the older refusal.
+        let turned_on = AppPermission::from_verb_scope(block.cap.verb, &block.cap.scope)
+            .is_some_and(|perm| choices.get(&perm) == Some(&true));
+        if !turned_on
+            && caps
+                .iter()
+                .any(|cap| block.cap.covers(cap) || cap.covers(&block.cap))
             && !block.enabled(uid, app)?
         {
             return Err(format!(

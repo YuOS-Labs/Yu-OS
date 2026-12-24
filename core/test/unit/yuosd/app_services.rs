@@ -90,54 +90,25 @@ fn automatic_receipts_require_a_task_and_do_not_double_record_human_cli_calls() 
 
 #[test]
 fn permission_policy_snapshot_detects_revocation_without_restarting_other_apps() {
+    use crate::approvals::app_policy::{set_coarse_permission, snapshot};
+    use crate::caps::AppPermission;
+
     let _lock = crate::test_env::lock_env();
     let dir = tempfile::tempdir().unwrap();
     let _caps = crate::test_env::TestEnvVarGuard::set("YUOS_CAPS_DATA_DIR", dir.path());
-    let before = crate::approvals::app_policy::blocks(1000, "audio-manager").unwrap();
-    let cap = crate::caps::Cap::new(
-        crate::caps::Verb::SYS_OBSERVE,
-        crate::caps::Scope::name("audio"),
-    );
-    let block = crate::approvals::app_policy::revoke(1000, "audio-manager", cap).unwrap();
-    let after = crate::approvals::app_policy::blocks(1000, "audio-manager").unwrap();
+    let before = snapshot(1000, "audio-manager").unwrap();
+    set_coarse_permission(1000, "audio-manager", AppPermission::Microphone, false).unwrap();
+    let after = snapshot(1000, "audio-manager").unwrap();
     assert_ne!(before, after);
-    assert_eq!(
-        before,
-        crate::approvals::app_policy::blocks(1001, "audio-manager").unwrap()
-    );
-    assert_eq!(
-        before,
-        crate::approvals::app_policy::blocks(1000, "camera-manager").unwrap()
-    );
-    assert_eq!(
-        after,
-        crate::approvals::app_policy::blocks(1000, "audio-manager").unwrap()
-    );
-    let _data = crate::test_env::TestEnvVarGuard::set("YUOS_DATA_DIR", dir.path());
-    let id = crate::approvals::submit_owned(
-        block.cap.verb,
-        block.cap.scope.clone(),
-        block.session(1000, "audio-manager"),
-        "restore",
-        None,
-        Some(1000),
-    )
-    .unwrap();
-    crate::approvals::approve_for_owner(
-        &id,
-        crate::approvals::GrantDuration::Forever,
-        None,
-        None,
-        Some(1000),
-    )
-    .unwrap();
-    let restored = crate::approvals::app_policy::blocks(1000, "audio-manager").unwrap();
-    assert!(restored[0].enabled(1000, "audio-manager").unwrap());
+    assert_eq!(before, snapshot(1001, "audio-manager").unwrap());
+    assert_eq!(before, snapshot(1000, "camera-manager").unwrap());
+    assert_eq!(after, snapshot(1000, "audio-manager").unwrap());
+    set_coarse_permission(1000, "audio-manager", AppPermission::Microphone, true).unwrap();
     assert_ne!(
-        before, restored,
+        before,
+        snapshot(1000, "audio-manager").unwrap(),
         "restoration must not roll back the snapshot used to retire a Host"
     );
-    assert_eq!(after, restored);
 }
 
 #[test]

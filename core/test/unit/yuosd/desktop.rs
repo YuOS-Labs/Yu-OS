@@ -561,16 +561,18 @@ fn desktop_policy_revocation_tracks_the_source_app_not_the_backend() {
     let observe = Cap::new(Verb::SYS_OBSERVE, Scope::name("desktop"));
     let window = Cap::new(Verb::DESKTOP_WINDOW, Scope::name("control"));
     let client = decision_for_app(
-        Some("independent-desktop-client"), vec![observe.clone(), window], "desktop-policy-client",
+        Some("independent-desktop-client"), vec![observe, window.clone()], "desktop-policy-client",
     );
     let manager = decision_for_app(
-        Some("desktop-manager"), vec![observe.clone()], "desktop-policy-manager",
+        Some("desktop-manager"), vec![window], "desktop-policy-manager",
     );
-    crate::approvals::app_policy::revoke(uid, "independent-desktop-client", observe).unwrap();
-    assert!(authorize_caller(&client, "list", None, &[]).unwrap_err().contains("revoked"));
+    crate::approvals::app_policy::set_coarse_permission(
+        uid, "independent-desktop-client", crate::caps::AppPermission::Accessibility, false,
+    ).unwrap();
+    assert!(authorize_caller(&client, "focus", None, &[]).unwrap_err().contains("revoked"));
     assert!(!crate::yuosd::authority::obligation_met(Some(&client)));
-    let _authorized = authorize_caller(&client, "focus", None, &[]).unwrap();
-    let _authorized = authorize_caller(&manager, "list", None, &[]).unwrap();
+    let _authorized = authorize_caller(&client, "list", None, &[]).unwrap();
+    let _authorized = authorize_caller(&manager, "focus", None, &[]).unwrap();
     assert_eq!(client.app_id(), Some("independent-desktop-client"));
     assert_eq!(manager.app_id(), Some("desktop-manager"));
 }

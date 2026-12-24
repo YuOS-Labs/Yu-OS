@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 
 use super::{authority::Decision, client_identity::ClientIdentity};
 use crate::approvals::{self, app_policy};
-use crate::caps::{AppPermission, Cap, Scope, Verb, ALL_APP_PERMISSIONS};
+use crate::caps::{AppPermission, Cap, PermissionTier, Scope, Verb, ALL_APP_PERMISSIONS};
 use crate::i18n::{Locale, LocalizedStr};
 
 fn coarse_permission_from_params(params: &Value) -> Option<AppPermission> {
@@ -190,7 +190,9 @@ pub(super) async fn owner_settings(
             }));
             let fence = fence.expect("permission changes are fenced");
             super::authority::authority().revoke_app(uid, &app_id);
-            let _ = super::app_store::retire_for_owner(state, &app_id, uid, fence).await;
+            super::app_store::retire_for_owner(state, &app_id, uid, fence)
+                .await
+                .map_err(still_running)?;
             return Ok(json!({
                 "app_id": app_id,
                 "app_call": target,
@@ -218,7 +220,9 @@ pub(super) async fn owner_settings(
         }));
         let fence = fence.expect("permission changes are fenced");
         super::authority::authority().revoke_app(uid, &app_id);
-        let _ = super::app_store::retire_for_owner(state, &app_id, uid, fence).await;
+        super::app_store::retire_for_owner(state, &app_id, uid, fence)
+            .await
+            .map_err(still_running)?;
         Ok(json!({
             "app_id": app_id,
             "permission": perm.as_str(),
@@ -226,6 +230,64 @@ pub(super) async fn owner_settings(
             "enabled": allowed,
         }))
     }).await
+}
+
+/// A window keeps its files, network and clipboard until it closes, whatever
+/// happens to its grants.
+#[cfg(target_os = "linux")]
+async fn close_windows(uid: u32, app_id: &str) -> Result<(), String> {
+    let app = app_id.to_string();
+    super::gui::retirement::wait(
+        std::time::Instant::now() + std::time::Duration::from_secs(5),
+        move |deadline| super::gui::retire_app(uid, &app, deadline),
+    )
+    .await
+    .map_err(|error| format!("The App permission changed but its window did not close: {error}"))
+}
+
+#[cfg(target_os = "linux")]
+fn still_running(error: String) -> String {
+    crate::i18n::tr(
+        format!("The choice is saved, but the app has not stopped yet: {error}"),
+        format!("选择已存储，但此 App 尚未停止：{error}"),
+    )
+}
+
+/// Ask the owner for a permission. Only their answer turns it on.
+fn request_permission(
+    uid: u32,
+    app: &crate::apps::App,
+    perm: AppPermission,
+    reason: Option<&str>,
+) -> Result<Value, String> {
+    let app_id = app.manifest.id.as_str();
+    if perm.tier() == PermissionTier::SettingsOnly {
+        return Err(format!("Only Settings turns on {}", perm.label().en()));
+    }
+    if app_policy::effective_coarse_state(uid, app_id, perm)?.is_enabled() {
+        return Err("permission is already enabled".into());
+    }
+    let session = app_policy::coarse_prompt_session(uid, app_id, perm);
+    let cap = perm.representative_cap();
+    let id = match approvals::find_pending_exact(&session, &cap, Some(uid), None) {
+        Some(request) => request.id,
+        None => approvals::submit_owned(
+            cap.verb,
+            cap.scope,
+            session,
+            reason.map_or_else(|| perm.request_reason(app.manifest.name.current()), str::to_string),
+            Some(format!("App permission request {app_id}")),
+            Some(uid),
+        )?,
+    };
+    Ok(json!({
+        "id": id,
+        "status": "pending",
+        "enabled": false,
+        "app_id": app_id,
+        "permission": perm.as_str(),
+        "permission_id": perm.as_str(),
+    }))
 }
 
 /// For the command line and Apps, so its text is English in every language;
@@ -280,7 +342,7 @@ pub async fn control(
         super::app_sessions::require_non_app_caller(client).await?;
     }
     let home = client.require_home_dir()?;
-    crate::paths::with_user_override(uid, home.clone(), async move {
+    crate::paths::with_user_override(uid, home, async move {
         if matches!(action.as_str(), "list" | "overview" | "by_permission") {
             let root = std::path::PathBuf::from(std::env::var("YUOS_APPS_DIR")
                 .unwrap_or_else(|_| "/usr/lib/yuos/apps".into()));
@@ -335,9 +397,6 @@ pub async fn control(
         }
         let app_id = super::permissions::required_string(&params, "app_id")?;
         let (app, _package_lock) = permission_app(&app_id)?;
-        if app.require_verified()?.source().is_system_desktop() {
-            app_policy::InstalledPolicy::from_app(uid, &app, &home)?;
-        }
         if matches!(action.as_str(), "show" | "show_choices") {
             let permissions = coarse_app_permissions_view(uid, &app, Locale::En)?;
             let app_calls = app_calls_view(uid, &app)?;
@@ -352,7 +411,7 @@ pub async fn control(
         }
         if let Some(target) = params.get("app_call").and_then(Value::as_str) {
             let allowed = match action.as_str() {
-                "allow" | "grant" | "enable" | "request" => true,
+                "allow" | "grant" | "enable" => true,
                 "deny" | "revoke" | "disable" => false,
                 "set" => params
                     .get("enabled")
@@ -362,6 +421,8 @@ pub async fn control(
             };
             app_policy::set_app_call_permission(uid, &app_id, target, allowed)?;
             let retired = super::authority::authority().revoke_app(uid, &app_id);
+            #[cfg(target_os = "linux")]
+            close_windows(uid, &app_id).await?;
             return Ok(json!({
                 "app_id": app_id,
                 "app_call": target,
@@ -372,8 +433,12 @@ pub async fn control(
         }
         let perm = coarse_permission_from_params(&params)
             .ok_or("permission is not declared by the currently verified App; refresh permission details")?;
+        if action == "request" {
+            let reason = params.get("reason").and_then(Value::as_str);
+            return request_permission(uid, &app, perm, reason);
+        }
         let allowed = match action.as_str() {
-            "allow" | "grant" | "enable" | "request" => true,
+            "allow" | "grant" | "enable" => true,
             "deny" | "revoke" | "disable" => false,
             "set" => params
                 .get("enabled")
@@ -383,6 +448,8 @@ pub async fn control(
         };
         app_policy::set_coarse_permission(uid, &app_id, perm, allowed)?;
         let retired = super::authority::authority().revoke_app(uid, &app_id);
+        #[cfg(target_os = "linux")]
+        close_windows(uid, &app_id).await?;
         Ok(json!({
             "app_id": app_id,
             "permission": perm.as_str(),

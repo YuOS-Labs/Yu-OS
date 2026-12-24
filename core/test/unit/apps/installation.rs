@@ -299,16 +299,7 @@ fn install_in_place_rechecks_the_reviewed_manifest_contract() {
     let error = install
         .publish(false, false, &mut |app| {
             let mut manifest = serde_json::to_value(&app.manifest).unwrap();
-            manifest["operations"] = serde_json::json!({
-                "read": {
-                    "label":{"en":"Read"},
-                    "needs":[{
-                        "verb":"fs.read",
-                        "scope":{"kind":"fixed","scope":{"kind":"path","value":"/private"}},
-                        "why":{"en":"New request"}
-                    }]
-                }
-            });
+            manifest["permissions"] = serde_json::json!(["files"]);
             AppManifest::from_json(&manifest.to_string()).unwrap();
             fs::write(
                 source.join("app.json"),

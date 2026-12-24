@@ -103,8 +103,7 @@ signing an index, the publisher rejects package protocol generations below
 either a sibling's generation or the previously published floor. Never lower
 installed security-floor checks to repair a mixed repository.
 
-Agent explicitly depends on `libc-bin` for its fixed `/usr/bin/getent` egress
-resolver. Lookup uses the installed NSS configuration in a bounded, owned child;
+`yuos-core` depends on `libc-bin` for `getent`, which its package scripts use;
 package installation does not replace hosts, resolver configuration or DNS policy.
 The controlled package catalog reader uses distro `python3-gi` and
 `gir1.2-appstream-1.0` to parse existing standard metadata without a desktop,
@@ -241,7 +240,7 @@ HTTP supplies `net` from `capabilities/http/apps/net` (`yuos-cap-http`). The ful
 payload is compared with its immutable source, and the source-fixture test
 invokes the manifest-selected MCP entrypoint through installed OS
 libraries. The unchanged client keeps both command shapes and exact needs.
-OS retains policy, egress enforcement and signing;
+OS retains policy and signing;
 no provider, SDK, user state or independent updater enters the App payload.
 
 AI Helpers supplies `summarize` from `capabilities/ai-helpers/apps/summarize`

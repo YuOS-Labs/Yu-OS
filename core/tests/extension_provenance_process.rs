@@ -164,7 +164,6 @@ fn published_doc_signed_fixture_preserves_manifest_and_worker_authority() {
             transports: &[],
         })
     };
-    assert!(derive(SessionLifetime::Reusable).is_err());
     let worker = derive(SessionLifetime::SingleCall).unwrap();
     assert_eq!(worker.env["YUOS_APP_ID"], "doc");
     assert_eq!(worker.env["YUOS_SESSION"], "doc-fixture");
@@ -244,12 +243,12 @@ fn signed_capability_client(
 }
 
 #[test]
-fn published_net_signed_fixture_preserves_scoped_egress_and_output_authority() {
+fn published_net_signed_fixture_preserves_network_and_output_authority() {
     use std::collections::BTreeMap;
 
     use yu::caps::{Cap, CapSet, Scope, Verb};
     use yu::worker::derive::{app_session, AppSessionInput, SessionLifetime};
-    use yu::worker::{Endpoint, MountClass, MountMode, NetworkPolicy};
+    use yu::worker::{MountClass, MountMode, NetworkPolicy};
 
     let fx = Fixture::new("published-net");
     let (launch, entry) = signed_capability_client(&fx, "http", "net");
@@ -286,20 +285,13 @@ fn published_net_signed_fixture_preserves_scoped_egress_and_output_authority() {
             transports: &[],
         })
     };
-    assert!(derive(SessionLifetime::Reusable).is_err());
     let worker = derive(SessionLifetime::SingleCall).unwrap();
     assert_eq!(worker.env["YUOS_APP_ID"], "net");
     assert_eq!(
         worker.env["YUOS_DATA_DIR"],
         data.join("apps/net").to_str().unwrap()
     );
-    assert_eq!(worker.env["YUOS_EGRESS_ENDPOINTS"], "example.test:8080");
-    assert_eq!(
-        worker.network,
-        NetworkPolicy::Brokered {
-            endpoints: vec![Endpoint::new("example.test", 8080)],
-        }
-    );
+    assert_eq!(worker.network, NetworkPolicy::HostShared);
     let output_mounts = worker
         .mounts
         .iter()

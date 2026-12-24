@@ -480,7 +480,7 @@ fn published_net_fixture_preserves_mcp_bindings_and_coarse_permissions() {
     let call = manifest
         .resolve_mcp_tool_call(&fetch.name, &supplied, &paths)
         .unwrap();
-    assert_eq!(call.values["url"], "https://example.test/resource");
+    assert_eq!(call.values["url"], "https://exam\u{ad}ple.test:/resource");
     assert_eq!(
         call.values["header"],
         json!(["X-First: one", "X-Second: two"])

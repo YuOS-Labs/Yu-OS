@@ -164,6 +164,5 @@ and event-driven delegation remain separate increments.
 
 The Files App also declares `change-plan`, whose ID is an absolute target path
 and whose optional revision selects a stored plan. Resolution remains an
-ordinary, permission-gated `plan_show` call. See
-[staged file changes](file-change-plans.md); references and review fingerprints
+ordinary, permission-gated `plan_show` call. References and review fingerprints
 are data, never write permission.

@@ -162,7 +162,9 @@ fn store_record_binds_the_exact_manifest_envelope_and_product_descriptor() {
 fn native_store_record_verifies_without_web_resources() {
     let _guard = crate::test_env::lock_env();
     let package = crate::test_env::signed_native_app("native-binding");
-    let mut value = catalog_value()["apps"][0].clone();
+    let mut index = catalog_value();
+    index["packages"][0]["apps"] = json!(["native-binding"]);
+    let value = &mut index["apps"][0];
     value.as_object_mut().unwrap().remove("web_ui");
     value["app_id"] = json!(package.id());
     value["app_version"] = json!(package.version());
@@ -178,8 +180,7 @@ fn native_store_record_verifies_without_web_resources() {
     });
     value["display"] = json!({"name": "Native fixture", "description": "",
         "source_kind": "product", "source_name": "fixture"});
-    value["packages"][0]["apps"] = json!(["native-binding"]);
-    let catalog = Catalog::decode(&serde_json::to_vec(&value).unwrap(), Utc::now()).unwrap();
+    let catalog = Catalog::decode(&serde_json::to_vec(&index).unwrap(), Utc::now()).unwrap();
     let record = &catalog.apps[0];
     record.verify_package(&package).unwrap();
     assert!(!record.web_product());

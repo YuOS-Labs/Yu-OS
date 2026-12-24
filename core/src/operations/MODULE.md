@@ -46,10 +46,6 @@ App-owned session calls use the same capture and delivery contract, with
 `session:<tool>` receipt names and explicit MCP error/uncertainty semantics.
 Session summaries are authenticated independently of ordinary operation
 effects; a same-named operation cannot supply a session tool's declaration.
-Public file-change-plan replies are validated before projecting their real
-unified diffs into the same receipt view. The original output digest is
-retained, truncation is explicit, and App-reported plans are never promoted
-to OS-confirmed effects. See [file change plans](../../../docs/file-change-plans.md).
 
 ## Tests
 

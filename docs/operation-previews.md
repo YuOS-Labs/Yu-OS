@@ -108,6 +108,6 @@ return values as caller-reported evidence while preserving the normal App
 permission boundary. It does not promote preview declarations or reports into
 OS-confirmed changes.
 
-[Staged file plans](file-change-plans.md) provide a separate, permission-gated
+The Files App's staged file plans provide a separate, permission-gated
 baseline read and real diff. They do not turn this metadata-only preview
 service into a file reader or execution authority.

@@ -256,8 +256,8 @@ grant changes. See [the update contract](../docs/updating.md#app-data-moves-into
 
 HTTP supplies `net` from `capabilities/http/apps/net` at the same immutable pin.
 Its original manifest, HTTP implementation and MCP server install at
-`/usr/lib/yuos/apps/net` (`yuos-cap-http`); `yuos-core` supplies SDK/runtime, policy, egress enforcement and worker isolation. Existing two
-MCP/CLI contracts, exact endpoint/output grants, size bounds and atomic download
+`/usr/lib/yuos/apps/net` (`yuos-cap-http`); `yuos-core` supplies SDK/runtime, policy and worker isolation. Existing two
+MCP/CLI contracts, size bounds and atomic download
 behavior are unchanged. No provider, user data, additional identity or runtime
 source-fetch/update mechanism moves into this capability group.
 

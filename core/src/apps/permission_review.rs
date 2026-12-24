@@ -42,10 +42,6 @@ impl RequestedPermission {
     pub(crate) fn requests_install_ai(&self) -> bool {
         self.permission == AppPermission::Ai
     }
-
-    pub(crate) fn requests_configured_gui_ai(&self) -> bool {
-        self.permission == AppPermission::Ai
-    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

@@ -156,8 +156,7 @@ fn mcp_only_objects_are_described_from_the_verified_manifest_without_execution()
         "objects":{"entry":{"label":{"en":"Entry"},"resolve":{"operation":"get","id_arg":"key"}}},
         "mcp":{"entry":"server.py","tools":[{
             "name":"demo.get","summary":{"en":"Read exactly one key"},
-            "args":[{"name":"key","kind":"name","required":true}],
-            "needs":[{"verb":"data.kv.read","scope":{"kind":"from-arg","arg":"key"},"why":{"en":"Read key"}}]
+            "args":[{"name":"key","kind":"name","required":true}]
         }]}
     }).to_string()).unwrap();
     std::fs::write(

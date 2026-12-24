@@ -10,7 +10,7 @@ use crate::approvals::{
     GrantDuration,
 };
 use crate::apps::permission_review::PermissionReview;
-use crate::caps::{catalog, Risk, Verb};
+use crate::caps::{catalog, PermissionTier, Risk, Verb};
 use crate::i18n::{current_locale, translate, Locale, LocalizedStr, LocalizedText};
 use crate::provenance::runtime::PackageRef;
 use crate::provenance::Ceiling;
@@ -165,6 +165,11 @@ fn describe_app(
                         "你的选择已存储。可在“设置”→“应用程序”中更改。",
                     )
                 }
+            } else if permission.permission.tier() == PermissionTier::SettingsOnly {
+                locale.pick(
+                    "Installing the app does not grant this access. You can turn it on in Settings → Applications.",
+                    "安装此 App 不会授予此访问权限。你可以在“设置”→“应用程序”中将其打开。",
+                )
             } else {
                 locale.pick(
                     "Installing the app does not grant this access. It is decided when the relevant action is used.",

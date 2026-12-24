@@ -68,7 +68,7 @@ fn age(resolved: &mut approvals_store::Resolved, legacy: bool) {
 
 #[test]
 fn restoration_survives_process_restart_beyond_execution_ttl_including_existing_receipts() {
-    let cap = Cap::new(Verb::SYS_OBSERVE, crate::caps::Scope::name("audio"));
+    let cap = Cap::new(Verb::DEVICE_AUDIO, crate::caps::Scope::name("output"));
     let caps = CapSet::from_caps([cap.clone()]);
     if std::env::var_os("YUOS_PERMISSION_RESTORED_FIXTURE").is_some() {
         assert!(require(1000, "audio-manager", &caps).is_ok());
@@ -158,7 +158,7 @@ fn old_restoration_cannot_undo_app_session_or_owner_revocation() {
     let _lock = crate::test_env::lock_env();
     for legacy in [false, true] {
         let _fixture = fixture();
-        let cap = Cap::new(Verb::SYS_OBSERVE, crate::caps::Scope::name("audio"));
+        let cap = Cap::new(Verb::DEVICE_AUDIO, crate::caps::Scope::name("output"));
         let block = revoke(1000, "audio-manager", cap.clone()).unwrap();
         let other_owner = revoke(1001, "audio-manager", cap.clone()).unwrap();
         let other_app = revoke(1000, "another-app", cap.clone()).unwrap();
@@ -251,7 +251,7 @@ fn restoration_requires_exact_request_and_authorization_not_just_a_session_prefi
         let block = revoke(
             1000,
             "audio-manager",
-            Cap::new(Verb::SYS_OBSERVE, crate::caps::Scope::name("audio")),
+            Cap::new(Verb::DEVICE_AUDIO, crate::caps::Scope::name("output")),
         )
         .unwrap();
         let mut receipt = restore(&block, 1000, "audio-manager");
@@ -281,7 +281,7 @@ fn unreadable_policy_or_corrupt_receipts_fail_explicitly_closed() {
     let block = revoke(
         1000,
         "audio-manager",
-        Cap::new(Verb::SYS_OBSERVE, crate::caps::Scope::name("audio")),
+        Cap::new(Verb::DEVICE_AUDIO, crate::caps::Scope::name("output")),
     )
     .unwrap();
     let receipt = restore(&block, 1000, "audio-manager");
@@ -311,7 +311,7 @@ fn unreadable_policy_or_corrupt_receipts_fail_explicitly_closed() {
 fn stale_pending_request_is_rechecked_inside_the_decision_lock() {
     let _lock = crate::test_env::lock_env();
     let _fixture = fixture();
-    let cap = Cap::new(Verb::SYS_OBSERVE, crate::caps::Scope::name("audio"));
+    let cap = Cap::new(Verb::DEVICE_AUDIO, crate::caps::Scope::name("output"));
     let block = revoke(1000, "audio-manager", cap.clone()).unwrap();
     let id = approvals_store::submit_owned(
         cap.verb,
@@ -345,7 +345,7 @@ fn restoration_requires_committed_policy_receipt_and_reports_projection_failure(
     let block = revoke(
         1000,
         "audio-manager",
-        Cap::new(Verb::SYS_OBSERVE, crate::caps::Scope::name("audio")),
+        Cap::new(Verb::DEVICE_AUDIO, crate::caps::Scope::name("output")),
     )
     .unwrap();
     let id = approvals_store::submit_owned(
@@ -395,7 +395,7 @@ fn restoration_requires_committed_policy_receipt_and_reports_projection_failure(
 
 #[test]
 fn revocation_survives_process_restart() {
-    let cap = Cap::new(Verb::SYS_OBSERVE, crate::caps::Scope::name("audio"));
+    let cap = Cap::new(Verb::DEVICE_AUDIO, crate::caps::Scope::name("output"));
     if std::env::var_os("YUOS_PERMISSION_RESTART_FIXTURE").is_some() {
         assert_eq!(blocks(1000, "audio-manager").unwrap()[0].generation, 1);
         assert!(require(1000, "audio-manager", &CapSet::from_caps([cap])).is_err());
@@ -426,7 +426,7 @@ fn revocation_survives_process_restart() {
 fn owner_app_revocation_persists_and_restoration_needs_trusted_decision() {
     let _lock = crate::test_env::lock_env();
     let _fixture = fixture();
-    let cap = Cap::new(Verb::SYS_OBSERVE, crate::caps::Scope::name("audio"));
+    let cap = Cap::new(Verb::DEVICE_AUDIO, crate::caps::Scope::name("output"));
     let caps = CapSet::from_caps([cap.clone()]);
     assert!(require(1000, "audio-manager", &caps).is_ok());
     let block = revoke(1000, "audio-manager", cap.clone()).unwrap();
@@ -472,5 +472,6 @@ fn owner_app_revocation_persists_and_restoration_needs_trusted_decision() {
     let next = revoke(1000, "audio-manager", cap).unwrap();
     assert_eq!(next.generation, 2);
     assert!(require(1000, "audio-manager", &caps).is_err());
-    assert!(revoke(1000, "audio-manager", Cap::unscoped(Verb::FS_WRITE)).is_err());
+    let system = Cap::new(Verb::SYS_OBSERVE, crate::caps::Scope::name("audio"));
+    assert!(revoke(1000, "audio-manager", system).is_err());
 }

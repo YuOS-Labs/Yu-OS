@@ -109,8 +109,6 @@ use serde::{Deserialize, Serialize};
 struct Generations {
     #[serde(default, deserialize_with = "read_app_permissions")]
     app_permissions: BTreeMap<String, Vec<super::app_policy::Block>>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    installed_choices: BTreeMap<String, BTreeMap<String, bool>>,
     /// `owner -> generation`. Raised by an owner-wide revocation and
     /// used as a floor for every session under that owner.
     #[serde(default)]
@@ -152,26 +150,6 @@ fn read_app_permissions<'de, D: serde::Deserializer<'de>>(
             })
             .collect()
     })
-}
-
-pub(super) fn app_choices(key: &str) -> Result<BTreeMap<String, bool>, String> {
-    Ok(load()?.installed_choices.remove(key).unwrap_or_default())
-}
-
-/// Caller holds the common approvals lock.
-pub(super) fn write_app_choice(
-    key: &str, owner: u32, app: &str, id: String, cap: crate::caps::Cap, allowed: bool,
-) -> Result<(), String> {
-    let mut state = load()?;
-    state.installed_choices.entry(key.to_string()).or_default().insert(id, allowed);
-    if allowed {
-        if let Some(block) = state.app_permissions.get_mut(&format!("{owner}/{app}"))
-            .and_then(|entries| entries.iter_mut().find(|block| block.cap == cap))
-        {
-            block.restored_in_settings = true;
-        }
-    }
-    store(&state)
 }
 
 pub(super) fn app_blocks(uid: u32, app: &str) -> Result<Vec<super::app_policy::Block>, String> {

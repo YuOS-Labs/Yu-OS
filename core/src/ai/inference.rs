@@ -24,16 +24,6 @@ use super::model_service;
 
 pub use local::serve_local;
 
-pub(super) fn target_identity(
-    verb: Verb,
-    config: &crate::config::YuConfig,
-) -> Option<(String, String)> {
-    providers::Target::resolve(verb, config)
-        .ok()
-        .filter(providers::Target::is_configured)
-        .map(|target| (target.provider, target.model))
-}
-
 const AUDIO_INPUT_BYTES: usize = 512 * 1024;
 const MEDIA_OUTPUT_BYTES: usize = 3 * 1024 * 1024 - 1024;
 

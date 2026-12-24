@@ -165,15 +165,6 @@ pub(super) async fn apply(
     let caps = CapSet::from_caps([cap.clone()]);
     crate::approvals::app_policy::require(owner, source_app, &caps)
         .map_err(BrokerError::authorization)?;
-    let home = client.require_home_dir()?;
-    if crate::approvals::app_policy::InstalledPolicy::from_app(owner, &source, &home)
-        .map_err(BrokerError::authorization)?
-        .denies(&cap)
-    {
-        return Err(BrokerError::authorization(
-            "Calendar invitation changes are disabled for this App",
-        ));
-    }
     let target = installed_app(PROVIDER_APP).map_err(BrokerError::unavailable)?;
     verify_vendor_app(target.require_verified()?, &trust).map_err(BrokerError::authorization)?;
     let prepared = super::app_sessions::prepare_calendar_invitation(&target, &request, authority)?;
