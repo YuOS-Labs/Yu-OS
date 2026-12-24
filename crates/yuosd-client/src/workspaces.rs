@@ -812,7 +812,7 @@ impl SourcePage {
         validate_path(&self.path)?;
         validate_id(&self.source_workspace_id)?;
         digest(&self.revision)?;
-        if self.source != "current_pinned_utf8_file"
+        if self.source != "current_pinned_file"
             || self.content.len() > 65536
             || self.total_chars > 50 * 1024 * 1024
             || self.offset > self.total_chars

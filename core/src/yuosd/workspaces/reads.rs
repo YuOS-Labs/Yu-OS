@@ -155,11 +155,19 @@ fn same_file(left: &std::fs::Metadata, right: &std::fs::Metadata) -> bool {
 }
 
 fn source_text(owner: u32, path: &Path, home: &Path) -> Result<(String, String), String> {
+    let (bytes, revision) = source_bytes(owner, path, home)?;
+    let text = yuos_embed::document::text(path, bytes)
+        .map_err(|error| format!("cannot read the text of the source: {error:#}"))?
+        .ok_or("source is not UTF-8 text")?;
+    Ok((text, revision))
+}
+
+fn source_bytes(owner: u32, path: &Path, home: &Path) -> Result<(Vec<u8>, String), String> {
     workspaces::validate_path(path.to_str().ok_or("source path must be UTF-8")?)?;
     crate::worker::derive::reject_forbidden_for_owner(path, home)?;
-    if !yuos_embed::TextExtractor::supports(path) {
+    if !yuos_embed::document::supports(path) {
         return Err(
-            "unsupported source format; Workspace V1 reads supported UTF-8 text only".into(),
+            "unsupported source format; Workspaces read UTF-8 text, .docx and PDF files".into(),
         );
     }
     let _identity = FsIdentityGuard::enter(owner)?;
@@ -181,8 +189,7 @@ fn source_text(owner: u32, path: &Path, home: &Path) -> Result<(String, String),
         return Err("source changed while being read; restart the read".into());
     }
     let revision = crate::crypto::sha256_hex(&bytes);
-    let text = String::from_utf8(bytes).map_err(|_| "source is not UTF-8 text")?;
-    Ok((text, revision))
+    Ok((bytes, revision))
 }
 
 fn prelude(owner: u32, id: &str, job: Option<&Job>) -> Result<Prelude, String> {
@@ -384,7 +391,7 @@ async fn read_bound(
             let page = crate::agent::memory::history::text_page(&text, offset, max_chars)?;
             Ok(
                 json!({"path":path,"source_workspace_id":origin,"imported":origin!=id,
-                "source":"current_pinned_utf8_file","revision":actual,"content":page.content,
+                "source":"current_pinned_file","revision":actual,"content":page.content,
                 "offset":page.offset,"next_offset":page.next_offset,"total_chars":page.total_chars,
                 "source_complete":page.source_complete}),
             )
@@ -546,7 +553,7 @@ async fn file_search(
                     }
                     let mut revisions = revisions.borrow_mut();
                     let revision = revisions.entry(path.into()).or_insert_with(|| {
-                        source_text(owner, Path::new(path), &home)
+                        source_bytes(owner, Path::new(path), &home)
                             .ok()
                             .map(|(_, revision)| revision)
                     });
@@ -561,6 +568,7 @@ async fn file_search(
             )
             .map_err(|e| e.to_string())?;
         let mut results = Vec::new();
+        let mut sources = BTreeMap::<String, (String, String)>::new();
         for hit in hits {
             let path = hit
                 .namespace
@@ -569,7 +577,10 @@ async fn file_search(
             let origin = scope
                 .origin(Path::new(path))
                 .ok_or("source is outside the resolved Workspace scope")?;
-            let (text, revision) = source_text(owner, Path::new(path), &home)?;
+            if !sources.contains_key(path) {
+                sources.insert(path.into(), source_text(owner, Path::new(path), &home)?);
+            }
+            let (text, revision) = &sources[path];
             if !hit.key.starts_with(&format!("sha256:{revision}:")) || !text.contains(&hit.text) {
                 return Err("indexed source changed or snapshot does not match current file; reindex and search again".into());
             }
@@ -595,7 +606,7 @@ async fn file_search(
     Ok(
         json!({"query":query,"hits":result,"limit":limit,"model":yuos_embed::local::LOCAL_MODEL,
         "score_kind":"cosine_similarity_not_confidence","scope":"live_shared_sources_only",
-        "coverage":"supported UTF-8 files in the independent global personal-file index; not all formats",
+        "coverage":"UTF-8 text, .docx and PDF files with a text layer in the independent global personal-file index; not all formats",
         "source_errors":"unsafe, unreadable and stale indexed sources are excluded before ranking"}),
     )
 }
@@ -641,7 +652,7 @@ async fn index_status(owner: u32, id: &str) -> Result<Value, String> {
     Ok(json!({"schema":1,"embedding":embedding,"corpus":corpus,
         "index_source_registration":"explicit owner action; global index coverage is independent of Workspace tags",
         "store":"owner default ~/.local/state/yuos-semantic/semantic.db; custom XDG stores are not broker selectors",
-        "formats":"supported UTF-8 text only"}))
+        "formats":"UTF-8 text, .docx, PDF with a text layer"}))
 }
 
 /// Work outside a Workspace recalls every conversation of its owner; Workspace

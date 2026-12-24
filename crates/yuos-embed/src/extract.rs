@@ -1,11 +1,7 @@
 //! Text extraction: bytes-on-disk → plain UTF-8 string.
 //!
-//! Phase 1 ships [`TextExtractor`] which handles .txt / .md / .rst /
-//! source-code-ish files (anything decodable as UTF-8). Binary formats
-//! (pdf, docx, …) come in Phase 2 via dedicated crates
-//! (`pdf-extract`, `docx-rs`, etc.) — each will implement the
-//! [`Extractor`] trait below and slot into the daemon's extractor
-//! registry keyed by file extension.
+//! [`TextExtractor`] handles .txt / .md / .rst / source-code-ish files
+//! (anything decodable as UTF-8). [`crate::document`] adds Word and PDF.
 
 use anyhow::Result;
 use std::path::Path;

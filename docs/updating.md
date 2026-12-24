@@ -701,7 +701,10 @@ installations without that optional local bundle report missing model/runtime
 explicitly; the file pipeline never falls back to cloud embeddings or
 placeholder hashes.
 
-Only supported UTF-8 text in configured personal directories is extracted.
+UTF-8 text, Word (`.docx`) and PDF files with a text layer in configured personal
+directories are indexed; scanned PDFs have no text and are skipped. A saved
+change is searchable a few seconds later: only the changed passages are embedded
+again, and the vectors of the previous version are deleted in the same step.
 Documents, Desktop and Downloads remain the default roots; add another
 existing directory with `yuos-semantic add-root /absolute/personal/directory`.
 Inspect `yuos-semantic status`, run `yuos-semantic reindex`, or query

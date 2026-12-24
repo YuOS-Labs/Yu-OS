@@ -44,20 +44,30 @@ leaf crates do not import core or select a cloud provider. The shared
 `yuos-embed::file_source` helpers pin every path component without symlinks.
 Callers still supply owner identity and sharing policy.
 
+`yuos-embed::document` takes the text of UTF-8 files, `.docx` and PDFs with a
+text layer. PDFs are parsed by `pdftotext` in a bubblewrap sandbox without
+network or access to personal files, because their parser is written in C++ and
+downloads are indexed without anyone opening them. Core uses the same function
+to recheck a search hit.
+
 Each complete file source is replaced atomically after all embeddings exist
-and its held/live file identity is unchanged. Keys bind chunks to a SHA-256
+and its held/live file identity is unchanged. Chunks end at lines chosen by
+their content, so an edit changes only the chunks around it; the others keep
+their vectors. Keys bind chunks to a SHA-256
 file revision; indexed text remains a snapshot, not live-file evidence.
 Scoped search filters namespace/key eligibility before inspecting private
 rows, ranking or limits. Workspace readers additionally recheck current tags,
 permissions and source bytes at the broker boundary.
 
 The existing daemon watches configured personal directories and reconciles
-deleted, excluded and removed-root sources. Protected credentials/OS state
-cannot be enabled by removing user exclusion patterns. Only supported UTF-8
-text is extracted. Effective file chunks are capped at 448 characters for the
-2048-token local inference ceiling; status reports the requested and effective
-sizes. Missing models, runtime, unsupported sources and watcher errors are
-explicit; there is no cloud or fake-vector fallback.
+deleted, excluded and removed-root sources. A changed file is indexed 3 seconds
+after its last change. The first sweep and files with more than 64 new chunks
+run on a second thread, so they do not hold up the files being edited.
+Protected credentials/OS state cannot be enabled by removing user exclusion
+patterns. Effective file chunks are capped at 448 characters for the 2048-token
+local inference ceiling; status reports the requested and effective sizes.
+Missing models, runtime, unsupported sources and watcher errors are explicit;
+there is no cloud or fake-vector fallback.
 
 Desktop broker consumers depend on `yuosd-client`; the client contains no
 desktop UI or privileged broker implementation.

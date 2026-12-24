@@ -106,7 +106,7 @@ custom indexer XDG stores are not substituted automatically. Registering a
 tag's directory explicitly adds it to the existing owner indexer, including
 supported files not tagged here. Registration acknowledges configuration, not
 completed indexing. Workspace tags constrain retrieval, not global indexing.
-V1 supports bounded UTF-8 text, not binary-format extraction.
+It covers UTF-8 text, `.docx` and PDF files with a text layer.
 
 File search filters live shared paths before reading/ranking index snapshots.
 Returned snippets are rechecked against current pinned file bytes and digest.

@@ -26,6 +26,7 @@
 //! and update in lock-step with API changes.
 
 pub mod chunk;
+pub mod document;
 pub mod document_store;
 pub mod embed;
 pub mod extract;

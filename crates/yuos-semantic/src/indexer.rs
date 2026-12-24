@@ -1,9 +1,10 @@
 //! Real, revision-bound file vectors on the existing SemanticStore engine.
 
 use anyhow::{Context, Result};
-use yuos_embed::{EmbedRequest, EmbedResponse, EmbedUsage, Embedder, SemanticStore, TextExtractor};
+use yuos_embed::{document, EmbedRequest, EmbedResponse, EmbedUsage, Embedder, SemanticStore};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::HashMap,
     io::Read,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
@@ -27,6 +28,8 @@ pub enum IndexOutcome {
     Current,
     Unsupported,
     Excluded,
+    /// More new chunks than the caller allowed; nothing was changed.
+    Deferred,
 }
 
 pub fn database_path() -> Result<PathBuf> {
@@ -102,13 +105,14 @@ pub async fn index_file(
     config: &Config,
     embedder: &dyn Embedder,
     store: &SemanticStore,
+    max_new_chunks: usize,
 ) -> Result<IndexOutcome> {
     let ns = namespace(path)?;
     if config.is_skipped(path) || !config.topdirs.iter().any(|root| path.starts_with(root)) {
         store.clear_namespace(&ns)?;
         return Ok(IndexOutcome::Excluded);
     }
-    if !TextExtractor::supports(path) {
+    if !document::supports(path) {
         store.clear_namespace(&ns)?;
         return Ok(IndexOutcome::Unsupported);
     }
@@ -132,11 +136,22 @@ pub async fn index_file(
         "indexed file changed while being read"
     );
     let revision = content_revision(&bytes);
-    let text = match String::from_utf8(bytes) {
-        Ok(text) => text,
-        Err(_) => {
+    let first_key = format!("{revision}:0");
+    if store
+        .get(&ns, &first_key)?
+        .is_some_and(|row| row.model == embedder.model())
+    {
+        return Ok(IndexOutcome::Current);
+    }
+    let text = match document::text(path, bytes) {
+        Ok(Some(text)) => text,
+        Ok(None) => {
             store.clear_namespace(&ns)?;
             return Ok(IndexOutcome::Unsupported);
+        }
+        Err(error) => {
+            store.clear_namespace(&ns)?;
+            return Err(error);
         }
     };
     anyhow::ensure!(
@@ -158,41 +173,42 @@ pub async fn index_file(
         chunks.len() <= MAX_CHUNKS_PER_FILE,
         "file exceeds its chunk limit"
     );
-    let first_key = format!("{revision}:0");
-    if let Some(row) = store.get(&ns, &first_key)? {
-        if row.model == embedder.model() && store.count(Some(&ns))? == chunks.len() as i64 {
-            return Ok(IndexOutcome::Current);
-        }
+    // Chunks whose text did not change keep their vectors.
+    let mut vectors: HashMap<String, Vec<f32>> = store
+        .list(Some(&ns), MAX_CHUNKS_PER_FILE)?
+        .into_iter()
+        .filter(|row| row.model == embedder.model())
+        .map(|row| (row.text, row.embedding))
+        .collect();
+    let mut new: Vec<String> = chunks.iter().map(|chunk| chunk.text.clone()).collect();
+    new.retain(|text| !vectors.contains_key(text));
+    new.sort_unstable();
+    new.dedup();
+    if new.len() > max_new_chunks {
+        return Ok(IndexOutcome::Deferred);
     }
-    let mut merged = EmbedResponse {
-        embeddings: Vec::with_capacity(chunks.len()),
-        model: embedder.model().into(),
-        dim: 0,
-        usage: EmbedUsage::default(),
-    };
-    for batch in chunks.chunks(yuos_embed::local::MAX_INPUTS) {
+    for batch in new.chunks(yuos_embed::local::MAX_INPUTS) {
         let response = embedder
             .embed(EmbedRequest {
-                inputs: batch.iter().map(|chunk| chunk.text.clone()).collect(),
+                inputs: batch.to_vec(),
             })
             .await?;
         anyhow::ensure!(
-            response.model == merged.model
-                && response.embeddings.len() == batch.len()
-                && (merged.dim == 0 || merged.dim == response.dim),
+            response.model == embedder.model() && response.embeddings.len() == batch.len(),
             "embedding batch identity mismatch"
         );
-        merged.dim = response.dim;
-        merged.usage.prompt_tokens = merged
-            .usage
-            .prompt_tokens
-            .saturating_add(response.usage.prompt_tokens);
-        merged.usage.total_tokens = merged
-            .usage
-            .total_tokens
-            .saturating_add(response.usage.total_tokens);
-        merged.embeddings.extend(response.embeddings);
+        vectors.extend(batch.iter().cloned().zip(response.embeddings));
     }
+    let embeddings: Vec<Vec<f32>> = chunks
+        .iter()
+        .map(|chunk| vectors[&chunk.text].clone())
+        .collect();
+    let response = EmbedResponse {
+        dim: embeddings[0].len(),
+        embeddings,
+        model: embedder.model().into(),
+        usage: EmbedUsage::default(),
+    };
     let current = yuos_embed::file_source::source(path).map_err(anyhow::Error::msg)?;
     anyhow::ensure!(
         same_file(&before, &file.metadata()?) && same_file(&before, &current.metadata()?),
@@ -202,7 +218,7 @@ pub async fn index_file(
         .into_iter()
         .map(|chunk| (format!("{revision}:{}", chunk.chunk_id), chunk.text))
         .collect();
-    store.replace_namespace(&ns, &records, merged)?;
+    store.replace_namespace(&ns, &records, response)?;
     Ok(IndexOutcome::Indexed)
 }
 

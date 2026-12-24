@@ -4,10 +4,28 @@ use anyhow::{Context, Result};
 use yuos_embed::{
     local::LocalEmbedder,
     walk::{FsEvent, Watcher},
+    SemanticStore,
 };
-use yuos_semantic::{indexer, Config};
-use std::{collections::BTreeSet, time::Duration};
+use yuos_semantic::{
+    indexer::{self, IndexOutcome},
+    Config,
+};
+use std::{
+    collections::BTreeMap,
+    os::unix::process::CommandExt,
+    path::{Path, PathBuf},
+    sync::{mpsc, Arc},
+    time::{Duration, Instant},
+};
 use tracing::{info, warn};
+
+/// A change counts as saved once nothing has touched the file for this long.
+/// Editors write, delete and rename several times for one save.
+const SETTLE: Duration = Duration::from_secs(3);
+
+/// A changed file with more new chunks than this takes minutes. It joins the
+/// backlog, so the files being edited do not wait for it.
+const MAX_LIVE_CHUNKS: usize = 64;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
@@ -17,7 +35,7 @@ async fn main() -> Result<()> {
                 .unwrap_or_else(|_| "yuos_semantic=info".into()),
         )
         .init();
-    let mut config = Config::load_or_default()?;
+    let config = Config::load_or_default()?;
     config.validate()?;
     let (chunk_chars, chunk_overlap) = indexer::chunk_parameters(&config);
     info!(
@@ -35,105 +53,121 @@ async fn main() -> Result<()> {
     {
         tokio::time::sleep(Duration::from_secs(60)).await;
     }
-    let store = indexer::open_store(&indexer::database_path()?)?;
-    let sweep = |config: &Config| {
-        yuos_embed::walk::walk_filtered(&config.topdirs, 100_000, &|path| config.is_skipped(path))
-    };
-    let mut watcher = Watcher::spawn(config.topdirs.clone())?;
-    let files = sweep(&config)?;
-    let mut initial_errors = 0;
-    for path in &files {
-        if let Err(error) = indexer::index_file(path, &config, &embedder, &store).await {
-            initial_errors += 1;
-            warn!(path=%path.display(),%error,"file not indexed");
-        }
-    }
+    let store = Arc::new(indexer::open_store(&indexer::database_path()?)?);
+    let watcher = Watcher::spawn(config.topdirs.clone())?;
+    let files = walk(&config, &config.topdirs)?;
     indexer::reconcile_files(&files, &store)?;
-    info!(corpus=%indexer::corpus_stats(&store)?,error_count=initial_errors,"real local file index initial sweep completed");
+    let (backlog, queue) = mpsc::channel();
+    for file in files {
+        backlog.send(file)?;
+    }
+    std::thread::spawn({
+        let (config, store) = (config.clone(), store.clone());
+        move || index_backlog(&config, &store, &queue)
+    });
+
+    let mut changed = BTreeMap::new();
     loop {
-        let mut upserts = BTreeSet::new();
-        let mut deletes = BTreeSet::new();
-        let first = watcher.recv_with_timeout(Duration::from_secs(15));
-        if let Some(event) = first {
-            collect(event, &mut upserts, &mut deletes)?;
-            while let Ok(event) = watcher.rx.try_recv() {
-                collect(event, &mut upserts, &mut deletes)?;
-                anyhow::ensure!(
-                    upserts.len() + deletes.len() <= 100_000,
-                    "file watcher batch exceeds its bound"
-                );
+        let wait = if changed.is_empty() { 15 } else { 1 };
+        let mut event = watcher.recv_with_timeout(Duration::from_secs(wait));
+        while let Some(received) = event {
+            match received {
+                FsEvent::Upsert(path) | FsEvent::Delete(path) => {
+                    changed.insert(path, Instant::now());
+                }
+                FsEvent::Error(message) => {
+                    anyhow::bail!("file watcher failed; indexer restart required: {message}")
+                }
             }
+            anyhow::ensure!(
+                changed.len() <= 100_000,
+                "file watcher batch exceeds its bound"
+            );
+            event = watcher.rx.try_recv().ok();
         }
-        let next = Config::load_or_default()?;
-        next.validate()?;
-        let available_roots: Vec<_> = next
-            .topdirs
+        restart_if_reconfigured(&config, &watcher, &store)?;
+        let settled: Vec<PathBuf> = changed
             .iter()
-            .filter(|path| path.is_dir())
-            .cloned()
+            .filter(|(_, at)| at.elapsed() >= SETTLE)
+            .map(|(path, _)| path.clone())
             .collect();
-        if next.topdirs != config.topdirs
-            || next.skip_patterns != config.skip_patterns
-            || next.chunk_chars != config.chunk_chars
-            || next.chunk_overlap_chars != config.chunk_overlap_chars
-            || next.max_file_mb != config.max_file_mb
-            || available_roots != watcher.topdirs
-        {
-            watcher = Watcher::spawn(next.topdirs.clone())?;
-            config = next;
-            let files = sweep(&config)?;
-            indexer::reconcile_files(&files, &store)?;
-            upserts.extend(files);
-        }
-        for path in deletes {
-            indexer::remove_file(&path, &store)?;
-        }
-        for path in upserts {
-            match std::fs::symlink_metadata(&path) {
-                Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {
-                    for file in yuos_embed::walk::walk_filtered(&[path], 100_000, &|path| {
-                        config.is_skipped(path)
-                    })? {
-                        if let Err(error) =
-                            indexer::index_file(&file, &config, &embedder, &store).await
-                        {
-                            warn!(path=%file.display(),%error,"updated file not indexed");
-                        }
+        for path in settled {
+            changed.remove(&path);
+            for file in changed_files(&path, &config, &store)? {
+                match indexer::index_file(&file, &config, &embedder, &store, MAX_LIVE_CHUNKS).await
+                {
+                    Ok(IndexOutcome::Deferred) => backlog.send(file)?,
+                    Ok(_) => {}
+                    Err(error) => {
+                        warn!(path=%file.display(),error=%format!("{error:#}"),"updated file not indexed")
                     }
                 }
-                Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => {
-                    if let Err(error) = indexer::index_file(&path, &config, &embedder, &store).await
-                    {
-                        warn!(path=%path.display(),%error,"updated file not indexed");
-                    }
-                }
-                Ok(_) => indexer::remove_file(&path, &store)?,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    indexer::remove_file(&path, &store)?
-                }
-                Err(error) => return Err(error).context("inspect changed index source"),
             }
         }
     }
 }
 
-fn collect(
-    event: FsEvent,
-    upserts: &mut BTreeSet<std::path::PathBuf>,
-    deletes: &mut BTreeSet<std::path::PathBuf>,
-) -> Result<()> {
-    match event {
-        FsEvent::Upsert(path) => {
-            deletes.remove(&path);
-            upserts.insert(path);
-        }
-        FsEvent::Delete(path) => {
-            upserts.remove(&path);
-            deletes.insert(path);
-        }
-        FsEvent::Error(message) => {
-            anyhow::bail!("file watcher failed; indexer restart required: {message}")
+/// Indexes the files of the first sweep and large changed files, one by one.
+#[tokio::main(flavor = "current_thread")]
+async fn index_backlog(config: &Config, store: &SemanticStore, queue: &mpsc::Receiver<PathBuf>) {
+    let embedder = LocalEmbedder::default();
+    while let Ok(path) = queue.recv() {
+        match indexer::index_file(&path, config, &embedder, store, usize::MAX).await {
+            Ok(IndexOutcome::Indexed) => info!(path=%path.display(), "file indexed"),
+            Ok(_) => {}
+            Err(error) => {
+                warn!(path=%path.display(),error=%format!("{error:#}"),"file not indexed")
+            }
         }
     }
-    Ok(())
+}
+
+/// The files to index after a change at `path`. Forgets a path that is gone.
+fn changed_files(path: &Path, config: &Config, store: &SemanticStore) -> Result<Vec<PathBuf>> {
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_dir() => walk(config, &[path.to_path_buf()]),
+        Ok(metadata) if metadata.is_file() => Ok(vec![path.to_path_buf()]),
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            Err(error).context("inspect changed index source")
+        }
+        _ => {
+            indexer::remove_file(path, store)?;
+            Ok(Vec::new())
+        }
+    }
+}
+
+fn walk(config: &Config, directories: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    yuos_embed::walk::walk_filtered(directories, 100_000, &|path| config.is_skipped(path))
+}
+
+/// Starts the process over when its configuration changed or a source directory
+/// appeared or went away. Files that did not change are not embedded again.
+fn restart_if_reconfigured(
+    config: &Config,
+    watcher: &Watcher,
+    store: &SemanticStore,
+) -> Result<()> {
+    let next = Config::load_or_default()?;
+    next.validate()?;
+    let available_roots: Vec<_> = next
+        .topdirs
+        .iter()
+        .filter(|path| path.is_dir())
+        .cloned()
+        .collect();
+    let rechunk = indexer::chunk_parameters(&next) != indexer::chunk_parameters(config);
+    if next.topdirs == config.topdirs
+        && next.skip_patterns == config.skip_patterns
+        && next.max_file_mb == config.max_file_mb
+        && available_roots == watcher.topdirs
+        && !rechunk
+    {
+        return Ok(());
+    }
+    if rechunk {
+        store.clear_all()?;
+    }
+    info!("index sources changed; starting over");
+    Err(std::process::Command::new("/proc/self/exe").exec().into())
 }

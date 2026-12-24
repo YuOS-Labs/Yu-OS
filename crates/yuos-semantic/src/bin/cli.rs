@@ -70,7 +70,7 @@ async fn main() -> Result<()> {
                 "effective_chunk_chars":indexer::chunk_parameters(&config).0,
                 "effective_chunk_overlap_chars":indexer::chunk_parameters(&config).1,
                 "embedding_input_token_limit":yuos_embed::local::MAX_INPUT_TOKENS,
-                "coverage":"Configured personal-file directories and supported UTF-8 text, not every system file or format",
+                "coverage":"UTF-8 text, Word (.docx) and PDF files with a text layer in the configured personal directories",
                 "source_revisions":"sha256 of indexed file bytes; query snapshots are not current-file attestation",
             })
         );
@@ -131,11 +131,12 @@ async fn main() -> Result<()> {
             let mut excluded = 0;
             let mut errors = Vec::new();
             for file in &files {
-                match indexer::index_file(file, &config, &embedder, &store).await {
+                match indexer::index_file(file, &config, &embedder, &store, usize::MAX).await {
                     Ok(indexer::IndexOutcome::Indexed) => indexed += 1,
                     Ok(indexer::IndexOutcome::Current) => current += 1,
                     Ok(indexer::IndexOutcome::Unsupported) => unsupported += 1,
                     Ok(indexer::IndexOutcome::Excluded) => excluded += 1,
+                    Ok(indexer::IndexOutcome::Deferred) => unreachable!("no chunk limit was set"),
                     Err(error) => {
                         eprintln!("index {} failed: {error:#}", file.display());
                         errors.push(file.display().to_string());
