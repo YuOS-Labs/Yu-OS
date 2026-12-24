@@ -201,6 +201,19 @@ fn pid_of(bus: &Connection, name: &str) -> Result<i64, String> {
     Ok(pid.into())
 }
 
+/// Whether the process that owns a window also owns this bus connection. A Flatpak App
+/// connects through `xdg-dbus-proxy`, which runs in the App's own scope.
+fn owned_by(bus: &Connection, name: &str, pid: i64) -> Result<bool, String> {
+    let owner = pid_of(bus, name)?;
+    Ok(owner == pid || flatpak_scope(owner).is_some_and(|scope| flatpak_scope(pid) == Some(scope)))
+}
+
+fn flatpak_scope(pid: i64) -> Option<String> {
+    let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
+    let scope = cgroup.trim_end().rsplit('/').next()?;
+    (scope.starts_with("app-flatpak-") && scope.ends_with(".scope")).then(|| scope.to_string())
+}
+
 fn window_root(bus: &Connection, pid: i64, title: &str) -> Result<Element, String> {
     let registry = Element {
         bus: REGISTRY.into(),
@@ -210,7 +223,7 @@ fn window_root(bus: &Connection, pid: i64, title: &str) -> Result<Element, Strin
     };
     let app = children(bus, &registry)?
         .into_iter()
-        .find(|app| pid_of(bus, &app.bus).is_ok_and(|owner| owner == pid))
+        .find(|app| owned_by(bus, &app.bus, pid).unwrap_or(false))
         .ok_or("This window does not expose an accessibility tree")?;
     let frames = children(bus, &app)?
         .into_iter()
@@ -339,7 +352,7 @@ fn action_names(bus: &Connection, element: &Element) -> Result<Vec<String>, Stri
 
 fn verify(bus: &Connection, pid: i64, element: &Element) -> Result<(), String> {
     let current = describe(bus, element.clone())?;
-    if pid_of(bus, &element.bus)? != pid
+    if !owned_by(bus, &element.bus, pid)?
         || current.role != element.role
         || current.name != element.name
     {
