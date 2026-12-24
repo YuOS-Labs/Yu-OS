@@ -734,8 +734,8 @@ pub(crate) fn collect_owner_desktop_env(uid: u32, home: &Path) -> BTreeMap<Strin
         }
     }
 
-    let mut best_live: Option<(std::time::SystemTime, String)> = None;
-    let mut best_any: Option<(std::time::SystemTime, String)> = None;
+    let mut best_live: Option<(std::time::SystemTime, PathBuf)> = None;
+    let mut best_any: Option<(std::time::SystemTime, PathBuf)> = None;
     for hypr_base in [format!("{runtime_dir}/hypr"), "/tmp/hypr".to_string()] {
         if let Ok(entries) = fs::read_dir(&hypr_base) {
             for item in entries.flatten() {
@@ -744,21 +744,32 @@ pub(crate) fn collect_owner_desktop_env(uid: u32, home: &Path) -> BTreeMap<Strin
                     continue;
                 };
                 let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
-                let sig = item.file_name().to_string_lossy().into_owned();
                 if best_any.as_ref().is_none_or(|(best, _)| mtime > *best) {
-                    best_any = Some((mtime, sig.clone()));
+                    best_any = Some((mtime, item.path()));
                 }
                 #[cfg(unix)]
                 if std::os::unix::net::UnixStream::connect(&sock).is_ok()
                     && best_live.as_ref().is_none_or(|(best, _)| mtime > *best)
                 {
-                    best_live = Some((mtime, sig));
+                    best_live = Some((mtime, item.path()));
                 }
             }
         }
     }
-    if let Some((_, sig)) = best_live.or(best_any) {
-        env.insert("HYPRLAND_INSTANCE_SIGNATURE".to_string(), sig);
+    if let Some((_, instance)) = best_live.or(best_any) {
+        // Another compositor may run beside the desktop. The lock names the desktop's own socket.
+        if let Some(display) = fs::read_to_string(instance.join("hyprland.lock"))
+            .ok()
+            .and_then(|lock| lock.lines().nth(1).map(str::to_string))
+        {
+            env.insert("WAYLAND_DISPLAY".to_string(), display);
+        }
+        if let Some(sig) = instance.file_name() {
+            env.insert(
+                "HYPRLAND_INSTANCE_SIGNATURE".to_string(),
+                sig.to_string_lossy().into_owned(),
+            );
+        }
     }
 
     let mut data_dirs = vec![
