@@ -2267,19 +2267,19 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
     }
     let session_id = recorder.map(|(_, sid)| sid.to_string()).unwrap_or_default();
 
-    // Pre-LLM semantic router (Qwen3-Embedding-0.6B via resident yuos-embed socket):
-    // 1. Unambiguous single-step app launches execute locally in ~35 ms (0 cloud tokens).
+    // Pre-LLM router:
+    // 1. "Open" plus the exact name of an App opens it without the LLM.
     // 2. Matching deferred App MCP tools get pre-injected so Turn 1 skips yu_tool_search/describe.
     let mut prerouted_tools_segment: Option<trust::LabeledSegment> = None;
     if attachments.is_empty() && !delegated && activity_work.is_none() && cfg.max_turns > 1 {
         match super::semantic_router::route(user_prompt, tools, exposure, &tool_projection).await {
-            super::semantic_router::RouteDecision::FastOpenApp { query, display_name } => {
+            super::semantic_router::RouteDecision::OpenApp { app_id, display_name } => {
                 let call_id = format!("router_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
-                let input = serde_json::json!({"command": "open", "query": query});
+                let input = serde_json::json!({"command": "open", "query": app_id});
                 progress.on_tool_start(&call_id, "yu_open_app", &input);
                 let started = std::time::Instant::now();
                 let res = tools
-                    .execute(exposure, "yu_open_app", input.clone(), "semantic router app launch")
+                    .execute(exposure, "yu_open_app", input.clone(), "router app launch")
                     .await;
                 let latency_ms = started.elapsed().as_millis() as u64;
                 let preview: String = res.content.chars().take(200).collect();
@@ -2293,7 +2293,7 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
                 );
                 if !res.is_error {
                     let answer =
-                        super::semantic_router::format_fast_open_reply(user_prompt, &display_name);
+                        super::semantic_router::format_open_reply(user_prompt, &display_name);
                     output.emit_fallback(&answer);
                     if let Some((db, sid)) = recorder {
                         let assistant_msg = llm::Message::assistant_text(answer.clone());
@@ -2314,7 +2314,7 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
                         fallback: None,
                         turns: 1,
                         provider: "local-router".to_string(),
-                        model: crate::model::tasks::llama_embed::MODEL_NAME.to_string(),
+                        model: "app-launch".to_string(),
                         session_id,
                     });
                 }

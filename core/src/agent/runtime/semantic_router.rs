@@ -1,14 +1,12 @@
-//! Pre-LLM semantic router backed by the local resident `Qwen3-Embedding-0.6B`
-//! server (`yuos-embed.service`).
-//!
-//! Runs in ~20–40 ms before the first cloud LLM call:
-//! 1. **App launch fast path**: unambiguous single-step app launch requests
-//!    ("打开终端", "open terminal", "帮我打开计算器") bypass the cloud LLM
-//!    completely and run `yu_open_app` immediately.
-//! 2. **Deferred MCP tool pre-routing**: ranks visible deferred App MCP tools
-//!    against the user prompt and injects the Top-3 exact schemas into Turn-1
-//!    context so the LLM invokes `yu_tool_call` directly without burning 1–2
-//!    cloud turns on `yu_tool_search` and `yu_tool_describe`.
+//! Pre-LLM router. It runs before the first cloud LLM call:
+//! 1. **App launch**: a request that says nothing but "open" and the exact name
+//!    of an installed App ("打开终端", "open terminal") runs `yu_open_app` at
+//!    once. This is a text comparison; similarity never starts an App.
+//! 2. **Deferred MCP tool pre-routing**: the resident `Qwen3-Embedding-0.6B`
+//!    ranks visible deferred App MCP tools against the user prompt (under 0.1 s)
+//!    and injects the Top-3 exact schemas into Turn-1 context so the LLM invokes
+//!    `yu_tool_call` directly without burning 1–2 cloud turns on
+//!    `yu_tool_search` and `yu_tool_describe`. The LLM decides whether one fits.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -24,12 +22,6 @@ use crate::apps::desktop_index::{self, DesktopAppEntry};
 use crate::model::tasks::llama_embed::{embed_resident_fast, HIDDEN_SIZE, MODEL_NAME};
 
 const CACHE_VERSION: u32 = 1;
-const POSITIVE_INTENT_THRESHOLD: f32 = 0.56;
-const INTENT_MARGIN: f32 = 0.06;
-const EXPLICIT_VERB_MIN_POS: f32 = 0.55;
-const EXPLICIT_VERB_MAX_NEG_LEAD: f32 = 0.03;
-const APP_SEMANTIC_THRESHOLD: f32 = 0.58;
-const APP_SEMANTIC_MARGIN: f32 = 0.04;
 const TOOL_MATCH_THRESHOLD: f32 = 0.44;
 const SKILL_MATCH_THRESHOLD: f32 = 0.50;
 const SKILL_TRIGGER_BOOST: f32 = 0.12;
@@ -41,31 +33,9 @@ const EMBED_CHUNK_SIZE: usize = 16;
 
 static BACKGROUND_WARMING: AtomicBool = AtomicBool::new(false);
 
-const POS_LAUNCH_ANCHORS: &[&str] = &[
-    "打开应用",
-    "启动软件",
-    "帮我打开一个程序",
-    "打开工具软件",
-    "open an application",
-    "launch an app",
-    "start a desktop program",
-];
-
-const NEG_NON_LAUNCH_ANCHORS: &[&str] = &[
-    "查询今天天气或新闻",
-    "查看我的邮件或日程安排",
-    "排查电脑故障或报错原因",
-    "调整屏幕亮度、音量或系统设置",
-    "回答问题、写代码或闲聊",
-    "check weather, email, calendar, or files",
-    "troubleshoot a failure or error",
-    "adjust screen brightness, volume, or system settings",
-    "answer a general question or write code",
-];
-
 pub(crate) enum RouteDecision {
-    FastOpenApp {
-        query: String,
+    OpenApp {
+        app_id: String,
         display_name: String,
     },
     PreRoutedTools {
@@ -133,7 +103,7 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
 }
 
 /// Ensure all `(key, text)` items have up-to-date embeddings in `cache`.
-/// Small deltas (`<= 24`, e.g. anchors or newly installed apps) warm inline;
+/// Small deltas (`<= 24`, e.g. a newly installed App's tools) warm inline;
 /// large cold caches (e.g. 300+ MCP tools on first boot) warm in a background
 /// task so Turn 1 is never stalled.
 async fn ensure_cached(cache: &mut RouterVectorCache, items: &[(String, String)]) -> bool {
@@ -196,77 +166,32 @@ async fn ensure_cached(cache: &mut RouterVectorCache, items: &[(String, String)]
     true
 }
 
-/// Conservative lexical pre-filter for the app-launch fast path:
-/// rejects questions, multi-step prompts, URLs, troubleshooting, and long requests.
-fn eligible_for_fast_app_launch(prompt: &str) -> bool {
-    let t = prompt.trim();
-    if t.is_empty() || t.chars().count() > 48 {
-        return false;
-    }
-    let lower = t.to_lowercase();
-    const DISQUALIFIERS: &[&str] = &[
-        "?", "？", "\n", "http://", "https://", "www.", ".com", ".org", ".cn", ".io",
-        "官网", "网页", "网站", "搜索", "查一下", "看看", "为什么", "怎么", "打不开",
-        "报错", "卡", "安装", "卸载", "删除", "关闭", "关掉", "杀掉", "重启", "然后",
-        "并且", "顺便", "同时", "天气", "邮件", "日历", "提醒", "定时",
-        "why ", "how ", "can't", "cannot", "install", "uninstall", "close ", "kill ",
-        "fix ", "search ", " and ", " then ", "http",
+/// The App name in a request that only asks to open one App.
+fn launch_target(prompt: &str) -> Option<String> {
+    const POLITE: &[&str] = &[
+        "请", "帮我", "给我", "麻烦", "please ", "can you ", "could you ",
     ];
-    if DISQUALIFIERS.iter().any(|d| lower.contains(d)) {
-        return false;
-    }
-    // Reject multi-clause comma sentences (e.g. "打开浏览器，登录GitHub").
-    if t.contains('，') || t.contains(',') || t.contains('；') || t.contains(';') {
-        return false;
-    }
-    true
-}
-
-fn strip_launch_prefix(prompt: &str) -> String {
-    let mut s = prompt.trim().trim_end_matches(['。', '.', '!', '！']).trim();
-    let prefixes = [
-        "请帮我", "帮我", "请给我", "给我", "麻烦", "请",
-        "打开一下", "打开", "启动一下", "启动", "运行一下", "运行", "开启",
-        "please ", "can you ", "could you ", "open ", "launch ", "start ", "run ",
+    const OPEN: &[&str] = &[
+        "打开", "启动", "运行", "open ", "launch ", "start ", "run ",
     ];
-    loop {
-        let lower = s.to_lowercase();
-        let mut matched = false;
-        for p in prefixes {
-            if lower.starts_with(p) {
-                s = s[p.len()..].trim();
-                matched = true;
-                break;
-            }
-        }
-        if !matched {
-            break;
-        }
-    }
-    for extra in ["the ", "my ", "一下", "一个", "这个"] {
-        if let Some(rest) = s.strip_prefix(extra) {
-            s = rest.trim();
-        }
-    }
-    s.to_string()
-}
+    let strip = |text: &str, prefixes: &[&str]| {
+        prefixes
+            .iter()
+            .find_map(|prefix| text.strip_prefix(prefix))
+            .map(|rest| rest.trim().to_string())
+    };
 
-fn app_descriptor_text(e: &DesktopAppEntry) -> String {
-    let mut parts = vec![e.name.clone()];
-    if !e.name_zh.is_empty() && e.name_zh != e.name {
-        parts.push(e.name_zh.clone());
+    let mut text = prompt
+        .trim()
+        .trim_end_matches(['。', '.', '!', '！'])
+        .trim()
+        .to_lowercase();
+    while let Some(rest) = strip(&text, POLITE) {
+        text = rest;
     }
-    if !e.generic_name.is_empty() {
-        parts.push(e.generic_name.clone());
-    }
-    if !e.comment.is_empty() {
-        parts.push(e.comment.clone());
-    }
-    if !e.keywords.is_empty() {
-        parts.push(e.keywords.join(" "));
-    }
-    parts.push(e.binary.clone());
-    format!("open launch application app 打开 启动 应用: {}", parts.join(" | "))
+    let app = strip(&text, OPEN)?;
+    let app = strip(&app, &["一下", "the ", "my "]).unwrap_or(app);
+    (!app.is_empty()).then_some(app)
 }
 
 fn tool_descriptor_text(entry: &CatalogEntry) -> String {
@@ -284,7 +209,7 @@ fn tool_descriptor_text(entry: &CatalogEntry) -> String {
     parts.join(" | ")
 }
 
-/// Run the pre-LLM semantic router using the resident `Qwen3-Embedding-0.6B` server.
+/// Run the pre-LLM router.
 pub(crate) async fn route(
     user_prompt: &str,
     tools: &ToolRegistry,
@@ -296,8 +221,18 @@ pub(crate) async fn route(
         return RouteDecision::PassThrough;
     }
 
-    // Single fast embedding call for the user prompt (~20–35 ms).
-    // If resident `yuos-embed` is not running, returns None in <1 ms.
+    if tools.get_for(exposure, "yu_open_app").is_some() {
+        if let Some(target) = launch_target(prompt) {
+            let apps = desktop_index::load_index();
+            if let Some(entry) = desktop_index::find_by_name(&apps, &target) {
+                return RouteDecision::OpenApp {
+                    app_id: entry.app_id.clone(),
+                    display_name: preferred_app_display(entry, prompt),
+                };
+            }
+        }
+    }
+
     let Some(mut prompt_vecs) = embed_resident_fast(&[prompt.to_string()]).await else {
         return RouteDecision::PassThrough;
     };
@@ -307,100 +242,8 @@ pub(crate) async fn route(
 
     let mut cache = load_cache();
 
-    // 1. Fast App-Launch path
-    if eligible_for_fast_app_launch(prompt) && tools.get_for(exposure, "yu_open_app").is_some() {
-        let mut anchor_items = Vec::with_capacity(POS_LAUNCH_ANCHORS.len() + NEG_NON_LAUNCH_ANCHORS.len());
-        for (i, a) in POS_LAUNCH_ANCHORS.iter().enumerate() {
-            anchor_items.push((format!("anchor:pos:{i}"), (*a).to_string()));
-        }
-        for (i, a) in NEG_NON_LAUNCH_ANCHORS.iter().enumerate() {
-            anchor_items.push((format!("anchor:neg:{i}"), (*a).to_string()));
-        }
-        if ensure_cached(&mut cache, &anchor_items).await {
-            let best_pos = (0..POS_LAUNCH_ANCHORS.len())
-                .filter_map(|i| cache.vectors.get(&format!("anchor:pos:{i}")).map(|(_, v)| dot(&prompt_vec, v)))
-                .fold(f32::NEG_INFINITY, f32::max);
-            let best_neg = (0..NEG_NON_LAUNCH_ANCHORS.len())
-                .filter_map(|i| cache.vectors.get(&format!("anchor:neg:{i}")).map(|(_, v)| dot(&prompt_vec, v)))
-                .fold(f32::NEG_INFINITY, f32::max);
-
-            tracing::debug!(
-                best_pos,
-                best_neg,
-                margin = best_pos - best_neg,
-                "semantic_router: app-launch intent score"
-            );
-
-            let stripped = strip_launch_prefix(prompt);
-            let has_explicit_verb = !stripped.is_empty()
-                && stripped.len() < prompt.trim().len();
-            let intent_ok_exact = has_explicit_verb
-                && best_pos >= EXPLICIT_VERB_MIN_POS
-                && (best_pos + EXPLICIT_VERB_MAX_NEG_LEAD) >= best_neg;
-            let intent_ok_semantic =
-                best_pos >= POSITIVE_INTENT_THRESHOLD && (best_pos - best_neg) >= INTENT_MARGIN;
-
-            if intent_ok_exact || intent_ok_semantic {
-                let apps = desktop_index::load_index();
-                // First try exact/alias match on the stripped app name.
-                if !stripped.is_empty() {
-                    if let Some(entry) = desktop_index::find_best_match(&apps, &stripped) {
-                        let display_name = preferred_app_display(entry, prompt);
-                        return RouteDecision::FastOpenApp {
-                            query: entry.app_id.clone(),
-                            display_name,
-                        };
-                    }
-                }
-                // Otherwise match semantically across all indexed desktop apps.
-                if intent_ok_semantic && !apps.is_empty() {
-                    let app_items: Vec<(String, String)> = apps
-                        .iter()
-                        .map(|e| (format!("app:{}", e.app_id), app_descriptor_text(e)))
-                        .collect();
-                    if ensure_cached(&mut cache, &app_items).await {
-                        let query_for_app = if !stripped.is_empty() {
-                            embed_resident_fast(std::slice::from_ref(&stripped))
-                                .await
-                                .and_then(|mut v| v.pop())
-                                .unwrap_or_else(|| prompt_vec.clone())
-                        } else {
-                            prompt_vec.clone()
-                        };
-                        let mut scored: Vec<(f32, &DesktopAppEntry)> = apps
-                            .iter()
-                            .filter_map(|e| {
-                                cache
-                                    .vectors
-                                    .get(&format!("app:{}", e.app_id))
-                                    .map(|(_, v)| (dot(&query_for_app, v), e))
-                            })
-                            .collect();
-                        scored.sort_by(|a, b| b.0.total_cmp(&a.0));
-                        if let Some((top1, entry)) = scored.first().copied() {
-                            let top2 = scored.get(1).map(|(s, _)| *s).unwrap_or(0.0);
-                            tracing::debug!(
-                                app = %entry.app_id,
-                                top1,
-                                top2,
-                                "semantic_router: semantic app match"
-                            );
-                            if top1 >= APP_SEMANTIC_THRESHOLD && (top1 - top2) >= APP_SEMANTIC_MARGIN {
-                                let display_name = preferred_app_display(entry, prompt);
-                                return RouteDecision::FastOpenApp {
-                                    query: entry.app_id.clone(),
-                                    display_name,
-                                };
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // 2. Deferred App MCP tool pre-routing + Skill / App-card pre-routing
-    //    (both reuse `prompt_vec` — 0 extra embedding calls!)
+    // Deferred App MCP tool pre-routing + Skill / App-card pre-routing
+    // (both reuse `prompt_vec` — 0 extra embedding calls!)
     let mut sections: Vec<String> = Vec::new();
 
     if let Some(skill_text) = match_skill_card(&mut cache, prompt, &prompt_vec).await {
@@ -603,7 +446,7 @@ fn preferred_app_display(entry: &DesktopAppEntry, prompt: &str) -> String {
     }
 }
 
-pub(crate) fn format_fast_open_reply(prompt: &str, display_name: &str) -> String {
+pub(crate) fn format_open_reply(prompt: &str, display_name: &str) -> String {
     let has_cjk = prompt.chars().any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c));
     if has_cjk {
         format!("已打开 {display_name}。")

@@ -613,6 +613,24 @@ pub fn find_best_match<'a>(
         .map(|(_, e)| e)
 }
 
+/// The App called exactly `query`, Yu OS Apps first. Settings pages are left
+/// out: "打开蓝牙" asks to turn Bluetooth on, not to show its page.
+pub fn find_by_name<'a>(
+    entries: &'a [DesktopAppEntry],
+    query: &str,
+) -> Option<&'a DesktopAppEntry> {
+    let query = normalize_token(query);
+    entries
+        .iter()
+        .filter(|e| !e.app_id.starts_with("com.yuos.Settings."))
+        .filter(|e| {
+            [&e.name, &e.name_zh, &e.app_id]
+                .iter()
+                .any(|name| normalize_token(name) == query)
+        })
+        .max_by_key(|e| e.yuos_app_id.is_some())
+}
+
 /// Apps that Yu OS did not sign start in their sandbox, which the desktop sets up.
 fn runs_in_sandbox(app_id: &str) -> bool {
     let dir = Path::new("/usr/lib/yuos/apps").join(app_id);
