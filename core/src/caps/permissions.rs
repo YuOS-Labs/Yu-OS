@@ -256,8 +256,8 @@ impl AppPermission {
                 .zh("显示桌面提醒和通知。"),
             Self::Apps => LocalizedStr::new("Invoke tools exposed by other Apps and control media playback.")
                 .zh("调用其他 App 提供的工具，并控制媒体播放。"),
-            Self::Clipboard => LocalizedStr::new("Read text and media copied to your clipboard.")
-                .zh("读取复制到剪贴板的文本和媒体。"),
+            Self::Clipboard => LocalizedStr::new("Read text and media copied to your clipboard, and manage its history.")
+                .zh("读取复制到剪贴板的文本和媒体，并管理剪贴板历史记录。"),
             Self::Ai => LocalizedStr::new("Use the system-configured AI models subject to your AI budget.")
                 .zh("使用系统配置的 AI 模型，受你的 AI 额度限制。"),
             Self::Browser => LocalizedStr::new("Inspect tabs, navigate pages, and interact with websites in your browser.")
@@ -476,7 +476,10 @@ impl AppPermission {
                 Cap::new(Verb::DESKTOP_MEDIA_OBSERVE, Scope::Wild),
                 Cap::new(Verb::DESKTOP_MEDIA_CONTROL, Scope::Wild),
             ],
-            Self::Clipboard => vec![Cap::new(Verb::CLIPBOARD_READ, Scope::Wild)],
+            Self::Clipboard => vec![
+                Cap::new(Verb::CLIPBOARD_READ, Scope::Wild),
+                Cap::new(Verb::CLIPBOARD_WRITE, Scope::Wild),
+            ],
             Self::Ai => vec![
                 Cap::new(Verb::AI_CHAT, Scope::Wild),
                 Cap::new(Verb::AI_CHAT_UNTRUSTED, Scope::Wild),
@@ -577,7 +580,7 @@ pub fn always_allowed_caps(app_id: &str, home: &Path) -> CapSet {
         Cap::new(Verb::IPC_PUBLISH, Scope::name(format!("app:{app_id}"))),
         Cap::new(Verb::UI_WINDOW, Scope::Wild),
         Cap::new(Verb::UI_PROMPT, Scope::Wild),
-        Cap::new(Verb::CLIPBOARD_WRITE, Scope::Wild),
+        Cap::new(Verb::CLIPBOARD_WRITE, Scope::name("selection")),
         Cap::new(Verb::DEVICE_AUDIO, Scope::name("output")),
         Cap::new(Verb::DEVICE_SENSOR, Scope::Wild),
     ])

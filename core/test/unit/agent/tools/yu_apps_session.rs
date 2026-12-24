@@ -1534,6 +1534,7 @@ fn every_shipped_mcp_app_resolves_its_entry_and_its_calls() {
                         }
                         _ => serde_json::json!("probe"),
                     });
+                    let value = if arg.repeatable { serde_json::json!([value]) } else { value };
                     (arg.name.clone(), value)
                 })
                 .collect();

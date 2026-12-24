@@ -25,7 +25,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::caps::{Cap, CapSet, Scope, ScopeKind, Verb};
+use crate::caps::{Cap, CapSet, Scope, Verb};
 
 use super::handle::{GrantId, HandleKey};
 
@@ -442,9 +442,8 @@ pub enum AttenuationError {
     WorkspaceChanged,
     /// The child asked for a capability the parent does not cover.
     CapabilityWiden { verb: &'static str },
-    /// The child asked for `Scope::Wild` on a verb that addresses a
-    /// real resource namespace, or on a verb where the parent does not
-    /// already hold `Wild`.
+    /// The child asked for `Scope::Wild` on a verb where the parent does
+    /// not already hold it.
     WildIntroduced { verb: &'static str },
     /// The child asked for an audience the parent does not hold.
     AudienceWiden,
@@ -532,7 +531,7 @@ impl Attenuation {
         for cap in self.caps.iter() {
             if !official_parent
                 && matches!(cap.scope, Scope::Wild)
-                && !wild_is_canonical(cap.verb, &parent.caps)
+                && !holds_wild(cap.verb, &parent.caps)
             {
                 return Err(AttenuationError::WildIntroduced {
                     verb: cap.verb.as_str(),
@@ -555,23 +554,12 @@ impl Attenuation {
     }
 }
 
-/// May a child carry `Scope::Wild` for this verb?
-///
-/// Only when the parent already holds `Wild` for it *and* the catalog
-/// says the verb has no narrower representable scope — a
-/// self-referential verb, or one that carries no resource at all.
-/// `Wild` on a Path/Host/Name verb covers every scope of every kind, so
-/// introducing it there is indistinguishable from `fs.read:/**` and is
-/// refused even when the parent holds it.
-fn wild_is_canonical(verb: Verb, parent: &CapSet) -> bool {
-    let canonical = matches!(
-        crate::caps::lookup_meta(verb).map(|meta| meta.scope_kind),
-        Some(ScopeKind::SelfRef) | Some(ScopeKind::Wild) | Some(ScopeKind::None)
-    );
-    canonical
-        && parent
-            .iter()
-            .any(|held| held.verb == verb && matches!(held.scope, Scope::Wild))
+/// `Wild` covers scopes of every kind, so a child may carry it only when the
+/// parent holds exactly that. App permissions such as Camera grant it.
+fn holds_wild(verb: Verb, parent: &CapSet) -> bool {
+    parent
+        .iter()
+        .any(|held| held.verb == verb && matches!(held.scope, Scope::Wild))
 }
 
 /// The capability a route requires, resolved from its typed request.

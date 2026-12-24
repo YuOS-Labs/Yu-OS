@@ -461,13 +461,28 @@ pub fn revoke(uid: u32, app: &str, cap: Cap) -> Result<Block, String> {
     super::generations::block_app_cap(uid, app, cap)
 }
 
+/// What an App keeps when one permission is refused: what every App has, such as
+/// its own folder, and what its other permissions allow.
+fn kept_caps(uid: u32, app: &str, choices: &BTreeMap<AppPermission, bool>) -> CapSet {
+    let Ok(home) = crate::paths::verified_home_for_uid(uid) else {
+        return CapSet::new();
+    };
+    let mut kept = crate::caps::always_allowed_caps(app, &home);
+    for (permission, _) in choices.iter().filter(|(_, allowed)| **allowed) {
+        kept.extend(permission.expand_caps(&home));
+    }
+    kept
+}
+
 pub fn require(uid: u32, app: &str, caps: &CapSet) -> Result<(), String> {
     let choices = coarse_choices(uid, app)?;
+    let kept = kept_caps(uid, app, &choices);
     for (perm, &allowed) in &choices {
         if !allowed {
             let rep = perm.representative_cap();
             if caps
                 .iter()
+                .filter(|cap| !kept.covers(cap))
                 .any(|cap| AppPermission::from_verb_scope(cap.verb, &cap.scope) == Some(*perm) || rep.covers(cap))
             {
                 return Err(format!(

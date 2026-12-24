@@ -36,7 +36,7 @@
 //! * mount any host path beyond its own package (read-only) and its own
 //!   App data partition.
 
-use crate::caps::{Cap, CapSet, Verb};
+use crate::caps::{Cap, CapSet, Scope, Verb};
 
 use super::trust::TrustTier;
 
@@ -218,7 +218,7 @@ impl Ceiling {
             return true;
         }
         if crate::caps::permissions::is_forbidden_for_third_party(cap.verb) {
-            return false;
+            return !self.is_developer() && self.is_own_topic(cap);
         }
         if !self.is_developer() {
             return true;
@@ -227,6 +227,15 @@ impl Ceiling {
             return false;
         }
         DEVELOPER_ALLOWED.contains(&cap.verb)
+    }
+
+    /// Every App may publish events about itself, on `app:<id>`.
+    fn is_own_topic(&self, cap: &Cap) -> bool {
+        cap.verb == Verb::IPC_PUBLISH
+            && self
+                .package_id
+                .as_ref()
+                .is_some_and(|id| cap.scope == Scope::name(format!("app:{id}")))
     }
 
     /// May a package at this tier present a grant for `audience`?

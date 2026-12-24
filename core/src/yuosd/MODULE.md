@@ -501,9 +501,8 @@ the principal check, which is the same answer an unknown session gives.
 Attenuation is the only way one grant derives from another and is monotonic in
 every dimension: child caps ⊆ parent caps, audience ⊆ parent audience, expiry no
 later, use budget no larger, owner unchanged, depth bounded, children bounded.
-`Scope::Wild` cannot be introduced for a verb that addresses a real resource
-namespace even when the parent holds it — only where the catalog says `Wild` is
-the canonical scope. Revocation cascades to every descendant;
+`Scope::Wild` passes to a child only when the parent holds exactly that, as it
+does for an App permission such as Camera. Revocation cascades to every descendant;
 exhausting a use budget retires only the grant that was spent, because its
 children were already clamped to it.
 

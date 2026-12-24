@@ -416,6 +416,7 @@ fn required_verbs(command: Command) -> &'static [Verb] {
             Verb::AI_IMAGE_GENERATE, Verb::AI_DECIDE,
         ],
         "system.app-call" => &[Verb::IPC_INVOKE],
+        "system.app-event.publish" => &[Verb::IPC_PUBLISH],
         "system.app-permissions" => &[Verb::SYS_PERMISSIONS],
         "system.calendar.apply-invitation" => &[Verb::DATA_CALENDAR_INVITATION],
         "system.calendar.write" => &[Verb::DATA_CALENDAR_WRITE, Verb::DATA_DB_WRITE],
