@@ -363,6 +363,7 @@ pub(crate) async fn remove_packages(
             move |fence| async move {
                 tokio::task::spawn_blocking(move || {
                     let _fence = fence;
+                    crate::approvals::app_policy::forget_app(&remove_id)?;
                     let dir = apps_root().join(&remove_id);
                     if dir.exists() {
                         std::fs::remove_dir_all(&dir).map_err(|error| error.to_string())?;

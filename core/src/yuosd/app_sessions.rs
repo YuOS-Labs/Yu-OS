@@ -17,14 +17,12 @@
 //!   use the task/service binding authenticated by the root controller;
 //! * `parent_caps` supplied by the caller may only *narrow* that
 //!   ceiling, never widen it;
-//! * anything above the ceiling needs an approved permission grant,
-//!   which only the privileged approval helper can create.
+//! * a third-party App also needs its owner's answer for each
+//!   permission it declares, saved by [`crate::approvals::app_policy`].
 //!
-//! A launch that needs consent files one pending request per missing
-//! capability, consumes nothing, and returns their ids so the same
-//! launcher process can wait for the decisions and retry over its own
-//! authenticated connection. Grants are only ever settled as a complete
-//! set, so a launch never burns part of an approval.
+//! A launch that still needs answers files one pending request per
+//! permission and returns their ids, so the same launcher process can
+//! wait for the owner and retry over its own authenticated connection.
 //!
 //! Registration returns an opaque grant handle. It references a grant
 //! the capability authority holds, bound to the connecting launcher
@@ -247,32 +245,6 @@ fn process_cwd(_pid: u32) -> Option<std::path::PathBuf> {
     None
 }
 
-/// One launch's complete capability set, split by what the launcher can
-/// already delegate.
-///
-/// The plan is built in full before anything is authorised, so a launch
-/// that needs several approvals asks for all of them at once and either
-/// gets all of them or none.
-#[derive(Debug, Default)]
-struct LaunchPlan {
-    caps: CapSet,
-    missing: Vec<Cap>,
-    app_name: Option<String>,
-}
-
-impl LaunchPlan {
-    fn require(&mut self, cap: Cap, delegation: &Delegation) {
-        if !delegation.ceiling.covers(&cap) && !self.missing.contains(&cap) {
-            self.missing.push(cap.clone());
-        }
-        self.caps.insert(cap);
-    }
-
-    fn inherit(&mut self, caps: impl IntoIterator<Item = Cap>) {
-        self.caps.extend(caps);
-    }
-}
-
 fn required_package_ref(params: &Value) -> Result<crate::provenance::runtime::PackageRef, String> {
     let value = params
         .get("package")
@@ -434,6 +406,8 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
     };
     super::trust_withdrawal::check_package(uid, &package).map_err(BrokerError::authorization)?;
     let package_ref = crate::provenance::runtime::PackageRef::of(&package);
+    crate::approvals::app_policy::settle_publisher(uid, &package_ref)
+        .map_err(BrokerError::unavailable)?;
     // Resolved before any plan is built: the ceiling decides whether
     // this launch kind is available at all, and every capability and
     // audience below is filtered through it.
@@ -1023,6 +997,9 @@ fn finalize_prepared_app_service_call(
     let app_id = app.manifest.id.as_str();
     let verified = app.require_verified()?;
     super::trust_withdrawal::check_package(uid, verified).map_err(BrokerError::authorization)?;
+    let package = crate::provenance::runtime::PackageRef::of(verified);
+    crate::approvals::app_policy::settle_publisher(uid, &package)
+        .map_err(BrokerError::unavailable)?;
     let invitation_source = calendar_invitations::uses_protected_host(&app.manifest, tool);
     if invitation_source {
         use crate::agent::tools::app_gateway::McpPrincipalKind;
@@ -1089,7 +1066,6 @@ fn finalize_prepared_app_service_call(
         .map(|boundary| boundary.binding_for_authorized(&session_caps))
         .transpose()
         .map_err(BrokerError::authorization)?;
-    let package = crate::provenance::runtime::PackageRef::of(verified);
     let deadline_ms = context
         .deadline_unix_ms
         .ok_or_else(|| "App service call omitted its deadline".to_string())?;
@@ -1462,66 +1438,45 @@ pub(crate) async fn prepare_app_to_app_call(
         None => {
             let prompt_session =
                 crate::approvals::app_policy::app_call_prompt_session(uid, &caller_id, &target_entry);
-            if crate::approvals::has_approved_grant_for_owner(
-                &prompt_session,
-                &invoke_cap,
-                Some(uid),
-            )
-            .unwrap_or(false)
-            {
-                let _ = crate::approvals::consume_app_grant_set_once_for_owner(
-                    &prompt_session,
-                    std::slice::from_ref(&invoke_cap),
-                    &[],
+            let caller_name = {
+                let raw = caller.manifest.name.current().trim();
+                if raw.is_empty() { caller_id.clone() } else { raw.to_string() }
+            };
+            let target_name = {
+                let raw = target.manifest.name.current().trim();
+                if raw.is_empty() { app_id.clone() } else { raw.to_string() }
+            };
+            let existing = crate::approvals::list_pending_for_owner(Some(uid))
+                .into_iter()
+                .find(|req| {
+                    req.session == prompt_session
+                        && req.verb == invoke_cap.verb.as_str()
+                        && req.scope == invoke_cap.scope
+                });
+            let approval_id = match existing {
+                Some(req) => req.id,
+                None => crate::approvals::submit_owned(
+                    invoke_cap.verb,
+                    invoke_cap.scope,
+                    prompt_session,
+                    crate::i18n::tr(
+                        format!("{caller_name} wants to use {target_name} ({tool})."),
+                        format!("“{caller_name}”想要使用“{target_name}”（{tool}）。"),
+                    ),
+                    Some(format!("{} · App Automation", caller.manifest.name.en_str())),
                     Some(uid),
-                );
-                let _ = crate::approvals::app_policy::set_app_call_permission(
-                    uid,
-                    &caller_id,
-                    &target_entry,
-                    true,
-                );
-            } else {
-                let caller_name = {
-                    let raw = caller.manifest.name.current().trim();
-                    if raw.is_empty() { caller_id.clone() } else { raw.to_string() }
-                };
-                let target_name = {
-                    let raw = target.manifest.name.current().trim();
-                    if raw.is_empty() { app_id.clone() } else { raw.to_string() }
-                };
-                let existing = crate::approvals::list_pending_for_owner(Some(uid))
-                    .into_iter()
-                    .find(|req| {
-                        req.session == prompt_session
-                            && req.verb == invoke_cap.verb.as_str()
-                            && req.scope == invoke_cap.scope
-                    });
-                let approval_id = match existing {
-                    Some(req) => req.id,
-                    None => crate::approvals::submit_owned(
-                        invoke_cap.verb,
-                        invoke_cap.scope,
-                        prompt_session,
-                        crate::i18n::tr(
-                            format!("{caller_name} wants to use {target_name} ({tool})."),
-                            format!("“{caller_name}”想要使用“{target_name}”（{tool}）。"),
-                        ),
-                        Some(format!("{} · App Automation", caller.manifest.name.en_str())),
-                        Some(uid),
-                    )
-                    .map_err(BrokerError::unavailable)?,
-                };
-                return Err(BrokerError::authorization_required(
-                    format!("App `{caller_id}` requires owner consent to call `{target_entry}`"),
-                    json!({
-                        "status": "approval_required",
-                        "approval_id": approval_id,
-                        "caller": caller_id,
-                        "target": target_entry,
-                    }),
-                ));
-            }
+                )
+                .map_err(BrokerError::unavailable)?,
+            };
+            return Err(BrokerError::authorization_required(
+                format!("App `{caller_id}` requires owner consent to call `{target_entry}`"),
+                json!({
+                    "status": "approval_required",
+                    "approval_id": approval_id,
+                    "caller": caller_id,
+                    "target": target_entry,
+                }),
+            ));
         }
     }
     let supplied: BTreeMap<String, Value> = arguments
@@ -2697,30 +2652,7 @@ fn authorize_coarse_app_permissions(
                 granted_perms.push(perm);
             }
             CoarsePermissionState::Revoked | CoarsePermissionState::SettingsOnlyDisabled => {}
-            CoarsePermissionState::AskOnFirstUse => {
-                let prompt_session = app_policy::coarse_prompt_session(uid, app_id, perm);
-                let rep = perm.representative_cap();
-                if crate::approvals::has_approved_grant_for_owner(&prompt_session, &rep, Some(uid))
-                    .unwrap_or(false)
-                    || crate::approvals::has_approved_grant_for_owner(
-                        &delegation.grant_session,
-                        &rep,
-                        Some(uid),
-                    )
-                    .unwrap_or(false)
-                {
-                    let _ = crate::approvals::consume_app_grant_set_once_for_owner(
-                        &prompt_session,
-                        std::slice::from_ref(&rep),
-                        &[],
-                        Some(uid),
-                    );
-                    let _ = app_policy::set_coarse_permission(uid, app_id, perm, true);
-                    granted_perms.push(perm);
-                } else {
-                    needs_prompt.push(perm);
-                }
-            }
+            CoarsePermissionState::AskOnFirstUse => needs_prompt.push(perm),
         }
     }
 

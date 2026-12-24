@@ -122,7 +122,8 @@ pub(crate) fn decide_or_announce(ids: &[String]) -> Result<(), String> {
 
 /// Show one pending request, then authenticate with its fixed helper. A
 /// capability request gets `choice`: as with sudo, the password is the
-/// confirmation. Returns false when someone decided the request already.
+/// confirmation. An App permission is on or off, so it is turned on.
+/// Returns false when someone decided the request already.
 pub(crate) fn approve_here(id: &str, choice: PermissionChoice) -> Result<bool, String> {
     let review = parse_review(request(Command::SystemReviewShow, json!({"id": id}))?)?;
     if review.status != ReviewStatus::Pending {
@@ -131,8 +132,16 @@ pub(crate) fn approve_here(id: &str, choice: PermissionChoice) -> Result<bool, S
     present(&review)?;
     let action = approval_action(&review)?;
     let submission = if action == ReviewAction::ApplyChoices {
-        if choice == PermissionChoice::AllowConversation {
-            eprintln!("{}, for every target.", choice.text().english());
+        let lasting = review.permissions.iter().all(|permission| {
+            permission.supported_choices == [PermissionChoice::Deny, PermissionChoice::AllowForever]
+        });
+        let choice = if lasting { PermissionChoice::AllowForever } else { choice };
+        match choice {
+            PermissionChoice::AllowConversation => {
+                eprintln!("{}, for every target.", choice.text().english());
+            }
+            PermissionChoice::AllowForever => eprintln!("{}.", choice.text().english()),
+            _ => {}
         }
         choose_all(&review, choice).into()
     } else {

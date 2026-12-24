@@ -918,6 +918,8 @@ The same install screen asks **Always allow** or **Don't allow** for each
 new permission. The choice is separate from the package confirmation, applies
 to the App's windows, commands and MCP service, and remains saved until changed
 in Settings. An unchanged choice for the same publisher is carried forward.
+Uninstalling the App clears its choices, and an App with the same ID from
+another publisher starts without them.
 Full disk access, accessibility and input monitoring are never offered here:
 only Settings turns them on. A third-party App's system permissions are not
 install choices; an administrator approves each use.

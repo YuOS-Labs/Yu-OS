@@ -1095,6 +1095,14 @@ fn validate_duration(
     if is_administrator_session(&authorization.session) && duration != GrantDuration::Once {
         return Err("an administrator approves a third-party App's system permission once".into());
     }
+    if app_policy::is_app_permission_prompt(&authorization.session)
+        && duration != GrantDuration::Forever
+    {
+        return Err(
+            "an App permission stays on until Settings turns it off; choose duration `forever`"
+                .into(),
+        );
+    }
     if authorization.context != Some(ConsentContext::Attended) {
         return Ok(());
     }
@@ -1622,7 +1630,7 @@ fn resolve_locked(
     // scratch file is harmless.
     let _ = fs::remove_file(&scratch);
 
-    app_policy::record_coarse_prompt_decision_locked(&resolved);
+    app_policy::record_coarse_prompt_decision_locked(&resolved)?;
 
     journal_decision(&resolved)?;
 
@@ -2476,24 +2484,6 @@ pub fn consume_grant_set_once_for_owner(
 ) -> Result<bool, String> {
     consume_grant_set_once_for_owner_operation_evidence(session, required, owner_uid, None)
         .map(|evidence| evidence.is_some())
-}
-
-/// Settle one App launch like [`consume_grant_set_once_for_owner`]. The
-/// `administrator` capabilities, a third-party App's system permissions,
-/// match only decisions in the launcher's [`administrator_session`].
-pub fn consume_app_grant_set_once_for_owner(
-    session: &str,
-    required: &[Cap],
-    administrator: &[Cap],
-    owner_uid: Option<u32>,
-) -> Result<bool, String> {
-    let elevated = administrator_session(session);
-    let required: Vec<_> = required
-        .iter()
-        .map(|cap| (session, cap))
-        .chain(administrator.iter().map(|cap| (elevated.as_str(), cap)))
-        .collect();
-    consume_grants_once(&required, owner_uid, None).map(|evidence| evidence.is_some())
 }
 
 pub(crate) fn consume_grant_set_once_for_owner_operation_evidence(

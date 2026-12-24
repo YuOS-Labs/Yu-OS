@@ -177,27 +177,9 @@ pub(super) async fn apply(
     );
 
     use crate::approvals::app_policy::{self, CoarsePermissionState};
-    let mut state_now =
+    let state_now =
         app_policy::effective_coarse_state(owner, source_app, AppPermission::CalendarInvitations)
             .map_err(BrokerError::authorization)?;
-    if state_now == CoarsePermissionState::AskOnFirstUse
-        && approvals::has_approved_grant_for_owner(&prompt_session, &cap, Some(owner))
-            .unwrap_or(false)
-    {
-        let _ = approvals::consume_app_grant_set_once_for_owner(
-            &prompt_session,
-            std::slice::from_ref(&cap),
-            &[],
-            Some(owner),
-        );
-        let _ = app_policy::set_coarse_permission(
-            owner,
-            source_app,
-            AppPermission::CalendarInvitations,
-            true,
-        );
-        state_now = CoarsePermissionState::Granted;
-    }
 
     let approval_ref = match state_now {
         CoarsePermissionState::Revoked | CoarsePermissionState::SettingsOnlyDisabled => {
@@ -205,15 +187,7 @@ pub(super) async fn apply(
                 "Calendar invitation changes are disabled for this App. Enable it in Settings › Privacy & Security.",
             ));
         }
-        CoarsePermissionState::Granted => {
-            let _ = approvals::consume_app_grant_set_once_for_owner(
-                &prompt_session,
-                std::slice::from_ref(&cap),
-                &[],
-                Some(owner),
-            );
-            "tcc_granted".to_string()
-        }
+        CoarsePermissionState::Granted => "tcc_granted".to_string(),
         CoarsePermissionState::AskOnFirstUse => {
             if let Some(approval_id) = request.approval_id.as_ref().map(|id| id.as_str()) {
                 if approvals::lookup_pending(approval_id).is_some_and(|pending| {

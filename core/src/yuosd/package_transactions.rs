@@ -203,13 +203,17 @@ impl Operation {
         )]
     }
 
-    /// Uninstalls Apps and nothing else.
-    fn removes_apps(&self) -> bool {
+    fn removes(&self) -> bool {
         matches!(
             self,
             Self::Remove { .. } | Self::RemovePackages { .. } | Self::Purge { .. }
                 | Self::PurgePackages { .. }
-        ) && self.packages().into_iter().all(crate::apps::store::app_package_name)
+        )
+    }
+
+    /// Uninstalls Apps and nothing else.
+    fn removes_apps(&self) -> bool {
+        self.removes() && self.packages().into_iter().all(crate::apps::store::app_package_name)
     }
 
     fn packages(&self) -> Vec<&str> {
@@ -957,7 +961,24 @@ async fn execute(
     record.phase = Phase::Applied;
     record.error = None;
     save(record)?;
+    forget_uninstalled(&record.affected_apps);
     Ok(())
+}
+
+/// The Apps this transaction removed leave no permission choices behind.
+fn forget_uninstalled(affected: &[String]) {
+    if affected.is_empty() {
+        return;
+    }
+    let installed = crate::apps::discover_all(&app_store::apps_root());
+    for app in affected {
+        if installed.verified.contains_key(app) || installed.quarantined.contains_key(app) {
+            continue;
+        }
+        if let Err(error) = crate::approvals::app_policy::forget_app(app) {
+            tracing::warn!(%app, %error, "could not clear an uninstalled App's permissions");
+        }
+    }
 }
 
 pub(crate) async fn status(params: Value, client: &ClientIdentity) -> Result<Value, BrokerError> {

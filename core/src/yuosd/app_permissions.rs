@@ -156,6 +156,7 @@ pub(super) async fn owner_settings(
         let (app, _package_lock) = permission_app(&app_id)?;
         let package = app.require_verified()?;
         let binding = crate::provenance::runtime::PackageRef::of(package);
+        app_policy::settle_publisher(uid, &binding)?;
         let coarse = app_policy::coarse_choices(uid, &app_id)?;
         let revision = crate::crypto::sha256_hex(
             &serde_json::to_vec(&(&binding, &coarse))
@@ -397,6 +398,10 @@ pub async fn control(
         }
         let app_id = super::permissions::required_string(&params, "app_id")?;
         let (app, _package_lock) = permission_app(&app_id)?;
+        app_policy::settle_publisher(
+            uid,
+            &crate::provenance::runtime::PackageRef::of(app.require_verified()?),
+        )?;
         if matches!(action.as_str(), "show" | "show_choices") {
             let permissions = coarse_app_permissions_view(uid, &app, Locale::En)?;
             let app_calls = app_calls_view(uid, &app)?;

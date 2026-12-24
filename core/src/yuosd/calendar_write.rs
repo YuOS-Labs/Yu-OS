@@ -100,53 +100,41 @@ pub(super) async fn write(
         };
         let prompt_session = app_policy::coarse_prompt_session(uid, &caller_id, perm);
         let rep = perm.representative_cap();
-        if approvals::has_approved_grant_for_owner(&prompt_session, &rep, Some(uid))
-            .unwrap_or(false)
-        {
-            let _ = approvals::consume_app_grant_set_once_for_owner(
-                &prompt_session,
-                std::slice::from_ref(&rep),
-                &[],
+        let caller_name = {
+            let raw = caller.manifest.name.current().trim();
+            if raw.is_empty() {
+                caller_id.clone()
+            } else {
+                raw.to_string()
+            }
+        };
+        let existing = approvals::list_pending_for_owner(Some(uid))
+            .into_iter()
+            .find(|req| {
+                req.session == prompt_session
+                    && req.verb == rep.verb.as_str()
+                    && req.scope == rep.scope
+            });
+        let approval_id = match existing {
+            Some(req) => req.id,
+            None => approvals::submit_owned(
+                rep.verb,
+                rep.scope,
+                prompt_session,
+                perm.request_reason(&caller_name),
+                Some(format!("{} · Calendar", caller.manifest.name.en_str())),
                 Some(uid),
-            );
-            let _ = app_policy::set_coarse_permission(uid, &caller_id, perm, true);
-        } else {
-            let caller_name = {
-                let raw = caller.manifest.name.current().trim();
-                if raw.is_empty() {
-                    caller_id.clone()
-                } else {
-                    raw.to_string()
-                }
-            };
-            let existing = approvals::list_pending_for_owner(Some(uid))
-                .into_iter()
-                .find(|req| {
-                    req.session == prompt_session
-                        && req.verb == rep.verb.as_str()
-                        && req.scope == rep.scope
-                });
-            let approval_id = match existing {
-                Some(req) => req.id,
-                None => approvals::submit_owned(
-                    rep.verb,
-                    rep.scope,
-                    prompt_session,
-                    perm.request_reason(&caller_name),
-                    Some(format!("{} · Calendar", caller.manifest.name.en_str())),
-                    Some(uid),
-                )
-                .map_err(BrokerError::unavailable)?,
-            };
-            return Err(BrokerError::authorization_required(
-                format!("App `{caller_id}` requires `{}` permission", perm.as_str()),
-                json!({
-                    "status": "approval_required",
-                    "approval_id": approval_id,
-                    "permission": perm.as_str(),
-                }),
-            ));
-        }
+            )
+            .map_err(BrokerError::unavailable)?,
+        };
+        return Err(BrokerError::authorization_required(
+            format!("App `{caller_id}` requires `{}` permission", perm.as_str()),
+            json!({
+                "status": "approval_required",
+                "approval_id": approval_id,
+                "permission": perm.as_str(),
+            }),
+        ));
     }
 
     let (tool, supplied) = build_target_arguments(&request)?;

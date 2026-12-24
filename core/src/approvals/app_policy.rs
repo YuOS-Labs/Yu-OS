@@ -14,6 +14,7 @@ pub const APP_CALL_SESSION_PREFIX: &str = "app-call:";
 use crate::apps::permission_review::RequestedPermission;
 use crate::caps::{AppPermission, PermissionTier};
 use crate::i18n::LocalizedStr;
+use crate::provenance::runtime::PackageRef;
 use crate::provenance::Ceiling;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,7 +41,7 @@ impl CoarsePermissionState {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 struct OwnerCoarseStore {
     #[serde(default)]
     apps: BTreeMap<String, BTreeMap<String, bool>>,
@@ -48,14 +49,30 @@ struct OwnerCoarseStore {
     app_calls: BTreeMap<String, BTreeMap<String, bool>>,
     #[serde(default)]
     background_notified: Vec<String>,
+    /// Who signed the App each of these choices is about.
+    #[serde(default)]
+    publishers: BTreeMap<String, String>,
+}
+
+impl OwnerCoarseStore {
+    /// Drop what was decided about one App, including who may call it.
+    fn forget(&mut self, app_id: &str) {
+        self.apps.remove(app_id);
+        self.app_calls.remove(app_id);
+        for targets in self.app_calls.values_mut() {
+            targets.retain(|target, _| target.split('/').next() != Some(app_id));
+        }
+        self.background_notified.retain(|id| id != app_id);
+        self.publishers.remove(app_id);
+    }
+}
+
+fn coarse_store_dir() -> std::path::PathBuf {
+    super::root().join("coarse_permissions")
 }
 
 fn coarse_store_path(owner: u32) -> std::path::PathBuf {
-    super::approved_dir()
-        .parent()
-        .unwrap_or_else(|| std::path::Path::new("/var/lib/yuos/approvals"))
-        .join("coarse_permissions")
-        .join(format!("{owner}.json"))
+    coarse_store_dir().join(format!("{owner}.json"))
 }
 
 fn read_coarse_store_unlocked(owner: u32) -> Result<OwnerCoarseStore, String> {
@@ -156,16 +173,74 @@ pub fn set_coarse_permission(
     })
 }
 
-pub(super) fn record_coarse_prompt_decision_locked(resolved: &super::Resolved) {
+/// Save the owner's answer to an App's request; it holds until Settings changes it.
+pub(super) fn record_coarse_prompt_decision_locked(
+    resolved: &super::Resolved,
+) -> Result<(), String> {
+    let allowed = resolved.decision.outcome == super::Outcome::Approved;
     if let Some((uid, app_id, perm)) = parse_coarse_prompt_session(&resolved.request.session) {
-        let allowed = resolved.decision.outcome == super::Outcome::Approved;
-        let _ = set_coarse_permission_locked(uid, app_id, perm, allowed);
+        set_coarse_permission_locked(uid, app_id, perm, allowed)
     } else if let Some((uid, caller_id, target)) =
         parse_app_call_prompt_session(&resolved.request.session)
     {
-        let allowed = resolved.decision.outcome == super::Outcome::Approved;
-        let _ = set_app_call_permission_locked(uid, caller_id, target, allowed);
+        set_app_call_permission_locked(uid, caller_id, target, allowed)
+    } else {
+        Ok(())
     }
+}
+
+/// An App permission is on or off: its request has no one-time answer.
+pub(super) fn is_app_permission_prompt(session: &str) -> bool {
+    session.starts_with(COARSE_SESSION_PREFIX) || session.starts_with(APP_CALL_SESSION_PREFIX)
+}
+
+pub(super) fn settle_publisher_locked(uid: u32, package: &PackageRef) -> Result<(), String> {
+    let publisher = package.publisher_key_id.as_deref().unwrap_or_default();
+    let mut store = read_coarse_store_unlocked(uid)?;
+    match store.publishers.get(&package.id) {
+        Some(known) if known == publisher => return Ok(()),
+        Some(_) => store.forget(&package.id),
+        None => {}
+    }
+    store.publishers.insert(package.id.clone(), publisher.to_string());
+    write_coarse_store_unlocked(uid, &store)
+}
+
+/// An App signed by someone else does not inherit the choices made about the
+/// App it replaced.
+pub(crate) fn settle_publisher(uid: u32, package: &PackageRef) -> Result<(), String> {
+    super::ensure_dirs().map_err(|error| error.to_string())?;
+    crate::filelock::with_exclusive_path_lock(&super::grant_lock_path(), || {
+        settle_publisher_locked(uid, package)
+    })
+}
+
+/// An uninstalled App leaves no choices behind, for any user.
+pub(crate) fn forget_app(app_id: &str) -> Result<(), String> {
+    super::ensure_dirs().map_err(|error| error.to_string())?;
+    crate::filelock::with_exclusive_path_lock(&super::grant_lock_path(), || {
+        let entries = match std::fs::read_dir(coarse_store_dir()) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(format!("read App permissions: {error}")),
+        };
+        for entry in entries {
+            let path = entry.map_err(|error| format!("read App permissions: {error}"))?.path();
+            let Some(owner) = path
+                .file_name()
+                .and_then(|name| name.to_str()?.strip_suffix(".json")?.parse().ok())
+            else {
+                continue;
+            };
+            let saved = read_coarse_store_unlocked(owner)?;
+            let mut store = saved.clone();
+            store.forget(app_id);
+            if store != saved {
+                write_coarse_store_unlocked(owner, &store)?;
+            }
+        }
+        Ok(())
+    })
 }
 
 pub fn app_call_prompt_session(uid: u32, caller_id: &str, target: &str) -> String {
@@ -262,8 +337,13 @@ pub fn effective_coarse_state(
 pub(crate) type Choices = BTreeMap<String, bool>;
 
 /// Every switch this owner saved for one App, by permission name.
-pub(super) fn saved_choices(owner: u32, app_id: &str) -> Result<Choices, String> {
-    Ok(read_coarse_store_unlocked(owner)?.apps.remove(app_id).unwrap_or_default())
+pub(crate) fn saved_choices(owner: u32, package: &PackageRef) -> Result<Choices, String> {
+    let mut store = read_coarse_store_unlocked(owner)?;
+    let publisher = package.publisher_key_id.as_deref().unwrap_or_default();
+    if store.publishers.get(&package.id).is_some_and(|known| known != publisher) {
+        return Ok(Choices::new());
+    }
+    Ok(store.apps.remove(&package.id).unwrap_or_default())
 }
 
 impl RequestedPermission {

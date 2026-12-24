@@ -89,7 +89,7 @@ and agent tasks.
 | `app_store.rs`, `app_store/apt.rs` | Official APT product/dependency plans, per-App protected delivery confirmation, checked cross-owner retirement and retained indeterminate-admission state |
 | `app_install.rs` | Direct Root-peer-only signed directory publication, shared retirement/fencing, in-fence review consumption and durable pending admission; no unsigned trust or Store fallback |
 | `../bin/yuos-app-apt-hook.rs`, `../../../tools/app_apt_metadata.py` | Tracked Root APT child gate and exact-hash authenticated APT-source inspection; no App-owned root hooks or signature-as-grant |
-| `app_permissions.rs` | Capability-gated App permission service: verified declarations, owner/App deny gates, pending durable restoration, fine-grained revocation; no approval authority or fixed UI identity |
+| `app_permissions.rs`, `../approvals/app_policy.rs` | App permission switches: each owner's saved answers per App and publisher, asked for once and changed in Settings; uninstalling an App clears them, and an App signed by someone else starts without them |
 | `gui/`, `app_sessions/gui.rs` | Root-supervised default/named GUI instances; signed entry/selector binding, exclusive GUI needs or legacy operation-only needs, live parent/grant/policy checks, independent selection rights and checked retirement |
 | `../../../crates/yuos-display-registry/` | Root PAM/login activation registry and compositor control; owner sockets or Wayland labels cannot register authority |
 | `system_review.rs`, `system_review/presentation.rs` | Shared App/capability review projection, owner-scoped display revisions, root-only choices, fresh package verification and one-use App confirmation |

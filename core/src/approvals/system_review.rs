@@ -291,26 +291,10 @@ fn records(owner: u32) -> Result<Vec<ReviewRecord>, String> {
 
 /// What this owner already decided about the App; a review asks only about the rest.
 pub(crate) fn permission_choices(owner: u32, package: &PackageRef) -> Result<super::app_policy::Choices, String> {
-    let mut choices = super::app_policy::Choices::new();
     if package.publisher_key_id.is_none() {
-        return Ok(choices);
+        return Ok(Default::default());
     }
-    for record in records(owner)?.into_iter().filter(|record| {
-        record.state == ReviewState::Consumed
-            && record.package.id == package.id
-            && record.package.publisher_key_id == package.publisher_key_id
-            && record.package.tier == package.tier
-    }) {
-        for (permission, allowed) in record.permission_choices {
-            choices.entry(permission).or_insert(allowed);
-        }
-    }
-    for (permission, allowed) in super::app_policy::saved_choices(owner, &package.id)? {
-        if let Some(choice) = choices.get_mut(&permission) {
-            *choice = allowed;
-        }
-    }
-    Ok(choices)
+    super::app_policy::saved_choices(owner, package)
 }
 
 pub fn pending(owner: u32, limit: usize) -> Result<Vec<ReviewRecord>, String> {
@@ -546,6 +530,7 @@ fn consume_with_delivery(
             return Err("App installation requires an approved, current system review".into());
         }
         require_package(&record, package)?;
+        super::app_policy::settle_publisher_locked(owner, &record.package)?;
         for (id, &allowed) in &record.permission_choices {
             if let Some(permission) = AppPermission::parse(id) {
                 super::app_policy::set_coarse_permission_locked(
