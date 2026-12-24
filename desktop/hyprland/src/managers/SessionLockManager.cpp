@@ -101,6 +101,13 @@ void CSessionLockManager::onNewSessionLock(SP<CSessionLock> pLock) {
 
     for (const auto& monitor : State::monitorState()->monitors())
         g_pHyprRenderer->damageMonitor(monitor);
+
+    // Normally the locked event is sent after each output presented a lock screen frame.
+    // When there are no active outputs, send it right away.
+    if (std::ranges::all_of(State::monitorState()->monitors(), [](const auto& m) { return !m->m_enabled || !m->m_dpmsStatus; })) {
+        m_sessionLock->lock->sendLocked();
+        m_sessionLock->hasSentLocked = true;
+    }
 }
 
 bool CSessionLockManager::isSessionLocked() {

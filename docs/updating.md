@@ -924,8 +924,8 @@ This does not change the greetd login PAM stack or give the Shell access to
 authentication inputs.
 Yu OS locks no longer render the desktop, input method or App layers behind
 or above the native lock screen. Previous look-through/blur settings cannot
-override this boundary. Lock readiness requires a presented lock frame, not
-an elapsed timer.
+override this boundary. Lock readiness requires a presented lock frame, or every
+display being off, not an elapsed timer.
 Keep the packaged PAM close hook before keyring and logind teardown; a locally
 modified stack can otherwise reject checked display retirement.
 On Debian 13, Desktop uses the matching Wayland and XKB runtime packages from

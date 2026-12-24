@@ -284,6 +284,9 @@ The compositor requires that role for the session-lock protocol and does not
 provide an owner Lua recovery unlock. PAM alone releases a live lock. If the
 locker ends any other way, the compositor stays locked and the supervisor starts
 it again, so the open desktop is neither exposed nor lost.
+The compositor confirms a lock once every lit display has shown it. With all
+displays off it confirms at once: nothing is visible, and waking them shows only
+the lock screen. An unconfirmed lock ends the desktop after eight seconds.
 The Root supervisor holds a logind sleep delay inhibitor and locks the display
 on `PrepareForSleep` before releasing it. It takes a new inhibitor after
 resume. Normal `systemctl suspend` and hibernate requests already use logind;
