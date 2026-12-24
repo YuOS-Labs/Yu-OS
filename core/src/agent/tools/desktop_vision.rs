@@ -125,6 +125,21 @@ pub enum Operation {
     },
 }
 
+impl Operation {
+    /// Reads the desktop without touching it.
+    pub(crate) fn only_looks(&self) -> bool {
+        matches!(
+            self,
+            Self::List
+                | Self::Observe { .. }
+                | Self::Snapshot { .. }
+                | Self::Get { .. }
+                | Self::Active
+                | Self::Reveal { .. }
+        )
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(transparent)]
 pub struct Image(pub String);

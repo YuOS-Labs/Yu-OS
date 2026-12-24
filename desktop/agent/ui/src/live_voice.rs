@@ -1,8 +1,8 @@
 //! Persistent hands-free voice conversation controller.
 //!
 //! Coordinates continuous capture with Pipecat turn detection, live partial
-//! previews, barge-in (the user speaking interrupts the AI reply, as in
-//! Pipecat's default interruptions), and idle auto-pause.
+//! previews, barge-in (speech pauses the AI until its words are known, so a
+//! cough or "mm-hm" does not end the work), and idle auto-pause.
 
 use std::time::{Duration, Instant};
 
@@ -45,8 +45,6 @@ pub(crate) enum LiveVoiceTick {
     Continue,
     Transcribe(Task<Message>),
     Partial(Task<Message>),
-    /// The user started speaking while the AI was replying.
-    Interrupt,
     AutoPaused,
     Failed(String),
 }
@@ -257,7 +255,7 @@ impl LiveVoiceState {
                     return LiveVoiceTick::Failed(err);
                 }
 
-                if ai_busy && !listener.is_speaking() {
+                if ai_busy && !listener.is_speaking() && !listener.has_utterance() {
                     if let Some(abort) = partial_abort.take() {
                         abort.abort();
                     }
@@ -384,8 +382,7 @@ impl LiveVoiceState {
                     self.phase = LivePhase::Paused;
                     return LiveVoiceTick::Failed(err);
                 }
-                let interrupted = listener.is_speaking() || listener.has_utterance();
-                if ai_busy && !interrupted {
+                if ai_busy && !listener.is_speaking() && !listener.has_utterance() {
                     self.phase = LivePhase::WaitingReply {
                         listener,
                         generation,
@@ -403,11 +400,7 @@ impl LiveVoiceState {
                     last_partial_samples: 0,
                     last_activity: Instant::now(),
                 };
-                if ai_busy {
-                    LiveVoiceTick::Interrupt
-                } else {
-                    LiveVoiceTick::Continue
-                }
+                LiveVoiceTick::Continue
             }
             other => {
                 self.phase = other;
@@ -456,6 +449,7 @@ impl LiveVoiceState {
         &mut self,
         generation: u64,
         transcript: Option<String>,
+        reply: Reply,
     ) -> Option<String> {
         let phase = std::mem::replace(&mut self.phase, LivePhase::Off);
         let LivePhase::Transcribing {
@@ -478,7 +472,7 @@ impl LiveVoiceState {
         }
         if let Some(prompt) = transcript
             .map(|s| s.trim().to_string())
-            .filter(|s| is_meaningful_transcript(s))
+            .filter(|s| is_meaningful_transcript(s, reply))
         {
             self.phase = LivePhase::WaitingReply {
                 listener,
@@ -518,6 +512,57 @@ impl LiveVoiceState {
     }
 }
 
-fn is_meaningful_transcript(text: &str) -> bool {
-    text.chars().any(char::is_alphanumeric)
+/// What the AI is doing when the user says something short.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reply {
+    /// It asked something, so "mm" or "ok" is an answer.
+    Asked,
+    Working,
+    Done,
+}
+
+const HESITATIONS: &[&str] = &[
+    "嗯", "啊", "呃", "额", "哦", "噢", "唉", "哎", "诶", "唔", "uh", "um", "umm", "er", "erm", "hm",
+    "hmm", "mm", "mhm", "mmhm", "mmhmm", "ah", "oh",
+];
+const ACKNOWLEDGEMENTS: &[&str] = &[
+    "好", "好的", "好吧", "行", "对", "对的", "是", "是的", "没错", "ok", "okay", "yeah", "yes", "yep",
+    "right", "sure",
+];
+const STOPS: &[&str] = &[
+    "停", "停下", "停下来", "停止", "停一下", "先停一下", "别动", "别说了", "不用了", "取消", "等等", "等一下",
+    "等一等", "stop", "stopit", "cancel", "wait", "holdon",
+];
+
+/// What is left of a sentence without these words, however often they are said.
+fn without(text: &str, words: &[&[&str]]) -> String {
+    let mut rest: String = text
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
+    while let Some(word) = words
+        .iter()
+        .copied()
+        .flatten()
+        .filter(|word| rest.starts_with(**word))
+        .max_by_key(|word| word.len())
+    {
+        rest.drain(..word.len());
+    }
+    rest
+}
+
+fn is_meaningful_transcript(text: &str, reply: Reply) -> bool {
+    let ignored: &[&[&str]] = match reply {
+        Reply::Asked => &[],
+        Reply::Working => &[HESITATIONS, ACKNOWLEDGEMENTS],
+        Reply::Done => &[HESITATIONS],
+    };
+    !without(text, ignored).is_empty()
+}
+
+/// The user only wants the AI to stop; there is nothing new to do.
+pub(crate) fn is_stop(text: &str) -> bool {
+    !without(text, &[HESITATIONS]).is_empty() && without(text, &[HESITATIONS, STOPS]).is_empty()
 }

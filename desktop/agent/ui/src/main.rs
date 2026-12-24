@@ -438,6 +438,8 @@ pub struct App {
     voice_reply_task_id: Option<String>,
     voice_reply_spoken: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     voice_playback_abort: Option<AbortHandle>,
+    /// The reply and the task wait while the user speaks over them.
+    voice_hold: tokio::sync::watch::Sender<bool>,
     page: Page,
     phone_connect: phone_connect::State,
     phone_approvals: Vec<phone_connect::Approval>,
@@ -542,6 +544,7 @@ impl Application for App {
             voice_reply_emitted: false,
             voice_reply_task_id: None,
             voice_reply_spoken: Default::default(),
+            voice_hold: Default::default(),
             voice_playback_abort: None,
             page: Page::Chat,
             phone_connect: phone_connect::State::default(),
@@ -2615,6 +2618,7 @@ impl Application for App {
             }
         }
         })();
+        let task = Task::batch([task, self.sync_voice_hold()]);
         if self.flags.overlay {
             self.sync_panel_voice_state();
         }
@@ -3850,6 +3854,7 @@ impl App {
             receiver,
             generation,
             self.voice_reply_spoken.clone(),
+            self.voice_hold.subscribe(),
             registration,
         )
     }
@@ -4259,23 +4264,36 @@ impl App {
         self.start_live_voice()
     }
 
-    fn live_voice_tick(&mut self) -> Task<Message> {
-        let ai_busy = self.stream.is_active()
+    fn live_reply_running(&self) -> bool {
+        self.stream.is_active()
             || self.stream.is_cancelling()
-            || self.voice_reply_generation.is_some();
+            || self.voice_reply_generation.is_some()
+    }
+
+    /// Pauses the reply and the task's mouse from the first sound the user makes until its
+    /// words are known: noise lets them go on, a new request replaces them.
+    fn sync_voice_hold(&mut self) -> Task<Message> {
+        let held = self.live_reply_running()
+            && (self.live_voice.is_listening() || self.live_voice.is_transcribing());
+        if *self.voice_hold.borrow() == held {
+            return Task::none();
+        }
+        self.voice_hold.send_replace(held);
+        match (self.bridge.endpoint(), self.stream.task_id()) {
+            (Some(endpoint), Some(task_id)) => {
+                effects::hold_task(endpoint.clone(), task_id.to_owned(), held)
+            }
+            _ => Task::none(),
+        }
+    }
+
+    fn live_voice_tick(&mut self) -> Task<Message> {
+        let ai_busy = self.live_reply_running();
         match self
             .live_voice
             .tick(self.bridge.endpoint().cloned(), ai_busy)
         {
             LiveVoiceTick::Continue => Task::none(),
-            LiveVoiceTick::Interrupt => {
-                if self.stream.is_active() {
-                    self.stop_stream()
-                } else {
-                    self.cancel_voice_reply();
-                    Task::none()
-                }
-            }
             LiveVoiceTick::Transcribe(task) | LiveVoiceTick::Partial(task) => task,
             LiveVoiceTick::AutoPaused => Task::none(),
             LiveVoiceTick::Failed(error) => {
@@ -4313,13 +4331,28 @@ impl App {
                 None
             }
         };
-        let Some(prompt) = self.live_voice.finish_transcription(generation, transcript) else {
+        let reply = if self.voice_hud_reply().0.ends_with(['?', '？']) {
+            live_voice::Reply::Asked
+        } else if self.live_reply_running() {
+            live_voice::Reply::Working
+        } else {
+            live_voice::Reply::Done
+        };
+        let Some(prompt) = self
+            .live_voice
+            .finish_transcription(generation, transcript, reply)
+        else {
             if self.flags.overlay && self.error.is_some() {
                 self.live_sheet_expanded = true;
                 return self.overlay.sync_live_voice_surface(true);
             }
             return Task::none();
         };
+        if self.live_reply_running() && live_voice::is_stop(&prompt) {
+            let _ = self.live_voice.interrupt_to_listen();
+            return self.stop_stream();
+        }
+        self.cancel_voice_reply();
         self.error = None;
         self.live_input.clear();
         self.live_sheet_expanded = true;

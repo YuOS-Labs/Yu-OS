@@ -32,6 +32,7 @@ pub(crate) fn speak_voice_reply(
     mut sentences: tokio::sync::mpsc::UnboundedReceiver<String>,
     generation: u64,
     spoken: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    mut held: tokio::sync::watch::Receiver<bool>,
     abort_registration: AbortRegistration,
 ) -> Task<Message> {
     Task::perform(
@@ -55,13 +56,19 @@ pub(crate) fn speak_voice_reply(
                 };
                 let play = async move {
                     while let Some((sentence, path)) = audio.recv().await {
-                        let status = tokio::process::Command::new("/usr/bin/pw-play")
-                            .arg(&path)
-                            .stdin(Stdio::null())
-                            .kill_on_drop(true)
-                            .status()
-                            .await
-                            .map_err(|error| error.to_string())?;
+                        // A sentence the user talked over starts again once they are done.
+                        let status = loop {
+                            drop(held.wait_for(|held| !held).await);
+                            let mut playback = tokio::process::Command::new("/usr/bin/pw-play");
+                            playback.arg(&path).stdin(Stdio::null()).kill_on_drop(true);
+                            let finished = tokio::select! {
+                                status = playback.status() => Some(status),
+                                Ok(_) = held.wait_for(|held| *held) => None,
+                            };
+                            if let Some(status) = finished {
+                                break status.map_err(|error| error.to_string())?;
+                            }
+                        };
                         let _ = tokio::fs::remove_file(&path).await;
                         if !status.success() {
                             return Err(format!("pw-play exited with {status}"));
@@ -80,6 +87,17 @@ pub(crate) fn speak_voice_reply(
                 result: result.unwrap_or_else(|_| Err("speech cancelled".into())),
             })
         },
+    )
+}
+
+pub(crate) fn hold_task(endpoint: BridgeEndpoint, task_id: String, held: bool) -> Task<Message> {
+    Task::perform(
+        async move {
+            if let Err(error) = crate::bridge::hold_task(endpoint, &task_id, held).await {
+                tracing::warn!("could not pause the task for speech: {error:#}");
+            }
+        },
+        |()| cosmic::Action::None,
     )
 }
 

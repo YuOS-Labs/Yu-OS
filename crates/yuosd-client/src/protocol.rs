@@ -116,6 +116,8 @@ pub enum Command {
     TaskStream,
     #[serde(rename = "task.cancel")]
     TaskCancel,
+    #[serde(rename = "task.hold")]
+    TaskHold,
     #[serde(rename = "memory.sessions")]
     MemorySessions,
     #[serde(rename = "memory.history")]
@@ -201,7 +203,7 @@ impl Command {
         )
     }
 
-    pub const ALL: [Self; 83] = [
+    pub const ALL: [Self; 84] = [
         Self::WorkspaceList,
         Self::WorkspaceGet,
         Self::WorkspaceControl,
@@ -252,6 +254,7 @@ impl Command {
         Self::TaskRetry,
         Self::TaskStream,
         Self::TaskCancel,
+        Self::TaskHold,
         Self::MemorySessions,
         Self::MemoryHistory,
         Self::MemoryReset,
@@ -339,6 +342,7 @@ impl Command {
             Self::TaskRetry => "task.retry",
             Self::TaskStream => "task.stream",
             Self::TaskCancel => "task.cancel",
+            Self::TaskHold => "task.hold",
             Self::MemorySessions => "memory.sessions",
             Self::MemoryHistory => "memory.history",
             Self::MemoryReset => "memory.reset",

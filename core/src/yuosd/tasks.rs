@@ -711,6 +711,22 @@ pub fn cancel(params: Value, client: &ClientIdentity) -> Result<Value, String> {
     }))
 }
 
+/// Stops the task's mouse and keyboard while the user talks over it.
+pub fn hold(params: Value, client: &ClientIdentity) -> Result<Value, String> {
+    let id = required_string(&params, "id")?;
+    let held = params["held"].as_bool().ok_or("held is required")?;
+    let store = Store::open_default().map_err(|err| err.to_string())?;
+    if store
+        .locate_for_owner(&id, owner_filter(client)?)
+        .map_err(|err| err.to_string())?
+        .is_none()
+    {
+        return Err(format!("task not found: {id}"));
+    }
+    crate::agentd::visual::hold(&id, held);
+    Ok(json!({ "id": id, "held": held }))
+}
+
 pub fn retry(params: Value, client: &ClientIdentity) -> Result<Value, String> {
     let id = required_string(&params, "id")?;
     let store = Store::open_default().map_err(|err| err.to_string())?;

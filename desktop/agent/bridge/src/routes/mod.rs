@@ -81,6 +81,7 @@ pub fn api() -> Router<AppState> {
             post(chat::follow_up).layer(DefaultBodyLimit::max(CHAT_MAX_HTTP_BYTES)),
         )
         .route("/chat/:task_id/cancel", post(chat::cancel_chat))
+        .route("/chat/:task_id/hold", post(chat::hold_chat))
         .route(
             "/activities",
             get(activities::list).post(activities::create),

@@ -379,6 +379,20 @@ pub async fn cancel_chat(
         .map_err(ApiError::bad_gateway)
 }
 
+/// Pauses the task's mouse and keyboard while the user speaks, or lets it go on.
+pub async fn hold_chat(
+    State(state): State<AppState>,
+    Path(task_id): Path<String>,
+    Json(held): Json<bool>,
+) -> Result<Json<Value>, ApiError> {
+    state
+        .yuosd
+        .call(Command::TaskHold, json!({ "id": task_id, "held": held }))
+        .await
+        .map(Json)
+        .map_err(|error| ApiError::bad_gateway(error.to_string()))
+}
+
 pub async fn queue(
     State(state): State<AppState>,
     Path(id): Path<String>,

@@ -1080,6 +1080,16 @@ routes! {
         audit: &[("id", FieldRule::Token)],
         run: |c| tasks::cancel(c.params, c.client).map_err(BrokerError::from),
     }
+    TaskHold {
+        name: "task.hold",
+        access: Access::User,
+        kind: Kind::Mutation,
+        budget: Budget::mutation(),
+        authority: peer(Audience::Task),
+        body: body::TaskHold,
+        audit: &[("id", FieldRule::Token), ("held", FieldRule::Flag)],
+        run: |c| tasks::hold(c.params, c.client).map_err(BrokerError::from),
+    }
     TaskRetry {
         name: "task.retry",
         access: Access::User,

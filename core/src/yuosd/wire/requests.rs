@@ -863,6 +863,13 @@ pub struct TaskId {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct TaskHold {
+    pub id: Token,
+    pub held: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TaskWait {
     pub id: Token,
     #[serde(default, skip_serializing_if = "Option::is_none")]

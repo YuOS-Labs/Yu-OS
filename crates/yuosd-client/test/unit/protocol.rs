@@ -258,6 +258,7 @@ fn main_routes_survive_activity_inventory_merge() {
         (Command::TaskSubmit, "task.submit"),
         (Command::TaskStream, "task.stream"),
         (Command::TaskCancel, "task.cancel"),
+        (Command::TaskHold, "task.hold"),
         (Command::MemorySessions, "memory.sessions"),
         (Command::MemoryHistory, "memory.history"),
         (Command::MemoryReset, "memory.reset"),
@@ -292,7 +293,7 @@ fn main_routes_survive_activity_inventory_merge() {
         (Command::WorkspaceRead,"workspace.read"),
         (Command::WorkspaceIndexSource,"workspace.index_source"),
     ];
-    assert_eq!(Command::ALL.len(), 83);
+    assert_eq!(Command::ALL.len(), 84);
     let mut names = std::collections::HashSet::new();
     for command in Command::ALL {
         assert!(names.insert(command.as_str()), "duplicate {command}");
