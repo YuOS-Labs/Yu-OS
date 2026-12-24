@@ -29,7 +29,8 @@ Item {
     // Files on their way stay in view until they have arrived.
     readonly property var transfer: Quiet.nearbySession?.transfers?.find(t => t.phase === "sending" || t.phase === "accepted") ?? null
     property var announced: null
-    readonly property var entry: announced ?? (transfer && !bar.hasFullscreen ? { kind: "transfer" } : null)
+    readonly property var entry: announced ?? (ShellState.agentWork && focusedScreen ? { kind: "agent" }
+        : transfer && !bar.hasFullscreen ? { kind: "transfer" } : null)
     readonly property bool shown: entry !== null
     readonly property bool active: drop.value > 0.001 || shown
     // Which of the two contents shows now; the other one is what it said before.
@@ -159,7 +160,7 @@ Item {
         if (!entry)
             return;
         const here = slots.itemAt(front);
-        const lives = ["volume", "brightness", "mic", "im", "transfer"].includes(entry.kind);
+        const lives = ["volume", "brightness", "mic", "im", "transfer", "agent"].includes(entry.kind);
         if (drop.value < 0.05 || (lives && here.entry?.kind === entry.kind)) {
             here.entry = entry;
         } else {
@@ -243,6 +244,11 @@ Item {
         target: ShellState
         function onOsdRequested(kind: string): void {
             root.level(kind);
+        }
+        function onAgentReturned(): void {
+            if (root.focusedScreen)
+                root.announce("toast", { title: Tr.tr("Control returned"), subtitle: "", art: "", toast: null,
+                    tint: Quiet.light ? "#1f8a3c" : "#32d74b", drawing: root.drawingFor("success", 0) }, 1600);
         }
     }
 
@@ -363,6 +369,7 @@ Item {
                     sourceComponent: !entry ? null
                         : entry.kind === "im" ? inputMethod
                         : entry.kind === "transfer" ? sending
+                        : entry.kind === "agent" ? working
                         : ["volume", "brightness", "mic"].includes(entry.kind) ? levels : words
 
                     Behavior on fade {
@@ -394,6 +401,20 @@ Item {
                         id: sending
 
                         Sending {}
+                    }
+
+                    Component {
+                        id: working
+
+                        Words {
+                            entry: ({
+                                title: Tr.tr("AI is working"),
+                                subtitle: ShellState.agentWork?.hint || Tr.tr("Click its window or press Esc twice to take over"),
+                                tint: Quiet.accentInk,
+                                drawing: "M4 2.6 L12.6 8.4 L8.6 9.3 L6.4 12.9 Z",
+                                art: ""
+                            })
+                        }
                     }
 
                     Component {

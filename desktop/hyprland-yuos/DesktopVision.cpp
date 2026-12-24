@@ -64,7 +64,7 @@ namespace YuOs {
 
     bool hiddenFromAgent(const PHLLS& layer) {
         const auto& name = layer->m_namespace;
-        return name.contains("permission-review") || name.contains("polkit") || name.contains("yuos-agent");
+        return name.contains("permission-review") || name.contains("polkit") || name.contains("yuos-agent") || name.contains("yuos-island");
     }
 
     namespace {
@@ -1205,7 +1205,7 @@ namespace YuOs {
             return refuse("The requested crop lies outside the picture");
 
         markActive(window);
-        emitCursorEvent("active");
+        emitCursorEvent("active," + (window ? std::to_string(window->metadata().stableID()) : std::string{}));
 
         const auto     factor = std::min(1.0, static_cast<double>(MAX_PICTURE) / std::max(region.width, region.height));
         const Vector2D size{std::max(1.0, std::round(region.width * factor)), std::max(1.0, std::round(region.height * factor))};

@@ -124,13 +124,9 @@ msgstr "已减少界面效果"
 msgid "Restored shell effects"
 msgstr "已恢复界面效果"
 
-#: modules/agentcursor/AgentCursor.qml
+#: modules/drawers/LiveIsland.qml
 msgid "Control returned"
 msgstr "已交还控制"
-
-#: modules/agentcursor/AgentCursor.qml
-msgid "AI is working · Click its window or press Esc twice to take over"
-msgstr "AI 正在操作 · 点它的窗口或双击 Esc 接管"
 
 #: modules/anr/AppNotResponding.qml
 msgid "Application"
@@ -403,6 +399,14 @@ msgstr "正在充电"
 #: modules/drawers/LiveIsland.qml
 msgid "On battery"
 msgstr "使用电池"
+
+#: modules/drawers/LiveIsland.qml
+msgid "AI is working"
+msgstr "AI 正在操作"
+
+#: modules/drawers/LiveIsland.qml
+msgid "Click its window or press Esc twice to take over"
+msgstr "点它的窗口或双击 Esc 接管"
 
 #: modules/drawers/QuietMenu.qml
 msgid "Back"

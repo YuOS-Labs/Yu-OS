@@ -41,7 +41,7 @@ engine and private Qt runtime; they must not depend on a distribution
 | `native/caelestia/components/containers/{Sheet,Prompt}.qml`, `components/{PromptButton,Segments}.qml` | Glass in the middle of the screen, for the widget gallery and clock editor; `Prompt` is its question, shared by permissions, administrator passwords, Apps that stop responding and AirDrop |
 | `native/caelestia/components/containers/PointerMenu.qml`, `components/{MenuRow,MenuLine}.qml` | The menu that opens at the pointer, for the desktop and its widgets; its rows are those of QuietMenu |
 | `native/caelestia/modules/drawers/{QuietPopup,NotificationPopup}.qml` | Popups that open where QuietMenu does; notification popups |
-| `native/caelestia/modules/drawers/LiveIsland.qml` | Volume, brightness, microphone, input method, next track, charging, file transfer and toast messages, in one piece of glass that drops out of the Dock |
+| `native/caelestia/modules/drawers/{LiveIsland,IslandWindow}.qml` | Volume, brightness, microphone, input method, next track, charging, file transfer, the Agent at work and toast messages, in one piece of glass that drops out of the Dock |
 | `native/caelestia/modules/drawers/UpdatePrompt.qml`, `native/caelestia/services/UpdateRestart.qml` | Restart prompt for prepared or installed updates, with a scheduled restart and snooze |
 | `native/caelestia/modules/theme/ThemeReveal.qml` | Changes light and dark behind a picture of the desktop, which then opens in a circle from the pointer |
 | `native/caelestia/modules/background/WidgetCanvas.qml` | Per-display layout, editing and Unified Widget Gallery for Desktop widget cards |
@@ -152,7 +152,12 @@ What the system says in passing goes through `LiveIsland`: levels arrive through
 `ShellState.osdRequested`, messages through `Toaster`. It has one piece of glass,
 so something new takes the place of what is there and the glass changes shape. A
 file on its way stays until it has arrived. Over a fullscreen window it moves to
-the overlay layer, because that window covers everything below.
+the overlay layer, because that window covers everything below. The compositor
+leaves it out of the Agent's pictures.
+
+`modules/agentcursor/AgentBeam.qml` draws a light round each window the Agent
+looked at in the last 12 seconds. The compositor names the window in the `active`
+event; the light leaves out the windows on top of it.
 
 The Shell starts one `yu __desktop-events` connection, with an
 initial snapshot and subsequent updates only on relevant changes. The Root

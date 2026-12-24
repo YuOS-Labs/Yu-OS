@@ -11,6 +11,9 @@ Singleton {
 
     property ShellRoot shellRoot
     signal osdRequested(string kind)
+    // While the Agent works on the desktop: { hint }, with the keys it presses.
+    property var agentWork: null
+    signal agentReturned()
     signal screenshotRequested()
     signal launchpadToggleRequested()
     signal widgetGalleryRequested(string source)

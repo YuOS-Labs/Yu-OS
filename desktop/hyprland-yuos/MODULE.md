@@ -116,7 +116,8 @@ images a client sets in answer to the Agent's mouse are ignored, so the user's
 cursor keeps its shape. Without a named window, keys go where the Agent clicked
 last or to the window that click brought up. Frames, activity and user
 takeover are per window. `yuos-agent-cursor` events on the Hyprland event socket
-(`at`, `press`, `gone` with a mouse ID, and `key`, `active`, `takeover`)
+(`at`, `press`, `gone` with a mouse ID, and `key`, `active` with the window,
+`takeover`)
 let the Desktop Shell's `modules/agentcursor/AgentCursor.qml` draw it where it is. What the
 Agent draws for the user (text cards, circles, arrows, pictures) is laid out by
 `AgentCanvas.qml` beside it, in a click-through layer that is left out of the

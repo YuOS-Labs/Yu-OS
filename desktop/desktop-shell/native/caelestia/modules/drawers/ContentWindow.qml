@@ -7,7 +7,7 @@ import qs.components
 import qs.components.containers
 import qs.services
 
-// What appears beside the Dock and goes again by itself.
+// The names and windows of Dock icons, beside the Dock.
 StyledWindow {
     id: root
 
@@ -20,11 +20,9 @@ StyledWindow {
         }
         return root.screen?.name === Quiet.primaryDisplayName;
     }
-    // A Dock that hides itself reserves no room, so this window lies under it.
-    readonly property real dockEdge: Quiet.barAutoHide || topBar.hasFullscreen ? topBar.outerExtent * topBar.slideProgress : 0
 
     name: "drawers"
-    visible: tip.visible || island.active
+    visible: tip.visible
     anchors {
         top: true
         bottom: true
@@ -34,8 +32,7 @@ StyledWindow {
     // Stay inside the panel's exclusive zone, whichever edge it is on.
     WlrLayershell.exclusionMode: ExclusionMode.Normal
     exclusiveZone: 0
-    // A film in fullscreen covers everything below this layer, and its volume changes too.
-    WlrLayershell.layer: topBar.hasFullscreen ? WlrLayer.Overlay : WlrLayer.Top
+    WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
     BackgroundEffect.blurRegion: Region {
@@ -44,14 +41,6 @@ StyledWindow {
         width: tip.opacity > 0.08 ? Math.round(tip.width) : 0
         height: tip.opacity > 0.08 ? Math.round(tip.height) : 0
         radius: Math.round(tip.radius)
-
-        Region {
-            x: Math.round(island.glass.x)
-            y: Math.round(island.glass.parent.y + island.glass.y)
-            width: island.active ? Math.round(island.glass.width) : 0
-            height: island.active ? Math.round(island.glass.height) : 0
-            radius: Math.round(island.glass.radius)
-        }
     }
 
     // Fixed bounds avoid updating the compositor's input region on every animation frame.
@@ -60,13 +49,6 @@ StyledWindow {
         y: tip.goal.y
         width: tip.previewing ? tip.goal.width : 0
         height: tip.previewing ? tip.goal.height : 0
-
-        Region {
-            x: island.rest.x
-            y: island.rest.y
-            width: island.shown ? island.rest.width : 0
-            height: island.shown ? island.rest.height : 0
-        }
     }
 
     Connections {
@@ -81,15 +63,7 @@ StyledWindow {
         id: tip
 
         bar: root.topBar
-        dockEdge: root.dockEdge
-    }
-
-    LiveIsland {
-        id: island
-
-        anchors.fill: parent
-        bar: root.topBar
-        dockEdge: root.dockEdge
+        dockEdge: root.topBar.overlap
     }
 
     ShellState.ComponentRef {

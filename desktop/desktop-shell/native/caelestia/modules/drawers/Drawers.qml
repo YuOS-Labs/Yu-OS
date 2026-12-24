@@ -59,6 +59,11 @@ Variants {
             menu: menu
         }
 
+        IslandWindow {
+            screen: scope.modelData
+            topBar: top
+        }
+
         GenieOverlay {
             id: genie
 

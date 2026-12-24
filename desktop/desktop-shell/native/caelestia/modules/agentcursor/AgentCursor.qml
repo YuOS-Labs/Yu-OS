@@ -5,7 +5,6 @@ import QtQuick.Shapes
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
-import Caelestia.I18n
 import qs.components.containers
 import qs.services
 
@@ -16,10 +15,13 @@ Scope {
     readonly property string arrow: "M 3.83 2.33 A 2.46 2.46 0 0 0 -0.22 4.20 L -0.22 16.79 A 2.91 2.91 0 0 0 4.78 18.82 L 5.73 17.83 A 5.60 5.60 0 0 1 9.22 16.16 L 12.16 15.88 A 2.91 2.91 0 0 0 13.78 10.76 Z"
 
     property bool working: false
-    property bool takeoverFlash: false
     property string statusHint: ""
     property string hyprSock2Path: ""
-    readonly property bool active: working || takeoverFlash || mice.count > 0
+    // When the Agent last looked at each window, by its identifier.
+    property var targets: ({})
+    // The windows with a light round them, which stay until it has faded.
+    property var lit: []
+    readonly property bool active: working || mice.count > 0 || lit.length > 0
 
     signal canvasEvent(string data)
 
@@ -49,14 +51,11 @@ Scope {
             return;
         }
         if (kind === "takeover") {
-            working = false;
-            statusHint = "";
-            takeoverFlash = true;
-            takeoverHideTimer.restart();
+            finish();
+            ShellState.agentReturned();
             return;
         }
 
-        takeoverFlash = false;
         working = true;
         idleTimer.restart();
         const [x, y] = rest.map(Number);
@@ -69,6 +68,33 @@ Scope {
             mice.setProperty(i, "presses", mice.get(i).presses + 1);
         }
         statusHint = kind === "key" ? id : kind === "active" ? "" : statusHint;
+        if (kind === "active" && id)
+            look(id);
+    }
+
+    function look(id: string): void {
+        const now = Date.now();
+        const next = { [id]: now };
+        for (const other in targets) {
+            if (other !== id && now - targets[other] < idleTimer.interval)
+                next[other] = targets[other];
+        }
+        targets = next;
+        if (!lit.includes(id))
+            lit = [...lit, id];
+    }
+
+    function finish(): void {
+        working = false;
+        statusHint = "";
+        targets = {};
+        idleTimer.stop();
+    }
+
+    Binding {
+        target: ShellState
+        property: "agentWork"
+        value: root.working ? { hint: root.statusHint } : null
     }
 
     ListModel {
@@ -122,16 +148,7 @@ Scope {
     Timer {
         id: idleTimer
         interval: 12000
-        onTriggered: {
-            root.working = false;
-            root.statusHint = "";
-        }
-    }
-
-    Timer {
-        id: takeoverHideTimer
-        interval: 1600
-        onTriggered: root.takeoverFlash = false
+        onTriggered: root.finish()
     }
 
     Variants {
@@ -141,8 +158,6 @@ Scope {
             id: overlay
 
             required property ShellScreen modelData
-
-            readonly property bool isFocusedScreen: Boolean(Hypr.monitorFor(modelData)?.focused)
 
             screen: modelData
             name: "yuos-agent-cursor"
@@ -159,6 +174,21 @@ Scope {
 
             // Empty input mask: fully click-through so it never blocks physical input or visual clicks.
             mask: Region {}
+
+            Repeater {
+                model: ScriptModel {
+                    values: root.lit
+                }
+
+                AgentBeam {
+                    required property string modelData
+
+                    screen: overlay.modelData
+                    windowId: modelData
+                    on: modelData in root.targets
+                    onGone: root.lit = root.lit.filter(id => id !== modelData)
+                }
+            }
 
             Repeater {
                 model: mice
@@ -320,49 +350,6 @@ Scope {
                                     duration: Motion.ms(140)
                                 }
                             }
-                        }
-                    }
-                }
-            }
-
-            Rectangle {
-                visible: overlay.isFocusedScreen
-                anchors.top: parent.top
-                anchors.topMargin: 58
-                anchors.horizontalCenter: parent.horizontalCenter
-                height: 30
-                width: pillRow.implicitWidth + 24
-                radius: 15
-                color: Quiet.light ? Qt.rgba(0.98, 0.98, 0.99, 0.90) : Qt.rgba(0.11, 0.12, 0.15, 0.88)
-                border.width: 1
-                border.color: root.takeoverFlash
-                    ? Qt.rgba(0.19, 0.82, 0.35, 0.7)
-                    : Qt.alpha(Quiet.accent, 0.55)
-
-                Row {
-                    id: pillRow
-                    anchors.centerIn: parent
-                    spacing: 8
-
-                    Rectangle {
-                        width: 8
-                        height: 8
-                        radius: 4
-                        anchors.verticalCenter: parent.verticalCenter
-                        color: root.takeoverFlash ? "#30d158" : Quiet.accent
-                    }
-
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        color: Quiet.ink
-                        font.family: "Inter"
-                        font.pixelSize: 12
-                        font.weight: Font.Medium
-                        text: {
-                            if (root.takeoverFlash)
-                                return Tr.tr("Control returned");
-                            const base = Tr.tr("AI is working · Click its window or press Esc twice to take over");
-                            return root.statusHint ? `${base}  [${root.statusHint}]` : base;
                         }
                     }
                 }

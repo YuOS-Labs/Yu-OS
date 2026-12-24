@@ -89,6 +89,9 @@ StyledWindow {
         || Quiet.reordering
         || Quiet.agentVoiceActive
     property real slideProgress: barShown ? 1 : 0
+    // How far the Dock reaches into windows that keep out of the reserved zone: one that hides
+    // itself reserves none.
+    readonly property real overlap: Quiet.barAutoHide || hasFullscreen ? outerExtent * slideProgress : 0
 
     readonly property real capsuleX: barCapsule.x
     readonly property real capsuleY: barCapsule.y
