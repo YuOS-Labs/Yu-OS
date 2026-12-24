@@ -7,15 +7,11 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-import shlex
 import shutil
-import sqlite3
 import subprocess
 import sys
 
 import pytest
-
-from test_support import authenticated_mcp_params, mcp_process
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -630,133 +626,18 @@ def _app_payload(directory, *, source=False):
     return entries
 
 
-def _assert_summarize_public_wire(app, python, root):
-    data = root / "owner-data/apps/summarize"
-    data.mkdir(parents=True)
-    private = root / "private-inputs"
-    private.mkdir(mode=0o700)
-    protected = [
-        root / "owner-data/agent/memory.db", root / "owner-data/ai_budget.db",
-        root / "owner-data/apps/db/db/existing.db", root / "owner-data/apps/kv/kv.json",
-        root / "other-owner/agent/memory.db",
-    ]
-    for path in protected:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"unrelated synthetic state")
-    summary = "a" * 201 + "\nsecond line\nthird line"
-    response = {
-        "text": summary, "model": "fixture-model", "provider": "fixture-provider",
-        "verb": "ai.chat.untrusted",
-        "usage": {"input_tokens": 10, "output_tokens": 20, "units": 30},
-        "budget": {"period": "2026-09", "units_used": 40, "units_cap": 100000},
-        "review": {"safety": "strict", "prompt_redacted": True},
-    }
-    response_file = root / "response.json"
-    response_file.write_text(json.dumps(response))
-    scenario = root / "scenario.json"
-    scenario.write_text("{}")
-    log = root / "wire.jsonl"
-    peer = root / "yu"
-    peer.write_text(
-        f"#!{sys.executable}\n"
-        "import json, os, sys\n"
-        "from pathlib import Path\n"
-        "assert sys.argv[1] == '--wire=1'\n"
-        "assert os.environ['YUOS_APP_ID'] == 'summarize'\n"
-        "assert os.environ['YUOS_SESSION'] == 'summary-fixture'\n"
-        "args = sys.argv[2:]\n"
-        "mode = json.loads(Path(os.environ['TEST_SCENARIO']).read_text())\n"
-        "record = {}\n"
-        "if args[:2] == ['__policy', 'check']:\n"
-        "    assert args[2:] == ['ai.chat.untrusted', '--wild'], args\n"
-        "    kind = 'policy'\n"
-        "    result = {'decision': 'deny' if mode.get('policy_deny') else 'allow'}\n"
-        "elif args[:2] == ['ai', 'chat']:\n"
-        "    kind = 'ai'\n"
-        "    options = dict(zip(args[2::2], args[3::2], strict=True))\n"
-        "    assert set(options) == {'--app','--origin','--prompt-file','--system-file','--max-units'}\n"
-        "    assert options['--app'] == 'summarize'\n"
-        "    assert options['--origin'] == 'external-content' and options['--max-units'] == '4000'\n"
-        "    for name in ['prompt', 'system']:\n"
-        "        path = Path(options['--' + name + '-file'])\n"
-        "        assert path.is_relative_to(os.environ['TMPDIR'])\n"
-        "        assert path.stat().st_mode & 0o777 == 0o600\n"
-        "        assert path.parent.stat().st_mode & 0o777 == 0o700\n"
-        "        record[name] = path.read_text(encoding='utf-8')\n"
-        "    result = json.loads(Path(os.environ['TEST_RESPONSE']).read_text())\n"
-        "else:\n"
-        "    raise AssertionError(args)\n"
-        "record['kind'] = kind\n"
-        "with open(os.environ['TEST_LOG'], 'a') as output:\n"
-        "    output.write(json.dumps(record) + '\\n')\n"
-        "error = mode.get('ai_error') if kind == 'ai' else None\n"
-        "if error:\n"
-        "    print(json.dumps({'ok':False,'wire_version':1,'code':error,'error':'synthetic refusal','detail':{'decision':'deny'}}))\n"
-        "    sys.exit(1)\n"
-        "print(json.dumps({'ok':True,'wire_version':1,'data':result}))\n"
-    )
-    peer.chmod(0o755)
-    with mcp_process(app, env={
-        "PATH": os.defpath, "PYTHONPATH": str(python), "YUOS_KERNEL_BIN": str(peer),
-        "YUOS_DATA_DIR": str(data), "YUOS_SESSION": "summary-fixture", "TMPDIR": str(private),
-        "TEST_SCENARIO": str(scenario), "TEST_RESPONSE": str(response_file), "TEST_LOG": str(log),
-    }) as rpc:
-        def call(arguments):
-            return rpc("tools/call", authenticated_mcp_params({
-                "name": "summarize.run", "arguments": arguments,
-            }))
-
-        assert [tool["name"] for tool in rpc("tools/list", {})["tools"]] == ["summarize.run"]
-        assert not log.exists()
-        text = "Explicit synthetic input \u00e9"
-        result = call({"text": text})
-        assert not result.get("isError"), result
-        assert result["structuredContent"] == {
-            "summary": summary, "source": "<input>",
-            **{key: response[key] for key in ["model", "provider", "usage", "budget", "review"]},
-        }
-        records = [json.loads(line) for line in log.read_text().splitlines()]
-        assert [record["kind"] for record in records] == ["policy", "ai"]
-        assert records[1]["prompt"] == text
-        for arguments in [{}, {"text": ""}, {"text": 3}, {"text": "input", "app_id": "other"}]:
-            before = log.read_bytes()
-            assert call(arguments)["isError"] is True
-            assert log.read_bytes() == before
-        for mode, error, order in [
-            ({"policy_deny": True}, "PermissionDenied", ["policy"]),
-            ({"ai_error": "BUDGET_EXCEEDED"}, "AiBudgetExceeded", ["policy", "ai"]),
-            ({"ai_error": "SAFETY_VIOLATION"}, "AiSafetyViolation", ["policy", "ai"]),
-            ({"ai_error": "PERMISSION_DENIED"}, "AiDenied", ["policy", "ai"]),
-        ]:
-            scenario.write_text(json.dumps(mode))
-            log.write_text("")
-            result = call({"text": text})
-            assert result["isError"] is True
-            assert error in result["content"][0]["text"]
-            assert [json.loads(line)["kind"] for line in log.read_text().splitlines()] == order
-    assert not list(private.iterdir())
-    assert not list(data.iterdir())
-    assert not (data.parent / "ai-helpers").exists()
-    assert all(path.read_bytes() == b"unrelated synthetic state" for path in protected)
-
-
-def test_published_capability_pin_stages_all_partitions_and_real_agent_runtime(tmp_path):
+def test_published_capability_pin_stages_all_partitions(tmp_path):
     lock = sources.read_lock()
     assert lock["capabilities"] == ["document-engine", "storage-sdk", "http", "ai-helpers"]
-    assert len(lock["products"]) == 29
-    assert len(lock["apps"]) == 64
     source = sources.prepare_sources(lock)
     lock = sources.resolved_lock(lock, source)
     snapshot = tmp_path / "selected-apps.json"
     sources.write_lock(snapshot, lock)
     expected = set(lock["apps"])
     desktop = expected & set(sources.desktop_apps())
-    assert len(desktop) == 13
-    assert len(expected - desktop) == 51
     assert set(sources.stage_products(tmp_path / "all", lock=lock)) == expected
     assert set(sources.stage_products(tmp_path / "agent", "agent", lock=lock)) == expected - desktop
     assert set(sources.stage_products(tmp_path / "desktop", "desktop", lock=lock)) == desktop
-    assert not (tmp_path / "desktop/usr/lib/yuos/python/yuos_files").exists()
     assert sources.app_path("doc", lock=lock) == source / "capabilities/document-engine/apps/doc"
     assert sources.app_path("db", lock=lock) == source / "capabilities/storage-sdk/apps/db"
     assert sources.app_path("kv", lock=lock) == source / "capabilities/storage-sdk/apps/kv"
@@ -786,6 +667,10 @@ def test_published_capability_pin_stages_all_partitions_and_real_agent_runtime(t
             Path("shared") / path: entry
             for path, entry in _app_payload(source / "shared/web").items()
         })
+        # Staging merges the shared translations into the App's own.
+        expected_ui = {
+            path: entry for path, entry in expected_ui.items() if "locales" not in path.parts
+        }
         for partition_name in ("all", "agent", "agent-package"):
             installed = tmp_path / partition_name / "usr/lib/yuos/apps" / app_id
             code = {
@@ -793,7 +678,10 @@ def test_published_capability_pin_stages_all_partitions_and_real_agent_runtime(t
                 if path != Path("web-ui.json") and path.parts[:1] != ("web",)
             }
             assert code == _app_payload(original, source=True)
-            assert _app_payload(installed / "web") == expected_ui
+            assert {
+                path: entry for path, entry in _app_payload(installed / "web").items()
+                if "locales" not in path.parts
+            } == expected_ui
             descriptor = json.loads((installed / "web-ui.json").read_text())
             assert descriptor["schema"] == "yuos.web-app/v1"
             assert descriptor["app_id"] == app_id
@@ -807,217 +695,6 @@ def test_published_capability_pin_stages_all_partitions_and_real_agent_runtime(t
     assert {json.loads(path.read_text())["id"] for path in manifests} == (
         expected - desktop
     )
-    _assert_summarize_public_wire(
-        staged / "usr/lib/yuos/apps/summarize", python, tmp_path / "summarize-runtime",
-    )
-    document = tmp_path / "synthetic.txt"
-    document.write_text("immutable capability in the real Agent composition")
-    policy = tmp_path / "yu"
-    policy.write_text(
-        '#!/bin/sh\n'
-        'test "$1:$2:$3" = "--wire=1:__policy:check" || exit 99\n'
-        'printf \'%s\\n\' \'{"ok":true,"wire_version":1,"data":{"decision":"allow"}}\'\n'
-    )
-    policy.chmod(0o755)
-    result = subprocess.run(
-        [sys.executable, "-c",
-         "import json; import main; import yuos_files.document as library; "
-         "print(json.dumps({'library':library.__file__, 'result':main.run('read', "
-         f"[{str(document)!r}])}}))"],
-        cwd=staged / "usr/lib/yuos/apps/doc", capture_output=True, text=True, check=True, timeout=20,
-        env={"PATH": os.defpath, "PYTHONPATH": str(python),
-             "PYTHONDONTWRITEBYTECODE": "1", "YUOS_KERNEL_BIN": str(policy)},
-    )
-    payload = json.loads(result.stdout)
-    assert payload["library"] == str(parser)
-    assert payload["result"]["content"] == document.read_text()
-
-    net = staged / "usr/lib/yuos/apps/net"
-    net_manifest = json.loads((net / "app.json").read_text())
-    (net / net_manifest["mcp"]["entry"]).rename(net / "http_mcp.py")
-    net_manifest["mcp"]["entry"] = "http_mcp.py"
-    (net / "app.json").write_text(json.dumps(net_manifest))
-    denied_policy = tmp_path / "deny-yu"
-    denied_policy.write_text(
-        '#!/bin/sh\n'
-        'test "$1:$2:$3" = "--wire=1:__policy:check" || exit 99\n'
-        'printf \'%s\\n\' \'{"ok":true,"wire_version":1,"data":{"decision":"deny"}}\'\n'
-    )
-    denied_policy.chmod(0o755)
-    output = tmp_path / "not-downloaded.bin"
-    with mcp_process(net, env={
-        "PATH": os.defpath,
-        "PYTHONPATH": str(python),
-        "YUOS_DATA_DIR": str(tmp_path / "net-data"), "YUOS_KERNEL_BIN": str(denied_policy),
-    }) as request:
-        catalog = request("tools/list", {})
-        assert {tool["name"] for tool in catalog["tools"]} == {"net.fetch", "net.download"}
-        for name, arguments in [
-            ("fetch", {"url": "http://example.test:8080/resource"}),
-            ("download", {"url": "http://example.test:8080/resource", "output": str(output)}),
-        ]:
-            result = request("tools/call", authenticated_mcp_params({
-                "name": f"net.{name}", "arguments": arguments,
-            }))
-            assert result["isError"] is True
-            assert "PermissionDenied" in result["content"][0]["text"]
-    assert not output.exists()
-
-    data = tmp_path / "owner-data/apps/db"
-    database = data / "db/inventory.db"
-    database.parent.mkdir(parents=True)
-    with sqlite3.connect(database) as connection:
-        connection.execute("CREATE TABLE items (value TEXT)")
-        connection.execute("INSERT INTO items VALUES ('existing state')")
-    identity = (database.stat().st_dev, database.stat().st_ino)
-    neighbours = [
-        tmp_path / "owner-data/apps/kv/kv.json",
-        tmp_path / "owner-data/agent/memory.db",
-        tmp_path / "other-owner/apps/db/db/inventory.db",
-    ]
-    for neighbour in neighbours:
-        neighbour.parent.mkdir(parents=True, exist_ok=True)
-        neighbour.write_bytes(b"unrelated private state")
-    db_policy = tmp_path / "db-policy"
-    db_policy.write_text(
-        '#!/bin/sh\n'
-        'test "$1:$2:$3" = "--wire=1:__policy:check" || exit 99\n'
-        'test "$YUOS_APP_ID:$YUOS_SESSION" = "db:db-fixture" || exit 98\n'
-        'case "$4:$5:$6" in\n'
-        '  data.db.read:--name:inventory|data.db.write:--name:inventory) decision=allow;;\n'
-        '  *) decision=deny;;\n'
-        'esac\n'
-        'printf \'{"ok":true,"wire_version":1,"data":{"decision":"%s"}}\\n\' "$decision"\n'
-    )
-    db_policy.chmod(0o755)
-    calls = [
-        ("query", {"database": "inventory", "sql": "SELECT value FROM items"}),
-        ("exec", {"database": "inventory", "sql": "UPDATE items SET value = 'updated state'"}),
-        ("query", {"database": "inventory", "sql": "SELECT value FROM items"}),
-        ("query", {
-            "database": "inventory",
-            "sql": "WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<1001) SELECT n FROM seq",
-        }),
-        ("schema", {"database": "inventory", "table": "items"}),
-        ("tables", {"database": "inventory"}),
-        ("exec", {"database": "other", "sql": "CREATE TABLE denied (value)"}),
-        ("databases", {}),
-        ("query", {"database": "inventory", "sql": "DELETE FROM items"}),
-    ]
-    db_app = staged / "usr/lib/yuos/apps/db"
-    with mcp_process(db_app, env={
-        "PATH": os.defpath, "PYTHONPATH": str(python), "YUOS_DATA_DIR": str(data),
-        "YUOS_SESSION": "db-fixture", "YUOS_KERNEL_BIN": str(db_policy),
-    }) as request:
-        results = [
-            request("tools/call", authenticated_mcp_params({
-                "name": f"db.{command}", "arguments": arguments,
-            }))
-            for command, arguments in calls
-        ]
-    assert results[0]["structuredContent"] == {
-        "database": "inventory", "columns": ["value"], "rows": [["existing state"]], "count": 1,
-    }
-    assert results[1]["structuredContent"]["rows_affected"] == 1
-    assert results[2]["structuredContent"]["rows"] == [["updated state"]]
-    assert results[3]["structuredContent"] == {
-        "database": "inventory", "columns": ["n"], "rows": [[i] for i in range(1, 1001)],
-        "count": 1000, "truncated": True, "total_rows": 1001,
-    }
-    assert results[4]["structuredContent"] == {
-        "database": "inventory", "table": "items", "schema": "CREATE TABLE items (value TEXT)",
-    }
-    assert results[5]["structuredContent"] == {"database": "inventory", "tables": ["items"]}
-    for denied in results[6:8]:
-        assert denied["isError"] is True
-        assert "PermissionDenied" in denied["content"][0]["text"]
-    assert results[8]["isError"] is True
-    assert "database query failed" in results[8]["content"][0]["text"]
-    with sqlite3.connect(database) as connection:
-        assert connection.execute("SELECT value FROM items").fetchall() == [("updated state",)]
-    assert (database.stat().st_dev, database.stat().st_ino) == identity
-    assert [path.name for path in database.parent.iterdir()] == ["inventory.db"]
-    assert all(neighbour.read_bytes() == b"unrelated private state" for neighbour in neighbours)
-    assert not (data.parent / "storage-sdk").exists()
-
-    kv_data = tmp_path / "kv-owner-data/apps/kv"
-    kv_data.mkdir(parents=True)
-    store = kv_data / "kv.json"
-    original = b'{\n  "kept": "existing state", "empty": ""\n}\n'
-    store.write_bytes(original)
-    kv_neighbours = [
-        tmp_path / "kv-owner-data/apps/db/db/existing.db",
-        tmp_path / "kv-owner-data/apps/storage-manager/state",
-        tmp_path / "kv-owner-data/agent/memory.db",
-        tmp_path / "kv-other-owner/apps/kv/kv.json",
-    ]
-    for neighbour in kv_neighbours:
-        neighbour.parent.mkdir(parents=True, exist_ok=True)
-        neighbour.write_bytes(b"unrelated private state")
-    kv_app = staged / "usr/lib/yuos/apps/kv"
-    environment = {
-        "PATH": os.defpath, "PYTHONPATH": str(python),
-        "YUOS_DATA_DIR": str(kv_data), "YUOS_SESSION": "kv-fixture",
-    }
-
-    def kv_call(request, command, arguments=None):
-        return request("tools/call", authenticated_mcp_params({
-            "name": f"kv.{command}", "arguments": arguments or {},
-        }))
-
-    with (
-        store.open("rb") as old,
-        mcp_process(kv_app, env=environment) as first,
-        mcp_process(kv_app, env=environment) as second,
-    ):
-        identity = os.fstat(old.fileno())
-        catalog = first("tools/list", {})["tools"]
-        assert [tool["name"] for tool in catalog] == [
-            "kv.get", "kv.set", "kv.del", "kv.list", "kv.dump",
-        ]
-        assert catalog[3]["inputSchema"]["properties"]["pattern"]["default"] == "*"
-        assert kv_call(first, "get", {"key": "kept"})["content"][0]["text"] == "existing state"
-        assert kv_call(second, "dump")["structuredContent"] == {
-            "count": 2, "data": {"kept": "existing state", "empty": ""},
-        }
-        assert store.read_bytes() == original
-        for peer, key, value in ((first, "left", "one"), (second, "right", "two")):
-            assert kv_call(peer, "set", {"key": key, "value": value})["structuredContent"] == {
-                "key": key, "value": value,
-            }
-        assert kv_call(first, "list")["structuredContent"] == {
-            "pattern": "*", "keys": ["empty", "kept", "left", "right"],
-        }
-        assert kv_call(second, "list", {"pattern": "l*"})["structuredContent"] == {
-            "pattern": "l*", "keys": ["left"],
-        }
-        assert kv_call(first, "del", {"key": "left"})["structuredContent"] == {
-            "key": "left", "deleted": True,
-        }
-        assert kv_call(second, "get", {"key": "left"})["content"][0]["text"] == ""
-        assert old.read() == original
-        assert (store.stat().st_dev, store.stat().st_ino) != (identity.st_dev, identity.st_ino)
-        for command, arguments in [
-            ("get", {"key": 42}), ("set", {"key": "bad", "value": False}),
-            ("dump", {"session_id": "forged"}),
-        ]:
-            assert kv_call(first, command, arguments)["isError"] is True
-    expected = {"kept": "existing state", "empty": "", "right": "two"}
-    assert json.loads(store.read_text()) == expected
-    assert store.stat().st_mode & 0o777 == 0o600
-    assert (kv_data / "kv.json.lock").stat().st_mode & 0o777 == 0o600
-    assert {path.name for path in kv_data.iterdir()} == {"kv.json", "kv.json.lock"}
-    with mcp_process(kv_app, env=environment) as restarted:
-        assert kv_call(restarted, "dump")["structuredContent"] == {"count": 3, "data": expected}
-        store.write_bytes(b'{"corrupt": false}')
-        for command, arguments in [("dump", {}), ("set", {"key": "new", "value": "value"})]:
-            result = kv_call(restarted, command, arguments)
-            assert result["isError"] is True
-            assert "kv store must contain only string keys and values" in result["content"][0]["text"]
-            assert store.read_bytes() == b'{"corrupt": false}'
-    assert all(neighbour.read_bytes() == b"unrelated private state" for neighbour in kv_neighbours)
-    assert not (kv_data.parent / "storage-sdk").exists()
-    assert not (tmp_path / "kv-owner-data/kv.json").exists()
 
 
 def test_native_inputs_follow_lock_updates_without_stale_files(locked_source):

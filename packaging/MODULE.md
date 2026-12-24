@@ -199,9 +199,7 @@ or provider source is packaged. Native history/settings and legacy `notify`
 JSON are not migrated. Binary-only hot-swap is refused.
 The `notify` Python source/descriptor/client comes from the same product pin
 but stays exclusively in Agent. It uses that package's SDK/service, not the
-native App. The retained partition is 50 Agent identities plus 11 desktop
-identities; all 61 belong to 23 business product groups plus four explicitly
-shared-capability source groups. Historical JSON is preserved in its
+native App. Historical JSON is preserved in its
 old namespace and excluded from new service lists, never copied into payloads
 or automatically imported at installation/launch.
 The eleven messaging connectors and legacy Email Gateway remain retired.
@@ -229,18 +227,11 @@ namespace are unchanged. KV preserves `$YUOS_DATA_DIR/kv.json` and exact-key
 read/write/delete grants; its list/dump authority correction and persistence
 fixes are documented in [updating](../docs/updating.md#app-data-moves-into-per-app-directories).
 No App data is imported or joined with Agent memory.
-The retained selection covers 50 headless identities (`yuos-apps-agent`) and
-11 graphical desktop identities (`yuos-desktop`). The package-block fixture checks exact identities
-and full payload bytes/modes/symlinks, then runs DB/KV manifest-selected MCP over
-stdio through installed OS SDK/runtime. It covers KV restart,
-multiple writers, private atomic replacement, corrupt-state errors and namespace
-isolation without importing App internals or fixing a list of private filenames.
+The source-fixture test checks exact identities and full payload
+bytes/modes/symlinks. App behaviour is tested in `yuos-app`.
 
 HTTP supplies `net` from `capabilities/http/apps/net` (`yuos-cap-http`). The full
-payload is compared with its immutable source, and the source-fixture test
-invokes the manifest-selected MCP entrypoint through installed OS
-libraries. The unchanged client keeps both command shapes and exact needs.
-OS retains policy and signing;
+payload is compared with its immutable source. OS retains policy and signing;
 no provider, SDK, user state or independent updater enters the App payload.
 
 AI Helpers supplies `summarize` from `capabilities/ai-helpers/apps/summarize`
@@ -249,10 +240,7 @@ and MCP use SDK AI plus OS policy/memory exports; providers, credentials,
 consent, budgets, safety, audit and memory storage never enter the payload.
 The AI binding correction matches the unchanged runtime check and preserves
 the AI consent snapshot, budgets, result shape and `self:summarize` namespace.
-Source-fixture tests check exact
-identities, full payload bytes/modes/symlinks and public staged MCP/wire with
-synthetic responses and private data. No App production or helper source
-remains under OS `apps/`.
+No App production or helper source remains under OS `apps/`.
 
 ## Tests
 

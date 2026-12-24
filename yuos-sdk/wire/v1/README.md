@@ -193,15 +193,6 @@ capability checks. Provider output uses
 text and list data, never QML, HTML, or executable content. Widget metadata
 does not grant capabilities or create an App desktop entry.
 
-## App-reported file change plans
-
-[`file_change_plan.schema.json`](file_change_plan.schema.json) defines the
-public staged-plan value, including a bounded App-reported diff. See
-[file change plans](file-change-plans.md) for the closed shape, semantic
-validation, existing App object reference, and external-writer race
-limitations. Plan IDs and review fingerprints are data, never authority or
-OS-confirmed mutation.
-
 ## Error codes
 
 See the [shared error codes](error_codes.md). A failure to start `yu` or

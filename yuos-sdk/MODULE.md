@@ -74,9 +74,6 @@ Rust, Python, Node, and Go bindings.
 | `wire/v1/object_ref.vectors.json` | Shared four-language object-reference conformance vectors |
 | `wire/v1/manifest_extensions.vectors.json` | Shared MCP-only/mixed manifest cases retaining object metadata without exposing extra tools |
 | `wire/v1/manifest.schema.json`, `wire/v1/operation-effects.md` | Optional effect declarations and truthful metadata-only preview semantics |
-| `wire/v1/file_change_plan.schema.json`, `wire/v1/file-change-plans.md` | Closed App-reported staged-plan value and semantic validation boundaries |
-| `wire/v1/file_change_plan.vectors.json` | Shared file-plan decoder conformance cases |
-| `wire/v1/brokered-files.md`, `python/src/yuos_sdk/files.py` | Opt-in exact existing-file placement, binary snapshot and checked replacement for App MCP |
 | `wire/v1/ask-yuos-launcher.md` | Versioned secure desktop overlay launcher handshake |
 | `wire/v1/gui_file_read.schema.json`, `wire/v1/gui-selected-read.md` | Draft closed GUI native-node read proposal/status DTOs; thin facades only, protected owner decisions/provider stay Root-owned |
 | `wire/v1/gui_file_write.schema.json`, `wire/v1/gui_file_save.schema.json`, `wire/v1/gui-selected-write.md` | Independent selected-write and exact private atomic-save reservation DTOs; no App-owned approval or directory/delete authority |
@@ -259,18 +256,6 @@ PYTHONPATH=python/src python3 -m pytest -q \
 (cd node && node node_modules/typescript/bin/tsc -p tsconfig.test.json \
   && node --test dist-test/objects.test.js dist-test/wire.test.js dist-test/mcp.test.js)
 (cd go && go test -count=1 ./... -run 'ObjectReference|SharedObjectAndEffectMetadata')
-```
-
-File-plan schema checks use the existing wire conformance tests. From the SDK
-root:
-
-```bash
-python3 wire/codegen.py --check
-cargo test -p yuos-sdk --lib generated_tests::file_change_plan
-PYTHONPATH=python/src python3 -m pytest -q python/src/yuos_sdk/test_wire.py -k file_change_plan
-(cd node && node node_modules/typescript/bin/tsc -p tsconfig.test.json \
-  && node --test --test-name-pattern="file change plan" dist-test/wire.test.js)
-(cd go && go test -count=1 ./... -run FileChangePlan)
 ```
 
 For broader affected-language checks, from the repository root:

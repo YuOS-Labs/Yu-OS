@@ -30,14 +30,11 @@ exports, bundled-runtime compatibility and App-pin/OS-package delivery remain
 explicit contracts and release coupling; see
 [`packaging/README.md`](../packaging/README.md).
 
-Source migration covered all original 75 identities. The current selection
-retains **61 identities** across **23 business product groups** plus
-**4 shared-capability source groups**: 50 headless identities (`yuos-apps-agent`) and
-11 desktop identities (`yuos-desktop`). Eleven unselected messaging connectors, the legacy
-`gateway-email` App and Widget Rail were retired; their previous credentials
-and installed data are not deleted or migrated here.
-This count includes native Notifications and `notify`, not their OS service
-or shared libraries. `doc` now belongs to the explicitly declared Document
+Source migration covered all original 75 identities.
+`packaging/apps.lock.json` lists the current selection. Eleven unselected
+messaging connectors, the legacy `gateway-email` App and Widget Rail were
+retired; their previous credentials and installed data are not deleted or
+migrated here. `doc` now belongs to the explicitly declared Document
 Engine capability-client group, not a new Documents business product. `db` and
 `kv` belong to Storage SDK, separate from the Storage business product. `net`
 belongs to the HTTP client group, with brokered transport and authority still OS-owned.

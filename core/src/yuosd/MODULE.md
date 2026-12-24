@@ -80,7 +80,6 @@ and agent tasks.
 | `activity_object_state.rs` | Shared owner-scoped observation/relationship history and immutable correction/retraction submission |
 | `operation_previews.rs` | Shared App effect previews and owner-scoped Activity adaptation; never executes Apps |
 | `activity_receipts.rs` | Shared immutable receipt recording for owner-scoped peers and authenticated task reports, with separate declaration snapshots |
-| `file_changes.rs` | Exact read/write-capability atomic file replacement, owner-aware path protection, and effect-level indeterminate journal brackets |
 | `usage.rs` | Peer-UID-scoped Agent token usage queries |
 | `agent_hooks.rs` | Owner-scoped built-in runtime-hook settings for future Agent tasks; no arbitrary commands or renderer-side persistence |
 | `agent_account.rs` | Fixed owner-scoped Copilot sign-in status/logout; no caller-selected credential and no mutation while tasks are active |
@@ -200,9 +199,9 @@ publication prerequisites, not consequences of this source implementation.
 search/details and installed dpkg state. `yu __package_query`
 uses the same ordinary Host proxy and public generic SDK call primitive.
 Search/list require `sys.observe:packages`; one package's details require
-its exact named observation scope. Critical package mutation authority
-does not substitute for read permission. Neither an authenticated App name
-nor the public human Store routes grant access.
+its exact named observation scope, so only official Apps can use it. Critical
+package mutation authority does not substitute for read permission. Neither an
+authenticated App name nor the public human Store routes grant access.
 The fixed, noninteractive apt-cache/dpkg-query readers run as the authenticated
 owner with scrubbed environment, closed inherited descriptors, no-new-privileges,
 resource limits, bounded output and a twenty-second deadline. APT cache writes
@@ -214,14 +213,6 @@ Flatpak user/system metadata. They can refresh APT indexes, Yu OS Apps metadata
 and Flatpak AppStream, but cannot install or update a payload. Paths, sources
 and helpers are selected by the OS, not the caller. The desktop package uses
 the matching versioned Store provider.
-
-The ignored `private_apt_package_queries_use_ordinary_app_custody_and_exact_read_scopes`
-case crosses the real ordinary signed App/Host and private proxy into these
-fixed readers over the fixture's real signed private APT/dpkg state. It requires
-separate catalog/package observation scopes, refuses an undeclared package,
-asserts no raw APT/dpkg mount or mutation authority, and checks unchanged dpkg
-bytes plus checked process/cgroup/runtime retirement. Only the clean disposable
-`scripts/ci/test-boundaries.sh app-apt` runner executes it; local pure tests do not.
 
 App permission restores are non-execution receipts in the existing approvals store,
 bound to the exact owner/App/capability and both App and owner/session

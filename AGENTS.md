@@ -50,7 +50,6 @@ editing additional surfaces.
 | Activity object observations, relations or corrections | `core/src/activities/object_state.rs`, `core/src/yuosd/activity_object_state.rs`, `docs/object-state.md` | Shared SQLite history, owner/receipt/reference binding, CLI/Web/native presentations and recorded untrusted task context; no App data copy or inferred authority |
 | App effect declaration or operation preview | `core/src/operations/`, `core/src/caps/manifest/effects.rs`, `docs/operation-previews.md` | Shared broker preview routes, SDK manifest schema, Activity Web/native views; no execution or authority |
 | Activity execution receipt | `core/src/activities/receipts.rs`, `core/src/yuosd/activity_receipts.rs`, `docs/execution-receipts.md` | Normal App execution, grant-bound `agentd` reporting, immutable owner-scoped reports, redaction, terminal/Web/native views |
-| Staged file plan or guarded replacement | `docs/file-change-plans.md`, `core/src/yuosd/file_changes.rs`, `packaging/apps.lock.json` | Exact session capabilities, authenticated App calls, indeterminate journal handling, external App-owned plans and shared receipts; never restore an OS-local App copy |
 | App execution from a leased Agent task | `core/src/extension_host/`, `core/src/yuosd/app_services.rs`, `core/src/agentd/` | Isolated task/service Hosts, exact per-call authority, broker admission, runtime provenance, cancellation and Activity receipts; no dynamic App code in the model worker |
 | Local Calendar invitation writes | `core/src/yuosd/calendar_invitations.rs`, `docs/app-development.md#local-calendar-invitation-writes` | Any App declaring `calendar-invitations` and a `<prefix>.invite_respond` tool, run in the private App Service Host, macOS TCC-style first-use persistent owner permission, fixed Calendar provider; no App→App relaxation or Calendar read authority |
 | Agent ask/chat loop | `core/src/agent/runtime/loop_.rs`, `core/src/agent/runtime/turn.rs` | `prompt/`, `tools/`, `memory/`, `llm/` |
@@ -145,14 +144,12 @@ native preparation retain business-product ownership. Never recreate a local
 `apps/doc`, `apps/db`, `apps/kv`, `apps/net` or `apps/summarize` fallback or count a shared-capability
 group as a business product. Cross-repository runtime fixtures stage complete payloads
 and invoke manifest-selected entrypoints over public MCP, not private App modules.
-The 61 retained App sources belong to `yuos-app`: 23 business groups and
-four shared-capability groups, with 50 Agent and 11 desktop identities.
+All App sources belong to `yuos-app`; `packaging/apps.lock.json` lists them.
 Eleven messaging connectors, `gateway-email` and `widget-rail` are retired;
 do not restore OS-local copies or source fallbacks.
 No OS `apps/` source tree remains.
-Summarize fixtures use isolated synthetic public AI/policy/memory wire, never
-paid/live models. The OS still owns AI consent, budgets, providers and memory
-authority; source completion is not backend/state/identity or release independence.
+Tests never call paid or live models. The OS owns AI consent, budgets, providers
+and memory authority. App behaviour is tested in `yuos-app`.
 
 Rust unit-test bodies live outside production source trees under each crate's
 `test/unit/` directory, mirroring the `src/` path. Production modules contain

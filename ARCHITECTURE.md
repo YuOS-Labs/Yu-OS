@@ -89,7 +89,6 @@ route.
 | Activity object state | Bounded caller-reported observations, receipt links, planning relations and immutable correction/retraction history | `core/src/activities/object_state.rs`, `core/src/yuosd/activity_object_state.rs` |
 | Operation previews | Non-executing, authenticated App effect declarations and requested target projections; never execution permission or confirmed effects | `core/src/operations/`, `core/src/yuosd/operation_previews.rs` |
 | Activity execution receipts | Immutable owner-scoped caller reports, separate authenticated declaration snapshots, and normal App execution capture | `core/src/activities/receipts.rs`, `core/src/yuosd/activity_receipts.rs`, `core/src/router/operation_commands.rs` |
-| Staged file changes | App-owned bounded proposals and review fingerprints, applied through exact-capability broker replacement without expanding target mounts for rename | External Files App, `core/src/yuosd/file_changes.rs`, `docs/file-change-plans.md` |
 | Session event journal | Root-owned, MAC-chained record of session lifecycle and privileged mutation brackets; the ordering and recovery authority the other session/audit views project from | `core/src/session/journal/`, `core/src/yuosd/journal.rs` |
 | Audit | Hash-chained JSONL events and agent audit/query commands | `core/src/audit.rs`, `core/src/agent/audit_cli.rs` |
 | Notification service | Durable owner/source-scoped records, DND/retries/channel leases, capability-bound single native presenter and OS shell descriptor | `core/src/notifications/`, `core/src/yuosd/notifications.rs`, `core/src/yuosd/app_notifications.rs`, `core/src/yuosd/notifications/gui.rs`, `core/src/bin/yuos-notification-panel.rs` |
@@ -775,11 +774,9 @@ Its declared Files `yuos_files` export supplies the same parser in development,
 Doc-only source staging and `yuos-app-files`. No Files App call or second parser is
 introduced; identical co-staged library payloads are reused and conflicts
 refused. Native preparation stays product-only. Missing or ambiguous declared
-sources never fall back to local OS Apps. Original source relocation covered
-75/75 identities; the current selection retains 61 after retiring eleven
-messaging connectors, the legacy Email Gateway, and Widget Rail: 23 business
-product groups plus four capability groups, with 50 headless and 11 desktop
-identities. Doc retains its six operations, grants, AI safety/origin,
+sources never fall back to local OS Apps. `packaging/apps.lock.json` lists the
+current selection; eleven messaging connectors, the legacy Email Gateway and
+Widget Rail are retired. Doc retains its six operations, grants, AI safety/origin,
 memory identity and installed state.
 
 Storage SDK owns `db` and `kv` at `capabilities/storage-sdk/apps/`, separate from
@@ -1520,28 +1517,6 @@ report-only retry, never repeat the operation. Unassociated tasks and schema
 inspection do not enable automatic capture. Explicit ordinary operations
 retain their existing CLI/Host execution path and receipt orchestration;
 they are not projected as model-callable tools.
-
-### Staged file changes
-
-The Files App prepares bounded UTF-8 proposals in its own private data
-partition. Public plan values contain real diffs and immutable proposal
-fingerprints, not private content fields or authority. `plan_show` requires
-current target read permission before disclosing cached plan data; the
-`change-plan` object binds an absolute path and an optional plan revision.
-
-Apply takes the target path, plan ID, review fingerprint and confirmation
-explicitly. Normal App permissions grant only the target's read/write scopes.
-The App durably opens an apply bracket, then calls a Session/SystemService
-file-replacement route through the existing worker relay. The root provider
-independently checks exact capabilities, protected paths and file state,
-performs bounded atomic replacement or no-replace creation, and retains the
-broker journal's indeterminate semantics. It does not grant a parent-directory
-mount to a worker merely to enable rename.
-
-App plan state and receipts remain reports, not OS execution attestation.
-Unknown outcomes are not automatically replayed, and the final precondition
-check is not a universal CAS guarantee against uncooperative host writers.
-See [`docs/file-change-plans.md`](docs/file-change-plans.md).
 
 ### Agent ask/chat turn
 

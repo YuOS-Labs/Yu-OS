@@ -331,9 +331,10 @@ async function installedProduct() {
       });
       socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     });
+    // The clicks below stand for the user's own, which let a page move the focus.
     const evaluate = async (expression, sessionId) => {
       const result = await send("Runtime.evaluate",
-        { expression, returnByValue: true, awaitPromise: true }, sessionId);
+        { expression, returnByValue: true, awaitPromise: true, userGesture: true }, sessionId);
       assert.ok(!result.exceptionDetails, "Installed App browser JavaScript failed");
       return result.result.value;
     };

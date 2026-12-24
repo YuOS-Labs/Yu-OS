@@ -66,7 +66,7 @@ uses the same signed OS channel. Source pushes alone do not supply packages to i
 
 The approved source boundary is **`1:0.2.1`**, not `1:0.3.0`. App packages
 bound `Breaks`/`Replaces` to the former Agent/Desktop owners strictly below
-that boundary. For the 61 retained App identities (50 headless and 11 native),
+that boundary. For the retained App identities,
 installed paths, data and grants are unchanged. No updater, identity migration
 or new privilege is introduced.
 
@@ -228,10 +228,8 @@ Co-staging never merges conflicting library trees. In production, `yuos-cap-docu
 owns `/usr/lib/yuos/apps/doc`, `yuos-app-files` owns `/usr/lib/yuos/python/yuos_files`,
 and `yuos-core` owns `yuos_sdk`.
 All six operations, manifest needs/AI declarations,
-outputs, memory identity and user state remain unchanged. The source lock now
-selects 61 retained identities after the original 75-identity source relocation:
-23 business products plus four capability groups, with 50 headless and 11 desktop
-identities. The retired connectors, Email Gateway and Widget Rail are not fallbacks.
+outputs, memory identity and user state remain unchanged. `apps.lock.json`
+lists the current selection. The retired connectors, Email Gateway and Widget Rail are not fallbacks.
 Native preparation stays product-only.
 
 Storage SDK supplies independent `db` and `kv` clients from
@@ -241,10 +239,7 @@ implementation and MCP server install unchanged at `/usr/lib/yuos/apps/db`.
 Five MCP/CLI tools retain their exact read/write needs and 1,000-returned-row
 bound. Existing files stay at `$YUOS_DATA_DIR/db/<name>.db` within the same
 owner/App partition; no KV or Agent-memory state is read, imported or merged.
-No SDK/provider or native source is added to the capability payload. The
-headless App set (`yuos-apps-agent`) covers the 50 headless identities from the
-external App repository, and `yuos-desktop` requires the 11 graphical App packages.
-Normal signed package updates remain the only installed
+No SDK/provider or native source is added to the capability payload. Normal signed package updates remain the only installed
 update path; source relocation adds no data transition.
 KV's manifest and MCP-only data implementation install at `/usr/lib/yuos/apps/kv`;
 its string map remains at `$YUOS_DATA_DIR/kv.json` in the independent `kv`
@@ -274,13 +269,9 @@ full boot/upgrade acceptance or complete backend/state/identity consolidation.
 
 DB/KV/Net/Summarize integration fixtures compare the entire staged runtime payload, including
 bytes, modes and symlinks, with the pinned source's declared staging exclusions.
-They execute the manifest-selected MCP entrypoint over stdio with installed
-OS libraries, rather than importing private App modules or the SDK dispatcher.
 Signed worker fixtures stage that same complete payload; adding a private
 module or changing the declared entrypoint does not require an OS filename list.
-Summarize's source-fixture test exercises public MCP and SDK wire
-with synthetic AI/policy/memory responses, including denied consent/budgets,
-safety and memory failures. It does not contact a model or mount owner state.
+App behaviour is tested in `yuos-app`.
 
 Native Store is composed under `build/native-apps/yuos-store`, including its
 original default-feature graph and flathub-stats workspace. Its App package
