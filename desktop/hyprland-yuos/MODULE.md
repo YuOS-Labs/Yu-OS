@@ -278,8 +278,9 @@ expired accounts, and passwords never reach the desktop Shell or the input metho
 Authentication feedback and Caps Lock status stay on the lock surface.
 While the desktop is locked, the Shell's [`LockFeed.qml`](../desktop-shell/native/caelestia/daemons/LockFeed.qml)
 writes new notifications and the current player to the runtime directory, in
-memory, and [`SignInFeed.qml`](session/oobe/SignInFeed.qml) shows them. The locker
-itself never joins the session bus. Notification content stays hidden unless
+memory, and [`SignInFeed.qml`](session/oobe/SignInFeed.qml) shows them on
+[`SignInGlass.qml`](session/oobe/SignInGlass.qml), the blurred wallpaper that the
+password field also uses. The locker itself never joins the session bus. Notification content stays hidden unless
 Settings shows it, and the file is emptied on unlock. An App that rings, such as
 Clock, sets the notification category `x-yuos.alarm`: it always appears here with
 its buttons, and the locker returns the pressed one through the same directory.

@@ -185,6 +185,7 @@ case "$component" in
             usr/share/yuos/oobe/SignInScene.qml
             usr/share/yuos/oobe/SignInBackground.qml
             usr/share/yuos/oobe/SignInFeed.qml
+            usr/share/yuos/oobe/SignInGlass.qml
             usr/share/yuos/oobe/SignInSymbol.qml
             usr/share/yuos/oobe/I18n.qml
             usr/share/yuos/oobe/zh_CN.js

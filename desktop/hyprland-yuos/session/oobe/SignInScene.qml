@@ -18,7 +18,10 @@ FocusScope {
     // Sizes are laid out at this scale. A transform would leave rough corners.
     readonly property real unit: Math.min(density, Math.max(1, width) / 384, Math.max(1, height) / 440)
     readonly property real pixelRatio: Window.window?.devicePixelRatio ?? 1
+    readonly property alias backdrop: background
     readonly property alias light: background.light
+    // On a shape filled with the ink.
+    readonly property color paper: light ? "white" : "#172431"
     readonly property color ink: light ? "#182634" : "#f4f8ff"
     readonly property color quiet: light ? "#3e5366" : "#d7e3ef"
     readonly property color alarm: light ? "#962620" : "#ffc4c0"
@@ -76,6 +79,7 @@ FocusScope {
         ready: root.signIn.ready
         // The lock covers the desktop with its first frame.
         immediate: root.signIn.locked
+        frosted: true
     }
 
     MouseArea {
@@ -292,15 +296,14 @@ FocusScope {
                             width: root.dp(34)
                             height: width
                             radius: width / 2
-                            color: !submit.enabled ? "#24ffffff"
-                                : submit.down ? "#c5d6e8" : submit.hovered ? "#ffffff" : "#edf5ff"
+                            color: Qt.alpha(root.ink, !submit.enabled ? 0.14 : submit.down ? 0.75 : submit.hovered ? 1 : 0.92)
                             border.color: submit.visualFocus ? "#80bbff" : "transparent"
                         }
                     }
                     contentItem: Caption {
                         text: "\u2192"
                         font.pixelSize: root.dp(21)
-                        color: submit.enabled ? "#172431" : "#b8c5d3"
+                        color: submit.enabled ? root.paper : root.quiet
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
@@ -436,15 +439,15 @@ FocusScope {
             focusPolicy: Qt.TabFocus
             Accessible.name: root.signIn.tr("Power")
             onClicked: root.togglePower()
-            background: Rectangle {
-                radius: width / 2
-                color: powerMenu.visible || powerButton.hovered ? "#ef151c26" : "#c4151c26"
-                border.color: powerButton.visualFocus ? "#80bbff" : "#80ffffff"
+            background: SignInGlass {
+                backdrop: background
+                rim: powerButton.visualFocus ? "#80bbff" : Qt.alpha(root.ink, powerMenu.visible || powerButton.hovered ? 0.7 : 0.26)
             }
             contentItem: Item {
                 SignInSymbol {
-                    width: root.dp(22)
+                    width: root.dp(20)
                     anchors.centerIn: parent
+                    ink: root.ink
                     name: "power"
                 }
             }
@@ -525,8 +528,8 @@ FocusScope {
         maximumLength: 256
         leftPadding: root.dp(17)
         rightPadding: root.dp(17)
-        color: "#f4f8ff"
-        placeholderTextColor: "#d7e3ef"
+        color: root.ink
+        placeholderTextColor: root.quiet
         font.family: "Inter"
         font.pixelSize: root.dp(15)
         Accessible.name: placeholderText
@@ -536,10 +539,9 @@ FocusScope {
             width: root.dp(1)
             color: field.color
         }
-        background: Rectangle {
-            color: "#c4151c26"
-            radius: height / 2
-            border.color: field.rejected ? "#ffc4c0" : field.activeFocus ? "#b3ffffff" : "#55ffffff"
+        background: SignInGlass {
+            backdrop: background
+            rim: field.rejected ? root.alarm : Qt.alpha(root.ink, field.activeFocus ? 0.45 : 0.2)
         }
     }
 }

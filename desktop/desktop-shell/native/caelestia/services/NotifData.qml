@@ -20,6 +20,7 @@ QtObject {
     property string body: remote?.body ?? ""
     property string appName: remote ? remote.appName || Quiet.title(remote.desktopEntry) : ""
     property string source
+    readonly property string appId: remote ? remote.desktopEntry : source.replace(/^app:/, "")
     property string sessionId
     property int urgency: remote?.urgency ?? NotificationUrgency.Normal
     property int expireTimeout: urgency === NotificationUrgency.Critical ? 0 : remote?.expireTimeout ?? -1

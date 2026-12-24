@@ -12,6 +12,9 @@ Item {
     property bool light: true
     // Black until the wallpaper is known, so the wrong one never flashes.
     property bool settled: false
+    // The blurred picture that SignInGlass shows, once it is drawn.
+    property bool frosted: false
+    property var frost: null
 
     function settle(): void {
         const waiting = published !== "" && chosen.status !== Image.Ready && chosen.status !== Image.Error;
@@ -21,9 +24,57 @@ Item {
         settled = true;
     }
 
+    function freeze(): void {
+        if (haze.visible && haze.width > 0)
+            haze.grabToImage(result => frost = result);
+    }
+
     onReadyChanged: settle()
     Component.onCompleted: settle()
 
+    // These screens draw on the CPU, which has no blur effect: a tiny copy of the
+    // picture is stretched instead, under the wallpaper where nobody sees it.
+    Item {
+        id: haze
+        visible: root.frosted && tiny.status === Image.Ready
+        width: Math.ceil(root.width / 2)
+        height: Math.ceil(root.height / 2)
+        onVisibleChanged: Qt.callLater(root.freeze)
+        onWidthChanged: Qt.callLater(root.freeze)
+        onHeightChanged: Qt.callLater(root.freeze)
+
+        Image {
+            id: tiny
+            anchors.fill: parent
+            source: !root.frosted || !root.settled ? "" : root.light ? "file:///usr/share/backgrounds/yuos/yuos-default.jpg" : chosen.source
+            sourceSize.width: 40
+            fillMode: Image.PreserveAspectCrop
+            autoTransform: true
+        }
+        // Shifted by half of its pixels, which hides their grid.
+        Repeater {
+            model: 3
+
+            Image {
+                required property int index
+                readonly property real step: haze.width / 80
+                x: index === 1 ? 0 : step
+                y: index === 0 ? 0 : step
+                width: haze.width
+                height: haze.height
+                opacity: 1 / (index + 2)
+                source: tiny.source
+                sourceSize.width: 40
+                fillMode: Image.PreserveAspectCrop
+                autoTransform: true
+            }
+        }
+        Scrim {}
+        Rectangle {
+            anchors.fill: parent
+            color: root.light ? "#8cffffff" : "#400f1721"
+        }
+    }
     Rectangle {
         anchors.fill: parent
         color: "black"
@@ -39,7 +90,9 @@ Item {
         retainWhileLoading: true
         onStatusChanged: root.settle()
     }
-    Rectangle {
+    Scrim {}
+
+    component Scrim: Rectangle {
         anchors.fill: parent
         visible: !root.light
         gradient: Gradient {

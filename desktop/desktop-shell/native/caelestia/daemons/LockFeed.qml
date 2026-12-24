@@ -16,13 +16,14 @@ Scope {
     readonly property var alarms: Notifs.notClosed.filter(n => n.alarm)
     readonly property var notifications: [
         ...alarms, ...(quiet ? [] : Notifs.notClosed.filter(n => !n.alarm && n.time >= ScreenLock.since))
-    ].slice(0, 50).map(n => ({
-            app: n.appName, time: n.time,
-            actions: n.alarm ? n.actions.map(a => ({ id: a.identifier, text: a.text })) : [],
-            text: visibility === NotifsLockScreen.Full
-                ? [n.summary, n.body].map(part => part.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim())
-                    .filter(part => part).join(" · ").slice(0, 300) : ""
-        }))
+    ].slice(0, 50).map(n => {
+        const shown = visibility === NotifsLockScreen.Full || n.alarm;
+        return {
+            icon: `${Quiet.appIcon(n.appId, n.appName)}`, time: n.time,
+            title: shown && plain(n.summary) || n.appName, body: shown ? plain(n.body) : "",
+            actions: n.alarm ? n.actions.map(a => ({ id: a.identifier, text: a.text })) : []
+        };
+    })
     readonly property string artUrl: Players.getArtUrl(Players.active)
     property string art: ""
     readonly property var media: Players.active ? {
@@ -31,6 +32,10 @@ Scope {
         playing: Players.active.isPlaying, art: art,
         previous: Players.active.canGoPrevious, next: Players.active.canGoNext
     } : null
+
+    function plain(text: string): string {
+        return text.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 300);
+    }
 
     // Players often link their cover on the web; the lock screen only opens local files.
     function fetchArt(): void {
