@@ -147,8 +147,10 @@ plans (as the docked task list), permission cards, queued prompts, mode/model
 pickers and context usage. Yu can delegate with the `external_agent` tool; those
 sessions nest under the delegating conversation. The bridge reports a delegated
 prompt to that conversation through `agent.external.report` when its turn ends,
-fails, is stopped or first needs a permission. Yu then gets a new turn, except
-after a stop.
+fails, is stopped or was cut off by a bridge restart. Yu then gets a new turn,
+except after a stop. A permission request that nobody answers within 10 seconds
+is reported in any session: `yuosd` notifies the user, and the notification opens
+that session. The sidebar marks a session that waits with a shield.
 If an agent reports that a stored provider session has no history, the bridge
 starts a new provider session for that Yu chat; other provider errors retain
 their detailed cause in the UI.

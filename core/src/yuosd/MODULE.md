@@ -62,7 +62,7 @@ and agent tasks.
 | `agent_client.rs` | Client RPC for agent task submit/result/cancel/status |
 | `ai.rs`, `../ai/` | Authenticated App model calls; owner configuration, live capabilities, shared budget and unthrottled dispatch |
 | `tasks.rs` | Task queue, summary/list, cancel, retry, and session continuity |
-| `agents.rs` | Owner-scoped agent-tree registry, durable leased mailboxes, spawn/follow-up/interrupt, terminal reports, and idle-agent wakeups; also mails a conversation what the external agents it delegated to report through `agent.external.report` |
+| `agents.rs` | Owner-scoped agent-tree registry, durable leased mailboxes, spawn/follow-up/interrupt, terminal reports, and idle-agent wakeups; also mails a conversation what the external agents it delegated to report through `agent.external.report`, and notifies the owner of a permission request they left unanswered |
 | `conversations.rs`, `conversations/` | Owner-scoped Agent conversation create/get/list/update/fork/revert, stable frontend UUID projection, verified task/message annotations, bounded actual Job metadata, owner-identity snapshots, and non-destructive replay exclusions; no task execution or authority |
 | `memory.rs` | Shared owner-identity/read-only history opening and legacy session views; missing stores stay absent and existing ownership is never changed |
 | `../storage.rs` | Startup/owner-state preparation repairs only fixed, single-link root-owned memory files through pinned directory/file descriptors |

@@ -10,7 +10,8 @@
 //! agent owns the transcript.
 //!
 //! A prompt the system Agent delegated is reported to its conversation through
-//! `yuosd` when the turn ends or first needs the user's permission.
+//! `yuosd` when the turn ends. A permission request that nobody answers at once
+//! is reported too, and `yuosd` notifies the user.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -30,6 +31,8 @@ use yuos_agent_protocol::{
 
 const IDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+/// A user who watches the session answers its permission card before this.
+const PERMISSION_NOTICE_DELAY: Duration = Duration::from_secs(10);
 const MAX_LINE_BYTES: usize = 32 * 1024 * 1024;
 
 // ---------------------------------------------------------------- registry
@@ -103,6 +106,10 @@ pub fn agents() -> Vec<AgentSpec> {
 
 pub fn find_agent(id: &str) -> Option<AgentSpec> {
     agents().into_iter().find(|agent| agent.id == id)
+}
+
+fn agent_name(id: &str) -> String {
+    find_agent(id).map_or_else(|| id.to_string(), |agent| agent.name)
 }
 
 pub fn agent_infos() -> Vec<ExternalAgentInfo> {
@@ -264,15 +271,15 @@ impl Manager {
     }
 
     fn view(&self, record: &Record) -> ExternalSession {
-        let running = self
+        let (running, waiting) = self
             .live
             .lock()
             .unwrap()
             .get(&record.id)
-            .is_some_and(|live| live.is_busy());
+            .map_or((false, false), |live| (live.is_busy(), live.is_waiting()));
         ExternalSession {
             id: record.id.clone(),
-            agent_name: find_agent(&record.agent).map(|agent| agent.name).unwrap_or_else(|| record.agent.clone()),
+            agent_name: agent_name(&record.agent),
             agent: record.agent.clone(),
             title: record.title.clone(),
             cwd: record.cwd.clone(),
@@ -281,6 +288,7 @@ impl Manager {
             updated_ms: record.updated_ms,
             archived: record.archived,
             running,
+            waiting,
         }
     }
 
@@ -433,7 +441,7 @@ fn tail(text: &str) -> &str {
     &text[start..]
 }
 
-/// Tell a session's parent conversation what happened to a delegated prompt.
+/// Tell `yuosd` what happened in a session.
 fn report(record: &Record, kind: &str, text: &str) {
     let text: String = tail(text)
         .chars()
@@ -484,8 +492,6 @@ struct LiveState {
     error: Option<String>,
     pending_permissions: HashMap<String, PendingPermission>,
     user_message_id: Option<String>,
-    /// The running prompt is delegated and has not asked for permission yet.
-    report_permission: bool,
 }
 
 /// A session's progress as seen by a delegating agent.
@@ -530,6 +536,10 @@ impl Live {
         state.running || !state.queue.is_empty()
     }
 
+    fn is_waiting(&self) -> bool {
+        !self.state.lock().unwrap().permissions.is_empty()
+    }
+
     fn has_delegated_prompt(&self) -> bool {
         self.state.lock().unwrap().queue.iter().any(|prompt| prompt.request.report)
     }
@@ -571,7 +581,13 @@ impl Live {
             _ => {}
         }
         Self::retain(&mut state.log, event.clone());
-        if matches!(event, ExternalEvent::Status { .. } | ExternalEvent::Queue { .. }) {
+        if matches!(
+            event,
+            ExternalEvent::Status { .. }
+                | ExternalEvent::Queue { .. }
+                | ExternalEvent::PermissionRequest { .. }
+                | ExternalEvent::PermissionResolved { .. }
+        ) {
             self.changes.send_modify(|count| *count += 1);
         }
         let _ = self.events.send(event);
@@ -745,7 +761,7 @@ impl Live {
         self.wake.notify_one();
     }
 
-    fn handle_request(&self, conn: &Arc<Conn>, id: Value, method: &str, params: &Value) {
+    fn handle_request(self: &Arc<Self>, conn: &Arc<Conn>, id: Value, method: &str, params: &Value) {
         if method != "session/request_permission" {
             conn.respond_error(id, -32601, "Method not supported by the Yu Agent bridge");
             return;
@@ -769,7 +785,7 @@ impl Live {
                 })
             })
             .collect();
-        let delegated = {
+        {
             let mut state = self.state.lock().unwrap();
             if !state.running {
                 drop(state);
@@ -777,15 +793,22 @@ impl Live {
                 return;
             }
             state.permissions.insert(request_id.clone(), id);
-            std::mem::take(&mut state.report_permission)
-        };
-        if delegated {
-            self.report("permission", &title);
         }
         if let Some(tool_id) = call["toolCallId"].as_str() {
             self.emit(tool_call_event(tool_id, call));
         }
-        self.emit(ExternalEvent::PermissionRequest { request_id, title, options });
+        self.emit(ExternalEvent::PermissionRequest {
+            request_id: request_id.clone(),
+            title: title.clone(),
+            options,
+        });
+        let live = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(PERMISSION_NOTICE_DELAY).await;
+            if live.state.lock().unwrap().permissions.contains_key(&request_id) {
+                live.report("permission", &format!("{}: {title}", agent_name(&live.record.agent)));
+            }
+        });
     }
 
     fn handle_update(self: &Arc<Self>, manager: &Manager, update: &Value) {
@@ -851,7 +874,6 @@ impl Live {
                 }
                 if let Some(prompt) = state.queue.pop_front() {
                     state.running = true;
-                    state.report_permission = prompt.request.report;
                     drop(state);
                     self.emit_queue();
                     self.emit_status();

@@ -52,9 +52,9 @@ which tool calls are exposed and executed.
   served by the owner's desktop Agent bridge. Root forwards only to the
   owner's private bridge endpoint and only for sessions started from the
   calling conversation, and can attach the images the user sent there. The
-  outcome of each delegated prompt and its first permission request arrive as
-  agent mail; replies are fenced as untrusted data, and the agents' permission
-  requests are answered only by the user in the Agent UI.
+  outcome of each delegated prompt arrives as agent mail; replies are fenced as
+  untrusted data. The agents' permission requests notify the user and are
+  answered only by them in the Agent UI.
 
 ## Key Files
 

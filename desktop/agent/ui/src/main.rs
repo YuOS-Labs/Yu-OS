@@ -882,6 +882,8 @@ impl Application for App {
                         return Task::none();
                     }
                 };
+                let select =
+                    select.or_else(|| self.pending_open_session.take_if(|id| external::is_session_id(id)));
                 let previous = self.sessions.active_index();
                 let Some(index) = self.sessions.merge_external(sessions, select.as_deref()) else {
                     return Task::none();
@@ -2408,7 +2410,9 @@ impl Application for App {
             Message::SessionsFetched(Ok(summaries)) => {
                 self.sessions.set_error(None);
                 let active_updated = self.sessions.sync_active_remote(summaries);
-                if let Some(target_id) = self.pending_open_session.take() {
+                if let Some(target_id) =
+                    self.pending_open_session.take_if(|id| !external::is_session_id(id))
+                {
                     return self.select_and_load_remote_session(target_id, String::new());
                 }
                 // Debug builds can open a session directly for UI parity screenshots.
@@ -2975,6 +2979,13 @@ impl App {
 
     fn open_remote_session(&mut self, id: String) -> Task<Message> {
         self.pending_open_session = Some(id.clone());
+        if external::is_session_id(&id) {
+            return self
+                .bridge
+                .endpoint()
+                .cloned()
+                .map_or_else(Task::none, effects::external_sessions_task);
+        }
         let found = self
             .sessions
             .iter()

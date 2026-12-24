@@ -29,6 +29,8 @@ use crate::agent::tools::agents::{
     MailKind,
 };
 use crate::caps::CapSet;
+use crate::i18n::tr;
+use crate::notifications::{bounded_body, NotificationDraft, Severity};
 use crate::session::{SessionClient, SessionSource};
 
 use super::client_identity::ClientIdentity;
@@ -702,14 +704,38 @@ pub(crate) fn task_event(store: &Store, job: &Job, phase: &str) {
     });
 }
 
+/// Tell the owner that an external coding agent waits for their answer.
+fn notify_permission(report: &AgentExternalReport, owner_uid: u32) -> Result<Value, String> {
+    let session = report.session.as_str();
+    let mut draft = NotificationDraft::new(
+        "agent",
+        "agent.external.permission",
+        Severity::Warning,
+        tr("Agent task needs approval", "Agent 任务需要批准"),
+        bounded_body(report.text.as_str()),
+    )
+    .dedupe(format!("external:{session}:permission"));
+    draft.session_id = Some(session.to_string());
+    super::notifications::publish_for_owner(owner_uid, draft)?;
+    Ok(json!({}))
+}
+
 /// Mail a conversation what an external coding agent did with the prompt it
-/// delegated, and wake the conversation unless the agent was stopped.
+/// delegated, and wake the conversation unless the agent was stopped. A
+/// permission request goes to the owner instead: only they can answer it.
 pub(super) fn external_report(params: Value, client: &ClientIdentity) -> Result<Value, String> {
     let report: AgentExternalReport = serde_json::from_value(params)
         .map_err(|error| format!("invalid external agent report: {error}"))?;
+    if report.kind == ExternalReportKind::Permission {
+        return notify_permission(&report, client.require_uid()?);
+    }
     let store = Store::open_default().map_err(|error| error.to_string())?;
     let registry = Registry::open(&store);
-    let parent = report.parent.as_str();
+    let parent = report
+        .parent
+        .as_ref()
+        .ok_or("unknown parent conversation")?
+        .as_str();
     if registry
         .state(parent)
         .is_none_or(|state| Some(state.template.owner_uid) != client.uid)
@@ -717,26 +743,16 @@ pub(super) fn external_report(params: Value, client: &ClientIdentity) -> Result<
         return Err("unknown parent conversation".into());
     }
     let agent = report.agent.as_str();
-    let text = report.text.as_str();
-    let (kind, payload) = match report.kind {
-        ExternalReportKind::Finished | ExternalReportKind::Stopped => {
-            (MailKind::FinalAnswer, text.to_string())
-        }
-        ExternalReportKind::Permission => (
-            MailKind::Message,
-            format!("Waiting for the user to allow or decline: {text}"),
-        ),
-    };
     let trigger = report.kind != ExternalReportKind::Stopped;
     registry
         .deliver(
             parent,
             &AgentMail {
                 id: uuid::Uuid::new_v4().simple().to_string(),
-                kind,
+                kind: MailKind::FinalAnswer,
                 recipient: Caller::of(&registry, parent)?.path.to_string(),
                 sender: format!("{agent} session {}", report.session.as_str()),
-                payload,
+                payload: report.text.as_str().to_string(),
                 trigger,
                 created_at_ms: now_ms(),
                 external: Some(agent.to_string()),

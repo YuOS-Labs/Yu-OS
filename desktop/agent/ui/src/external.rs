@@ -249,6 +249,11 @@ pub(crate) fn apply(session: &mut LocalSession, event: ExternalEvent) {
     session.message_count = session.messages.len() as i64;
 }
 
+/// Whether `id` names an external session rather than a Yu conversation.
+pub(crate) fn is_session_id(id: &str) -> bool {
+    id.len() == 24 && id.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
 // ------------------------------------------------------------------ HTTP
 
 async fn call<T: DeserializeOwned>(

@@ -3577,7 +3577,9 @@ impl App {
         let working = session.running
             || ((self.stream.is_active() || self.stream.is_cancelling())
                 && self.stream.session_index() == Some(index));
-        let indicator: Option<Element<'_, Message>> = if working {
+        let indicator: Option<Element<'_, Message>> = if session.waiting {
+            Some(lucide(icons::SHIELD_CHECK, 14).into())
+        } else if working {
             Some(agent_mark::braille_spinner(14.0))
         } else if let (Some(open), Some(id)) = (branch, session.remote_id.as_ref()) {
             Some(

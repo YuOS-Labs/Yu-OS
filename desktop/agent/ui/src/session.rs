@@ -191,6 +191,8 @@ pub(crate) struct LocalSession {
     pub(crate) manageable: bool,
     pub(crate) legacy: bool,
     pub(crate) running: bool,
+    /// An external agent waits for a permission decision.
+    pub(crate) waiting: bool,
     pub(crate) temporary: bool,
     pub(crate) external: Option<crate::external::ExternalState>,
 }
@@ -214,6 +216,7 @@ impl LocalSession {
             manageable: true,
             legacy: false,
             running: false,
+            waiting: false,
             temporary: false,
             external: None,
         }
@@ -234,6 +237,7 @@ impl LocalSession {
             last_ts_ms: Some(session.updated_ms),
             archived: session.archived,
             running: session.running,
+            waiting: session.waiting,
             external: Some(crate::external::ExternalState::from_session(session)),
             ..Self::new()
         }
@@ -261,6 +265,7 @@ impl LocalSession {
             manageable: summary.manageable,
             legacy: summary.legacy,
             running: summary.running,
+            waiting: false,
             temporary: false,
             external: None,
         }
@@ -425,6 +430,7 @@ impl SessionState {
                     existing.parent_id = remote.parent_id.clone();
                     existing.archived = remote.archived;
                     existing.last_ts_ms = Some(remote.updated_ms);
+                    existing.waiting = remote.waiting;
                     if active_id.as_deref() != Some(remote.id.as_str()) {
                         existing.running = remote.running;
                     }

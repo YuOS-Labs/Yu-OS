@@ -713,8 +713,9 @@ pub struct AgentExternalReport {
     /// The external agent's session in the desktop Agent bridge.
     pub session: Token<128>,
     pub agent: Token<128>,
-    /// The conversation that delegated the prompt.
-    pub parent: Token<128>,
+    /// The conversation that delegated the prompt, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<Token<128>>,
     pub kind: ExternalReportKind,
     pub text: Text<{ 32 * 1024 }>,
 }

@@ -336,7 +336,8 @@ Singleton {
         if (!command)
             return false;
         // Only the Agent and apps show their own notifications in a window;
-        // reminders, automations and system notifications always pop up.
+        // reminders, automations and system notifications always pop up, and so
+        // does a coding agent that waits while the window may show another chat.
         if (command.source !== "agent" && !command.source.startsWith("app:"))
             return false;
         const appName = root.normalizeAppToken(command.app_name);
@@ -344,6 +345,7 @@ Singleton {
         const sourceName = root.normalizeAppToken(command.source);
         const eventKind = `${command.event_kind || ""}`.toLowerCase();
         if (eventKind.startsWith("trigger.") || eventKind.startsWith("cron.")
+            || eventKind === "agent.external.permission"
             || appName === "yu os automations" || appName === "yu os reminders") {
             return false;
         }

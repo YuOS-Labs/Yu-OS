@@ -30,6 +30,9 @@ pub struct ExternalSession {
     pub archived: bool,
     #[serde(default)]
     pub running: bool,
+    /// The agent waits for the user to answer a permission request.
+    #[serde(default)]
+    pub waiting: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
