@@ -1,9 +1,8 @@
 //! Local Qwen3-Embedding-0.6B inference via `llama.cpp` (`llama-server`).
 //!
-//! Spawns a single private `llama-server --embeddings --pooling last` process
-//! lazily on first call, bound to a private Unix domain socket (or loopback on
-//! non-Unix) so the model stays resident across batch calls without exposing a
-//! network port or hand-binding unstable `libllama` C structs.
+//! Every caller shares the one instance that the Model Broker keeps loaded.
+//! Only isolated configurations, which do not use the broker, spawn their own
+//! private `llama-server`.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -14,6 +13,7 @@ use serde::Deserialize;
 use tokio::process::{Child, Command};
 use tokio::sync::Mutex;
 
+use crate::model::broker::adapter::ModelSpec;
 use yuos_embed::{EmbedError, EmbedRequest, EmbedResponse, EmbedUsage, Embedder};
 
 /// Canonical model name reported in [`EmbedResponse::model`] and used as the
@@ -26,12 +26,14 @@ pub const DEFAULT_MODEL_FILE: &str = "Qwen3-Embedding-0.6B-Q8_0.gguf";
 /// Canonical hidden size for Qwen3-Embedding-0.6B.
 pub const HIDDEN_SIZE: usize = 1024;
 
-const SYSTEMD_UNIT: &str = "yuos-embed.service";
-const RESIDENT_CTX_SIZE: &str = "2048";
+/// The context sets most of the resident memory: 0.9 GB with 2048 tokens and
+/// 1.6 GB with 8192. Longer text is embedded by its beginning.
+const BROKER_CONTEXT_TOKENS: u32 = 2048;
 const DEFAULT_MAX_TOKENS: usize = 8192;
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
-const ROUTER_TIMEOUT: Duration = Duration::from_millis(1500);
+/// Covers one indexed text ahead in the queue, or reloading a crashed server.
+const ROUTER_TIMEOUT: Duration = Duration::from_secs(3);
 
 struct ServerProcess {
     child: Child,
@@ -340,25 +342,13 @@ impl Embedder for LlamaEmbedder {
             return Err(EmbedError::InvalidInput("empty input".into()));
         }
 
-        // Unified broker path: shares memory budget, priority queue, and idle
-        // eviction across all local models. Bulk calls run at Background
-        // priority so voice and interactive chat are never starved.
+        // Bulk calls run at Background priority so voice and interactive chat
+        // are never starved.
         #[cfg(unix)]
         if crate::model::ipc::should_use_broker() {
-            use crate::model::broker::adapter::{
-                BrokerRequest, BrokerResponse, ModelSpec, Priority,
-            };
+            use crate::model::broker::adapter::{BrokerRequest, BrokerResponse, Priority};
 
-            let model_file = self.resolve_gguf_file()?;
-            let spec = ModelSpec {
-                id: "embed:qwen3-embedding-0.6b".into(),
-                task: crate::model::registry::Task::Embed,
-                engine: crate::model::broker::llama_adapter::ENGINE_NAME.into(),
-                model_path: model_file,
-                mmproj_path: None,
-                ctx_size: self.max_input_tokens as u32,
-                idle_timeout_secs: 180,
-            };
+            let spec = broker_spec(self.resolve_gguf_file()?);
             let priority = if request.inputs.len() <= 1 {
                 Priority::Interactive
             } else {
@@ -508,95 +498,29 @@ pub fn precheck(cfg: &crate::config::EmbedConfig) -> Result<(), String> {
     Ok(())
 }
 
-/// Private per-user Unix socket for the resident Qwen3-Embedding-0.6B server.
-#[cfg(unix)]
-pub fn socket_path() -> Result<PathBuf, String> {
-    use std::os::unix::fs::PermissionsExt;
-    let base = std::env::var_os("XDG_RUNTIME_DIR")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(format!("/run/user/{}", unsafe { libc::geteuid() })));
-    let dir = base.join("yuos-embed");
-    if !dir.exists() {
-        std::fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
-        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+/// The one embedding instance of this computer. Every caller shares it, and the
+/// broker keeps it loaded.
+pub fn broker_spec(model_path: PathBuf) -> ModelSpec {
+    ModelSpec {
+        id: "embed:qwen3-embedding-0.6b".into(),
+        task: crate::model::registry::Task::Embed,
+        engine: crate::model::broker::llama_adapter::ENGINE_NAME.into(),
+        model_path,
+        mmproj_path: None,
+        ctx_size: BROKER_CONTEXT_TOKENS,
+        idle_timeout_secs: 0,
     }
-    Ok(dir.join("embed.sock"))
 }
 
-#[cfg(unix)]
-async fn call_unix_socket(
-    sock: &Path,
-    model_name: &str,
-    inputs: &[String],
-    timeout: Duration,
-) -> Result<EmbedResponse, EmbedError> {
-    let client = reqwest::Client::builder()
-        .unix_socket(sock.to_path_buf())
-        .no_proxy()
-        .timeout(timeout)
-        .build()
-        .map_err(|e| EmbedError::Transport(format!("init embed client: {e}")))?;
-    let body = serde_json::json!({
-        "model": model_name,
-        "input": inputs,
-    });
-    let resp = client
-        .post("http://localhost/v1/embeddings")
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| EmbedError::Transport(format!("resident embed request failed: {e}")))?;
-    let status = resp.status();
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| EmbedError::Transport(format!("read resident embed reply: {e}")))?;
-    if !status.is_success() {
-        return Err(EmbedError::Provider {
-            status: status.as_u16(),
-            message: String::from_utf8_lossy(&bytes).chars().take(400).collect(),
-        });
-    }
-    let parsed: WireEmbedResponse =
-        serde_json::from_slice(&bytes).map_err(|e| EmbedError::Parse(e.to_string()))?;
-    let mut data = parsed.data;
-    data.sort_by_key(|d| d.index);
-    let embeddings: Vec<Vec<f32>> = data.into_iter().map(|d| d.embedding).collect();
-    if embeddings.len() != inputs.len() {
-        return Err(EmbedError::Parse(format!(
-            "expected {} embeddings, got {}",
-            inputs.len(),
-            embeddings.len()
-        )));
-    }
-    let dim = embeddings.first().map(Vec::len).unwrap_or(0);
-    if dim != HIDDEN_SIZE || embeddings.iter().any(|v| v.len() != HIDDEN_SIZE) {
-        return Err(EmbedError::Provider {
-            status: 500,
-            message: format!("embedding dim {dim} != expected {HIDDEN_SIZE}"),
-        });
-    }
-    let prompt_tokens = parsed.usage.as_ref().map(|u| u.prompt_tokens).unwrap_or(0);
-    let total_tokens = parsed
-        .usage
-        .as_ref()
-        .map(|u| u.total_tokens)
-        .unwrap_or(prompt_tokens);
-    Ok(EmbedResponse {
-        embeddings,
-        model: model_name.to_string(),
-        dim,
-        usage: EmbedUsage {
-            prompt_tokens,
-            total_tokens,
-        },
-    })
+/// The instance to load when the broker starts, if this computer has the model.
+pub fn installed_spec() -> Option<ModelSpec> {
+    let cfg = &crate::config::load_user_config().embed;
+    precheck(cfg).ok()?;
+    find_gguf_file(&resolve_model_dir(cfg)).ok().map(broker_spec)
 }
 
-/// Fast non-blocking embedding call against the resident local `yuos-embed`
-/// socket for pre-LLM semantic routing. Returns `None` immediately when the
-/// resident socket is absent or unresponsive so ordinary chat is never delayed.
+/// Embedding call for pre-LLM semantic routing. Returns `None` when the broker
+/// is not running or does not answer in time, so chat goes on without routing.
 pub async fn embed_resident_fast(inputs: &[String]) -> Option<Vec<Vec<f32>>> {
     if inputs.is_empty() {
         return Some(Vec::new());
@@ -606,19 +530,8 @@ pub async fn embed_resident_fast(inputs: &[String]) -> Option<Vec<Vec<f32>>> {
         if !crate::model::ipc::should_use_broker() {
             return None;
         }
-        use crate::model::broker::adapter::{
-            BrokerRequest, BrokerResponse, ModelSpec, Priority,
-        };
-        let model_file = find_gguf_file(&LlamaEmbedder::default_model_dir()).ok()?;
-        let spec = ModelSpec {
-            id: "embed:qwen3-embedding-0.6b".into(),
-            task: crate::model::registry::Task::Embed,
-            engine: crate::model::broker::llama_adapter::ENGINE_NAME.into(),
-            model_path: model_file,
-            mmproj_path: None,
-            ctx_size: 2048,
-            idle_timeout_secs: 180,
-        };
+        use crate::model::broker::adapter::{BrokerRequest, BrokerResponse, Priority};
+        let spec = broker_spec(find_gguf_file(&LlamaEmbedder::default_model_dir()).ok()?);
         let timeout = if inputs.len() <= 1 {
             ROUTER_TIMEOUT
         } else {
@@ -644,131 +557,5 @@ pub async fn embed_resident_fast(inputs: &[String]) -> Option<Vec<Vec<f32>>> {
     {
         let _ = inputs;
         None
-    }
-}
-
-/// Foreground entry point for `yuos-embed.service` (`yu model embed-serve`).
-#[cfg(unix)]
-pub fn serve() -> Result<serde_json::Value, String> {
-    use std::os::unix::process::CommandExt;
-
-    let user_cfg = crate::config::load_user_config();
-    let cfg = &user_cfg.embed;
-    if !matches!(cfg.provider.as_str(), "local" | "qwen3-local" | "auto" | "") {
-        eprintln!("yuos-embed: embed.provider is not local; exiting cleanly");
-        return Ok(serde_json::json!({"status": "disabled"}));
-    }
-    let dir = resolve_model_dir(cfg);
-    let model_file = match find_gguf_file(&dir) {
-        Ok(file) => file,
-        Err(err) => {
-            eprintln!("yuos-embed: {err}; exiting cleanly");
-            return Ok(serde_json::json!({"status": "not_installed"}));
-        }
-    };
-    let Some(server_bin) = crate::engine_pkg::active_binary_path("llama-cpp", "llama-server")
-    else {
-        eprintln!("yuos-embed: llama-server is not installed; exiting cleanly");
-        return Ok(serde_json::json!({"status": "engine_missing"}));
-    };
-
-    let sock = socket_path()?;
-    let _ = std::fs::remove_file(&sock);
-
-    let mut cmd = std::process::Command::new(&server_bin);
-    cmd.arg("--model")
-        .arg(&model_file)
-        .arg("--embeddings")
-        .arg("--pooling")
-        .arg("last")
-        .arg("--embd-normalize")
-        .arg("2")
-        .arg("--ctx-size")
-        .arg(RESIDENT_CTX_SIZE)
-        .arg("--batch-size")
-        .arg(RESIDENT_CTX_SIZE)
-        .arg("--ubatch-size")
-        .arg(RESIDENT_CTX_SIZE)
-        .arg("--parallel")
-        .arg("1")
-        .arg("--cache-ram")
-        .arg("0")
-        .arg("--no-cache-idle-slots")
-        .arg("--device")
-        .arg("none")
-        .arg("--n-gpu-layers")
-        .arg("0")
-        .arg("--threads")
-        .arg("4")
-        .arg("--no-webui")
-        .arg("--log-disable")
-        .arg("--host")
-        .arg(&sock)
-        .stdin(Stdio::null());
-    if let Some(lib_dir) = server_bin.parent() {
-        #[cfg(target_os = "linux")]
-        {
-            let mut paths = vec![lib_dir.to_path_buf()];
-            if let Some(existing) = std::env::var_os("LD_LIBRARY_PATH") {
-                paths.extend(std::env::split_paths(&existing));
-            }
-            if let Ok(joined) = std::env::join_paths(paths) {
-                cmd.env("LD_LIBRARY_PATH", joined);
-            }
-        }
-    }
-    let err = cmd.exec();
-    Err(format!("exec llama-server: {err}"))
-}
-
-#[cfg(not(unix))]
-pub fn serve() -> Result<serde_json::Value, String> {
-    Err("resident embed-serve is only supported on Unix".into())
-}
-
-pub fn start_resident_background(cfg: &crate::config::EmbedConfig) {
-    #[cfg(unix)]
-    {
-        if precheck(cfg).is_err() {
-            return;
-        }
-        let _ = std::process::Command::new("systemctl")
-            .args(["--user", "start", crate::model::ipc::SYSTEMD_UNIT])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-    #[cfg(not(unix))]
-    let _ = cfg;
-}
-
-pub fn stop_resident() {
-    #[cfg(unix)]
-    {
-        match tokio::runtime::Handle::try_current() {
-            Ok(handle) => {
-                let _ = tokio::task::block_in_place(|| {
-                    handle.block_on(crate::model::ipc::unload("embed:qwen3-embedding-0.6b"))
-                });
-            }
-            Err(_) => {
-                if let Ok(rt) = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                {
-                    let _ = rt.block_on(crate::model::ipc::unload("embed:qwen3-embedding-0.6b"));
-                }
-            }
-        }
-        let _ = std::process::Command::new("systemctl")
-            .args(["--user", "stop", SYSTEMD_UNIT])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        if let Ok(sock) = socket_path() {
-            let _ = std::fs::remove_file(sock);
-        }
     }
 }

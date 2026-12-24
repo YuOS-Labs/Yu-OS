@@ -4,10 +4,11 @@
 // Keeps all of its own pages locked in physical RAM (mlockall) inside
 // session.slice and monitors concrete numeric MiB watermarks of MemAvailable,
 // SwapFree, and memory PSI. When available RAM drops below the fixed desktop
-// safety floor, it immediately SIGKILLs a single process: a local model server
-// first (it holds gigabytes while idle and reloads by itself), then the heaviest
+// safety floor, it immediately SIGKILLs a single process: an idle local model
+// server first (it holds gigabytes and reloads by itself), then the heaviest
 // build/compiler, then the heaviest app — never throttling healthy sibling apps
-// via MemoryHigh and never touching the compositor or session infrastructure.
+// via MemoryHigh and never touching the compositor, session infrastructure, or a
+// model that the Model Broker keeps resident or is using.
 // The shell tells the owner when an app was stopped.
 
 #define _GNU_SOURCE
@@ -62,6 +63,8 @@ struct victim {
 #define TIER_COMPILER     2
 #define TIER_MODEL        3
 #define MODEL_MIN_MIB     512
+// The Model Broker gives this oom_score_adj to its idle on-demand models.
+#define MODEL_IDLE_OOM_ADJ 500
 #define MAX_PARENTS       8
 
 static bool compute_thresholds(uint64_t total_mib, struct thresholds *out) {
@@ -267,6 +270,9 @@ static bool select_victim(uid_t my_uid, pid_t my_pid, struct victim *best) {
 
         snprintf(path, sizeof(path), "/proc/%ld/cgroup", pid);
         if (read_path_once(path, buf, sizeof(buf)) <= 0 || is_protected_cgroup(buf)) {
+            continue;
+        }
+        if (strstr(buf, "/yuos-model.service") != NULL && oom_adj < MODEL_IDLE_OOM_ADJ) {
             continue;
         }
 

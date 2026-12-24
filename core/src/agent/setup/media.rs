@@ -364,13 +364,6 @@ pub(super) fn sync_local_stt_service(spec: &ModalitySpec, provider: &str, model:
         } else {
             crate::model::tasks::llama_stt::stop_resident();
         }
-    } else if is_embed_spec(spec) {
-        if is_local_embed_provider(provider) {
-            let cfg = local_embed_config_from_snapshot(&snapshot(spec.config_block), Some(model));
-            crate::model::tasks::llama_embed::start_resident_background(&cfg);
-        } else {
-            crate::model::tasks::llama_embed::stop_resident();
-        }
     }
 }
 
@@ -945,9 +938,6 @@ pub(super) fn reset_media(modality: Modality) -> Result<Value, String> {
     write_config_atomic(&path, &cfg)?;
     if modality == Modality::Stt && !cfg!(test) && std::env::var_os("YUOS_CONFIG_PATH").is_none() {
         crate::model::tasks::llama_stt::stop_resident();
-    }
-    if modality == Modality::Embed && !cfg!(test) && std::env::var_os("YUOS_CONFIG_PATH").is_none() {
-        crate::model::tasks::llama_embed::stop_resident();
     }
     Ok(json!({
         "ok": true,

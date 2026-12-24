@@ -12,6 +12,9 @@ Type=simple
 ExecStart=/usr/local/bin/yu model serve
 Restart=on-failure
 RestartSec=5
+# The resident embedding model stays in RAM, and the kernel ends Apps before it.
+MemorySwapMax=0
+OOMScoreAdjust=100
 
 [Install]
 WantedBy=default.target

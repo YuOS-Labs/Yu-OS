@@ -2,7 +2,7 @@
 //!
 //! Each loaded GGUF model runs in its own private Unix-socket `llama-server`
 //! instance so the broker can measure CPU and GPU memory per model
-//! and unload any model immediately on eviction or idle timeout.
+//! and unload any on-demand model immediately on eviction or idle timeout.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -42,6 +42,35 @@ struct LlamaInstance {
     socket_path: PathBuf,
 }
 
+impl LlamaInstance {
+    async fn post_json<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &serde_json::Value,
+    ) -> Result<T, String> {
+        let resp = self
+            .client
+            .post(format!("{}{path}", self.base_url))
+            .json(body)
+            .send()
+            .await
+            .map_err(|e| format!("llama-server {path} failed: {e}"))?;
+        let status = resp.status();
+        let bytes = resp
+            .bytes()
+            .await
+            .map_err(|e| format!("read llama-server {path} reply: {e}"))?;
+        if !status.is_success() {
+            return Err(format!(
+                "llama-server {path} HTTP {}: {}",
+                status.as_u16(),
+                String::from_utf8_lossy(&bytes)
+            ));
+        }
+        serde_json::from_slice(&bytes).map_err(|e| format!("parse {path} reply: {e}"))
+    }
+}
+
 pub struct LlamaCppAdapter {
     slots_dir: PathBuf,
 }
@@ -58,8 +87,11 @@ impl LlamaCppAdapter {
         })
     }
 
-    fn default_ctx(task: Task) -> u32 {
-        match task {
+    fn context_size(spec: &ModelSpec) -> u32 {
+        if spec.ctx_size > 0 {
+            return spec.ctx_size;
+        }
+        match spec.task {
             Task::Llm => 8192,
             Task::Stt => 4096,
             Task::Embed => 2048,
@@ -83,11 +115,7 @@ impl LlamaCppAdapter {
             ));
         }
 
-        let ctx = if spec.ctx_size > 0 {
-            spec.ctx_size
-        } else {
-            Self::default_ctx(spec.task)
-        };
+        let ctx = Self::context_size(spec);
         let threads = std::thread::available_parallelism()
             .map(|n| n.get())
             .unwrap_or(4);
@@ -114,14 +142,17 @@ impl LlamaCppAdapter {
                     .arg("--batch-size")
                     .arg(ctx.to_string())
                     .arg("--ubatch-size")
-                    .arg(ctx.to_string())
+                    .arg("512")
                     .arg("--parallel")
                     .arg("1")
                     .arg("--cache-ram")
                     .arg("0")
                     .arg("--no-cache-idle-slots")
                     .arg("--threads")
-                    .arg(threads.min(4).to_string());
+                    .arg(threads.min(4).to_string())
+                    // Keep the weights in memory that the kernel cannot drop
+                    // the way it drops pages of a mapped file.
+                    .env("LLAMA_ARG_LOAD_MODE", "none");
             }
             Task::Stt => {
                 if let Some(mmproj) = &spec.mmproj_path {
@@ -413,48 +444,41 @@ impl RuntimeAdapter for LlamaCppAdapter {
 
             BrokerRequest::Embed { inputs, model_name } => {
                 let model = model_name.unwrap_or_else(|| spec.id.clone());
-                let body = serde_json::json!({
-                    "model": model,
-                    "input": inputs,
-                });
-                let url = format!("{}/v1/embeddings", instance.base_url);
-                let resp = instance
-                    .client
-                    .post(&url)
-                    .json(&body)
-                    .send()
-                    .await
-                    .map_err(|e| format!("llama-server embed failed: {e}"))?;
-                let status = resp.status();
-                let bytes = resp
-                    .bytes()
-                    .await
-                    .map_err(|e| format!("read llama-server embed reply: {e}"))?;
-                if !status.is_success() {
-                    return Err(format!(
-                        "llama-server embed HTTP {}: {}",
-                        status.as_u16(),
-                        String::from_utf8_lossy(&bytes)
-                    ));
+                let mut embeddings = Vec::with_capacity(inputs.len());
+                let mut prompt_tokens = 0;
+                // One text at a time, so a router query waits for the current
+                // text and not for the rest of an indexing batch.
+                for input in &inputs {
+                    let mut tokens = instance
+                        .post_json::<WireTokens>(
+                            "/tokenize",
+                            &serde_json::json!({ "content": input, "add_special": true }),
+                        )
+                        .await?
+                        .tokens;
+                    let limit = Self::context_size(spec) as usize - 1;
+                    if tokens.len() > limit {
+                        // The vector is read from the closing token.
+                        let end = tokens[tokens.len() - 1];
+                        tokens.truncate(limit);
+                        tokens[limit - 1] = end;
+                    }
+                    let reply: WireEmbedResponse = instance
+                        .post_json(
+                            "/v1/embeddings",
+                            &serde_json::json!({ "model": model, "input": [tokens] }),
+                        )
+                        .await?;
+                    embeddings.extend(reply.data.into_iter().map(|d| d.embedding));
+                    prompt_tokens += reply.usage.map(|u| u.prompt_tokens).unwrap_or(0);
                 }
-                let parsed: WireEmbedResponse = serde_json::from_slice(&bytes)
-                    .map_err(|e| format!("parse embed reply: {e}"))?;
-                let mut data = parsed.data;
-                data.sort_by_key(|d| d.index);
-                let embeddings: Vec<Vec<f32>> = data.into_iter().map(|d| d.embedding).collect();
                 let dim = embeddings.first().map(Vec::len).unwrap_or(0);
-                let prompt_tokens = parsed.usage.as_ref().map(|u| u.prompt_tokens).unwrap_or(0);
-                let total_tokens = parsed
-                    .usage
-                    .as_ref()
-                    .map(|u| u.total_tokens)
-                    .unwrap_or(prompt_tokens);
                 Ok(BrokerResponse::Embed {
                     embeddings,
                     model,
                     dim,
                     prompt_tokens,
-                    total_tokens,
+                    total_tokens: prompt_tokens,
                 })
             }
 
@@ -691,6 +715,11 @@ struct WireChatUsage {
 }
 
 #[derive(Deserialize)]
+struct WireTokens {
+    tokens: Vec<i64>,
+}
+
+#[derive(Deserialize)]
 struct WireEmbedResponse {
     data: Vec<WireEmbedData>,
     #[serde(default)]
@@ -699,7 +728,6 @@ struct WireEmbedResponse {
 
 #[derive(Deserialize)]
 struct WireEmbedData {
-    index: usize,
     embedding: Vec<f32>,
 }
 
@@ -707,8 +735,6 @@ struct WireEmbedData {
 struct WireEmbedUsage {
     #[serde(default)]
     prompt_tokens: u32,
-    #[serde(default)]
-    total_tokens: u32,
 }
 
 #[derive(Deserialize)]

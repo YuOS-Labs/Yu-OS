@@ -212,7 +212,7 @@ pub async fn infer(
 }
 
 /// Non-starting fast path for latency-sensitive pre-routing calls: returns
-/// `None` immediately when the broker socket is absent.
+/// `None` immediately when the broker socket is absent, and logs a failed call.
 #[cfg(unix)]
 pub async fn try_infer_if_running(
     spec: ModelSpec,
@@ -227,6 +227,7 @@ pub async fn try_infer_if_running(
     let client = build_client(&sock, timeout).ok()?;
     post_infer(&client, &InferEnvelope { spec, priority, request })
         .await
+        .inspect_err(|error| tracing::warn!(%error, "local model skipped"))
         .ok()
 }
 

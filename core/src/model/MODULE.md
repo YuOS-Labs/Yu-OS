@@ -26,6 +26,7 @@ implementations outside the conversational provider layer.
 | `import.rs` | Model import lifecycle |
 | `mod.rs` | CLI/task dispatch and exports |
 | `local_embedding.rs` | Versioned fixed-Qwen3 pipe for installed file indexers and Root-produced non-root owner helpers |
+| `tasks/llama_embed.rs` | The one resident `Qwen3-Embedding-0.6B` instance (`broker_spec`) and its callers |
 | `tasks/decision.rs` | Bounded decision inference over the owner's private System One socket |
 | `tasks/llama_stt.rs` | Resident local `Qwen3-ASR-1.7B` speech-to-text over `$XDG_RUNTIME_DIR/yuos-stt/stt.sock` (`yuos-stt.service`) |
 | `tasks/stt/azure.rs` | Azure OpenAI deployment audio transport, shared by model CLI and Agent media |
@@ -41,9 +42,9 @@ small local models are not gated.
 
 All local model tasks (LLM, STT, Embed, TTS) route through the per-user
 unified [Model Broker](../../../docs/model-broker.md) (`yuos-model.service` /
-`yu model serve`). Models are loaded strictly on demand — configurations with
-zero, one, or any subset of local models only load the models actually invoked,
-while cloud providers bypass the broker entirely. Runtimes plug in through
+`yu model serve`). The installed embedding model is always resident; the other
+models load on demand, so only the models actually invoked are loaded. Cloud
+providers bypass the broker entirely. Runtimes plug in through
 `broker::adapter::RuntimeAdapter`.
 
 Task callers depend on model-task interfaces, not engine implementation
@@ -62,8 +63,8 @@ from its answers and must reauthorize them through their existing tools.
 
 Local embedding uses the installed `llama-cpp` engine (`llama-server
 --embeddings --pooling last`) and the `Qwen3-Embedding-0.6B-Q8_0.gguf` model
-slot declared in `engine_pkg/mod.rs`. File inference uses a 2048-token ceiling;
-the general Qwen3 embedding task uses up to 8192 tokens.
+slot declared in `engine_pkg/mod.rs`. All callers share one instance with a
+2048-token context; longer text is embedded by its beginning.
 
 Catalog downloads and local inference use the active user's shared
 `~/.local/share/yuos/{models,engines}` store, independent of an App's

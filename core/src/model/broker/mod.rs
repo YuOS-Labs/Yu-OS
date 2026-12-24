@@ -1,9 +1,9 @@
 //! Unified local model broker: memory budget, on-demand loading, LRU &
 //! memory-pressure eviction, KV cache sizing, and priority inference scheduling.
 //!
-//! Completely runtime-agnostic: all execution goes through [`RuntimeAdapter`],
-//! and models are loaded purely on demand so systems with 0, 1, or many local
-//! models only hold the models actually used.
+//! Completely runtime-agnostic: all execution goes through [`RuntimeAdapter`].
+//! The embedding model is always resident; every other model is loaded on
+//! demand, so systems only hold the models actually used.
 
 pub mod adapter;
 pub mod llama_adapter;
@@ -28,6 +28,10 @@ use scheduler::PriorityScheduler;
 use crate::model::host_memory::{self, GIB, MIB};
 use crate::model::registry::Task;
 
+/// `oom_score_adj` of an on-demand model with nothing to do. The memory guard
+/// stops only the model servers that carry it.
+const IDLE_OOM_SCORE_ADJ: &str = "500";
+
 struct LoadedModel {
     spec: ModelSpec,
     adapter: Arc<dyn RuntimeAdapter>,
@@ -40,6 +44,29 @@ struct LoadedModel {
 }
 
 impl LoadedModel {
+    fn begin(&mut self, priority: Priority) {
+        self.in_flight += 1;
+        self.last_used = Instant::now();
+        self.last_priority = priority;
+        if let Ok(own) = std::fs::read_to_string("/proc/self/oom_score_adj") {
+            self.set_oom_score_adj(own.trim());
+        }
+    }
+
+    fn finish(&mut self) {
+        self.in_flight = self.in_flight.saturating_sub(1);
+        self.last_used = Instant::now();
+        if self.in_flight == 0 && !self.spec.always_resident() {
+            self.set_oom_score_adj(IDLE_OOM_SCORE_ADJ);
+        }
+    }
+
+    fn set_oom_score_adj(&self, value: &str) {
+        if let Some(pid) = self.handle.pid {
+            let _ = std::fs::write(format!("/proc/{pid}/oom_score_adj"), value);
+        }
+    }
+
     fn accounted_bytes(&self) -> u64 {
         if self.actual_bytes > 0 {
             self.actual_bytes
@@ -134,9 +161,7 @@ impl ModelBroker {
         {
             let mut map = self.loaded.lock().await;
             if let Some(entry) = map.get_mut(&spec.id) {
-                entry.in_flight = entry.in_flight.saturating_sub(1);
-                entry.last_used = Instant::now();
-                entry.actual_bytes = adapter.actual_bytes(&handle);
+                entry.finish();
             }
         }
         self.activity_notify.notify_one();
@@ -165,9 +190,7 @@ impl ModelBroker {
             {
                 let mut map = broker.loaded.lock().await;
                 if let Some(entry) = map.get_mut(&spec.id) {
-                    entry.in_flight = entry.in_flight.saturating_sub(1);
-                    entry.last_used = Instant::now();
-                    entry.actual_bytes = adapter.actual_bytes(&handle);
+                    entry.finish();
                 }
             }
             broker.activity_notify.notify_one();
@@ -180,14 +203,13 @@ impl ModelBroker {
         if spec.task == Task::Llm {
             host_memory::local_llm_allowed()?;
         }
-        let (adapter, handle) = self.acquire_model(&spec, Priority::Interactive).await?;
+        self.acquire_model(&spec, Priority::Interactive).await?;
         let status = {
             let mut map = self.loaded.lock().await;
             let entry = map
                 .get_mut(&spec.id)
                 .ok_or_else(|| format!("model {} disappeared after load", spec.id))?;
-            entry.in_flight = entry.in_flight.saturating_sub(1);
-            entry.actual_bytes = adapter.actual_bytes(&handle);
+            entry.finish();
             Self::entry_status(entry)
         };
         self.activity_notify.notify_one();
@@ -263,7 +285,10 @@ impl ModelBroker {
             let mut expired_ids = Vec::new();
             let mut earliest: Option<Instant> = None;
             for (id, entry) in map.iter_mut() {
-                if !entry.adapter.capabilities().resident || entry.in_flight > 0 {
+                if !entry.adapter.capabilities().resident
+                    || entry.in_flight > 0
+                    || entry.spec.always_resident()
+                {
                     continue;
                 }
                 let deadline = entry.last_used + entry.spec.idle_timeout();
@@ -325,9 +350,7 @@ impl ModelBroker {
             let mut map = self.loaded.lock().await;
             if let Some(entry) = map.get_mut(&spec.id) {
                 if entry.adapter.is_alive(&entry.handle).await {
-                    entry.in_flight += 1;
-                    entry.last_used = Instant::now();
-                    entry.last_priority = priority;
+                    entry.begin(priority);
                     return Ok((entry.adapter.clone(), entry.handle.clone()));
                 }
             }
@@ -340,9 +363,7 @@ impl ModelBroker {
             let mut map = self.loaded.lock().await;
             if let Some(entry) = map.get_mut(&spec.id) {
                 if entry.adapter.is_alive(&entry.handle).await {
-                    entry.in_flight += 1;
-                    entry.last_used = Instant::now();
-                    entry.last_priority = priority;
+                    entry.begin(priority);
                     return Ok((entry.adapter.clone(), entry.handle.clone()));
                 }
                 map.remove(&spec.id)
@@ -362,7 +383,9 @@ impl ModelBroker {
         let kv_cache_mib = self.kv_cache_budget_mib(spec, &*adapter);
         let needed = adapter.estimate_bytes(spec, kv_cache_mib);
 
-        self.evict_until_fits(needed).await?;
+        if !spec.always_resident() {
+            self.evict_until_fits(needed).await?;
+        }
 
         let handle = Arc::new(adapter.load(spec, kv_cache_mib).await?);
         let actual = adapter.actual_bytes(&handle);
@@ -400,7 +423,9 @@ impl ModelBroker {
                 let mut used = 0u64;
                 for entry in map.values_mut() {
                     entry.actual_bytes = entry.adapter.actual_bytes(&entry.handle);
-                    used = used.saturating_add(entry.accounted_bytes());
+                    if !entry.spec.always_resident() {
+                        used = used.saturating_add(entry.accounted_bytes());
+                    }
                 }
                 if used.saturating_add(needed) <= self.budget_bytes {
                     return Ok(());
@@ -425,7 +450,11 @@ impl ModelBroker {
     /// Interactive before Realtime), breaking ties by least-recently-used.
     fn pick_eviction_victim(map: &HashMap<String, LoadedModel>) -> Option<String> {
         map.iter()
-            .filter(|(_, entry)| entry.in_flight == 0 && entry.adapter.capabilities().resident)
+            .filter(|(_, entry)| {
+                entry.in_flight == 0
+                    && entry.adapter.capabilities().resident
+                    && !entry.spec.always_resident()
+            })
             .max_by(|(_, a), (_, b)| {
                 a.last_priority
                     .cmp(&b.last_priority)

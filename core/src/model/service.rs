@@ -1,9 +1,8 @@
 //! Foreground entry point for `yuos-model.service` (`yu model serve`).
 //!
 //! Runs the per-user unified local Model Broker over
-//! `$XDG_RUNTIME_DIR/yuos-model/broker.sock`. Models are loaded strictly on
-//! demand — when the user configures 0, 1, or any subset of local models, only
-//! the requested models are loaded and budgeted.
+//! `$XDG_RUNTIME_DIR/yuos-model/broker.sock`. The embedding model loads at start
+//! and stays loaded; every other model loads on demand.
 
 use std::sync::Arc;
 
@@ -58,6 +57,15 @@ async fn serve_async() -> Result<Value, String> {
     let _ = std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o600));
 
     let broker = Arc::new(ModelBroker::with_default_adapters(slots));
+
+    if let Some(spec) = super::tasks::llama_embed::installed_spec() {
+        let broker = broker.clone();
+        tokio::spawn(async move {
+            if let Err(error) = broker.load(spec).await {
+                eprintln!("yuos-model: cannot load the embedding model: {error}");
+            }
+        });
+    }
 
     // Event-driven eviction: kernel PSI (`poll(POLLPRI)`) for memory pressure
     // and exact idle deadlines with zero periodic polling when idle.
@@ -118,9 +126,11 @@ async fn serve_async() -> Result<Value, String> {
         State(broker): State<Arc<ModelBroker>>,
         Json(env): Json<InferEnvelope>,
     ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-        broker
-            .infer(env.spec, env.priority, env.request)
+        // Runs to its end when the caller gives up; stopping halfway would leave
+        // the model marked busy forever.
+        tokio::spawn(async move { broker.infer(env.spec, env.priority, env.request).await })
             .await
+            .unwrap_or_else(|error| Err(error.to_string()))
             .map(|resp| Json(serde_json::to_value(resp).unwrap_or_else(|_| json!({}))))
             .map_err(|err| (StatusCode::BAD_REQUEST, Json(json!({ "error": err }))))
     }

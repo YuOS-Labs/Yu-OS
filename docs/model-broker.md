@@ -15,7 +15,10 @@ entirely.
 - Runs as a non-root systemd user service over
   `$XDG_RUNTIME_DIR/yuos-model/broker.sock` (mode `0600`), never inside root
   `yuosd`.
-- Loads models strictly **on demand**. Configurations with 0, 1, or any subset
+- Keeps the embedding model **always resident** when it is installed: it loads
+  when the broker starts and serves every embedding call on the computer. See
+  [Resident embedding model](#resident-embedding-model).
+- Loads every other model **on demand**. Configurations with 0, 1, or any subset
   of local models only load the models actually invoked.
 - Hardware gate for local LLMs: hosts with `< 60 GiB` reported `MemTotal`
   (i.e. below a 64 GB laptop) reject local LLMs (`llama_local` and loopback
@@ -74,16 +77,42 @@ enforces one combined pool (`core/src/model/host_memory.rs`):
 - **Smaller hosts**: `(MemTotal / 3)` clamped to `3–8 GiB` for compact local
   models.
 
+The budget covers on-demand models. The resident embedding model is outside it,
+so on a small host it never takes the place of speech recognition.
+
 Eviction is fully event-driven (zero periodic polling):
 1. **Admission**: before loading a model, if `used + estimated > budget`, idle
    resident models are unloaded lowest-priority first, then least-recently-used.
 2. **Idle timeout**: sleeps until the earliest `spec.idle_timeout_secs`
-   deadline across loaded resident models (default: 300 s TTS, 180 s embed,
-   300 s STT, 600 s LLM) and sleeps indefinitely when no model is loaded.
+   deadline across loaded on-demand models (default: 300 s TTS, 300 s STT,
+   600 s LLM) and sleeps indefinitely when none is loaded.
 3. **Host memory pressure**: registers an unprivileged Linux PSI trigger
    (`some 150000 2000000`) on `/proc/pressure/memory` via `poll(POLLPRI)`; on
    notification, idle models are evicted until `MemAvailable` recovers above
    `(MemTotal / 8)` clamped to `1.5–6 GiB`.
+
+## Resident Embedding Model
+
+`core/src/model/tasks/llama_embed.rs::broker_spec` describes the one embedding
+instance. The pre-LLM router, semantic memory, the file index and Apps all use
+it, whichever provider `[embed]` selects for semantic memory. Its
+`idle_timeout_secs` is 0, which the broker never evicts.
+
+- It has a 2048-token context and holds 0.9 GB. An 8192-token context would hold
+  1.6 GB and let one long text occupy the instance for a minute. Longer text is
+  embedded by its first 2047 tokens.
+- A batch runs one text at a time, so a router query waits for the current text
+  and not for the rest of the batch.
+
+## Protection From Low Memory
+
+- `yuos-model.service` sets `MemorySwapMax=0`, and the embedding weights are read
+  into memory instead of being mapped from the file, so the kernel can neither
+  swap them out nor drop them.
+- `yuos-memory-guard` never stops the broker, the embedding model, or a model
+  that is loading or serving a request. The broker marks an on-demand model that
+  has nothing to do with `oom_score_adj` 500, and only a marked model may be
+  stopped. The next request loads it again.
 
 ## KV Cache & Scheduling
 

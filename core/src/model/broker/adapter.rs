@@ -56,7 +56,7 @@ pub struct ModelSpec {
     /// Context window size (tokens); 0 lets the adapter choose its task default.
     #[serde(default)]
     pub ctx_size: u32,
-    /// Seconds of idleness before automatic unload.
+    /// Seconds of idleness before automatic unload; 0 keeps the model loaded.
     #[serde(default = "default_idle_secs")]
     pub idle_timeout_secs: u64,
 }
@@ -66,6 +66,11 @@ fn default_idle_secs() -> u64 {
 }
 
 impl ModelSpec {
+    /// Never evicted, and left out of the memory budget that on-demand models share.
+    pub fn always_resident(&self) -> bool {
+        self.idle_timeout_secs == 0
+    }
+
     pub fn idle_timeout(&self) -> Duration {
         Duration::from_secs(self.idle_timeout_secs.max(15))
     }

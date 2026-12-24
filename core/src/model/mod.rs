@@ -50,7 +50,6 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
         "transcribe" | "stt" => run_transcribe(args, SttMode::Transcribe),
         "translate" => run_transcribe(args, SttMode::Translate),
         "stt-serve" => tasks::llama_stt::serve(),
-        "embed-serve" => tasks::llama_embed::serve(),
         "speak" | "tts" => run_speak(args),
         "status" => run_status(),
         other => Err(format!(
@@ -113,14 +112,18 @@ fn run_load(args: &[String]) -> Result<Value, String> {
         registry::Engine::SherpaOnnx => broker::onnx_adapter::ENGINE_NAME,
     };
 
-    let model_spec = broker::adapter::ModelSpec {
-        id: spec_arg.to_string(),
-        task: manifest.task,
-        engine: engine.to_string(),
-        model_path: primary,
-        mmproj_path: mmproj,
-        ctx_size: 0,
-        idle_timeout_secs: 300,
+    let model_spec = if name == "qwen3-embedding-0.6b" {
+        tasks::llama_embed::broker_spec(primary)
+    } else {
+        broker::adapter::ModelSpec {
+            id: spec_arg.to_string(),
+            task: manifest.task,
+            engine: engine.to_string(),
+            model_path: primary,
+            mmproj_path: mmproj,
+            ctx_size: 0,
+            idle_timeout_secs: 300,
+        }
     };
 
     #[cfg(unix)]
