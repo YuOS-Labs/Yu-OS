@@ -25,9 +25,10 @@ database/WAL/SHM family into a private snapshot, then opens only that snapshot.
 The live files remain byte-for-byte unchanged, including when SQLite would
 otherwise create or rewrite `-shm`. WAL validation covers the format version,
 header checksum, page size, every frame's page/commit fields, salts, and rolling
-checksum. Diagnosis may therefore wait for an active Yu OS memory handle to
-close. The FTS check builds a temporary in-memory index from authoritative
-`messages` rows and compares token instances.
+checksum. While a Yu OS memory handle is open, diagnosis does not wait: it
+reports the database as in use, and repair refuses. The FTS check builds a
+temporary in-memory index from authoritative `messages` rows and compares token
+instances.
 
 Runtime classification is explicit:
 

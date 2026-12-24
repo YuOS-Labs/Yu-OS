@@ -733,11 +733,9 @@ fn load_continuation_messages(
 }
 
 /// Convert stored memory rows into plain-text [`Message`]s suitable
-/// for replay into the LLM. Tool calls and results are inlined as
-/// short text summaries — never as structured [`ContentBlock::ToolUse`]
-/// / [`ContentBlock::ToolResult`] — so providers do not need the
-/// original tool_use ids to match. Rows whose flattened text is empty
-/// are skipped.
+/// for replay into the LLM. Tool calls and results are left out, so
+/// providers do not need the original tool_use ids to match. Rows with
+/// no other text are skipped.
 ///
 /// Replay is a trust boundary. A stored row is *content*, so it is
 /// re-labelled by [`trust::LabeledSegment::from_stored`]: an intact

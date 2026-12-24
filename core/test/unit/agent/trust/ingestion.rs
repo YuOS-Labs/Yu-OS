@@ -406,6 +406,27 @@ fn from_workspace_context(observed: &mut std::collections::BTreeSet<SourceKind>)
     }
 }
 
+fn from_agent_mail(observed: &mut std::collections::BTreeSet<SourceKind>) {
+    use crate::agent::tools::agents::{AgentMail, MailKind};
+
+    let mail = AgentMail {
+        id: "mail".into(),
+        kind: MailKind::Message,
+        recipient: "/root".into(),
+        sender: "/root/researcher".into(),
+        payload: HOSTILE.into(),
+        trigger: false,
+        created_at_ms: 0,
+        external: None,
+    };
+    let stored = LabeledSegment::of(SourceKind::AgentMessage, mail.render()).render_fenced(&seal());
+    assert_eq!(
+        crate::agent::memory::history::agent_message_payload(&stored),
+        Some(mail.render())
+    );
+    record(observed, LabeledSegment::from_stored(&stored));
+}
+
 // ---------------------------------------------------------------------------
 // The inventory
 // ---------------------------------------------------------------------------
@@ -423,6 +444,7 @@ fn every_source_kind_is_produced_by_a_real_builder() {
     from_replay(&mut observed);
     from_root_policy(&mut observed);
     from_workspace_context(&mut observed);
+    from_agent_mail(&mut observed);
     record(&mut observed, crate::agent::tools::desktop_vision::frame_label(HOSTILE));
     record(&mut observed,crate::triggers::work::handoff_segment(HOSTILE,None).unwrap());
 

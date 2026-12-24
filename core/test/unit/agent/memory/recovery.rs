@@ -1800,23 +1800,14 @@ fn failed_repair_result_remains_visible_until_a_successful_retry() {
 
 #[cfg(unix)]
 #[test]
-fn repair_waits_for_open_memory_handles() {
+fn repair_refuses_while_memory_handles_are_open() {
     let (_directory, path) = database_path();
     let db = MemoryDb::open(&path).expect("open memory db");
     db.record_message("session", "user", "held open")
         .expect("record");
-    let repair_path = path.clone();
-    let (started_tx, started_rx) = std::sync::mpsc::channel();
-    let handle = std::thread::spawn(move || {
-        started_tx.send(()).expect("signal");
-        repair(&repair_path, RepairOptions::default())
-    });
-    started_rx.recv().expect("started");
-    std::thread::sleep(Duration::from_millis(100));
-    assert!(
-        !handle.is_finished(),
-        "repair must wait while a MemoryDb shared lifecycle lock is held"
-    );
+    let error = repair(&path, RepairOptions::default())
+        .expect_err("repair must refuse while a MemoryDb shared lifecycle lock is held");
+    assert!(error.to_string().contains("open by a running Agent"), "{error}");
     drop(db);
-    handle.join().expect("join").expect("repair");
+    repair(&path, RepairOptions::default()).expect("repair");
 }

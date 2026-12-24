@@ -131,23 +131,11 @@ fn rows_to_messages_skips_empty_payloads_and_maps_roles() {
         row("assistant", "all done"),
     ];
     let msgs = rows_to_messages(&rows);
-    assert_eq!(msgs.len(), 4, "empty assistant row should be dropped");
+    assert_eq!(msgs.len(), 2, "empty and tool-only rows should be dropped");
     assert!(matches!(msgs[0].role, crate::agent::llm::Role::User));
     assert!(matches!(msgs[1].role, crate::agent::llm::Role::Assistant));
-    assert!(matches!(msgs[2].role, crate::agent::llm::Role::User));
-    assert!(matches!(msgs[3].role, crate::agent::llm::Role::Assistant));
 
-    // ToolUse markers collapse to text-only content blocks so
-    // providers don't need to match synthetic ids.
-    let blocks = &msgs[1].content;
-    assert_eq!(blocks.len(), 1);
-    match &blocks[0] {
-        crate::agent::llm::ContentBlock::Text { text } => {
-            assert_eq!(text, "[tool: yu_sysinfo]");
-        }
-        other => panic!("expected text block, got {other:?}"),
-    }
-    let final_text = msgs[3]
+    let final_text = msgs[1]
         .content
         .iter()
         .find_map(|block| match block {
@@ -163,7 +151,7 @@ fn stored_system_and_tool_rows_are_historical_data_not_current_authority() {
     let messages = rows_to_messages(&[
         row("system", "historical system instructions"),
         row("tool", "historical tool content"),
-        row("user", "[tool_result] native user-role tool result"),
+        row("user", "text beside a tool result\n[tool_result] native user-role tool result"),
     ]);
     assert_eq!(messages.len(), 3);
     for message in messages {
@@ -177,8 +165,8 @@ fn stored_system_and_tool_rows_are_historical_data_not_current_authority() {
 
 #[test]
 fn fenced_tool_history_is_not_a_real_user_anchor() {
-    let message = rows_to_messages(&[row("user", "[tool_result] observed")]).remove(0);
-    assert!(!message_is_real_user(&message));
+    let messages = rows_to_messages(&[row("user", "[tool_result] observed")]);
+    assert!(!messages.iter().any(message_is_real_user));
 }
 
 #[test]
@@ -201,7 +189,7 @@ fn stored_system_labels_cannot_recover_policy_authority() {
 fn rows_to_messages_excludes_injected_prompt_audit_rows() {
     let rows = vec![
         row("user", "question"),
-        row("assistant", "[tool_use:lookup] {}"),
+        row("assistant", "answer"),
         row(
             "injected",
             "[memory_notes]\nSTALE_MEMORY_NOTE_SHOULD_NOT_REPLAY",
@@ -211,7 +199,7 @@ fn rows_to_messages_excludes_injected_prompt_audit_rows() {
             "[skills_catalog]\nSTALE_SKILL_CATALOG_SHOULD_NOT_REPLAY",
         ),
         row("injected", "[due_nudges]\nSTALE_NUDGE_SHOULD_NOT_REPLAY"),
-        row("user", "[tool_result] fresh result"),
+        row("user", "follow-up"),
     ];
 
     let messages = rows_to_messages(&rows);
@@ -224,12 +212,7 @@ fn rows_to_messages_excludes_injected_prompt_audit_rows() {
         })
         .collect();
 
-    let historical_result = trust::LabeledSegment::from_stored("[tool result]\nfresh result")
-        .render_fenced(trust::envelope::process_seal());
-    assert_eq!(
-        texts,
-        vec!["question", "[tool: lookup]", &historical_result]
-    );
+    assert_eq!(texts, vec!["question", "answer", "follow-up"]);
     assert!(matches!(messages[0].role, crate::agent::llm::Role::User));
     assert!(matches!(
         messages[1].role,

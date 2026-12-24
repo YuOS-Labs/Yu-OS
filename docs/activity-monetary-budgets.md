@@ -84,11 +84,10 @@ ceil(serialized-request-byte-bound * input-rate / 1,000,000)
 The UTF-8 byte length of the provider-neutral outgoing request is used as a
 conservative input-token upper bound. The runtime then clamps the actual
 outgoing `max_tokens` to the configured output limit. Measuring before that
-clamp remains conservative because the clamp can only keep or shorten the
-serialized numeric value. The ledger binds the UUID to the exact owner,
-Activity, Job, optional Session, turn index, request bounds, policy revision,
-and rate snapshot. Replays are idempotent only when every bound identity field
-matches.
+clamp remains conservative because the output limit is not prompt input. The
+ledger binds the UUID to the exact owner, Activity, Job, optional Session, turn
+index, request bounds, policy revision, and rate snapshot. Replays are
+idempotent only when every bound identity field matches.
 
 For a successful call with nonzero provider usage and no observed retry or
 fallback ambiguity, settlement releases the reservation and charges the actual

@@ -98,11 +98,11 @@ fn builds_minimal_chat_body() {
 }
 
 #[test]
-fn unset_output_limit_is_omitted() {
+fn unset_output_limit_sends_the_model_maximum() {
     let mut r = req_text("hi");
     r.max_tokens = None;
-    let body = wire::build_request_body(&r, "claude-3-5-haiku-20241022", false);
-    assert!(body.get("max_tokens").is_none());
+    let body = wire::build_request_body(&r, "claude-opus-4-5", false);
+    assert_eq!(body["max_tokens"], 32_000);
 }
 
 #[test]

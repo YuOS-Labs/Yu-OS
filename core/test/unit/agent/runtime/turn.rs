@@ -1603,7 +1603,7 @@ async fn monetary_budget_absence_preserves_output_and_ambiguity_is_conservative(
     })
     .await
     .unwrap();
-    assert_eq!(mock.last_request().unwrap().max_tokens, Some(100));
+    assert_eq!(mock.last_request().unwrap().max_tokens, None);
     assert!(absent.settlements.lock().unwrap().is_empty());
 
     mock.set_usage(Usage {

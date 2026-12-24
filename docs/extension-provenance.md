@@ -286,7 +286,7 @@ stdio service. Its package and authority are bound independently:
    replaced in place after registration invalidates the next call.
 6. The daemon validates the exact declared tool, authenticated caller,
    access policy, capability generation, package binding, and deadline
-   before deriving target authority from `mcp.tools[].needs`.
+   before deriving target authority from the App's own `permissions`.
 
 The same package identity and process facts are recorded in the launch
 audit and enforced by the sandbox, so the binding is reconstructable.
@@ -296,40 +296,18 @@ audit and enforced by the sandbox, so the binding is reconstructable.
 are the JSON-RPC transport rather than captured output. It gets the
 `McpServer` tier: private mount, PID, IPC, UTS, user, and network
 namespaces; strict seccomp; a cgroup or rlimit governor; a read-only
-package; its own App data partition; no direct egress; and a
-per-launch broker endpoint shadowing the real `yuosd` socket. A host
-that cannot enforce the policy refuses the launch.
+package; its own App data partition; network access only when the App has
+the `network` permission; and a per-launch broker endpoint shadowing the
+real `yuosd` socket. A host that cannot enforce the policy refuses the
+launch.
 
-The service's at-rest grant cannot perform one tool call's privileged
-work. For each authenticated call, `yuosd` installs a separate
-deadline-bound `AppGateway` grant derived from that exact tool and
-effective arguments, then clears it on completion, error, timeout,
-cancellation, or teardown. The System Agent's authenticated task identity
-admits the call; no caller capability is copied into the target grant.
-
-### Where a call's own authority goes
-
-A reusable service handles calls whose capability sets differ, and a
-live worker's mounts and egress cannot be revised. Before granting the
-target, the host classifies the set bound to the call:
-
-| Classification | Where it runs |
-| --- | --- |
-| every capability is answerable through the broker (`data.kv.*`, `memory.*`, `ui.notify`, an admitted `system.*` route) | the reusable server; nothing about its sandbox changes |
-| a filesystem or network capability naming one exact resource | a **single-call worker**, derived from exactly that set and destroyed with the response |
-| a filesystem or network capability naming no resolvable resource — a bare wildcard, a glob matching nothing | refused at authorization, with the reason |
-
-The third row is the one worth stating plainly: a grant that cannot
-become either a broker answer or a mount would look like success and
-behave like `EPERM` somewhere inside the App. Saying so up front is the
-difference between a clear refusal and a half-finished operation.
-
-A single-call worker has its own kernel session, its own broker
-endpoint, its own mounts and its own cgroup. Its transient grant is
-installed on *its* session, never the reusable one, and the whole
-process group is destroyed before the response is returned — on
-success, error, timeout and cancellation alike. Nothing it was granted
-outlives the call, and the reusable server never sees it.
+For each authenticated call, `yuosd` installs a deadline-bound
+`AppGateway` grant from the App's own permissions, then clears it on
+completion, error, timeout, cancellation, or teardown. The System Agent's
+authenticated task identity admits the call; no caller capability is
+copied into the target grant. Every call runs in the same reusable
+service, whose mounts and network come from the permissions the App holds
+when that service starts.
 
 ### Desktop transports
 
@@ -364,7 +342,7 @@ an interactive destination, clipboard output, source file or arbitrary program.
 The normal human portal UI and notifications remain separate from this worker.
 
 Native MCP remains an ordinary hostile stdio worker: private namespaces,
-strict seccomp, resource limits, no egress, no display mounts and only its
+strict seccomp, resource limits, no display mounts and only its
 typed route-filtered broker proxy. No currently classified package enables
 the dormant `TrustedDesktopSession` transport implementation.
 
@@ -537,15 +515,17 @@ capabilities are derived — not a label.
 | Tier | Ceiling |
 | --- | --- |
 | `vendor` | The manifest-declared surface, as before |
-| `system`, `user` | The manifest-declared surface; each system permission needs an administrator's approval when used |
+| `system`, `user` | The manifest-declared surface without the system management verbs; any other system permission needs an administrator's approval when used |
 | `developer` | The closed allow-list below, and nothing else |
 
 Like macOS and Windows, the catalog separates App permissions from system
 permissions ([SDK permissions](../yuos-sdk/reference.html#permissions)).
 Official packages — vendor-signed Apps and the OS desktop Shell — keep
-system permissions. For any other package, `yuosd` never delegates one from
-the launcher, saves one as an install or Settings choice, or grants one to
-an optional GUI need. It files the request in an administrator-only approval
+system permissions. No other package can hold the system management verbs
+listed by `caps::is_forbidden_for_third_party`, such as all of `sys.*`. For a
+remaining one, such as `data.backup`, `yuosd` never delegates it from the
+launcher, saves it as an install or Settings choice, or grants it to an
+optional GUI need. It files the request in an administrator-only approval
 session; only the administrator copy of the approval helper, reached through
 polkit `auth_admin`, can approve it, and one use spends the approval. Like
 sudo, `yuosd` then lets the same owner approve such requests from that
@@ -556,14 +536,13 @@ cannot inherit it; each reuse is recorded in the decision journal.
 
 Unsigned developer content may hold only `fs.read`, `fs.write`,
 `fs.meta`, `data.kv.read`, `data.kv.write`, `data.log.read`,
-`data.log.write`, `memory.read`, `memory.write` and `ui.notify`. Every
-other verb in the catalog — all of `sys.*`, `secret.*`, `net.*`,
-`proc.*`, `device.*`, `clipboard.*`, `browser.*`, `desktop.*`,
-`agent.*`, plus `fs.exec`, `fs.delete`, `ui.input`, `ui.window`,
-`ui.prompt`, `ui.accessibility` and `data.backup` — is denied. The
-allow-list is closed, so a verb added to the catalog tomorrow is denied
-to developer content until somebody deliberately adds it; a test asserts
-exactly that against the whole catalog.
+`data.log.write` and `ui.notify`. Every other verb in the catalog — all of
+`sys.*`, `secret.*`, `net.*`, `proc.*`, `device.*`, `clipboard.*`,
+`browser.*`, `desktop.*`, `agent.*`, `memory.*`, plus `fs.exec`,
+`fs.delete`, `ui.input`, `ui.window`, `ui.prompt`, `ui.accessibility` and
+`data.backup` — is denied. The allow-list is closed, so a verb added to the
+catalog tomorrow is denied to developer content until somebody deliberately
+adds it; a test asserts exactly that against the whole catalog.
 
 Developer content is additionally refused:
 

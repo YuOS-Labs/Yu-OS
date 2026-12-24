@@ -26,17 +26,19 @@ fn public_app_schema_tracks_the_capability_catalog_without_enabling_ai_bypass() 
         env!("CARGO_MANIFEST_DIR"),
         "/../yuos-sdk/wire/v1/manifest.schema.json"
     ))).unwrap();
-    let declared = schema["$defs"]["need"]["properties"]["verb"]["enum"]
+    let declared = schema["properties"]["permissions"]["items"]["enum"]
         .as_array().unwrap();
     let exported: std::collections::BTreeSet<_> = declared.iter()
         .map(|value| value.as_str().unwrap())
         .collect();
-    let catalog: std::collections::BTreeSet<_> = ALL_VERBS.iter()
-        .map(|verb| verb.as_str())
+    let catalog: std::collections::BTreeSet<_> = crate::caps::ALL_APP_PERMISSIONS.iter()
+        .map(|permission| permission.as_str())
         .collect();
-    assert_eq!(declared.len(), exported.len(), "duplicate public capability");
+    assert_eq!(declared.len(), exported.len(), "duplicate public permission");
     assert_eq!(exported, catalog);
-    assert_eq!(schema["$defs"]["need"]["not"]["properties"]["verb"]["const"], "ai.bypass");
+    assert!(crate::caps::ALL_APP_PERMISSIONS.iter()
+        .flat_map(|permission| permission.expand_caps(std::path::Path::new("/home/owner")))
+        .all(|cap| cap.verb != Verb::AI_BYPASS));
 }
 
 #[test]

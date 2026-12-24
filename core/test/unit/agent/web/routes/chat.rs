@@ -17,8 +17,10 @@ fn chat_setup_errors_explain_missing_configuration_before_submission() {
     let error = require_chat_setup(&config).expect_err("missing model");
     assert!(error.contains("No text model is selected"));
 
+    // Ollama on this computer also needs 64 GB of memory; on another host it does not.
+    config.base_url = Some("http://ollama.example:11434/v1".into());
     config.model = "local-model".into();
-    require_chat_setup(&config).expect("a local provider needs no API credential");
+    require_chat_setup(&config).expect("Ollama needs no API credential");
 
     config.model.clear();
     config.provider_fallbacks =

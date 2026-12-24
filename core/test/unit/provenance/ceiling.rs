@@ -121,8 +121,15 @@ fn clamp_reports_what_it_dropped() {
     assert!(!kept.covers(&Cap::unscoped(Verb::UI_PANEL)));
     assert_eq!(dropped.len(), 4);
 
-    // A signed package loses nothing.
+    // A signed third-party package loses only the system management verbs.
     let (kept, dropped) = publisher().clamp(&caps);
+    let dropped_verbs: std::collections::BTreeSet<&str> =
+        dropped.iter().map(|c| c.verb.as_str()).collect();
+    assert_eq!(dropped_verbs, std::collections::BTreeSet::from(["sys.identity", "ui.panel"]));
+    assert!(kept.covers(&Cap::new(Verb::SECRET_READ, Scope::name("token"))));
+
+    // An official package loses nothing.
+    let (kept, dropped) = Ceiling::for_tier(TrustTier::Vendor).clamp(&caps);
     assert!(dropped.is_empty());
     assert!(kept.covers(&Cap::new(Verb::SYS_IDENTITY, Scope::name("accounts"))));
     assert!(kept.covers(&Cap::unscoped(Verb::UI_PANEL)));

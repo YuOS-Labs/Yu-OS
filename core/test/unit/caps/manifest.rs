@@ -852,30 +852,6 @@ fn mcp_block_parses_with_minimal_tool() {
 }
 
 #[test]
-fn mcp_first_service_bundled_access_contract() {
-    let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap();
-    let lock: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(repository.join("packaging/apps.lock.json")).unwrap(),
-    )
-    .unwrap();
-    let apps = lock["apps"].as_array().unwrap();
-    let mut checked = 0;
-    for id in apps {
-        let path = app_sources::app_dir(id.as_str().unwrap()).join("app.json");
-        let value: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        if let Some(access) = value.get("mcp").and_then(|mcp| mcp.get("access")) {
-            serde_json::from_value::<McpAccess>(access.clone())
-                .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-            checked += 1;
-        }
-    }
-    assert!(checked > 0);
-}
-
-#[test]
 fn mcp_first_service_parses_lifecycle_access_and_tools() {
     let manifest = parse(
         r#"{

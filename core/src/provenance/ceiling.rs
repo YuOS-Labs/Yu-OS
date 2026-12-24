@@ -2,24 +2,26 @@
 //!
 //! A package's trust tier is not a label — it is an upper bound on what
 //! the package may ever be granted, applied wherever authority is
-//! derived. Signed publisher content and root-owned vendor content keep
-//! the full manifest-declared surface. Unsigned content running under a
-//! [`TrustTier::Developer`] grant is deliberately crippled: the
-//! operator agreed to run code nobody signed, so it gets the smallest
-//! set that still allows a developer to iterate.
+//! derived. Vendor content keeps the full manifest-declared surface, and
+//! signed publisher content keeps it without the system management verbs
+//! ([`crate::caps::is_forbidden_for_third_party`]). Unsigned content
+//! running under a [`TrustTier::Developer`] grant is deliberately
+//! crippled: the operator agreed to run code nobody signed, so it gets
+//! the smallest set that still allows a developer to iterate.
 //!
 //! The surface is split like macOS and Windows: App permissions
 //! ([`crate::caps::catalog::APP_PERMISSIONS`]) and system permissions.
 //! Official packages keep system permissions; any other package needs an
-//! administrator's approval for each use ([`Ceiling::requires_administrator`]).
+//! administrator's approval for each use of the ones it may still hold
+//! ([`Ceiling::requires_administrator`]).
 //!
 //! ## What Developer may hold
 //!
 //! Only verbs on [`DEVELOPER_ALLOWED`]: reading and writing the
-//! package's own data, its own agent memory, and harmless output
-//! (`ui.notify`, log writes). Everything else is denied, including
-//! every `sys.*`, `secret.*`, `net.*`, process control, `fs.exec`,
-//! agent spawn/delegate, device, clipboard, UI input and browser verb.
+//! package's own data, and harmless output (`ui.notify`, log writes).
+//! Everything else is denied, including every `sys.*`, `secret.*`,
+//! `net.*`, process control, `fs.exec`, agent spawn/delegate, device,
+//! clipboard, UI input and browser verb.
 //!
 //! The allow-list is closed on purpose: a verb added to
 //! [`crate::caps::verb::ALL_VERBS`] tomorrow is denied to developer
@@ -55,7 +57,7 @@ pub fn verb_addresses_a_resource(verb: Verb) -> bool {
 /// Verbs an unsigned, developer-trusted package may hold.
 ///
 /// Chosen so a developer can build and exercise an App's own logic:
-/// its manifest, its data partition, its own memory and a notification.
+/// its manifest, its data partition and a notification.
 /// Nothing here reaches another App, the system, the network, a secret
 /// or a device.
 pub const DEVELOPER_ALLOWED: &[Verb] = &[

@@ -148,21 +148,21 @@ fn scheduler_subsystem_outside_the_enumeration_is_not_echoed() {
 }
 
 #[test]
-fn config_and_package_routes_keep_only_their_resource() {
-    let config = request_facts(
-        "system.config.control",
+fn service_and_package_routes_keep_only_their_resource() {
+    let service = request_facts(
+        "system.service.restore",
         &json!({
             "session": "app-1",
             "action": "restore",
-            "target": "/etc/ssh/sshd_config",
+            "unit": "ssh.service",
             "token": "restore-bearer-token",
-            "confirm": true,
+            "enabled": true,
         }),
     );
-    assert_eq!(config.params["target"], json!("/etc/ssh/sshd_config"));
-    assert_eq!(config.params["confirm"], json!(true));
-    assert_eq!(config.params_omitted, 1);
-    assert_no_secrets(&render(&config));
+    assert_eq!(service.params["unit"], json!("ssh.service"));
+    assert_eq!(service.params["enabled"], json!(true));
+    assert_eq!(service.params_omitted, 1);
+    assert_no_secrets(&render(&service));
 
     let package = request_facts(
         "system.package.install",
@@ -176,17 +176,16 @@ fn config_and_package_routes_keep_only_their_resource() {
 #[test]
 fn user_routes_drop_personal_and_credential_fields() {
     let facts = request_facts(
-        "system.users.control",
+        "channel.configure",
         &json!({
-            "session": "app-1",
-            "action": "create",
-            "user": "ada",
-            "full_name": "Ada Lovelace",
+            "platform": "telegram",
+            "trigger_id": "family-chat",
+            "sender_id": "Ada Lovelace",
             "credential": "hunter2-password",
             "token": "restore-bearer-token",
         }),
     );
-    assert_eq!(facts.params["user"], json!("ada"));
+    assert_eq!(facts.params["platform"], json!("telegram"));
     assert_eq!(facts.params_omitted, 3);
     let rendered = render(&facts);
     assert_no_secrets(&rendered);

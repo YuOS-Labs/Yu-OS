@@ -20,7 +20,7 @@ fn default_config_has_sensible_values() {
     assert!(cfg.net.allow_outbound);
     assert_eq!(cfg.web.timeout, 30);
     assert_eq!(cfg.web.max_content_length, 50000);
-    assert_eq!(cfg.agent.max_turns, 50);
+    assert_eq!(cfg.agent.max_turns, 200);
     assert!(cfg.agent.progressive_tools_enabled);
 }
 

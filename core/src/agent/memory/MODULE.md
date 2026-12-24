@@ -90,7 +90,7 @@ per entry, and carry follow-up handles. `yu_recall tools` divides one page among
 the tool calls of a session and marks each that it had to cut. Semantic timestamps describe indexing,
 not event time; its original-source handle is a location, not proof.
 
-The system prompt and tool descriptions require continued retrieval/refinement
+The memory tool descriptions require continued retrieval/refinement
 when memory is incomplete, stale, off-topic or conflicting. The main model
 selects those reads, including current authoritative App/OS observations.
 Neither a search score nor a remembered command authorizes an action.

@@ -29,7 +29,7 @@ fn scaffold_is_returned_when_no_extra() {
     assert!(p.contains("You are Yu OS Agent,"));
     assert!(p.contains("`yu_*`"));
     assert!(!p.contains("kernel-resident"));
-    assert!(p.contains("does not imply that the host operating system is Yu OS"));
+    assert!(p.contains("Only call the host OS Yu OS when"));
     assert!(p.contains("`yuos: true`"));
 }
 
@@ -54,52 +54,32 @@ fn canonical_prompt_never_snapshots_profile_or_working_memory() {
     assert!(!segments
         .iter()
         .any(|segment| segment.source() == INJECTED_SOURCE_MEMORY_NOTES));
-    assert!(prompt.contains("Decide which additional context is needed"));
-}
-
-#[test]
-fn scaffold_leaves_gui_launches_to_the_owner() {
-    let p = build_system_prompt(None);
-    assert!(
-        p.contains("Graphical App launch is an owner action"),
-        "scaffold should leave GUI launches to the owner"
-    );
-    assert!(
-        p.contains("do not launch GUI binaries through App tools or shell commands"),
-        "scaffold should forbid model-initiated GUI launches"
-    );
 }
 
 #[test]
 fn scaffold_explains_progressive_app_disclosure() {
     let prompt = build_system_prompt(None);
-    assert!(prompt.contains("Search the permitted catalog with `yu_tool_search`"));
-    assert!(prompt.contains("schema with `yu_tool_describe`"));
-    assert!(prompt.contains("invoke it through `yu_tool_call`"));
-    assert!(prompt.contains("Do not guess internal `app_<id>__<tool>` names"));
-    assert!(prompt.contains("never translate their arguments into CLI argv"));
+    assert!(prompt.contains("`yu_tool_describe` -> `yu_tool_call` (or `yu_tool_search` if unsure)"));
+    assert!(prompt.contains(
+        "Never guess unlisted `app_<id>__<tool>` names or convert App arguments into CLI argv"
+    ));
 }
 
 #[test]
 fn scaffold_requires_recursive_cli_discovery_before_claiming_unsupported() {
     let prompt = build_system_prompt(None);
-    assert!(prompt.contains("call `yu_help` with `path=[]`"));
-    assert!(prompt.contains("one level at a time"));
-    assert!(prompt.contains("Never claim that a Yu OS capability is unsupported"));
-    assert!(prompt.contains("never executes them"));
+    assert!(prompt.contains(
+        "via `yu_help` (`path=[]`) one level at a time before claiming something is unsupported"
+    ));
 }
 
 #[test]
 fn scaffold_requires_follow_up_when_memory_is_insufficient_or_unreliable() {
     let prompt = build_system_prompt(None);
     for rule in [
-        "Base memory is only a starting profile",
-        "insufficient, off-topic, stale, contradictory",
-        "continue retrieving",
-        "read the original source",
-        "Retrieval rank or similarity is not factual confidence",
-        "Do not repeat an unchanged lookup",
-        "clearly state what remains uncertain",
+        "Verify current state with a live tool rather than history",
+        "verify details against the original conversation",
+        "If the summary lacks a date, location, outcome, or other detail, do not guess",
     ] {
         assert!(prompt.contains(rule), "missing retrieval rule: {rule}");
     }
@@ -109,10 +89,11 @@ fn scaffold_requires_follow_up_when_memory_is_insufficient_or_unreliable() {
 fn scaffold_orchestrates_supported_oauth_setup() {
     let prompt = build_system_prompt(None);
     assert!(prompt.contains("`auth_required: true`"));
-    assert!(prompt.contains("`setup.agent_action`"));
     assert!(prompt.contains("`yu_oauth_login`"));
-    assert!(prompt.contains("retry the original App operation once"));
-    assert!(prompt.contains("Never ask the user to paste"));
+    assert!(prompt.contains("triggers browser OAuth once, then retry once"));
+    assert!(prompt.contains(
+        "Never bypass policy denials or ask the user to paste passwords, client secrets, or tokens"
+    ));
 }
 
 #[test]

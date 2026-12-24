@@ -360,6 +360,8 @@ fn env_lock() -> std::sync::MutexGuard<'static, ()> {
 
 fn with_tmp_apps<F: FnOnce()>(label: &str, manifests: &[(&str, &str)], f: F) {
     let _g = env_lock();
+    // Native processes skip the App policy.
+    let _host = crate::test_env::TestEnvVarGuard::set("YUOS_EXTENSION_HOST", "1");
     let dir =
         std::env::temp_dir().join(format!("yuos-tools-allow-{}-{}", label, std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

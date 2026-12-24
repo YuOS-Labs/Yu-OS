@@ -13,11 +13,10 @@ fn unknown_model_uses_the_configured_budget_without_inventing_a_window() {
 }
 
 #[test]
-fn smaller_fallback_window_and_response_reserve_bound_the_request() {
+fn smaller_fallback_window_and_safety_reserve_bound_the_request() {
     let config = AgentConfig {
         model: "claude-sonnet-4-5".into(),
         compress_target_tokens: 200_000,
-        max_tokens: 2048,
         provider_fallbacks: vec![serde_json::from_value(serde_json::json!({
             "provider": "deepseek", "model": "deepseek-chat"
         }))
@@ -26,19 +25,15 @@ fn smaller_fallback_window_and_response_reserve_bound_the_request() {
     };
     let budget = ContextBudget::from_config(&config).unwrap();
     assert_eq!(budget.model_window_tokens, Some(64_000));
-    assert_eq!(budget.input_tokens, 64_000 - 2048 - 1024);
+    assert_eq!(budget.input_tokens, 64_000 - 1024);
 }
 
 #[test]
-fn zero_budget_and_exhausted_model_window_are_errors() {
-    let mut config = AgentConfig {
+fn zero_budget_is_an_error() {
+    let config = AgentConfig {
         compress_target_tokens: 0,
         ..Default::default()
     };
-    assert!(ContextBudget::from_config(&config).is_err());
-    config.compress_target_tokens = 80_000;
-    config.model = "deepseek-chat".into();
-    config.max_tokens = 64_000;
     assert!(ContextBudget::from_config(&config).is_err());
 }
 

@@ -113,17 +113,10 @@ fn app_permissions_bridge_forwards_the_exact_request_and_session() {
             json!({"apps": []}),
         );
         let request = request.expect("valid permission JSON must reach the selected broker");
-        let expected_command = if session.is_some() {
-            Command::SystemAppPermissions
-        } else {
-            Command::PermissionApps
-        };
-        assert_eq!(request.command, expected_command);
-        let mut expected = json!({"action":"list"});
-        if let Some(session) = session {
-            expected["session"] = json!(session);
-        }
-        assert_eq!(request.params, expected);
+        assert_eq!(request.command, Command::SystemAppPermissions);
+        let session =
+            session.map_or_else(|| format!("host-{}", std::process::id()), str::to_string);
+        assert_eq!(request.params, json!({"action": "list", "session": session}));
     }
 }
 

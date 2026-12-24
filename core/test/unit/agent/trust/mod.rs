@@ -103,7 +103,12 @@ fn untrusted_and_extension_sources_are_always_fenced_or_tool_definitions() {
                 "{kind} is owner-controlled context but is projected unfenced"
             ),
             TrustClass::ModelGenerated
-                if matches!(kind, SourceKind::WorkspaceAgentReport | SourceKind::DelegatedTaskBrief) =>
+                if matches!(
+                    kind,
+                    SourceKind::WorkspaceAgentReport
+                        | SourceKind::DelegatedTaskBrief
+                        | SourceKind::AgentMessage
+                ) =>
             {
                 assert_eq!(
                     profile.projection,
