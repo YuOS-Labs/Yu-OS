@@ -101,11 +101,16 @@ hl.curve("yuos-ease",  { type = "bezier", points = { {0.22, 1}, {0.36, 1} } })
 hl.curve("yuos-space", { type = "bezier", points = { {0.19, 1}, {0.22, 1} } })
 hl.curve("yuos-hold",  { type = "bezier", points = { {1, 0}, {1, 0} } })
 
-hl.animation({ leaf = "windowsIn",   enabled = true, speed = 1.6, bezier = "yuos-ease", style = "popin 96%" })
-hl.animation({ leaf = "windowsOut",  enabled = true, speed = 1.6, bezier = "yuos-ease", style = "popin 96%" })
-hl.animation({ leaf = "fadeIn",      enabled = true, speed = 1.6, bezier = "yuos-ease" })
-hl.animation({ leaf = "fadeOut",     enabled = true, speed = 1.6, bezier = "yuos-ease" })
-hl.animation({ leaf = "windowsMove", enabled = true, speed = 1.4, bezier = "yuos-ease" })
+-- A window springs open and into its place, and fades away when it closes. `speed` plays no
+-- part in a spring.
+hl.curve("yuos-open", { type = "spring", mass = 1, stiffness = 420, damping = 33 })
+hl.curve("yuos-move", { type = "spring", mass = 1, stiffness = 380, damping = 36 })
+
+hl.animation({ leaf = "windowsIn",   enabled = true, speed = 1, spring = "yuos-open", style = "popin 90%" })
+hl.animation({ leaf = "windowsOut",  enabled = true, speed = 1.7, bezier = "yuos-ease", style = "popin 94%" })
+hl.animation({ leaf = "fadeIn",      enabled = true, speed = 1.4, bezier = "yuos-ease" })
+hl.animation({ leaf = "fadeOut",     enabled = true, speed = 1.3, bezier = "yuos-ease" })
+hl.animation({ leaf = "windowsMove", enabled = true, speed = 1, spring = "yuos-move" })
 -- GTK apps close and reopen Fcitx's candidate window on every keystroke. A slow
 -- fade leaves a trail and no fade flickers, so the closed one stays unchanged
 -- just long enough for the next to open.
