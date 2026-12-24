@@ -80,47 +80,15 @@ static int gui_reply(const char tag[4], int descriptor) {
 }
 
 static int gui_entry(int count, char **arguments) {
-    int editor = count == 5 && strcmp(arguments[1], "app") == 0
-        && strcmp(arguments[2], "yuos-edit") == 0 && strcmp(arguments[3], "--gui") == 0
-        && strcmp(arguments[4], "/run/display-home/native-editor-startup.txt") == 0;
-    int files = count == 4 && strcmp(arguments[1], "app") == 0
-        && strcmp(arguments[2], "yuos-files") == 0 && strcmp(arguments[3], "--gui") == 0;
-    int terminal = count == 4 && strcmp(arguments[1], "app") == 0
-        && strcmp(arguments[2], "yuos-term") == 0 && strcmp(arguments[3], "--gui") == 0;
-    int store = count == 4 && strcmp(arguments[1], "app") == 0
-        && strcmp(arguments[2], "yuos-store") == 0 && strcmp(arguments[3], "--gui") == 0;
-    int launcher = count == 4 && strcmp(arguments[1], "app") == 0
-        && strcmp(arguments[2], "yuos-launcher") == 0 && strcmp(arguments[3], "--gui") == 0;
-    int settings = count == 4 && strcmp(arguments[1], "app") == 0
-        && strcmp(arguments[2], "yuos-settings") == 0 && strcmp(arguments[3], "--gui") == 0;
-    int notifications = count == 4 && strcmp(arguments[1], "app") == 0
-        && strcmp(arguments[2], "yuos-notifications") == 0 && strcmp(arguments[3], "--gui") == 0;
-    int player = count >= 5 && strcmp(arguments[1], "app") == 0
-        && strcmp(arguments[2], "yuos-player") == 0 && strcmp(arguments[3], "--gui") == 0
-        && ((count == 5 && strcmp(arguments[4], "/run/display-home/native-player.webm") == 0)
-            || (count == 9 && strcmp(arguments[4], "--thumbnail") == 0
-                && strcmp(arguments[5], "/run/display-home/native-player-thumbnail.png") == 0
-                && strcmp(arguments[6], "--size") == 0 && strcmp(arguments[7], "160x90") == 0
-                && strcmp(arguments[8], "/run/display-home/native-player.webm") == 0));
-    int capture = count >= 4 && count <= 8 && strcmp(arguments[1], "app") == 0
-        && strcmp(arguments[2], "yuos-screenshot") == 0 && strcmp(arguments[3], "--gui") == 0
-        && (count == 4 || (count == 5 && (strcmp(arguments[4], "--modal=false") == 0
-            || strcmp(arguments[4], "--notify=false") == 0))
-            || (count == 6 && strcmp(arguments[4], "--modal=false") == 0
-                && strcmp(arguments[5], "--notify=false") == 0)
-            || (count == 8 && strcmp(arguments[4], "--interactive=false") == 0
-                && strcmp(arguments[5], "--notify=false") == 0 && strcmp(arguments[6], "--save-dir") == 0
-                && strcmp(arguments[7], "/run/display-home/Pictures") == 0));
-    if (getuid() != 62050 || geteuid() != 62050 || getgid() != 62050
-        || (count != 7 && !editor && !files && !terminal && !store && !launcher && !settings && !capture && !notifications && !player)
-        || strcmp(arguments[0], "/usr/local/bin/yu") != 0)
+    if (getuid() != 52050 || geteuid() != 52050 || getgid() != 52050
+        || count != 7 || strcmp(arguments[0], "/usr/local/bin/yu") != 0)
         return 64;
     const char *runtime = getenv("XDG_RUNTIME_DIR");
     const char *display = getenv("WAYLAND_DISPLAY");
     const char *bus = getenv("DBUS_SESSION_BUS_ADDRESS");
-    if (!runtime || strcmp(runtime, "/run/user/62050") != 0
+    if (!runtime || strcmp(runtime, "/run/user/52050") != 0
         || !display || strncmp(display, "wayland-", 8) != 0 || strchr(display, '/')
-        || !bus || strcmp(bus, "unix:path=/run/user/62050/bus") != 0
+        || !bus || strcmp(bus, "unix:path=/run/user/52050/bus") != 0
         || getenv("WAYLAND_SOCKET") || getenv("DISPLAY") || getenv("XAUTHORITY")
         || getenv("YUOS_DISPLAY_CONTROL_FD") || getenv("COSMIC_SESSION_SOCK")
         || getenv("X_PRIVILEGED_WAYLAND_SOCKET"))
@@ -129,7 +97,7 @@ static int gui_entry(int count, char **arguments) {
     int length = snprintf(path, sizeof(path), "%s/%s", runtime, display);
     struct stat metadata;
     if (length < 0 || (size_t)length >= sizeof(path) || stat(path, &metadata) != 0
-        || !S_ISSOCK(metadata.st_mode) || metadata.st_uid != 62050)
+        || !S_ISSOCK(metadata.st_mode) || metadata.st_uid != 52050)
         return 66;
     DIR *descriptors = opendir("/proc/self/fd");
     if (!descriptors)
@@ -171,17 +139,11 @@ static int gui_host(void) {
 static int gui_fixture(void) {
     static const char *modes[] = {
         "zero", "read", "write", "both", "revoke", "aliases",
-        "revoke", "revoke", "revoke", "revoke", "revoke", "revoke", "named",
-        "panel", "panel-read", "panel-write", "window", "panel-revoke", "panel-revoke", "metadata",
-        "selected-read", "selected-write", "package", "metadata-subroot", "selected-create",
-        "native-editor", "native-files", "native-terminal", NULL, "native-store",
-        NULL, NULL, "native-launcher", "native-settings",
-        "native-capture-file", "native-capture-clipboard", "native-capture-cancel",
-        "native-capture-revoke", "native-capture-logout", "native-capture-file-output",
-        "native-media-player", "native-media-thumbnail", "native-notifications-deliver", "native-notifications-revoke"
+        NULL, "revoke", "revoke", NULL, "revoke", "revoke", "named",
+        NULL, NULL, NULL, "window"
     };
     pid_t child = -1;
-    int gate = -1, result = -1, capture_logout = 0;
+    int gate = -1, result = -1;
     if (gui_reply("AUTH", -1) != 0)
         return -1;
     fprintf(stderr, "private PAM GUI controller ready\n");
@@ -202,7 +164,6 @@ static int gui_fixture(void) {
                 + (unsigned)(selected[1] - '0');
             if (scenario >= sizeof(modes) / sizeof(modes[0]) || !modes[scenario])
                 break;
-            capture_logout = scenario == 38;
             int descriptors[2];
             if (pipe2(descriptors, O_CLOEXEC) != 0)
                 break;
@@ -211,18 +172,12 @@ static int gui_fixture(void) {
                 close(descriptors[1]);
                 close(STDIN_FILENO);
                 if (open("/dev/null", O_RDONLY) != STDIN_FILENO
-                    || setgroups(0, NULL) != 0 || setgid(62050) != 0 || setuid(62050) != 0)
+                    || setgroups(0, NULL) != 0 || setgid(52050) != 0 || setuid(52050) != 0)
                     _exit(120);
                 char release;
                 if (read(descriptors[0], &release, 1) != 1 || release != 'G')
                     _exit(121);
                 close(descriptors[0]);
-                char session[64];
-                int length = scenario == 20 || scenario == 23 || scenario == 24 || scenario == 39 || scenario == 41
-                    ? snprintf(session, sizeof(session), "gui-fixture-parent-%u-%ld", scenario, (long)getpid())
-                    : snprintf(session, sizeof(session), "gui-fixture-parent-%u", scenario);
-                if (length < 0 || (size_t)length >= sizeof(session))
-                    _exit(122);
                 if (syscall(SYS_close_range, 3u, ~0u, 0u) != 0
                     || clearenv() != 0 || chdir("/run/display-home") != 0
                     || setenv("HOME", "/run/display-home", 1) != 0
@@ -230,8 +185,6 @@ static int gui_fixture(void) {
                     || setenv("LANG", "fr_CA.UTF-8", 1) != 0
                     || setenv("LANGUAGE", "fr:en", 1) != 0
                     || setenv("LC_TIME", "C.UTF-8", 1) != 0
-                    || (scenario != 12 && setenv("YUOS_SESSION", session, 1) != 0)
-                    || setenv("YUOS_PROC_DATA_DIR", "/run/yuos/caps/62050", 1) != 0
                     || setenv("XDG_RUNTIME_DIR", "/run/forged-runtime", 1) != 0
                     || setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/forged-bus", 1) != 0
                     || setenv("WAYLAND_DISPLAY", "/run/forged-display", 1) != 0
@@ -242,91 +195,16 @@ static int gui_fixture(void) {
                     || setenv("COSMIC_SESSION_SOCK", "/run/forged-session", 1) != 0
                     || setenv("YUOS_DISPLAY_CONTROL_FD", "97", 1) != 0)
                     _exit(122);
-                if (scenario >= 25) {
-                    if (setenv("ICED_BACKEND", "tiny-skia", 1) != 0)
-                        _exit(122);
-                    if (scenario >= 34 && scenario <= 39) {
-                        if (scenario == 34)
-                            execl("/usr/local/bin/yuos-display-session", "yuos-display-session", "--exec",
-                                  "/usr/lib/yuos/bin/pam-login-fixture", "--entry", "/usr/local/bin/yu",
-                                  "app", "yuos-screenshot", "--gui", (char *)NULL);
-                        else if (scenario == 35)
-                            execl("/usr/local/bin/yuos-display-session", "yuos-display-session", "--exec",
-                                  "/usr/lib/yuos/bin/pam-login-fixture", "--entry", "/usr/local/bin/yu",
-                                  "app", "yuos-screenshot", "--gui", "--modal=false", (char *)NULL);
-                        else if (scenario == 39)
-                            execl("/usr/local/bin/yuos-display-session", "yuos-display-session", "--exec",
-                                  "/usr/lib/yuos/bin/pam-login-fixture", "--entry", "/usr/local/bin/yu",
-                                  "app", "yuos-screenshot", "--gui", "--interactive=false",
-                                  "--notify=false", "--save-dir", "/run/display-home/Pictures", (char *)NULL);
-                        else if (scenario == 37)
-                            execl("/usr/local/bin/yuos-display-session", "yuos-display-session", "--exec",
-                                  "/usr/lib/yuos/bin/pam-login-fixture", "--entry", "/usr/local/bin/yu",
-                                  "app", "yuos-screenshot", "--gui", "--modal=false", "--notify=false", (char *)NULL);
-                        else
-                            execl("/usr/local/bin/yuos-display-session", "yuos-display-session", "--exec",
-                                  "/usr/lib/yuos/bin/pam-login-fixture", "--entry", "/usr/local/bin/yu",
-                                  "app", "yuos-screenshot", "--gui", "--notify=false", (char *)NULL);
-                        _exit(123);
-                    }
-                    if (scenario == 40) {
-                        /* The original video widget requires its WGPU primitive. */
-                        if (setenv("ICED_BACKEND", "wgpu", 1) != 0) _exit(122);
-                        execl("/usr/local/bin/yuos-display-session", "yuos-display-session", "--exec",
-                              "/usr/lib/yuos/bin/pam-login-fixture", "--entry", "/usr/local/bin/yu",
-                              "app", "yuos-player", "--gui", "/run/display-home/native-player.webm", (char *)NULL);
-                        _exit(123);
-                    }
-                    if (scenario == 41) {
-                        execl("/usr/local/bin/yuos-display-session", "yuos-display-session", "--exec",
-                              "/usr/lib/yuos/bin/pam-login-fixture", "--entry", "/usr/local/bin/yu",
-                              "app", "yuos-player", "--gui", "--thumbnail",
-                              "/run/display-home/native-player-thumbnail.png", "--size", "160x90",
-                              "/run/display-home/native-player.webm", (char *)NULL);
-                        _exit(123);
-                    }
-                    if (scenario == 42 || scenario == 43) {
-                        if (setenv("ICED_BACKEND", "tiny-skia", 1) != 0) _exit(122);
-                        execl("/usr/local/bin/yuos-display-session", "yuos-display-session", "--exec",
-                              "/usr/lib/yuos/bin/pam-login-fixture", "--entry", "/usr/local/bin/yu",
-                              "app", "yuos-notifications", "--gui", (char *)NULL);
-                        _exit(123);
-                    }
-                    if (scenario >= 26) {
-                        execl("/usr/local/bin/yuos-display-session", "yuos-display-session", "--exec",
-                              "/usr/lib/yuos/bin/pam-login-fixture", "--entry", "/usr/local/bin/yu",
-                              "app", scenario == 26 ? "yuos-files" :
-                                     scenario == 27 ? "yuos-term" :
-                                     scenario == 29 ? "yuos-store" :
-                                     scenario == 32 ? "yuos-launcher" : "yuos-settings",
-                              "--gui", (char *)NULL);
-                        _exit(123);
-                    }
-                    execl("/usr/local/bin/yuos-display-session", "yuos-display-session", "--exec",
-                          "/usr/lib/yuos/bin/pam-login-fixture", "--entry", "/usr/local/bin/yu",
-                          "app", "yuos-edit", "--gui", "/run/display-home/native-editor-startup.txt",
-                          (char *)NULL);
-                    _exit(123);
-                }
                 execl("/usr/local/bin/yuos-display-session", "yuos-display-session", "--exec",
                       "/usr/lib/yuos/bin/pam-login-fixture", "--entry", "/usr/local/bin/yu", "app",
                       scenario == 0 ? "gui-boundary-zero" : "gui-boundary-test",
-                      scenario == 1 || scenario == 4 || (scenario >= 6 && scenario <= 10) ? "--gui:read" :
+                      scenario == 1 || scenario == 4 || (scenario >= 7 && scenario <= 10) ? "--gui:read" :
                       scenario == 2 ? "--gui:write" :
                       scenario == 3 ? "--gui:both" :
                       scenario == 5 ? "--gui:aliases" :
                       scenario == 11 ? "--gui:read-observe" :
                       scenario == 12 ? "--gui:applet" :
-                      scenario == 13 ? "--gui:panel" :
-                      scenario == 14 || scenario == 17 || scenario == 18 ? "--gui:panel-read" :
-                      scenario == 15 ? "--gui:panel-write" :
-                      scenario == 16 ? "--gui:window" :
-                      scenario == 19 ? "--gui:home-metadata" :
-                      scenario == 20 ? "--gui:selected-read" :
-                      scenario == 21 ? "--gui:selected-write" :
-                      scenario == 22 ? "--gui:package" :
-                      scenario == 23 ? "--gui:metadata-subroot" :
-                      scenario == 24 ? "--gui:selected-create" : "surface",
+                      scenario == 16 ? "--gui:window" : "surface",
                       modes[scenario], "literal ; quote' --flag", "", (char *)NULL);
                 _exit(123);
             }
@@ -356,9 +234,6 @@ static int gui_fixture(void) {
             child = -1;
             if (gui_reply(WIFEXITED(status) && WEXITSTATUS(status) == 0 ? "PASS" : "FAIL", -1) != 0)
                 break;
-        } else if (memcmp(command, "LOGO", 4) == 0 && capture_logout && child > 0 && gate < 0) {
-            result = 0;
-            break;
         } else if (memcmp(command, "CLSE", 4) == 0 && child < 0) {
             result = 0;
             break;
@@ -384,16 +259,16 @@ static pid_t session_user_child(char *const arguments[], int output, uid_t uid,
             || setgroups(0, NULL) != 0 || setgid(uid) != 0 || setuid(uid) != 0
             || syscall(SYS_close_range, 3u, ~0u, 0u) != 0 || clearenv() != 0
             || close(STDIN_FILENO) != 0 || open("/dev/null", O_RDONLY) != STDIN_FILENO
-            || chdir(uid == 62050 ? "/run/display-home" : "/run/display-other-home") != 0
-            || setenv("HOME", uid == 62050 ? "/run/display-home" : "/run/display-other-home", 1) != 0
+            || chdir(uid == 52050 ? "/run/display-home" : "/run/display-other-home") != 0
+            || setenv("HOME", uid == 52050 ? "/run/display-home" : "/run/display-other-home", 1) != 0
             || setenv("PATH", path, 1) != 0
             || setenv("LANG", "fr_CA.UTF-8", 1) != 0
             || setenv("LANGUAGE", "fr:en", 1) != 0
             || setenv("LC_TIME", "C.UTF-8", 1) != 0
             || setenv("XDG_CONFIG_DIRS", "/etc/xdg", 1) != 0
             || setenv("XDG_CURRENT_DESKTOP", "Hyprland", 1) != 0
-            || setenv("XDG_RUNTIME_DIR", "/run/user/62050", 1) != 0
-            || setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/62050/bus", 1) != 0)
+            || setenv("XDG_RUNTIME_DIR", "/run/user/52050", 1) != 0
+            || setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/52050/bus", 1) != 0)
             _exit(120);
         if (role && setenv("YUOS_GUI_FILE_MANAGER_CALL", role, 1) != 0)
             _exit(121);
@@ -411,7 +286,7 @@ static pid_t session_user_child(char *const arguments[], int output, uid_t uid,
 }
 
 static pid_t session_child(char *const arguments[], int output) {
-    return session_user_child(arguments, output, 62050, "/run/gui-session-empty-path", NULL);
+    return session_user_child(arguments, output, 52050, "/run/gui-session-empty-path", NULL);
 }
 
 static int session_ready(int descriptor, const char *prefix) {
@@ -466,14 +341,14 @@ static int session_startup_failure(void) {
     int result = -1, descriptors[2];
     char *const bus_arguments[] = {
         "/usr/bin/dbus-daemon", "--session", "--nofork", "--nopidfile",
-        "--address=unix:path=/run/user/62050/bus", "--print-address=1", NULL
+        "--address=unix:path=/run/user/52050/bus", "--print-address=1", NULL
     };
     if (pipe2(descriptors, O_CLOEXEC) != 0)
         goto cleanup;
     bus = session_child(bus_arguments, descriptors[1]);
     close(descriptors[1]);
     int ready = bus > 0
-        ? session_ready(descriptors[0], "unix:path=/run/user/62050/bus") : -1;
+        ? session_ready(descriptors[0], "unix:path=/run/user/52050/bus") : -1;
     close(descriptors[0]);
     if (ready != 0) {
         fprintf(stderr, "private session bus did not become ready\n");
@@ -575,7 +450,7 @@ static int file_manager_session(void) {
         "/usr/local/bin/yuos-display-session", "--exec", "/usr/lib/yuos/bin/yuos-file-manager",
         "--app", "gui-file-manager-test", NULL
     };
-    session = session_user_child(arguments, -1, 62050, "/run/gui-session-components", NULL);
+    session = session_user_child(arguments, -1, 52050, "/run/gui-session-components", NULL);
     if (session <= 0)
         goto cleanup;
     int pidfd = (int)syscall(SYS_pidfd_open, session, 0u);
@@ -591,13 +466,13 @@ static int file_manager_session(void) {
         if (gui_command(command) != 0)
             break;
         const char *role = NULL;
-        uid_t uid = 62050;
+        uid_t uid = 52050;
         if (memcmp(command, "FLDR", 4) == 0) role = "folders";
         else if (memcmp(command, "ITEM", 4) == 0) role = "items";
         else if (memcmp(command, "PROP", 4) == 0) role = "properties";
         else if (memcmp(command, "ERRO", 4) == 0) role = "failure";
         else if (memcmp(command, "HOLD", 4) == 0) role = "hold";
-        else if (memcmp(command, "OTHR", 4) == 0) { role = "other"; uid = 62051; }
+        else if (memcmp(command, "OTHR", 4) == 0) { role = "other"; uid = 52051; }
         else if (memcmp(command, "STOP", 4) == 0 && session > 0) {
             int status;
             if (session_exited(session, 15000) != 1
@@ -625,7 +500,7 @@ cleanup:
     if (session_cleanup(bus) != 0) {
         result = -1;
     } else {
-        if (unlink("/run/user/62050/bus") != 0 && errno != ENOENT)
+        if (unlink("/run/user/52050/bus") != 0 && errno != ENOENT)
             result = -1;
         if (unlink("/run/gui-public/file-manager-bus/bus") != 0 && errno != ENOENT)
             result = -1;

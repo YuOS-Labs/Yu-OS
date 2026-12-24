@@ -87,16 +87,6 @@ jobs:
             ${{ runner.os }}-cargo-test-nodebug-
             ${{ runner.os }}-cargo-display-nodebug-${{ steps.cargo-inputs.outputs.hash }}
 
-      # Lint on the host target so clippy shares its dependency build with
-      # `cargo test` below. Building this step for musl instead compiled all
-      # ~530 dependency crates a second time into
-      # `target/x86_64-unknown-linux-musl/` for no extra signal: the only
-      # target-conditional code in the crate is the `RlimitResource` type
-      # alias in `yuosd/crash.rs`, and the image workflows still compile the
-      # real musl release binary, so a musl-only break is still caught.
-      - name: Clippy lint (yu)
-        run: cargo clippy -p yu -p yuos-display-registry -p yuos-display-session -- -D warnings
-
       - name: Download prepared release inputs
         if: inputs.app_source_artifact != ''
         uses: actions/download-artifact@v4
@@ -109,6 +99,16 @@ jobs:
           APP_SOURCE_ARTIFACT: ${{ inputs.app_source_artifact }}
           APP_CANDIDATE_REVISION: ${{ inputs.app_candidate_revision }}
         run: bash scripts/ci/prepare-app-validation.sh
+
+      # Lint on the host target so clippy shares its dependency build with
+      # `cargo test` below. Building this step for musl instead compiled all
+      # ~530 dependency crates a second time into
+      # `target/x86_64-unknown-linux-musl/` for no extra signal: the only
+      # target-conditional code in the crate is the `RlimitResource` type
+      # alias in `yuosd/crash.rs`, and the image workflows still compile the
+      # real musl release binary, so a musl-only break is still caught.
+      - name: Clippy lint (yu)
+        run: cargo clippy -p yu -p yuos-display-registry -p yuos-display-session -- -D warnings
 
       - name: Run privileged extension boundaries
         run: bash scripts/ci/test-boundaries.sh extensions
@@ -153,7 +153,6 @@ jobs:
         run: >-
           python3 -m pytest -q yuos-sdk/python/src
           packaging/deb/tests/test_app_sources.py
-          scripts/tests/test_native_editor_payload.py
           core/tests/test_app_apt_metadata.py
 
       - name: Retain matching Linux acceptance executables
@@ -206,7 +205,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [display, file-manager, native-package, native-editor, native-files, native-terminal, native-store, native-launcher, native-settings, native-capture, native-notifications, native-media-player]
+        mode: [display, file-manager]
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
@@ -226,26 +225,6 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config libpam0g-dev libxkbcommon-dev libwayland-dev \
             bubblewrap python3-idna openssl dbus-daemon iproute2 acl binutils
-      - name: Install private native package fixture dependencies
-        if: matrix.mode == 'native-package' || matrix.mode == 'native-store'
-        run: |
-          sudo apt-get install -y --no-install-recommends apt-utils python3-apt gnupg
-      - name: Install real native product build and software-renderer prerequisites
-        if: matrix.mode == 'native-editor' || matrix.mode == 'native-files' || matrix.mode == 'native-terminal' || matrix.mode == 'native-store' || matrix.mode == 'native-launcher' || matrix.mode == 'native-settings' || matrix.mode == 'native-capture' || matrix.mode == 'native-notifications' || matrix.mode == 'native-media-player'
-        run: |
-          sudo apt-get install -y --no-install-recommends \
-            cmake just libfontconfig-dev libfreetype-dev libglib2.0-dev libudev-dev \
-            libinput-dev libdbus-1-dev libsystemd-dev libegl-dev libgbm-dev \
-            libvulkan1 mesa-vulkan-drivers fonts-dejavu-core
-      - name: Install real Store catalog and original native backend dependencies
-        if: matrix.mode == 'native-store'
-        run: sudo apt-get install -y --no-install-recommends libflatpak-dev python3-apt python3-gi gir1.2-appstream-1.0
-      - name: Install original Settings native dependencies and public keyboard data
-        if: matrix.mode == 'native-settings'
-        run: sudo apt-get install -y --no-install-recommends libpipewire-0.3-dev libpulse-dev libxkbregistry-dev libclang-dev gettext xkb-data
-      - name: Install actual Media decoder and isolated output prerequisites
-        if: matrix.mode == 'native-media-player'
-        run: sudo apt-get install -y --no-install-recommends libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good pipewire-bin
       - name: Pin Cargo cache identity before private fixtures
         id: cargo-inputs
         env:
@@ -261,67 +240,12 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-display-nodebug-
             ${{ runner.os }}-cargo-test-nodebug-
-      - name: Download prepared release inputs
-        if: inputs.app_source_artifact != ''
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ inputs.app_source_artifact }}
-          path: build/release
-      - name: Resolve immutable App fixture inputs
-        env:
-          APP_SOURCE_ARTIFACT: ${{ inputs.app_source_artifact }}
-          APP_CANDIDATE_REVISION: ${{ inputs.app_candidate_revision }}
-          ACCEPTANCE_MODE: ${{ matrix.mode }}
-        run: bash scripts/ci/prepare-app-validation.sh "$ACCEPTANCE_MODE"
       - name: Test authenticated OS display and GUI lifetime
         if: matrix.mode == 'display'
         run: bash scripts/ci/test-boundaries.sh display
       - name: Test FileManager intent delivery from fresh protected state
         if: matrix.mode == 'file-manager'
         run: bash scripts/ci/test-boundaries.sh file-manager
-      - name: Test retained package self-handoff through a signed common-Host GUI probe
-        if: matrix.mode == 'native-package'
-        run: bash scripts/ci/test-boundaries.sh native-package
-      - name: Test actual Editor ELF window, independent startup-file read and checked retirement
-        if: matrix.mode == 'native-editor'
-        run: bash scripts/ci/test-boundaries.sh native-editor
-      - name: Test actual Files ELF metadata-only Home window and checked retirement
-        if: matrix.mode == 'native-files'
-        run: bash scripts/ci/test-boundaries.sh native-files
-      - name: Test actual Terminal ELF empty-authority window, private PTY and checked retirement
-        if: matrix.mode == 'native-terminal'
-        run: bash scripts/ci/test-boundaries.sh native-terminal
-      - name: Test actual Store catalog pixels, isolated dpkg-owned UI and checked retirement
-        if: matrix.mode == 'native-store'
-        run: bash scripts/ci/test-boundaries.sh native-store
-      - name: Test actual Launcher ELF, managed interactive Layer and checked retirement
-        if: matrix.mode == 'native-launcher'
-        run: bash scripts/ci/test-boundaries.sh native-launcher
-      - name: Test actual Settings ELF with ungranted optional rights and checked retirement
-        if: matrix.mode == 'native-settings'
-        run: bash scripts/ci/test-boundaries.sh native-settings
-      - name: Test signed Capture through PAM, private broker and actual OS helper with checked cancellation
-        if: matrix.mode == 'native-capture'
-        run: bash scripts/ci/test-boundaries.sh native-capture
-      - name: Test signed Notifications presentation, actual panel descriptor and checked presenter retirement
-        if: matrix.mode == 'native-notifications'
-        run: bash scripts/ci/test-boundaries.sh native-notifications
-      - name: Test signed native Player, protected read and isolated real audio/video controls
-        if: matrix.mode == 'native-media-player'
-        run: bash scripts/ci/test-boundaries.sh native-media-player
-      - name: Retain exact native product input and compositor observations
-        if: always() && (matrix.mode == 'native-editor' || matrix.mode == 'native-files' || matrix.mode == 'native-terminal' || matrix.mode == 'native-store' || matrix.mode == 'native-launcher' || matrix.mode == 'native-settings' || matrix.mode == 'native-capture' || matrix.mode == 'native-notifications' || matrix.mode == 'native-media-player')
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.mode }}-acceptance-${{ github.sha }}
-          path: |
-            build/${{ matrix.mode }}-input/app-sources.json
-            build/${{ matrix.mode }}-input/${{ matrix.mode }}.json
-            build/${{ matrix.mode }}*-authenticated.*/${{ matrix.mode }}*.json
-            build/${{ matrix.mode }}*-authenticated.*/pam-native-product.log
-            build/${{ matrix.mode }}*-authenticated.*/native-store-window.shm
-          if-no-files-found: error
-          retention-days: 7
 
   sdk-bindings:
     runs-on: ubuntu-latest

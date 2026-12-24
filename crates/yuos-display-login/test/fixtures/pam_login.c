@@ -90,7 +90,7 @@ int main(int argc, char **argv) {
     if (result == PAM_SUCCESS)
         result = pam_putenv(handle, "LANGUAGE=fr:en");
     if (result == PAM_SUCCESS && strcmp(argv[2], "non-root-open") == 0) {
-        if (setgroups(0, NULL) != 0 || setgid(62050) != 0 || setuid(62050) != 0)
+        if (setgroups(0, NULL) != 0 || setgid(52050) != 0 || setuid(52050) != 0)
             result = PAM_SYSTEM_ERR;
     }
     if (result == PAM_SUCCESS)
@@ -104,7 +104,7 @@ int main(int argc, char **argv) {
     unsigned owner, session;
     if (kernel_number("/proc/self/loginuid", &owner) != 0
         || kernel_number("/proc/self/sessionid", &session) != 0
-        || owner != 62050 || session == 0xffffffffu) {
+        || owner != 52050 || session == 0xffffffffu) {
         fprintf(stderr, "PAM did not establish the actual kernel login identity\n");
         pam_close_session(handle, PAM_SILENT);
         pam_end(handle, PAM_SESSION_ERR);
@@ -124,7 +124,7 @@ int main(int argc, char **argv) {
     } else if (strcmp(argv[2], "inherited-handle") == 0) {
         pid_t child = fork();
         if (child == 0) {
-            if (setgroups(0, NULL) != 0 || setgid(62050) != 0 || setuid(62050) != 0)
+            if (setgroups(0, NULL) != 0 || setgid(52050) != 0 || setuid(52050) != 0)
                 _exit(70);
             int closed = display_hook(handle, 0);
             pam_end(handle, closed);
@@ -142,7 +142,7 @@ int main(int argc, char **argv) {
         for (unsigned index = 0; index < 40; index++) {
             pid_t child = fork();
             if (child == 0) {
-                if (setgroups(0, NULL) != 0 || setgid(62050) != 0 || setuid(62050) != 0
+                if (setgroups(0, NULL) != 0 || setgid(52050) != 0 || setuid(52050) != 0
                     || syscall(SYS_close_range, 3u, ~0u, 0u) != 0 || clearenv() != 0)
                     _exit(72);
                 execl("/usr/local/bin/yuos-display-session", "yuos-display-session",

@@ -374,7 +374,7 @@ fn private_registry_process() {
             "stop\n" => break,
             "native-desktop\n" => {
                 let control = registry
-                    .owner_control(62050, std::process::id())
+                    .owner_control(52050, std::process::id())
                     .unwrap();
                 let response = control
                     .desktop(

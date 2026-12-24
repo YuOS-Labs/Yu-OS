@@ -7,95 +7,16 @@ if [[ $# == 7 && "${7}" == --native-desktop ]]; then
     native_desktop=1
     set -- "${@:1:6}"
 fi
-native_product_input=
-native_product=
-native_app=
-native_launcher_backend=
-native_capture_helper=
-native_notification_helper=
-native_notification_probe=
-notification_case=42
-if [[ $# == 16 && ( "${13}" == --native-notifications-only || "${13}" == --native-notifications-revoke-only ) ]]; then
-    [[ "${13}" != --native-notifications-revoke-only ]] || notification_case=43
-    native_notification_helper=$(realpath -- "${15}")
-    native_notification_probe=$(realpath -- "${16}")
-    [[ -f "$native_notification_helper" && -x "$native_notification_helper" && ! -L "$native_notification_helper" \
-        && -f "$native_notification_probe" && -x "$native_notification_probe" && ! -L "$native_notification_probe" ]] || exit 64
-    set -- "${@:1:12}" --native-notifications-only "${14}"
-elif [[ $# == 14 && "${13}" == --native-notifications-only ]]; then
-    printf 'actual Notifications requires its OS panel helper and owner descriptor probe\n' >&2
-    exit 64
-fi
-if [[ $# == 15 && "${13}" == --native-capture-only ]]; then
-    native_capture_helper=$(realpath -- "${15}")
-    [[ -f "$native_capture_helper" && -x "$native_capture_helper" && ! -L "$native_capture_helper" ]] || exit 64
-    set -- "${@:1:14}"
-elif [[ $# == 14 && "${13}" == --native-capture-only ]]; then
-    printf 'actual Capture requires its matching compiled OS yuosd helper\n' >&2
-    exit 64
-fi
-if [[ $# == 15 && "${13}" == --native-launcher-only ]]; then
-    native_launcher_backend=$(realpath -- "${15}")
-    [[ -f "$native_launcher_backend" && -x "$native_launcher_backend" && ! -L "$native_launcher_backend" ]] || exit 64
-    set -- "${@:1:14}"
-elif [[ $# == 14 && "${13}" == --native-launcher-only ]]; then
-    printf 'actual Launcher requires its compiled OS backend\n' >&2
-    exit 64
-fi
-if [[ $# == 14 && ( "${13}" == --native-editor-only || "${13}" == --native-files-only || "${13}" == --native-terminal-only || "${13}" == --native-store-only || "${13}" == --native-store-package-only || "${13}" == --native-launcher-only || "${13}" == --native-settings-only || "${13}" == --native-capture-only || "${13}" == --native-notifications-only || "${13}" == --native-media-player-only ) ]]; then
-    if [[ "${13}" == --native-editor-only ]]; then
-        native_product=editor
-        native_app=yuos-edit
-    elif [[ "${13}" == --native-files-only ]]; then
-        native_product=files
-        native_app=yuos-files
-    elif [[ "${13}" == --native-terminal-only ]]; then
-        native_product=terminal
-        native_app=yuos-term
-    elif [[ "${13}" == --native-store-only || "${13}" == --native-store-package-only ]]; then
-        native_product=store
-        native_app=yuos-store
-    elif [[ "${13}" == --native-launcher-only ]]; then
-        native_product=launcher
-        native_app=yuos-launcher
-    elif [[ "${13}" == --native-settings-only ]]; then
-        native_product=settings
-        native_app=yuos-settings
-    elif [[ "${13}" == --native-capture-only ]]; then
-        native_product=capture
-        native_app=yuos-screenshot
-    elif [[ "${13}" == --native-notifications-only ]]; then
-        native_product=notifications
-        native_app=yuos-notifications
-    else
-        native_product=media-player
-        native_app=yuos-player
-    fi
-    selection="native-$native_product"
-    if [[ "${13}" == --native-store-package-only ]]; then
-        selection=native-store-package
-    fi
-    native_product_input=$(realpath -- "${14}")
-    [[ -d "$native_product_input/$native_app" && ! -L "$native_product_input/$native_app" \
-        && -f "$native_product_input/native-$native_product.json" && ! -L "$native_product_input/native-$native_product.json" ]] || exit 64
-    set -- "${@:1:12}"
-elif [[ $# == 13 ]]; then
+if [[ $# == 13 ]]; then
     case "${13}" in
         --session-startup-only) selection=startup ;;
         --file-manager-only) selection=file-manager ;;
-        --native-package-only) selection=native-package ;;
         *) exit 64 ;;
     esac
     set -- "${@:1:12}"
 fi
-package_fixture=0
-if [[ "$selection" == native-package || "$selection" == native-store-package ]]; then
-    package_fixture=1
-fi
 [[ "$EUID" == 0 && ( $# == 6 || $# == 12 ) ]] || exit 64
-if [[ "$package_fixture" == 0 ]]; then
-    [[ "$(readlink /proc/self/ns/mnt)" != "$(readlink /proc/1/ns/mnt)" ]] || exit 64
-fi
+[[ "$(readlink /proc/self/ns/mnt)" != "$(readlink /proc/1/ns/mnt)" ]] || exit 64
 registry=$(realpath -- "$1")
 host=$(realpath -- "$2")
 compositor=$(realpath -- "$3")
@@ -105,9 +26,7 @@ private=$(realpath -- "$6")
 gui=0
 if [[ $# == 12 ]]; then
     gui=1
-    if [[ "$package_fixture" == 0 ]]; then
-        [[ "$(readlink /proc/self/ns/net)" != "$(readlink /proc/1/ns/net)" ]] || exit 64
-    fi
+    [[ "$(readlink /proc/self/ns/net)" != "$(readlink /proc/1/ns/net)" ]] || exit 64
     yu=$(realpath -- "$7")
     gui_runner=$(realpath -- "$8")
     app_runner=$(realpath -- "$9")
@@ -116,28 +35,16 @@ if [[ $# == 12 ]]; then
     file_manager=$(realpath -- "${12}")
     [[ -x "$yu" && -x "$gui_runner" && -x "$app_runner" && -x "$probe" \
         && -x "$session" && -x "$file_manager" ]] || exit 64
-    if [[ "$package_fixture" == 0 ]]; then
-        if [[ -z "$native_notification_helper" ]]; then
-            native_notification_helper=$(realpath -e -- "$(dirname -- "$yu")/yuos-notification-panel")
-        fi
-        [[ -f "$native_notification_helper" && -x "$native_notification_helper" \
-            && ! -L "$native_notification_helper" ]] || exit 64
-    fi
 fi
 [[ -x "$registry" && -x "$host" && -x "$compositor" && -f "$pam_module" ]] || exit 64
 [[ -x "$pam_fixture" && -d "$private" && "$private" != / ]] || exit 64
 mount --make-rprivate /
-if [[ "$package_fixture" == 1 ]]; then
-    package_setup=$(realpath -- core/test/unit/yuosd/server/gui_fixture/package_setup.py)
-    /usr/bin/python3 -I -B "$package_setup" isolate
-else
-    mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /run
-    mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /var/lib
-    mkdir "$private/usr-upper" "$private/usr-work"
-    mount -t overlay overlay \
-        -o "lowerdir=/usr,upperdir=$private/usr-upper,workdir=$private/usr-work" /usr
-fi
-if [[ "$gui" == 1 && "$package_fixture" == 0 ]]; then
+mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /run
+mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /var/lib
+mkdir "$private/usr-upper" "$private/usr-work"
+mount -t overlay overlay \
+    -o "lowerdir=/usr,upperdir=$private/usr-upper,workdir=$private/usr-work" /usr
+if [[ "$gui" == 1 ]]; then
     mkdir "$private/etc-upper" "$private/etc-work"
     mount -t overlay overlay \
         -o "lowerdir=/etc,upperdir=$private/etc-upper,workdir=$private/etc-work" /etc
@@ -145,11 +52,6 @@ if [[ "$gui" == 1 && "$package_fixture" == 0 ]]; then
     mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /var/log
     install -d -m0755 /etc/yuos
     mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /etc/yuos
-    if [[ "$selection" == native-store ]]; then
-        mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /var/cache
-        install -d -m0755 /etc/apt
-        mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /etc/apt
-    fi
 fi
 install -d -m0755 /usr/lib/yuos/bin
 install -m0755 "$host" /usr/lib/yuos/bin/yuos-display-host
@@ -160,62 +62,32 @@ if [[ "$gui" == 1 ]]; then
     install -m0755 "$registry" /usr/local/bin/yuos-gui-broker-fixture
     registry=/usr/local/bin/yuos-gui-broker-fixture
     install -m0755 "$yu" /usr/local/bin/yu
-    if [[ "$native_product" == capture ]]; then
-        install -m0755 "$native_capture_helper" /usr/local/bin/yuosd
-    fi
-    if [[ "$native_product" == notifications ]]; then
-        install -m0755 "$native_notification_probe" /usr/lib/yuos/bin/yuos-notification-panel-fixture
-    fi
     install -m0755 "$gui_runner" /usr/local/bin/yuos-gui-runner
     install -m0755 "$app_runner" /usr/local/bin/yuos-app-runner
     install -m0755 "$session" /usr/local/bin/yuos-display-session
-    if [[ "$package_fixture" == 0 ]]; then
-        install -m0755 "$native_notification_helper" /usr/lib/yuos/bin/yuos-notification-panel
-        install -m0755 "$file_manager" /usr/lib/yuos/bin/yuos-file-manager
-    else
-        install -m0755 "${YUOS_APP_APT_TEST_HOOK:?matching compiled APT helper}" /usr/lib/yuos/bin/yuos-app-apt-hook
-        install -m0755 "${YUOS_APP_APT_TEST_HOST:?matching compiled App Host}" /usr/local/bin/yuos-extension-host
-        install -m0644 tools/app_apt_metadata.py /usr/lib/yuos/app-apt-metadata.py
-    fi
+    install -m0755 "$file_manager" /usr/lib/yuos/bin/yuos-file-manager
     install -m0755 "$probe" /usr/lib/yuos/bin/yuos-gui-probe
     install -m0755 "$pam_fixture" /usr/lib/yuos/bin/pam-login-fixture
     install -d -m0755 /usr/lib/yuos/apps /usr/lib/yuos/trust/publishers.d
     mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /usr/lib/yuos/apps
-    if [[ -n "$native_product" ]]; then
-        native_runtime=(--root "$private/native-runtime")
-        if [[ "$native_product" == launcher ]]; then
-            native_runtime+=(--launcher-binary "$native_launcher_backend")
-        fi
-        /usr/bin/python3 -I -B packaging/deb/native_runtime_assets.py "${native_runtime[@]}"
-        if [[ "$native_product" == launcher ]]; then
-            install -m0755 "$private/native-runtime/usr/bin/pop-launcher" /usr/bin/pop-launcher
-            cp -a -- "$private/native-runtime/usr/lib/pop-launcher" /usr/lib/pop-launcher
-        fi
-        mount -t overlay overlay \
-            -o "ro,lowerdir=$private/native-runtime/usr/share/icons:/usr/share/icons" /usr/share/icons
-        cp -a -- "$native_product_input/$native_app" "/usr/lib/yuos/apps/$native_app"
-        chown -hR 0:0 "/usr/lib/yuos/apps/$native_app"
-    fi
 fi
 printf '%s\n' \
     'root:x:0:0:root:/root:/bin/sh' \
-    'yuos-display-test:x:62050:62050:Private display fixture:/run/display-home:/bin/sh' \
-    'yuos-display-other:x:62051:62051:Private negative caller:/run/display-other-home:/bin/sh' \
+    'yuos-display-test:x:52050:52050:Private display fixture:/run/display-home:/bin/sh' \
+    'yuos-display-other:x:52051:52051:Private negative caller:/run/display-other-home:/bin/sh' \
     >"$private/passwd"
-printf '%s\n' 'root:x:0:' 'yuos-display-test:x:62050:' 'yuos-display-other:x:62051:' >"$private/group"
+printf '%s\n' 'root:x:0:' 'yuos-display-test:x:52050:' 'yuos-display-other:x:52051:' \
+    'yuos-extension:x:60999:' >"$private/group"
 hash=$(printf '%s\n' 'private-disposable-display-fixture-password' | openssl passwd -6 -stdin)
 printf 'root:!:20000:0:99999:7:::\nyuos-display-test:%s:20000:0:99999:7:::\nyuos-display-other:!:20000:0:99999:7:::\n' "$hash" \
     >"$private/shadow"
 chmod 0600 "$private/shadow"
-if [[ "$package_fixture" == 1 ]]; then
-    /usr/bin/python3 -I -B "$package_setup" accounts "$private"
-fi
 mount --bind "$private/passwd" /etc/passwd
 mount --bind "$private/group" /etc/group
 mount --bind "$private/shadow" /etc/shadow
 install -d -m0755 /run/yuos /run/user
-install -d -m0700 -o62050 -g62050 /run/display-home /run/user/62050
-install -d -m0700 -o62051 -g62051 /run/display-other-home
+install -d -m0700 -o52050 -g52050 /run/display-home /run/user/52050
+install -d -m0700 -o52051 -g52051 /run/display-other-home
 mkdir -m0700 "$private/pam"
 printf '%s\n' \
     'auth required pam_unix.so' \
@@ -267,24 +139,6 @@ trap cleanup EXIT
 if [[ "$gui" == 1 ]]; then
     install -d -m0700 /run/gui-fixture
     install -d -m0755 /run/gui-public
-    if [[ -n "$native_product" ]]; then
-        install -m0644 "$native_product_input/native-$native_product.json" "/run/gui-fixture/native-$native_product.json"
-        install -d -m0700 -o62050 -g62050 /run/user/62050/native-product-observer
-        printf 'private-native-product-v1' >/run/gui-public/native-product-enabled
-        chmod 0644 /run/gui-public/native-product-enabled
-    fi
-    if [[ "$native_product" == notifications ]]; then
-        printf '%s' "$notification_case" >/run/gui-fixture/native-notification-case
-        chmod 0600 /run/gui-fixture/native-notification-case
-    fi
-    if [[ "$native_product" == calendar || "$native_product" == clipboard || "$native_product" == launcher ]]; then
-        printf '%s' "$native_product" >/run/gui-fixture/native-panel-product
-        chmod 0600 /run/gui-fixture/native-panel-product
-    fi
-    if [[ "$selection" == native-store-package ]]; then
-        printf 'private-store-package-v1' >/run/gui-fixture/native-store-package
-        chmod 0600 /run/gui-fixture/native-store-package
-    fi
     printf 'private-v1' >/run/gui-public/isolated
     chmod 0644 /run/gui-public/isolated
     for kind in mnt net; do
@@ -294,13 +148,13 @@ if [[ "$gui" == 1 ]]; then
     done
     install -d -m0755 /run/gui-session-empty-path
     install -d -m0755 /run/gui-session-components
-    install -d -m0711 -o62050 -g62050 /run/gui-public/file-manager-bus
+    install -d -m0711 -o52050 -g52050 /run/gui-public/file-manager-bus
     cat > /run/gui-public/file-manager-bus.conf <<'BUS'
 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
 <busconfig>
   <type>session</type>
-  <listen>unix:path=/run/user/62050/bus</listen>
+  <listen>unix:path=/run/user/52050/bus</listen>
   <listen>unix:path=/run/gui-public/file-manager-bus/bus</listen>
   <auth>EXTERNAL</auth>
   <policy context="default">
@@ -337,177 +191,13 @@ BUS
     case "$selection" in
         startup) fixture_test=yuosd::server::gui_fixture::private_session_startup_failure ;;
         file-manager) fixture_test=yuosd::server::gui_fixture::private_file_manager_session ;;
-        native-editor) fixture_test=yuosd::server::gui_fixture::native_products::private_native_editor ;;
-        native-files) fixture_test=yuosd::server::gui_fixture::native_products::private_native_files ;;
-        native-terminal) fixture_test=yuosd::server::gui_fixture::native_products::private_native_terminal ;;
-        native-settings) fixture_test=yuosd::server::gui_fixture::native_products::private_native_settings ;;
-        native-capture) fixture_test=yuosd::server::gui_fixture::native_products::private_native_capture ;;
-        native-notifications) fixture_test=yuosd::server::gui_fixture::native_products::private_native_notifications ;;
-        native-media-player) fixture_test=yuosd::server::gui_fixture::native_products::private_native_media_player ;;
-        native-launcher) fixture_test=yuosd::server::gui_fixture::native_products::private_native_panel ;;
-        native-store|native-store-package) fixture_test=yuosd::server::gui_fixture::native_products::private_native_store ;;
-        native-package) fixture_test=yuosd::server::gui_fixture::package::private_native_package_self_handoff ;;
     esac
     listing=$("$registry" --list)
     grep -Fx "$fixture_test: test" <<< "$listing" >/dev/null
-    if [[ "$package_fixture" == 1 ]]; then
-        grep -Fx 'yuosd::server::gui_fixture::package::private_native_package_owner: test' <<< "$listing" >/dev/null
-    fi
     grep -Fx 'yuosd::server::gui_fixture::file_manager::private_file_manager_client: test' \
         <<< "$listing" >/dev/null
-    if [[ "$package_fixture" == 1 ]]; then
-        # PID 1 supervises; authenticated Root providers require pid > 1.
-        "$registry" --exact "$fixture_test" --ignored --nocapture --test-threads=1 &
-        registry_pid=$!
-        wait "$registry_pid" || result=$?
-        registry_pid=
-    else
-        "$registry" --exact "$fixture_test" --ignored --nocapture --test-threads=1 || result=$?
-    fi
-    if [[ -n "$native_product" ]]; then
-        cp "/run/gui-fixture/native-$native_product.json" "$private/native-$native_product.json"
-        chmod 0644 "$private/native-$native_product.json"
-        if [[ "$native_product" == capture && -f /run/gui-fixture/native-capture-consumer.json ]]; then
-            cp /run/gui-fixture/native-capture-consumer.json "$private/native-capture-consumer.json"
-            chmod 0644 "$private/native-capture-consumer.json"
-        fi
-        if [[ "$native_product" == notifications && -f /run/gui-fixture/native-notifications-consumer.json ]]; then
-            cp /run/gui-fixture/native-notifications-consumer.json "$private/native-notifications-consumer.json"
-            chmod 0644 "$private/native-notifications-consumer.json"
-        fi
-        if [[ "$native_product" == media-player && -f /run/gui-fixture/native-media-player-consumer.json ]]; then
-            cp /run/gui-fixture/native-media-player-consumer.json "$private/native-media-player-consumer.json"
-            chmod 0644 "$private/native-media-player-consumer.json"
-        fi
-        if [[ -f /run/user/62050/native-product-observer/window.json ]]; then
-            cp /run/user/62050/native-product-observer/window.json "$private/native-$native_product-window.json"
-            chmod 0644 "$private/native-$native_product-window.json"
-        fi
-        if [[ ( "$native_product" == calendar || "$native_product" == store || "$native_product" == clipboard ) && -f "/run/gui-fixture/native-$native_product-consumer.json" ]]; then
-            cp "/run/gui-fixture/native-$native_product-consumer.json" "$private/native-$native_product-consumer.json"
-            chmod 0644 "$private/native-$native_product-consumer.json"
-            /usr/bin/python3 -I -B - "$private" "$native_product" <<'PY'
-import json, os, pathlib, stat, sys
-
-destination = pathlib.Path(sys.argv[1])
-owner = destination.stat()
-source = pathlib.Path("/run/user/62050/native-product-observer")
-product = sys.argv[2]
-profiles = {
-    "calendar": ("native-calendar-agenda.shm", b"YUOSCALSHM1\0", "yuos.private-calendar"),
-    "store": ("native-store-window.shm", b"YUOSSTRSHM1\0", "yuos.private-store"),
-    "clipboard": ("native-clipboard-history.shm", b"YUOSCLPSHM1\0", "yuos.private-clipboard"),
-}
-assert product in profiles
-popup = product in ("calendar", "clipboard")
-filename, magic, prefix = profiles[product]
-
-def protected(path, uid, limit):
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, "rb") as stream:
-        info = os.fstat(stream.fileno())
-        assert stat.S_ISREG(info.st_mode) and info.st_uid == uid and info.st_nlink == 1
-        assert info.st_mode & 0o077 == 0 and info.st_size <= limit
-        data = stream.read(limit + 1)
-        assert len(data) <= limit
-        return data
-
-def publish(name, data):
-    fd = os.open(destination / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "wb") as stream:
-        os.fchown(stream.fileno(), owner.st_uid, owner.st_gid)
-        stream.write(data)
-
-def checked_snapshot(data, index, window):
-    assert 1 <= index["publications"] <= 32 and index["total_bytes"] <= 32 * 1024 * 1024
-    assert len(data) == index["file_bytes"] and data[:12] == magic
-    size = int.from_bytes(data[12:16], "little")
-    assert size <= 4096 and 16 + size <= len(data)
-    frame = json.loads(data[16:16 + size])
-    pixels = data[16 + size:]
-    assert frame["schema"] == prefix + "-shm-frame/v1"
-    assert frame["synthetic_fixture"] and frame["captured_live"]
-    assert frame["owner_uid"] == 62050 and frame["byte_order"] == "little-endian"
-    assert frame["instance"] == window["instance"] == index["instance"]
-    if popup:
-        assert frame["parent_instance"] == window["instance"]
-        assert frame["role"] == "xdg_popup" and frame["parent_role"] == "zwlr_layer_surface_v1"
-        assert frame["geometry"] == window["popup"]["geometry"]
-    else:
-        assert frame["role"] == "xdg_toplevel"
-        assert frame["parent_role"] is None and frame["parent_instance"] is None
-        assert frame["geometry"] == [0, 0, 800, 600]
-    assert frame["buffer_commit"] == index["snapshot_commit"]
-    assert frame["configure_serial"] == index["configure_serial"]
-    width, height = frame["geometry"][2:]
-    assert 100 <= width <= 4096 and 100 <= height <= 4096
-    assert (frame["raster"]["width"], frame["raster"]["height"]) == (width, height)
-    assert frame["source_format"] in ("argb8888", "xrgb8888")
-    assert frame["stored_stride"] == width * 4 and frame["stored_offset"] == 0
-    assert len(pixels) == frame["stored_bytes"] == width * height * 4
-    checksum = 0xcbf29ce484222325
-    for byte in pixels:
-        checksum = ((checksum ^ byte) * 0x100000001b3) & 0xffffffffffffffff
-    assert f"{checksum:016x}" == frame["pixel_checksum"] == index["pixel_checksum"] == frame["raster"]["pixel_checksum"]
-
-window = json.loads(protected(source / "window.json", 62050, 8192))
-consumer_limit = 64 * 1024 if product == "store" else 16384
-consumer = json.loads(protected(
-    pathlib.Path(f"/run/gui-fixture/native-{product}-consumer.json"), 0, consumer_limit))
-assert window["instance"] == consumer["instance"]
-if popup:
-    assert window["popup"]["closed"]
-    index = window["popup"].get("snapshot") or {}
-    assert index == (consumer.get("passive_agenda_snapshot" if product == "calendar" else "passive_history_snapshot") or {})
-    latest_commit = window["popup"]["buffer_commits"]
-else:
-    assert window["closed"] and window["toplevels"] == 0
-    index = window.get("snapshot") or {}
-    observed = consumer.get("passive_window_snapshot") or {}
-    if index.get("status") == "saved":
-        assert observed["instance"] == index["instance"] == window["instance"]
-        assert observed["snapshot_commit"] <= index["snapshot_commit"]
-    latest_commit = window["buffer_commits"]
-copied, reason = False, index.get("status", "no-captured-frame")
-if index.get("status") == "saved" and index.get("closed") and not index.get("mapped"):
-    if index.get("matches_current_configure") and index["snapshot_commit"] == index["latest_buffer_commit"]:
-        assert index["latest_buffer_commit"] == latest_commit
-        data = protected(source / filename, 62050, 4 * 1024 * 1024 + 4112)
-        checked_snapshot(data, index, window)
-        publish(filename, data)
-        copied, reason = True, "latest-live-frame-retained-through-original-close"
-    else:
-        reason = "latest-frame-or-configure-not-captured"
-publish(filename.removesuffix(".shm") + "-export.json", (json.dumps({
-    "schema": prefix + "-shm-export/v1", "instance": window["instance"],
-    "copied": copied, "reason": reason, "snapshot": index,
-    "reply_decode_asserted": False, "event_text_asserted": False,
-}) + "\n").encode())
-if product == "clipboard":
-    opened = consumer["popup"]
-    index = opened["snapshot"]
-    assert consumer["open_snapshot_copied_before_close"] is True
-    assert opened["open"] and not opened["closed"] and opened["parent_bound"]
-    assert index["status"] == "saved" and index["mapped"] and not index["closed"]
-    assert index["matches_current_configure"]
-    assert index["snapshot_commit"] == index["latest_buffer_commit"] == opened["buffer_commits"]
-    data = protected(pathlib.Path("/run/gui-fixture/native-clipboard-history-open.shm"), 0,
-                     4 * 1024 * 1024 + 4112)
-    checked_snapshot(data, index, {"instance": window["instance"], "popup": opened})
-    publish("native-clipboard-history-open.shm", data)
-    publish("native-clipboard-history-open-export.json", (json.dumps({
-        "schema": "yuos.private-clipboard-open-shm-export/v1", "instance": window["instance"],
-        "copied": True, "reason": "live-frame-retained-before-original-close", "snapshot": index,
-        "reply_decode_asserted": False, "event_text_asserted": False,
-    }) + "\n").encode())
-PY
-        fi
-    fi
-    if [[ "$native_product" == clipboard && -f /run/gui-fixture/copyq-provider.log ]]; then
-        cp /run/gui-fixture/copyq-provider.log "$private/copyq-provider.log"
-        chmod 0644 "$private/copyq-provider.log"
-    fi
-    for case in password non-root locale host-parent compositor-mode duplicate inherited subscribers {0..24} session-startup file-manager native-product; do
+    "$registry" --exact "$fixture_test" --ignored --nocapture --test-threads=1 || result=$?
+    for case in password non-root locale host-parent compositor-mode duplicate inherited subscribers {0..16} session-startup file-manager; do
         if [[ -f "/run/gui-fixture/pam-$case.log" ]]; then
             cp "/run/gui-fixture/pam-$case.log" "$private/pam-$case.log"
             chmod 0644 "$private/pam-$case.log"
@@ -539,11 +229,11 @@ bash --noprofile --norc -c '
     <"$private/pam-input" >"$private/pam-output" 2>"$private/pam-error" &
 pam_pid=$!
 for _ in $(seq 1 500); do
-    if grep -q '^authenticated 62050 ' "$private/pam-output"; then break; fi
+    if grep -q '^authenticated 52050 ' "$private/pam-output"; then break; fi
     if ! kill -0 "$pam_pid" 2>/dev/null; then cat "$private/pam-error" >&2; exit 1; fi
     sleep 0.05
 done
-grep -q '^authenticated 62050 ' "$private/pam-output"
+grep -q '^authenticated 52050 ' "$private/pam-output"
 cat "$private/pam-output"
 if [[ "$native_desktop" == 1 ]]; then
     printf 'native-desktop\n' >&"$registry_input"

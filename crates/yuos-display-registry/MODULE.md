@@ -24,7 +24,7 @@ nor that bus authorizes a GUI instance.
 | `../../desktop/display-session/src/locker.rs` | One protected PAM-only native locker, private Wayland descriptor and checked readiness |
 | `../../desktop/display-session/src/session.rs` | The login's logind session: lock requests, whether it is on screen, and its reported lock state |
 | `containment.rs` | Exact Root login/workload cgroups, pre-exec membership and checked cleanup |
-| `creator.rs` | One Root security-context creator per GUI instance, refresh and retirement |
+| `creator.rs` | One Root security-context creator per GUI instance and its retirement |
 | `runtime.rs` | Root-created instance sockets; protected backend versus traversable credential-checking fronts |
 | `../../desktop/display-session/src/client.rs` | Unprivileged `--watch`, `--exec`, and installed `--desktop` attachment |
 
@@ -125,17 +125,16 @@ Normal PAM logout allows a bounded compositor shutdown, then confirms the
 owned workload is empty and waits for GUI resource retirement. The supervisor
 discards queued GUI effects without extending authority once the workload is
 dead. The PAM wait includes the broker's bounded cleanup and supervisor's
-acknowledgement; it must outlast the inner deadlines. Control loss,
-expired authority and crashes fail closed and can report a PAM/session error
-even after emergency containment succeeds. An interrupted `--exec` child is
+acknowledgement; it must outlast the inner deadlines. A supervisor or
+compositor crash fails closed and can report a PAM/session error even after
+emergency containment succeeds. An interrupted `--exec` child is
 not a successful session command. Existing disclosed bytes cannot be recalled.
 The Root supervisor logs the first running-session failure to syslog before
 cleanup, so it remains visible if greetd clears the graphical console.
-Its control packets have a bounded I/O budget that never extends the existing
-display lease. The running supervisor multiplexes control sockets, child
-pidfds, native-lock readiness and logind sleep events with `poll(2)` instead
-of periodically waking. Brief scheduling delays do not shorten the lease;
-expired or unresponsive peers still fail closed.
+The running supervisor multiplexes control sockets, child pidfds, native-lock
+readiness and logind sleep events with `poll(2)` instead of periodically waking.
+A stalled supervisor or broker does not end the display; the exit of the
+supervisor, the compositor or the PAM worker does.
 Ordinary login-leaf background processes remain logind-owned; they are not
 killed or moved by UID inference.
 
@@ -146,8 +145,6 @@ off from 250 ms to 2 seconds; the 16-registration ceiling also bounds these
 retirement owners. Verified workload retirement is monotonic: a retry does not
 reopen an empty cgroup that PAM has already removed. Only the matching
 registration is released, so a stale completion cannot remove another display.
-An in-flight bounded egress connect can outlast an individual retirement
-deadline; that is pending cleanup, not permission to abandon its owner.
 
 Replacing/restarting the authority or compositor retires the affected display
 epoch. Agent/Desktop activation changes therefore need coordinated package
@@ -172,8 +169,10 @@ The private process fixture is
 [runner](../yuos-display-login/test/fixtures/bootstrap.sh) requires
 Root in private mount/network/IPC/UTS namespaces. It installs actual built
 runtime binaries and PAM, authenticates a disposable NSS account, creates real
-kernel login identities and supervises signed synthetic native Apps. No real
-desktop, user selection/history, provider model or account data is used.
+kernel login identities and supervises synthetic Apps signed by a publisher that
+the machine's owner added, so they run sandboxed like any third-party App.
+Official Apps run outside this Host and are not covered here. No real desktop,
+user selection/history, provider model or account data is used.
 
 Inputs, in order, are the core libtest executable, display host, private
 compositor, PAM library, compiled PAM C fixture, private scratch directory,
@@ -185,12 +184,12 @@ and the private fixture entry points are documented in the
 
 The fixture covers authentication/installation/locale failures, duplicate and
 inherited PAM handles, subscriber reuse, forged display environment, descriptor
-custody, independent selection rights, actual write-only payloads/clears, DnD,
-socket aliases, parent/permission revocation, helper/transfer FD teardown,
-supervisor death and expiry. Revocation cases distinguish the system bucket,
-UID 0 and other owners, and force an audit-write failure after a durable App
-denial through the actual owner CLI. Checked teardown must finish before that
-CLI reports its audit error. This does not add a capability-acquisition path.
+custody, a window without file access, independent selection rights, actual
+write-only payloads/clears, DnD, socket aliases, session/approval/App permission
+revocation, helper/transfer FD teardown and supervisor death. Revocation cases
+distinguish the system bucket, UID 0 and other owners, and turn an App permission
+off through the actual owner CLI. The private compositor is a stand-in: it does
+not check that the real one enforces the same rights.
 The startup-unwind case keeps an authenticated display subscription and private
 bus alive while a missing entrypoint makes the authenticated subscriber fail; both that
 session and PAM must exit within bounds, retaining the original diagnostic.
@@ -200,8 +199,8 @@ It is not a real greetd/logind/KMS login or an installed-image acceptance test.
 FileManager1 acceptance selection (`--file-manager-only` on the twelve-input
 runner); the full GUI selection includes it. It runs actual PAM, display
 attachment, the session-child facade and protected yu through
-ordinary signed zero-needs GUI hosting. Literal URIs, successful and failed
-checked outcomes, exact kernel login ancestry, no borrowed parent grants,
+ordinary hosting of a signed GUI without permissions. Literal URIs, successful
+and failed checked outcomes, exact kernel login ancestry, no borrowed parent grants,
 cross-UID facade refusal before fork/vfork, raw App bus denial, private logs
 and live-GUI/descendant/session/PAM teardown are asserted. The disposable
 session starts the facade with the exact signed test App. This uses authenticated

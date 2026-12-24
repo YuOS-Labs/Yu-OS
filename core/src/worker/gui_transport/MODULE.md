@@ -15,16 +15,22 @@ bootstrap branch.
 `kernel.rs` validates actual notification tasks and descriptor tables. A
 notification PID is a TID: `kcmp(KCMP_FILES)` must establish the shared table
 before leader-addressed `pidfd_getfd`. Socket addresses are copied once with a
-bound and emulated by Root; the Host never inspects memory and then uses
-`SECCOMP_USER_NOTIF_FLAG_CONTINUE` on a mutable request.
+bound and emulated by Root: the App could change a request that continued in the
+kernel after inspection. The one exception is an official App's window, whose
+connections to the system bus and the owner's audio socket continue so that the
+service sees the App's own credentials.
 
-Only the fixed instance Wayland, private broker and prepared egress targets are
-connectable. The [GUI relay](../../yuosd/gui/MODULE.md) checks every App-written
+Among Unix sockets only the instance's Wayland and private broker sockets are
+connectable. Internet sockets exist only in a window whose App has the `network`
+permission. Root connects the App's own socket to the copied address, so the
+socket keeps its network namespace, and it never waits for the answer: the App's
+thread waits in the kernel until the connection is made or fails. The
+[GUI relay](../../yuosd/gui/MODULE.md) checks every App-written
 segment's kernel credentials against the exact instance cgroup. Static
 `SO_PEERCRED` from Root-emulated `connect` is not an App identity.
-Socket/directory/pidfd transfers are refused, and egress carries no FDs.
-Additional filters, arbitrary listeners, datagrams, raw network transports and
-unmediated X11 are refused rather than reopened through enclosing mounts.
+Socket/directory/pidfd transfers are refused. Additional filters, Unix datagrams,
+other address families and unmediated X11 are refused rather than reopened
+through enclosing mounts. An App may open its own stream listeners.
 
 A helper's private process group is only its cancellation unit. Forked/execed
 descendants still inherit the GUI syscall filter and remain in the checked
@@ -41,7 +47,5 @@ support or authority is an explicit GUI launch/retirement error. Normal CLI
 operation does not acquire a display dependency.
 
 Bootstrap/frame tests live under `core/test/unit/worker/gui_transport/`.
-The actual signed native fixture also checks forged environment, no inherited
+The signed window fixture also checks forged environment, no inherited
 control descriptors, alternate/hardlinked sockets and retained descendants.
-The egress lifetime regression uses an owned Unix/TCP pair, transfers bytes in
-both directions, then confirms shutdown and relay-thread completion.

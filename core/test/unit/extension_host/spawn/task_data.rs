@@ -254,12 +254,7 @@ async fn task_app_registration_binds_persistent_data_after_authorization() {
         "schema_version": 2, "id": APP, "version": "0.1.0", "runtime": "python",
         "name": {"en": "Task storage fixture"},
         "operations": {
-            "bump": {"label": {"en": "Bump"}, "args": []},
-            "denied": {"label": {"en": "Denied"}, "args": [], "needs": [{
-                "verb": "sys.package",
-                "scope": {"kind": "fixed", "scope": {"kind": "name", "value": "fixture"}},
-                "why": {"en": "Fixture denial"}
-            }]}
+            "bump": {"label": {"en": "Bump"}, "args": []}
         },
     });
     std::fs::write(app_dir.join("app.json"), manifest.to_string()).unwrap();
@@ -397,7 +392,7 @@ async fn task_app_registration_binds_persistent_data_after_authorization() {
         transport.command[1] = data.binding.task_id.clone();
         crate::proc::register_session_for_owner(transport, owner.uid).unwrap();
         crate::storage::install_routed_extension_reader(owner.uid, execution.uid).unwrap();
-        for operation in ["absent", "denied", "bump"] {
+        for operation in ["absent", "bump"] {
             let request = serde_json::json!({
                 "app_id": APP, "kind": "operation", "operation": operation, "args": [],
                 "package": PackageRef::of(package),

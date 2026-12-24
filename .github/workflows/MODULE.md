@@ -23,17 +23,6 @@ dispatched and reusable test/publication pipelines.
   reclamation as well as normal lifecycle. Desktop staging builds and packages
   the PAM library for GNU/glibc; Framework/Agent packaging does not require PAM
   build inputs. Agent packaging scans its own native GUI runtime dependencies.
-- Keep actual Editor, Files and Terminal native acceptance visible as separate
-  display-matrix modes. Terminal uses the original published-platform build,
-  empty GUI authority and the common Host's existing private PTY/sandbox;
-  unsupported default-shell resources are failures, not injected privileges.
-- Keep Settings startup visible as its own native display-matrix mode, using
-  original resources and public XKB data with empty mandatory capabilities
-  and every optional right ungranted. This is not system-settings mutation or
-  hardware acceptance.
-- Run egress retirement cases against private listener queues and stalled DNS,
-  with synthetic NSS configuration confined to a private mount/network namespace.
-  Real lookup children must be reaped before the retirement acknowledgement.
 - Exercise App-service data views with real sandboxed MCP/SQLite writes across
   distinct execution UIDs and mount lifetimes, retaining owner file identity
   and refusing foreign roots, aliases, submounts and replaced bindings.

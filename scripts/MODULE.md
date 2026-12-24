@@ -22,8 +22,7 @@ shared build helpers.
 | `lib/image-identity.sh` | Image user/identity assertions |
 | `lib/git-readonly.sh` | Read-only Git wrapper for privileged builds |
 | `ci/check-provisioning.sh` | Shell syntax and LF checks shared with the test workflow |
-| `ci/test-boundaries.sh` | App bind, Calendar, capture portal, extension/owner-memory isolation, authenticated display and Applet kernel checks; invoked as separate visible CI steps |
-| `ci/native_editor_payload.py` | Private native product acceptance inputs: resolve one immutable App snapshot and invoke its native build, without signing, installing or publishing it |
+| `ci/test-boundaries.sh` | App bind, App APT delivery, nearby transport, capture portal, extension/owner-memory isolation and authenticated display checks; invoked as separate visible CI steps |
 | `ci/prepare-release.sh` | Freeze the release's UTC day and daily sequence from Actions run metadata and prepare authenticated App inputs |
 | `ci/stamp-sdk-version.py` | Synchronize SDK versions and the root, native Agent and headless display fixture Cargo locks before SDK publication |
 | `ci/import-signing-key.sh` | Require the configured signing identity and export its exact verification keyring through `GITHUB_ENV` |
@@ -67,69 +66,14 @@ Root-only dispatch, PNG transfer, cancellation and refusal, plus interactive
 clipboard results, deferred human responses and checked Close. No App executable
 or live display is used; this does not establish full GUI acceptance.
 
-The separate `native-capture` selection prepares the real App-owned Capture
-ELF and all original icons/licenses from the resolved App snapshot. Cases 34–39
-enter actual PAM/common Host/private broker, settle the independent screen/notification/Home
-metadata and exact creation reviews, and require the actual protected
-`/usr/local/bin/yuosd` helper at the private portal. File metadata, clipboard,
-user cancellation, delayed-Close revocation/logout, original non-interactive
-selected output and no-clobber refusal have separate observations. Capture has
-no App-owned pixel surface; a synthetic frame/title cannot satisfy this gate.
-The backend portal and PNG input remain synthetic and do not establish physical
-screen capture or hardware UI acceptance.
-
 ## Tests
 
 ```bash
 bash -n scripts/*.sh scripts/lib/*.sh
 python3 -m pytest -q packaging/deb/tests/test_app_sources.py
-python3 -B -m pytest -q scripts/tests/test_native_editor_payload.py
 ```
 
 Also run the narrowest consuming target/package command.
-
-`test-boundaries.sh native-settings` prepares the original Settings ELF,
-manifest, licenses and installer resources from the same immutable App snapshot.
-It requires a real managed window and checked retirement with empty
-mandatory GUI capabilities and every declared optional right ungranted. Public XKB
-data comes from the existing read-only `/usr` runtime, not an owner-file grant.
-Startup acceptance does not prove system-wide Settings writes or hardware.
-
-The proposed `test-boundaries.sh native-editor` selection is a separate real
-product lane, not another native probe. Its preparation calls the resolved App
-snapshot's `tools/native_build.py editor build --release --app-root` as an
-ordinary build user. The private fixture receipt binds the complete payload
-inventory, including original licenses and resources, to the App source SHA.
-Only the existing isolated PAM/display bootstrap signs and runs that payload.
-Run its Root acceptance only on a clean disposable GHA runner, never a shared
-developer host. Parser tests, compilation and ELF preparation alone are not a
-passing native window or file-open result.
-`--product files` uses the same bounded preparation for both original Files
-ELFs, its exact manifest and original resources/licenses. Preparing those
-inputs alone does not establish a managed Files window, its auxiliary desktop
-surface or controlled file operations.
-`--product terminal` prepares the original `yuos-term` ELF and installer
-resources/licenses, without changing its manifest or default shell. The
-`test-boundaries.sh native-terminal` lane uses the same normal PAM/common Host
-and sandbox, but requires **empty GUI capabilities** under the authenticated
-owner launch; MCP needs never become GUI authority.
-There is no Home-metadata approval or FUSE mount. Root discovers the unique
-bound App session through its typed owner registry, not App output.
-The original absolute 25-second startup budget includes real configured,
-nonuniform SHM pixels, a private PTY/default shell and one bounded keyboard
-command (`touch` in existing private App state, then a short-lived `sleep`).
-Keyboard delivery alone cannot pass: Root checks the actual private file,
-shell/child ELF identities and pidfds, matching PTY master/slave and separate
-shell session, then checked whole-cgroup/window/runtime/PAM retirement.
-Missing PTY/NSS/default-shell resources remain failures with ordinary captured
-diagnostics after checked retirement. The common worker's sealed single-account
-NSS view now binds its runtime UID/GID, OS login shell and private Home; no host
-passwd store, devpts, user bus, Home, identity environment, process grant or
-model fallback is injected. The actual panel/PTY gates remain separate from
-source-level account-view validation.
-This is a clean-GHA-only acceptance gate, not evidence that Terminal has passed
-or permission to publish/adopt another platform. Its public 0.2.1 ABI-1 input
-is restricted to the already approved archive digest.
 
 Production package/release/rootfs paths consume `app_packages.py`, not
 `app_sources.py`. Saved APT evidence is signature/freshness/hash checked again,

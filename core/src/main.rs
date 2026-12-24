@@ -251,17 +251,6 @@ fn main() {
         }
         return;
     }
-    if raw_args.as_slice() == ["__gui-audio", "--pcm-stdin"] {
-        if wire_v1 {
-            eprintln!("GUI audio is an opaque PCM transport and does not support --wire=1");
-            process::exit(1);
-        }
-        if let Err(error) = router::dispatch(&raw_args) {
-            eprintln!("yu GUI audio: {error}");
-            process::exit(1);
-        }
-        return;
-    }
     if raw_args.as_slice() == ["__embed-local"] {
         if wire_v1 {
             eprintln!("local embedding pipe does not support the public wire envelope");

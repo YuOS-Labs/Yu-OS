@@ -277,47 +277,10 @@ extensions() {
 
 display() {
     local selection="${1:-display}"
-    if [[ "$selection" == native-editor || "$selection" == native-files || "$selection" == native-terminal || "$selection" == native-store || "$selection" == native-launcher || "$selection" == native-settings || "$selection" == native-capture || "$selection" == native-notifications || "$selection" == native-media-player ]]; then
-        cargo test -p yu --lib --locked native_editor_readiness -- --test-threads=1
-        if [[ "$selection" == native-terminal ]]; then
-            cargo test -p yu --lib --locked native_terminal_session_selection -- --test-threads=1
-        fi
-        if [[ "$selection" == native-launcher ]]; then
-            cargo test -p yu --lib --locked native_calendar_readiness -- --test-threads=1
-            cargo build --manifest-path desktop/launcher-backend/Cargo.toml \
-                --release --locked -p pop-launcher-bin \
-                --target-dir "$CARGO_TARGET_DIR/native-launcher-service"
-        fi
-        cargo test --manifest-path crates/yuos-display-login/test/headless/Cargo.toml \
-            --locked -- keyboard_plan_refuses pointer_plan_refuses calendar_snapshot --test-threads=1
-        python3 -B scripts/ci/native_editor_payload.py \
-            --product "${selection#native-}" \
-            --output "$GITHUB_WORKSPACE/build/$selection-input" \
-            --target-dir "$CARGO_TARGET_DIR/$selection"
-    fi
     cargo test -p yuos-display-control -p yuos-display-registry -p yuos-display-login --locked -- --test-threads=1
     cargo clippy -p yuos-display-control -p yuos-display-registry -p yuos-display-login -p yuos-display-session --all-targets --locked -- -D warnings
-    cargo build -p yu --locked --bin yu --bin yuos-gui-runner --bin yuos-app-runner \
-        --bin yuos-notification-panel
+    cargo build -p yu --locked --bin yu --bin yuos-gui-runner --bin yuos-app-runner
     cargo build -p yuos-display-session --bins --locked
-    if [[ "$selection" == native-capture ]]; then
-        cargo build -p yu --locked --bin yuosd
-    fi
-    if [[ "$selection" == native-notifications ]]; then
-        cargo build -p yu --locked --example notification-panel-fixture
-    fi
-    if [[ "$selection" == native-package || "$selection" == native-store ]]; then
-        local program
-        for program in apt-get dpkg dpkg-deb dpkg-query apt-ftparchive gpg gpgconf python3 unshare bwrap setfacl; do
-            command -v "$program" >/dev/null
-        done
-        python3 -I -c 'import apt_pkg'
-        cargo build -p yu --locked --bin yuos-app-apt-hook --bin yuos-extension-host
-        cargo test -p yu --lib --locked -- native_package_window \
-            operation_bound_grant_sets_preserve_digest_bounds_and_atomicity \
-            issuance_never_extends_a_fixed_operation_deadline \
-            --test-threads=1
-    fi
     cargo test -p yuos-display-session --bin yuos-file-manager --locked -- --test-threads=1
     cargo build -p yuos-display-login --locked
     cargo test -p yu --lib --locked --no-run --message-format=json-render-diagnostics \
@@ -330,64 +293,25 @@ display() {
         crates/yuos-display-login/test/fixtures/pam_login.c \
         -lpam -ldl -o "$CARGO_TARGET_DIR/pam-login-fixture"
     mkdir -p "$GITHUB_WORKSPACE/build"
-    if [[ "$selection" == display || "$selection" == native-editor || "$selection" == native-files || "$selection" == native-capture || "$selection" == native-media-player ]]; then
-        test -c /dev/fuse
+    test -c /dev/fuse
+    private="$GITHUB_WORKSPACE/build/$selection-authenticated.$BASHPID"
+    mkdir -m0700 "$private"
+    local fixture_timeout=360
+    local selectors=()
+    if [[ "$selection" == file-manager ]]; then
+        fixture_timeout=240
+        selectors=(--file-manager-only)
     fi
-    local rounds=("$selection")
-    if [[ "$selection" == native-store ]]; then
-        rounds+=(native-store-package)
-    fi
-    if [[ "$selection" == native-notifications ]]; then
-        rounds+=(native-notifications-revoke)
-    fi
-    local fixture_mode
-    for fixture_mode in "${rounds[@]}"; do
-        private="$GITHUB_WORKSPACE/build/$fixture_mode-authenticated.$BASHPID"
-        mkdir -m0700 "$private"
-        local selectors=()
-        if [[ "$fixture_mode" == native-launcher ]]; then
-            selectors=("--$fixture_mode-only" "$GITHUB_WORKSPACE/build/$fixture_mode-input"
-                "$CARGO_TARGET_DIR/native-launcher-service/release/pop-launcher-bin")
-        elif [[ "$fixture_mode" == native-capture ]]; then
-            selectors=("--native-capture-only" "$GITHUB_WORKSPACE/build/native-capture-input"
-                "$CARGO_TARGET_DIR/debug/yuosd")
-        elif [[ "$fixture_mode" == native-notifications || "$fixture_mode" == native-notifications-revoke ]]; then
-            selectors=("--$fixture_mode-only" "$GITHUB_WORKSPACE/build/native-notifications-input"
-                "$CARGO_TARGET_DIR/debug/yuos-notification-panel"
-                "$CARGO_TARGET_DIR/debug/examples/notification-panel-fixture")
-        elif [[ "$fixture_mode" == native-store-package ]]; then
-            selectors=(--native-store-package-only "$GITHUB_WORKSPACE/build/native-store-input")
-        elif [[ "$fixture_mode" == native-editor || "$fixture_mode" == native-files || "$fixture_mode" == native-terminal || "$fixture_mode" == native-store || "$fixture_mode" == native-settings || "$fixture_mode" == native-media-player ]]; then
-            selectors=("--$fixture_mode-only" "$GITHUB_WORKSPACE/build/$fixture_mode-input")
-        elif [[ "$fixture_mode" == file-manager ]]; then
-            selectors=(--file-manager-only)
-        elif [[ "$fixture_mode" == native-package ]]; then
-            selectors=(--native-package-only)
-        fi
-        local fixture_timeout=240
-        if [[ "$fixture_mode" == display ]]; then
-            # The full lane includes separate protected metadata and content cases.
-            fixture_timeout=360
-        fi
-        local isolated=(sudo timeout "$fixture_timeout" unshare --mount --net --ipc --uts --fork)
-        if [[ "$fixture_mode" == native-package || "$fixture_mode" == native-store-package ]]; then
-            isolated=(sudo timeout --kill-after=5 "$fixture_timeout" unshare --mount --pid --net --ipc --uts --fork --mount-proc --kill-child=KILL
-                env "YUOS_APP_APT_PARENT_MNT=$(readlink /proc/self/ns/mnt)"
-                    "YUOS_APP_APT_PARENT_PID=$(readlink /proc/self/ns/pid)"
-                    "YUOS_APP_APT_PARENT_NET=$(readlink /proc/self/ns/net)"
-                    "YUOS_APP_APT_TEST_HOOK=$CARGO_TARGET_DIR/debug/yuos-app-apt-hook"
-                    "YUOS_APP_APT_TEST_HOST=$CARGO_TARGET_DIR/debug/yuos-extension-host")
-        fi
-        "${isolated[@]}" bash --noprofile --norc crates/yuos-display-login/test/fixtures/bootstrap.sh \
-            "$test_binary" "$CARGO_TARGET_DIR/debug/yuos-display-host" \
-            "$CARGO_TARGET_DIR/debug/yuos-display-headless-fixture" \
-            "$CARGO_TARGET_DIR/debug/libpam_yuos_display.so" \
-            "$CARGO_TARGET_DIR/pam-login-fixture" "$private" \
-            "$CARGO_TARGET_DIR/debug/yu" "$CARGO_TARGET_DIR/debug/yuos-gui-runner" \
-            "$CARGO_TARGET_DIR/debug/yuos-app-runner" "$CARGO_TARGET_DIR/debug/yuos-gui-probe" \
-            "$CARGO_TARGET_DIR/debug/yuos-display-session" "$CARGO_TARGET_DIR/debug/yuos-file-manager" \
-            "${selectors[@]}"
-    done
+    sudo timeout "$fixture_timeout" unshare --mount --net --ipc --uts --fork \
+        bash --noprofile --norc crates/yuos-display-login/test/fixtures/bootstrap.sh \
+        "$test_binary" "$CARGO_TARGET_DIR/debug/yuos-display-host" \
+        "$CARGO_TARGET_DIR/debug/yuos-display-headless-fixture" \
+        "$CARGO_TARGET_DIR/debug/libpam_yuos_display.so" \
+        "$CARGO_TARGET_DIR/pam-login-fixture" "$private" \
+        "$CARGO_TARGET_DIR/debug/yu" "$CARGO_TARGET_DIR/debug/yuos-gui-runner" \
+        "$CARGO_TARGET_DIR/debug/yuos-app-runner" "$CARGO_TARGET_DIR/debug/yuos-gui-probe" \
+        "$CARGO_TARGET_DIR/debug/yuos-display-session" "$CARGO_TARGET_DIR/debug/yuos-file-manager" \
+        "${selectors[@]}"
     if [[ "$selection" != display ]]; then
         return
     fi
@@ -402,27 +326,6 @@ display() {
     retired_group="$(sed -n 's/.*private retirement cgroup: //p' "$RUNNER_TEMP/gui-retirement.log")"
     [[ "$retired_group" =~ ^/sys/fs/cgroup/yuos-display-retirement-[0-9]+-[0-9a-f]+$ ]]
     sudo test ! -e "$retired_group"
-    sudo timeout 15 unshare --mount --net --fork \
-        bash --noprofile --norc -c '
-            set -euo pipefail
-            mount --make-rprivate /
-            ip link set lo up
-            ip address add 93.184.216.34/32 dev lo
-            exec "$1" --exact worker::net_broker::tests::retiring_endpoint_cancels_a_pending_tcp_connect \
-                --ignored --nocapture --test-threads=1
-        ' private-egress "$test_binary"
-    for dns_case in \
-        retiring_endpoint_cancels_a_pending_dns_lookup \
-        resolver_preserves_complete_system_nss_answers_and_public_address_policy \
-        a_pending_dns_lookup_keeps_its_deadline_and_reaps_the_resolver; do
-        sudo timeout 15 unshare --mount --net --fork \
-            bash --noprofile --norc -c '
-                set -euo pipefail
-                mount --make-rprivate /
-                ip link set lo up
-                exec "$1" --exact "$2" --ignored --nocapture --test-threads=1
-            ' private-egress-dns "$test_binary" "worker::net_broker::tests::dns::$dns_case"
-    done
     for data_case in \
         persistent_service_data_survives_uid_and_host_replacement \
         service_data_refuses_aliases_foreign_owners_submounts_and_replaced_bindings; do
@@ -453,18 +356,8 @@ case "${1:-}" in
     extensions) extensions ;;
     display) display ;;
     file-manager) display file-manager ;;
-    native-package) display native-package ;;
-    native-editor) display native-editor ;;
-    native-files) display native-files ;;
-    native-terminal) display native-terminal ;;
-    native-store) display native-store ;;
-    native-launcher) display native-launcher ;;
-    native-settings) display native-settings ;;
-    native-capture) display native-capture ;;
-    native-notifications) display native-notifications ;;
-    native-media-player) display native-media-player ;;
     *)
-        echo "usage: $0 {app-apt|app-bind|capture|nearby|extensions|display|file-manager|native-package|native-editor|native-files|native-terminal|native-store|native-launcher|native-settings|native-capture|native-notifications|native-media-player}" >&2
+        echo "usage: $0 {app-apt|app-bind|capture|nearby|extensions|display|file-manager}" >&2
         exit 2
         ;;
 esac

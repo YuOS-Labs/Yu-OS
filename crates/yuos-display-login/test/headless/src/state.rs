@@ -22,23 +22,16 @@ use smithay::{
             primary_selection::{self, PrimarySelectionHandler, PrimarySelectionState},
             wlr_data_control,
         },
-        shell::wlr_layer::{
-            Layer, LayerSurface, LayerSurfaceConfigure, WlrLayerShellHandler, WlrLayerShellState,
-        },
-        shell::xdg::PopupSurface,
+        shell::wlr_layer::{Layer, LayerSurface, WlrLayerShellHandler, WlrLayerShellState},
     },
 };
-use std::{io::{Read, Write}, os::fd::OwnedFd};
+use std::{io::Write, os::fd::OwnedFd};
 use std::sync::Arc;
-use std::os::unix::fs::OpenOptionsExt;
 use wayland_server::{
     Client, DisplayHandle, Resource,
     backend::{ClientData, ClientId, DisconnectReason},
     protocol::{wl_output::WlOutput, wl_surface::WlSurface},
 };
-
-#[path = "keyboard.rs"]
-mod keyboard;
 
 #[derive(Clone)]
 pub enum SelectionData {
@@ -78,8 +71,6 @@ pub struct State {
     layer: WlrLayerShellState,
     dragging: bool,
     pub witness: crate::witness::Witness,
-    pub native_window: Option<crate::native_window::Window>,
-    keyboard_control: keyboard::Control,
 }
 
 impl State {
@@ -129,7 +120,6 @@ impl State {
             vec!["text/plain;charset=utf-8".to_string()],
             SelectionData::Synthetic(b"private-primary-fixture".to_vec()),
         );
-        let native_window = crate::native_window::enable(&dh)?;
         Ok(Self {
             common: Common {
                 display_handle: dh,
@@ -147,8 +137,6 @@ impl State {
             layer,
             dragging: false,
             witness: Default::default(),
-            native_window,
-            keyboard_control: keyboard::Control::default(),
         })
     }
 
@@ -162,15 +150,7 @@ impl State {
     }
 
     pub fn witness_writes(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        self.witness.dispatch(&self.seat)?;
-        let mut keyboard = std::mem::take(&mut self.keyboard_control);
-        let delivered = keyboard.step(self);
-        self.keyboard_control = keyboard;
-        delivered?;
-        if let Some(window) = &mut self.native_window {
-            window.publish()?;
-        }
-        Ok(())
+        self.witness.dispatch(&self.seat)
     }
 }
 
@@ -198,13 +178,6 @@ impl CompositorHandler for State {
         &client.get_data::<ClientState>().unwrap().compositor
     }
     fn commit(&mut self, surface: &WlSurface) {
-        if let Some(window) = &mut self.native_window {
-            if let Err(error) = window.commit(surface) {
-                eprintln!("private actual native window gate: {error}");
-                self.common.should_stop = true;
-            }
-            return;
-        }
         self.seat.get_keyboard().unwrap().set_focus(
             self,
             Some(surface.clone()),
@@ -298,27 +271,6 @@ impl State {
             let current = data_device::current_data_device_selection_userdata::<Self>(&self.seat).unwrap();
             let SelectionData::Root(current) = &*current else { panic!("Root selection was not installed"); };
             assert!(Arc::ptr_eq(current, &payload));
-            if self.native_window.is_some() {
-                for entry in &payload.entries {
-                    let (reader, writer) = std::os::unix::net::UnixStream::pair().unwrap();
-                    reader.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
-                    payload.send(&entry.mime, writer.into());
-                    let mut bytes = Vec::new();
-                    reader.take(yuos_display_control::selection::MAX_BYTES as u64 + 1)
-                        .read_to_end(&mut bytes).unwrap();
-                    assert_eq!(bytes, entry.data, "Root selection MIME transfer changed data");
-                }
-                let record = serde_json::json!({
-                    "schema":"yuos.private-root-selection/v1",
-                    "entries":payload.entries,
-                    "installed_in_smithay":true,
-                    "mime_transfers_confirmed":true,
-                });
-                let mut file = std::fs::OpenOptions::new().write(true).create_new(true)
-                    .mode(0o600).custom_flags(libc::O_NOFOLLOW)
-                    .open("/run/user/62050/native-product-observer/root-selection.json").unwrap();
-                file.write_all(&serde_json::to_vec(&record).unwrap()).unwrap();
-            }
         }
 }
 impl DataDeviceHandler for State {
@@ -368,41 +320,10 @@ impl WlrLayerShellHandler for State {
             .unwrap();
         assert!(origin.layer_shell());
         assert!(!origin.os_session());
-        if let Some(window) = &mut self.native_window {
-            assert!(matches!(origin, ClientOrigin::Instance(_)));
-            assert!(window.selection_matches(origin), "native selection projection differs from Root expectations");
-            let instance = yuos_display_control::Epoch(origin.instance().unwrap().0).label();
-            window
-                .new_panel(surface, instance, layer, namespace)
-                .expect("native panel admission failed");
-            return;
-        }
         assert_eq!(layer, Layer::Overlay);
         assert_eq!(namespace, "private-authenticated-panel");
         surface.with_pending_state(|state| state.size = Some((320, 48).into()));
         surface.send_configure();
-    }
-
-    fn ack_configure(&mut self, surface: WlSurface, configure: LayerSurfaceConfigure) {
-        if let Some(window) = &mut self.native_window {
-            window.ack_panel(&surface, configure.serial);
-        }
-    }
-
-    fn new_popup(&mut self, parent: LayerSurface, popup: PopupSurface) {
-        if let Some(window) = &mut self.native_window {
-            window
-                .bind_panel_popup(parent, popup)
-                .expect("native popup Layer-parent binding failed");
-        }
-    }
-
-    fn layer_destroyed(&mut self, surface: LayerSurface) {
-        if let Some(window) = &mut self.native_window {
-            window
-                .close_panel(&surface)
-                .expect("native panel closure witness failed");
-        }
     }
 }
 impl PrimarySelectionHandler for State {

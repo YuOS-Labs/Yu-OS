@@ -37,14 +37,9 @@ use wayland_protocols::{
         zwp_primary_selection_source_v1 as primary_source,
     },
 };
-use wayland_protocols_wlr::{
-    data_control::v1::client::{
-        zwlr_data_control_device_v1 as wlr_device, zwlr_data_control_manager_v1 as wlr_manager,
-        zwlr_data_control_offer_v1 as wlr_offer, zwlr_data_control_source_v1 as wlr_source,
-    },
-    layer_shell::v1::client::{
-        zwlr_layer_shell_v1 as layer_shell, zwlr_layer_surface_v1 as layer_surface,
-    },
+use wayland_protocols_wlr::data_control::v1::client::{
+    zwlr_data_control_device_v1 as wlr_device, zwlr_data_control_manager_v1 as wlr_manager,
+    zwlr_data_control_offer_v1 as wlr_offer, zwlr_data_control_source_v1 as wlr_source,
 };
 
 use super::{DEADLINE, MIME};
@@ -136,7 +131,6 @@ struct Events {
     dnd: Option<(wl_data_offer::WlDataOffer, u32)>,
     keyboard_serial: Option<u32>,
     pointer_serial: Option<u32>,
-    layer_configures: usize,
 }
 
 impl Events {
@@ -167,7 +161,6 @@ pub struct Peer {
     device: Device,
     surface: wl_surface::WlSurface,
     sources: Vec<Source>,
-    layers: Vec<(wl_surface::WlSurface, layer_surface::ZwlrLayerSurfaceV1)>,
 }
 
 impl Peer {
@@ -243,7 +236,6 @@ impl Peer {
             device,
             surface,
             sources: Vec::new(),
-            layers: Vec::new(),
         };
         peer.roundtrip();
         peer
@@ -266,45 +258,6 @@ impl Peer {
     #[allow(dead_code)]
     pub fn has_global(&self, name: &str) -> bool {
         self.events.globals.contains_key(name)
-    }
-
-    #[allow(dead_code)]
-    pub fn create_layer_surface(&mut self, width: u32, height: u32) {
-        let qh = self.queue.handle();
-        let registry = self.connection.display().get_registry(&qh, ());
-        let (id, version) = self.events.globals["wl_compositor"];
-        let compositor =
-            registry.bind::<wl_compositor::WlCompositor, _, _>(id, version.min(6), &qh, ());
-        let surface = compositor.create_surface(&qh, ());
-        let (id, version) = self.events.globals["zwlr_layer_shell_v1"];
-        let manager =
-            registry.bind::<layer_shell::ZwlrLayerShellV1, _, _>(id, version.min(4), &qh, ());
-        let layer = manager.get_layer_surface(
-            &surface,
-            None,
-            layer_shell::Layer::Overlay,
-            "private-authenticated-panel".to_string(),
-            &qh,
-            (),
-        );
-        layer.set_size(width, height);
-        layer.set_keyboard_interactivity(layer_surface::KeyboardInteractivity::Exclusive);
-        self.events.keyboard_serial = None;
-        let configured = self.events.layer_configures;
-        surface.commit();
-        if width > i32::MAX as u32 || height > i32::MAX as u32 {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.roundtrip()));
-            assert!(result.is_err(), "overflowing layer size was accepted");
-            let error = self.connection.protocol_error().expect("expected an invalid_size protocol error");
-            assert_eq!(error.object_id, layer.id().protocol_id());
-            assert_eq!(error.code, layer_surface::Error::InvalidSize as u32);
-            return;
-        }
-        self.roundtrip();
-        assert!(self.events.layer_configures > configured);
-        assert!(self.events.keyboard_serial.is_some());
-        self.roundtrip();
-        self.layers.push((surface, layer));
     }
 
     #[allow(dead_code)]
@@ -535,22 +488,6 @@ impl Dispatch<wl_callback::WlCallback, ()> for Events {
     }
 }
 
-impl Dispatch<layer_surface::ZwlrLayerSurfaceV1, ()> for Events {
-    fn event(
-        state: &mut Self,
-        surface: &layer_surface::ZwlrLayerSurfaceV1,
-        event: layer_surface::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        if let layer_surface::Event::Configure { serial, .. } = event {
-            surface.ack_configure(serial);
-            state.layer_configures += 1;
-        }
-    }
-}
-
 impl Dispatch<wl_data_device::WlDataDevice, ()> for Events {
     fn event(
         state: &mut Self,
@@ -693,7 +630,6 @@ source_events!(ext_source, ExtDataControlSourceV1);
 delegate_noop!(Events: ignore wl_compositor::WlCompositor);
 delegate_noop!(Events: ignore wl_surface::WlSurface);
 delegate_noop!(Events: ignore wl_seat::WlSeat);
-delegate_noop!(Events: ignore layer_shell::ZwlrLayerShellV1);
 impl Dispatch<wl_keyboard::WlKeyboard, ()> for Events {
     fn event(
         state: &mut Self,

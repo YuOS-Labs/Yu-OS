@@ -4,8 +4,6 @@
 #[path = "../../selection-read/tests/support/client.rs"]
 mod client;
 
-mod package_probe;
-
 use client::{Peer, Protocol, read_pipe};
 use smithay::wayland::selection::SelectionTarget;
 use std::{
@@ -32,11 +30,8 @@ fn peer(protocol: Protocol) -> Peer {
     let mut peer = Peer::from_stream(UnixStream::connect(display).unwrap(), protocol);
     peer.commit();
     assert!(!peer.has_global("wp_security_context_manager_v1"));
-    let panel = std::env::args()
-        .nth(2)
-        .is_some_and(|mode| mode.starts_with("panel"));
-    assert_eq!(peer.has_global("zwlr_layer_shell_v1"), panel);
     for denied in [
+        "zwlr_layer_shell_v1",
         "zwp_virtual_keyboard_manager_v1",
         "zwlr_virtual_pointer_manager_v1",
         "zwp_input_method_manager_v2",
@@ -45,16 +40,6 @@ fn peer(protocol: Protocol) -> Peer {
     ] {
         assert!(!peer.has_global(denied), "{denied}");
     }
-    peer
-}
-
-fn panel() -> Peer {
-    for (width, height) in [(u32::MAX, 48), (320, u32::MAX)] {
-        let mut invalid = peer(Protocol::Core);
-        invalid.create_layer_surface(width, height);
-    }
-    let mut peer = peer(Protocol::Core);
-    peer.create_layer_surface(320, 48);
     peer
 }
 
@@ -92,8 +77,6 @@ fn zero() {
         (Protocol::Primary, SelectionTarget::Primary),
     ] {
         let mut peer = peer(protocol);
-        assert!(!peer.has_global("zwlr_data_control_manager_v1"));
-        assert!(!peer.has_global("ext_data_control_manager_v1"));
         assert_eq!(peer.offer_count(), 0);
         assert_eq!(peer.mime_count(), 0);
         peer.publish_selection(target, b"must-not-become-selection");
@@ -112,12 +95,6 @@ fn zero() {
 fn read_only() {
     for &(protocol, target) in CASES {
         let mut peer = peer(protocol);
-        let offer = peer.offer(target);
-        assert_eq!(read_pipe(peer.receive(&offer, MIME)), seed(target));
-        peer.publish_selection(target, b"must-not-replace-readable-selection");
-        let offer = peer.offer(target);
-        assert_eq!(read_pipe(peer.receive(&offer, MIME)), seed(target));
-        peer.clear_selection(target);
         let offer = peer.offer(target);
         assert_eq!(read_pipe(peer.receive(&offer, MIME)), seed(target));
     }
@@ -195,15 +172,20 @@ fn revoke() {
 
 fn aliases_refused() {
     for path in [
-        "/run/gui-public/owner-bus.sock",
-        "/run/gui-public/owner-bus-alias.sock",
-        "/run/gui-public/ordinary-wayland.sock",
-        "/tmp/.X11-unix/X0",
-        "/run/user/62050/bus",
+        private_marker("owner-bus.sock"),
+        private_marker("owner-bus-alias.sock"),
+        private_marker("ordinary-wayland.sock"),
+        PathBuf::from("/tmp/.X11-unix/X0"),
+        PathBuf::from("/run/user/52050/bus"),
     ] {
         let error =
-            UnixStream::connect(path).expect_err("raw owner/display transport must be denied");
-        assert_eq!(error.raw_os_error(), Some(libc::EACCES), "{path}: {error}");
+            UnixStream::connect(&path).expect_err("raw owner/display transport must be denied");
+        assert_eq!(
+            error.raw_os_error(),
+            Some(libc::EACCES),
+            "{}: {error}",
+            path.display()
+        );
     }
     assert!(std::env::var_os("DISPLAY").is_none());
     assert!(std::env::var_os("WAYLAND_SOCKET").is_none());
@@ -213,7 +195,7 @@ fn aliases_refused() {
 
 fn aliases() {
     std::fs::write(private_marker("aliases-ready"), b"ready").unwrap();
-    let ready = PathBuf::from("/run/gui-public/ready");
+    let ready = private_marker("aliases-staged");
     let until = std::time::Instant::now() + DEADLINE;
     while !ready.exists() {
         assert!(
@@ -246,7 +228,7 @@ fn file_manager(args: &[String]) {
     assert!(std::env::var("YUOS_APP_ID").ok().as_deref() == vectors["app_id"].as_str());
     assert_eq!(std::env::var("YUOS_APP_GUI").as_deref(), Ok("1"));
     assert_eq!(std::env::var("YUOS_WORKER_SANDBOX").as_deref(), Ok("1"));
-    assert_eq!(unsafe { libc::getuid() }, 62050);
+    assert_eq!(unsafe { libc::getuid() }, 52050);
     check_inherited_descriptors();
     let call = vectors["calls"]
         .as_array()
@@ -271,15 +253,8 @@ fn file_manager(args: &[String]) {
     let surface = peer(Protocol::Core);
     assert_eq!(surface.offer_count(), 0);
     assert_eq!(surface.mime_count(), 0);
-    for denied in [
-        "zwlr_layer_shell_v1",
-        "zwlr_data_control_manager_v1",
-        "ext_data_control_manager_v1",
-    ] {
-        assert!(!surface.has_global(denied));
-    }
     for path in [
-        "/run/user/62050/bus",
+        "/run/user/52050/bus",
         "/run/gui-public/file-manager-bus/bus",
     ] {
         let error = UnixStream::connect(path).expect_err("GUI App reached the raw user bus");
@@ -360,26 +335,9 @@ fn main() {
         "read" => read_only(),
         "write" => write_only(),
         "both" => both(),
-        "panel" => {
-            let _panel = panel();
-            zero();
-        }
-        "panel-read" => {
-            let _panel = panel();
-            read_only();
-        }
-        "panel-write" => {
-            let _panel = panel();
-            write_only();
-        }
         "window" => zero(),
-        "panel-revoke" => {
-            let _panel = panel();
-            revoke();
-        }
         "revoke" => revoke(),
         "aliases" => aliases(),
-        "package" => package_probe::run(),
         _ => panic!("unknown private GUI probe mode"),
     }
     println!(

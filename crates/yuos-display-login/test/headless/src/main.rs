@@ -3,7 +3,6 @@
 #[allow(dead_code)]
 mod display_authority;
 mod security_context;
-mod native_window;
 mod state;
 mod witness;
 

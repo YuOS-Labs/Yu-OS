@@ -46,7 +46,6 @@ impl InstanceLease {
     fn active(&self) -> Result<bool, Error> {
         let active = !self.retired.load(Ordering::Acquire)
             && self.binding.active()?
-            && monotonic_ms()? < self.expires_ms.load(Ordering::Acquire)
             && self.process.active()?;
         if active {
             self.relay.assert_current()?;

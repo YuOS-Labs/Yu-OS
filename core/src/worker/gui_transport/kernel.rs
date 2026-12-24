@@ -47,6 +47,8 @@ const SECCOMP_USER_NOTIF_FLAG_CONTINUE: u32 = 1;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ReplyOutcome {
     Done,
+    /// The kernel's own answer to the call that Root ran for the App.
+    Failed(i32),
     ContinueInChild,
 }
 
@@ -88,24 +90,29 @@ impl Listener {
         }
     }
 
-    pub fn next(&self) -> io::Result<Notification> {
-        let mut poll = libc::pollfd {
-            fd: self.descriptor.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        let result = unsafe { libc::poll(&mut poll, 1, 50) };
+    /// Also returns `Idle` as soon as one of the `connecting` sockets is ready.
+    pub fn next(&self, connecting: &[BorrowedFd<'_>]) -> io::Result<Notification> {
+        let mut polls: Vec<_> = std::iter::once((self.descriptor.as_fd(), libc::POLLIN))
+            .chain(connecting.iter().map(|socket| (*socket, libc::POLLOUT)))
+            .map(|(descriptor, events)| libc::pollfd {
+                fd: descriptor.as_raw_fd(),
+                events,
+                revents: 0,
+            })
+            .collect();
+        let result = unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as libc::nfds_t, 50) };
         if result < 0 {
             return Err(io::Error::last_os_error());
         }
-        if result == 0 {
+        let ready = polls[0].revents;
+        if ready == 0 {
             return Ok(Notification::Idle);
         }
         // Kernel HUP means no task retains the filter, not a client-declared exit.
-        if poll.revents & libc::POLLHUP != 0 {
+        if ready & libc::POLLHUP != 0 {
             return Ok(Notification::Ended);
         }
-        if poll.revents & libc::POLLIN == 0 {
+        if ready & libc::POLLIN == 0 {
             return Err(io::Error::other("GUI syscall listener poll failed"));
         }
         let mut notice = Notice::default();
@@ -139,7 +146,7 @@ impl Listener {
                 error: 0,
                 flags: SECCOMP_USER_NOTIF_FLAG_CONTINUE,
             },
-            Err(errno) => Response {
+            Ok(ReplyOutcome::Failed(errno)) | Err(errno) => Response {
                 id,
                 value: 0,
                 error: -errno,
@@ -311,6 +318,34 @@ pub(crate) fn require_root_broker(descriptor: BorrowedFd<'_>) -> io::Result<()> 
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, "GUI broker is not the retained Root controller"));
     }
     expected.assert_current().map_err(io::Error::other)
+}
+
+/// Connect the App's own Internet socket to an address Root has already copied.
+/// `false` means that a blocking socket is still connecting; calling again then
+/// reports how it ended.
+pub(crate) fn connect_internet(descriptor: BorrowedFd<'_>, address: &[u8]) -> io::Result<bool> {
+    let socket = descriptor.as_raw_fd();
+    let flags = unsafe { libc::fcntl(socket, libc::F_GETFL) };
+    if flags < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // Waiting here would hold up every other call of this window.
+    let blocking = flags & libc::O_NONBLOCK == 0;
+    if blocking && unsafe { libc::fcntl(socket, libc::F_SETFL, flags | libc::O_NONBLOCK) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let result = unsafe {
+        libc::connect(socket, address.as_ptr().cast(), address.len() as libc::socklen_t)
+    };
+    let error = io::Error::last_os_error();
+    if blocking && unsafe { libc::fcntl(socket, libc::F_SETFL, flags) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    match error.raw_os_error() {
+        _ if result == 0 => Ok(true),
+        Some(libc::EINPROGRESS | libc::EALREADY) if blocking => Ok(false),
+        _ => Err(error),
+    }
 }
 
 pub(crate) fn connect(descriptor: BorrowedFd<'_>, path: &std::path::Path) -> io::Result<()> {

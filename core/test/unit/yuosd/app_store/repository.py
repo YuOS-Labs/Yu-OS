@@ -9,7 +9,6 @@ import gzip
 import http.server
 import os
 from pathlib import Path
-import shutil
 import socket
 import struct
 import subprocess
@@ -157,21 +156,8 @@ def run(*arguments, cwd=BASE, input=None):
     return result.stdout
 
 
-def repository(*, native_package=False, native_store=False):
+def repository():
     require_private_mounts()
-    # The Linux Apps view excludes names reserved for the official App channel.
-    bundle = "yuos-native-store-fixture" if native_store else BUNDLE
-    if native_store:
-        for payload in ("bundle", "support"):
-            for name in ("usr", "usr/lib", "usr/lib/yuos", "usr/lib/yuos/apps"):
-                directory = BASE / "payloads" / payload / name
-                directory.mkdir(parents=True, exist_ok=True)
-                directory.chmod(0o755)
-        shutil.copytree(
-            "/usr/lib/yuos/apps/yuos-store",
-            BASE / "payloads/bundle/usr/lib/yuos/apps/yuos-store",
-            symlinks=True,
-        )
     for directory in (
         "/var/lib/dpkg/info", "/var/lib/dpkg/updates", "/var/lib/dpkg/triggers",
         "/var/lib/apt/lists/partial", "/var/cache/apt/archives/partial",
@@ -203,7 +189,7 @@ def repository(*, native_package=False, native_store=False):
     marker.write_text("A normal, successful private package install\n")
     architecture = run("/usr/bin/dpkg", "--print-architecture").decode().strip()
     for payload, package, dependency in (
-        ("bundle", bundle, f"Depends: {SUPPORT} (= {VERSION})\n"),
+        ("bundle", BUNDLE, f"Depends: {SUPPORT} (= {VERSION})\n"),
         ("support", SUPPORT, ""),
         ("effects", SIDE_EFFECT, ""),
     ):
@@ -211,14 +197,13 @@ def repository(*, native_package=False, native_store=False):
         control = root / "DEBIAN"
         control.mkdir(mode=0o755)
         control.chmod(0o755)
-        payload_arch = architecture if native_store and package == bundle else "all"
         (control / "control").write_text(
-            f"Package: {package}\nVersion: {VERSION}\nArchitecture: {payload_arch}\n"
+            f"Package: {package}\nVersion: {VERSION}\nArchitecture: all\n"
             "Section: misc\nPriority: optional\n"
             "Maintainer: Private Acceptance <noreply@fixture.invalid>\n"
             f"{dependency}Description: Isolated signed App delivery acceptance fixture\n"
         )
-        if package == SIDE_EFFECT and not native_package:
+        if package == SIDE_EFFECT:
             postinst = control / "postinst"
             postinst.write_text(
                 "#!/bin/sh\nset -eu\n"
@@ -239,7 +224,7 @@ def repository(*, native_package=False, native_store=False):
             postinst.chmod(0o755)
         run(
             "/usr/bin/dpkg-deb", "--root-owner-group", "-Znone", "--build",
-            str(root), str(pool / f"{package}_{VERSION}_{payload_arch}.deb"),
+            str(root), str(pool / f"{package}_{VERSION}_all.deb"),
         )
     suite = repo / "dists/stable"
     index = suite / f"main/binary-{architecture}"
@@ -284,18 +269,6 @@ def repository(*, native_package=False, native_store=False):
         f"URIs: http://127.0.0.1:{PORT}\nSuites: stable\nComponents: main\n"
         f"Architectures: {architecture}\nSigned-By: /etc/apt/keyrings/fixture.gpg\n"
     )
-    if native_store:
-        run(
-            "/usr/bin/dpkg", "--install",
-            str(pool / f"{SUPPORT}_{VERSION}_all.deb"),
-            str(pool / f"{bundle}_{VERSION}_{architecture}.deb"),
-        )
-        owner = run(
-            "/usr/bin/dpkg-query", "--search",
-            "/usr/lib/yuos/apps/yuos-store/bin/yuos-store",
-        ).decode().strip()
-        if owner != f"{bundle}: /usr/lib/yuos/apps/yuos-store/bin/yuos-store":
-            raise RuntimeError("actual Store payload has no exact private dpkg owner")
 
 
 def serve():
@@ -343,11 +316,6 @@ if __name__ == "__main__":
         isolate()
     elif sys.argv[1:] == ["repository"]:
         repository()
-    elif sys.argv[1:] == ["repository-native-package"]:
-        # Preserve the original SIDE_EFFECT postinst/quarantine acceptance.
-        repository(native_package=True)
-    elif sys.argv[1:] == ["repository-native-store"]:
-        repository(native_package=True, native_store=True)
     elif sys.argv[1:] == ["serve"]:
         serve()
     elif sys.argv[1:] == ["update"]:
@@ -355,4 +323,4 @@ if __name__ == "__main__":
     elif sys.argv[1:] == ["catalog"]:
         catalog()
     else:
-        raise SystemExit("usage: repository.py {isolate|repository|repository-native-package|repository-native-store|serve|update|catalog}")
+        raise SystemExit("usage: repository.py {isolate|repository|serve|update|catalog}")

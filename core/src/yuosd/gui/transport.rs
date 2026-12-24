@@ -51,10 +51,30 @@ impl Binding {
     }
 }
 
+const MAX_CONNECTING: usize = 256;
+
 #[derive(Clone, Debug)]
 enum Destination {
     Redirect(PathBuf),
+    Internet(Vec<u8>),
     ContinueInChild,
+}
+
+/// A blocking connection the App's thread waits for. The guard never waits.
+struct Connecting {
+    id: u64,
+    socket: OwnedFd,
+    address: Vec<u8>,
+}
+
+impl Connecting {
+    fn advance(&self) -> Option<kernel::ReplyOutcome> {
+        match kernel::connect_internet(self.socket.as_fd(), &self.address) {
+            Ok(true) => Some(kernel::ReplyOutcome::Done),
+            Ok(false) => None,
+            Err(error) => Some(kernel::ReplyOutcome::Failed(errno(error))),
+        }
+    }
 }
 
 pub(super) struct Targets {
@@ -66,13 +86,12 @@ pub(super) struct Targets {
 
 impl Targets {
     fn resolve(&self, address: &[u8]) -> Result<Destination, i32> {
-        if address.len() >= 2 {
-            let family = u16::from_ne_bytes([address[0], address[1]]);
-            if family == libc::AF_INET as u16 || family == libc::AF_INET6 as u16 {
-                return Ok(Destination::ContinueInChild);
-            }
-        }
         let name = address.get(2..).ok_or(libc::EINVAL)?;
+        // The App could change its descriptor and address if this continued there.
+        // The socket stays in the App's network namespace, whoever connects it.
+        if u16::from_ne_bytes([address[0], address[1]]) != libc::AF_UNIX as u16 {
+            return Ok(Destination::Internet(address.to_vec()));
+        }
         if name.first() == Some(&0) {
             return Err(libc::EACCES);
         }
@@ -234,8 +253,20 @@ impl Drop for Guard {
 }
 
 fn serve(listener: kernel::Listener, binding: &Binding, targets: &Targets) -> Result<(), String> {
+    let mut connecting: Vec<Connecting> = Vec::new();
     while !binding.stopping() {
-        let notice = match listener.next() {
+        let sockets: Vec<_> = connecting.iter().map(|entry| entry.socket.as_fd()).collect();
+        let next = listener.next(&sockets);
+        for entry in std::mem::take(&mut connecting) {
+            if listener.valid(entry.id).is_err() {
+                continue;
+            }
+            match entry.advance() {
+                Some(outcome) => reply(&listener, entry.id, Ok(outcome))?,
+                None => connecting.push(entry),
+            }
+        }
+        let notice = match next {
             Ok(kernel::Notification::Request(notice)) => notice,
             Ok(kernel::Notification::Idle) => continue,
             Ok(kernel::Notification::Ended) => {
@@ -247,7 +278,7 @@ fn serve(listener: kernel::Listener, binding: &Binding, targets: &Targets) -> Re
             }
             Err(error) => return Err(error.to_string()),
         };
-        let result = operation(&listener, &notice, binding, targets);
+        let result = operation(&listener, &notice, binding, targets, &mut connecting);
         if let Err(errno) = result {
             tracing::warn!(
                 syscall = notice.data.number,
@@ -255,21 +286,34 @@ fn serve(listener: kernel::Listener, binding: &Binding, targets: &Targets) -> Re
                 "GUI transport operation refused"
             );
         }
-        if let Err(error) = listener.reply(notice.id, result) {
-            if error.raw_os_error() != Some(libc::ENOENT) {
-                return Err(format!("reply to GUI syscall: {error}"));
-            }
+        if let Some(result) = result.transpose() {
+            reply(&listener, notice.id, result)?;
         }
     }
     Ok(())
 }
 
+fn reply(
+    listener: &kernel::Listener,
+    id: u64,
+    result: Result<kernel::ReplyOutcome, i32>,
+) -> Result<(), String> {
+    match listener.reply(id, result) {
+        Err(error) if error.raw_os_error() != Some(libc::ENOENT) => {
+            Err(format!("reply to GUI syscall: {error}"))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// `None` keeps the App's thread waiting for an entry in `connecting`.
 fn operation(
     listener: &kernel::Listener,
     notice: &kernel::Notice,
     binding: &Binding,
     targets: &Targets,
-) -> Result<kernel::ReplyOutcome, i32> {
+    connecting: &mut Vec<Connecting>,
+) -> Result<Option<kernel::ReplyOutcome>, i32> {
     if notice.data.architecture != crate::worker::seccomp::gui::architecture() {
         return Err(libc::EPERM);
     }
@@ -305,19 +349,36 @@ fn operation(
     let descriptor = subject.descriptor(notice.data.args[0]).map_err(errno)?;
     listener.valid(notice.id).map_err(errno)?;
     if let Some(destination) = destination {
-        let socket = yuos_display_control::identity::unix_stream(descriptor)
-            .map_err(|_| libc::EPROTOTYPE)?;
         if binding.stopping() {
             return Err(libc::EPERM);
         }
         match destination {
-            Destination::ContinueInChild => Ok(kernel::ReplyOutcome::ContinueInChild),
+            Destination::Internet(address) => {
+                if connecting.len() >= MAX_CONNECTING {
+                    return Err(libc::EAGAIN);
+                }
+                let attempt = Connecting {
+                    id: notice.id,
+                    socket: descriptor,
+                    address,
+                };
+                let outcome = attempt.advance();
+                if outcome.is_none() {
+                    connecting.push(attempt);
+                }
+                Ok(outcome)
+            }
+            Destination::ContinueInChild => {
+                unix_socket(descriptor)?;
+                Ok(Some(kernel::ReplyOutcome::ContinueInChild))
+            }
             Destination::Redirect(destination) => {
+                let socket = unix_socket(descriptor)?;
                 kernel::connect(socket.as_fd(), &destination).map_err(errno)?;
                 if destination == targets.broker.as_path() {
                     kernel::require_root_broker(socket.as_fd()).map_err(errno)?;
                 }
-                Ok(kernel::ReplyOutcome::Done)
+                Ok(Some(kernel::ReplyOutcome::Done))
             }
         }
     } else {
@@ -338,8 +399,12 @@ fn operation(
         if result != 0 {
             return Err(errno(io::Error::last_os_error()));
         }
-        Ok(kernel::ReplyOutcome::Done)
+        Ok(Some(kernel::ReplyOutcome::Done))
     }
+}
+
+fn unix_socket(descriptor: OwnedFd) -> Result<std::os::unix::net::UnixStream, i32> {
+    yuos_display_control::identity::unix_stream(descriptor).map_err(|_| libc::EPROTOTYPE)
 }
 
 fn errno(error: io::Error) -> i32 {

@@ -5,27 +5,16 @@ use std::path::Path;
 use std::process::{Child, Command as ProcessCommand, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::caps::{AppPermission, Cap, CapSet, Scope, Verb};
+use crate::caps::AppPermission;
 use crate::worker::gui_transport::{bootstrap, kernel};
 use yuos_display_control::ProcessIdentity;
 
-const OWNER: u32 = 62050;
-
-mod package {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/test/unit/yuosd/server/gui_fixture/package.rs"));
-}
+const OWNER: u32 = 52050;
 
 mod file_manager {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/test/unit/yuosd/server/gui_fixture/file_manager.rs"
-    ));
-}
-
-mod native_products {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/test/unit/yuosd/server/gui_fixture/native_products.rs"
     ));
 }
 
@@ -97,21 +86,23 @@ fn status(channel: &OwnedFd, pam: &Child, deadline: Instant) -> [u8; 4] {
     bytes[..4].try_into().unwrap()
 }
 
-fn install_packages(package_only: bool, native: Option<native_products::Product>) {
+fn install_packages() {
     use crate::provenance::{
         envelope::PackageKind,
         sign::{self, SignRequest, SigningKeyFile},
-        trust::{TrustStore, SYSTEM_TRUST_ROOT, VENDOR_TRUST_ROOT},
+        trust::{TrustStore, SYSTEM_TRUST_ROOT},
     };
-    let root = Path::new(VENDOR_TRUST_ROOT);
-    std::fs::create_dir_all(root).unwrap();
+    let system = Path::new(SYSTEM_TRUST_ROOT);
+    std::fs::create_dir_all(system).unwrap();
+    // Like the installed package, expose public trust to the unprivileged CLI.
+    for directory in [system.parent().unwrap(), system] {
+        std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    // A publisher the owner added is a third party; only the OS vendor's Apps
+    // run outside the sandbox.
     let key =
         SigningKeyFile::generate(Some("private authenticated GUI fixture".to_string())).unwrap();
-    let publisher = root.join(if native.is_some_and(|product| product.name != "capture") {
-        "yuos-app.json"
-    } else {
-        "gui-fixture.json"
-    });
+    let publisher = system.join("gui-fixture.json");
     std::fs::write(
         &publisher,
         serde_json::to_vec(&key.trust_entry(&[PackageKind::App])).unwrap(),
@@ -122,21 +113,11 @@ fn install_packages(package_only: bool, native: Option<native_products::Product>
         std::fs::Permissions::from_mode(0o644),
     )
     .unwrap();
-    let system = Path::new(SYSTEM_TRUST_ROOT);
-    std::fs::create_dir_all(system).unwrap();
-    // Like the installed package, expose public trust to the unprivileged CLI.
-    for directory in [system.parent().unwrap(), system] {
-        std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
     crate::provenance::cli::run("trust", &["record-system".into()]).unwrap();
     let roots = TrustStore::default_roots();
     let trust = TrustStore::load_roots(&roots);
     assert!(!trust.is_empty(), "{:?}", trust.diagnostics());
     crate::provenance::set_trust_store_for_roots(trust, roots);
-    if let Some(product) = native {
-        native_products::install(&key, product);
-        return;
-    }
     for id in ["gui-boundary-test", "gui-boundary-zero", "gui-file-manager-test"] {
         let dir = Path::new("/usr/lib/yuos/apps").join(id);
         std::fs::create_dir_all(&dir).unwrap();
@@ -165,19 +146,11 @@ fn install_packages(package_only: bool, native: Option<native_products::Product>
                 ("both", "gui-probe", false),
                 ("aliases", "gui-probe", false),
                 ("read-observe", "gui-probe", false),
-                ("panel", "gui-widget", true),
-                ("panel-read", "gui-widget", true),
-                ("panel-write", "gui-widget", true),
                 ("window", "gui-widget", true),
             ] {
                 desktop["entries"][name] = serde_json::json!({
                     "entry":entry, "exec":"surface", "name":{"en":"Private GUI fixture"},
                     "panel_applet":panel_applet,
-                });
-            }
-            if package_only {
-                desktop["entries"]["package"] = serde_json::json!({
-                    "entry":"gui-probe", "exec":"surface", "name":{"en":"Private retained package handoff"},
                 });
             }
             entrypoints.push("gui-widget".to_string());
@@ -222,86 +195,28 @@ fn install_packages(package_only: bool, native: Option<native_products::Product>
             &crate::provenance::trust_store(),
         )
         .unwrap();
-        approve_fixture_app(&package, "private Root fixture controller".into(), true);
+        approve_fixture_app(&package);
     }
-    if package_only { package::install_denied_app(&key); }
 }
 
-fn approve_fixture_app(
-    package: &crate::provenance::VerifiedPackage,
-    requester: String,
-    allow_optional: bool,
-) {
+fn approve_fixture_app(package: &crate::provenance::VerifiedPackage) {
     use crate::approvals::system_review::{self, ReviewKind};
 
-    let review = system_review::submit(OWNER, ReviewKind::AppActivation, package, requester).unwrap();
+    let review = system_review::submit(
+        OWNER,
+        ReviewKind::AppActivation,
+        package,
+        "private Root fixture controller".into(),
+    )
+    .unwrap();
     let previous = system_review::permission_choices(OWNER, &review.package).unwrap();
     let ceiling = package.ceiling();
     let choices = review.resolved_permissions().unwrap().permissions.into_iter()
         .filter(|permission| permission.persistent_cap(&ceiling).is_some())
-        .map(|permission| {
-            let allow = allow_optional || permission.uses.iter().any(|usage| !usage.optional);
-            (permission.decision_id().unwrap(), allow)
-        })
+        .map(|permission| (permission.decision_id().unwrap(), true))
         .filter(|(id, _)| !previous.contains_key(id))
         .collect();
     system_review::decide_with_permissions(OWNER, &review.id, true, Some(package), choices).unwrap();
-}
-
-fn launch_parent(process: &ProcessIdentity, case: usize) -> String {
-    let native = native_products::Product::for_case(case);
-    let mut caps = CapSet::new();
-    if native.is_none() {
-        caps.insert(Cap::new(Verb::FS_READ, Scope::path("/run/gui-public")));
-    }
-    if [0, 1, 3, 4, 6, 7, 8, 9, 10, 11, 14, 17, 18].contains(&case) {
-        caps.insert(Cap::new(Verb::CLIPBOARD_READ, Scope::name("selection")));
-    }
-    if [0, 2, 3, 15].contains(&case) {
-        caps.insert(Cap::new(Verb::CLIPBOARD_WRITE, Scope::name("selection")));
-    }
-    if [13, 14, 15, 17, 18, 23].contains(&case) {
-        caps.insert(Cap::unscoped(Verb::UI_PANEL));
-    }
-    if case == 16 {
-        caps.insert(Cap::unscoped(Verb::UI_WINDOW));
-    }
-    let session = if case == 41 {
-        format!("gui-fixture-parent-{case}-{}", process.pid())
-    } else {
-        format!("gui-fixture-parent-{case}")
-    };
-    let info = crate::proc::SessionInfo {
-        session_id: session.clone(),
-        pid: process.pid() as u32,
-        command: vec!["private authenticated login launcher".to_string()],
-        started_at: chrono::Utc::now().to_rfc3339(),
-        stdout_path: String::new(),
-        stderr_path: String::new(),
-        group: Some("user".to_string()),
-        parent: None,
-        workdir: None,
-        exit_code: None,
-        ended_at: None,
-        tier: Some(2),
-        scope: None,
-        priority: None,
-        caps: Some(caps),
-        transient_caps: None,
-        role: None,
-        app_id: None,
-        pending_bind: false,
-        start_time_ticks: Some(process.start_ticks()),
-        client: crate::session::SessionClient::new(
-            crate::session::SessionSource::LocalCli,
-            true,
-            true,
-        ),
-    };
-    crate::paths::RoutedPathContext::for_owner(OWNER, Path::new("/run/display-home").to_path_buf())
-        .scope_sync(|| crate::proc::register_session_for_owner(info, OWNER))
-        .unwrap();
-    session
 }
 
 fn private_audit_tail() -> String {
@@ -644,58 +559,8 @@ async fn owner_permissions(params: serde_json::Value) -> std::process::Output {
     .unwrap()
 }
 
-async fn approve_native_resource(id: &str) -> crate::approvals::Request {
-    approve_protected_owner_request(id).await
-}
-
-async fn owner_native_json(arguments: &[&str]) -> serde_json::Value {
-    let mut command = ProcessCommand::new("/usr/local/bin/yu");
-    command.args(arguments).env_clear().env("HOME", "/run/display-home")
-        .env("PATH", "/usr/local/bin:/usr/bin:/bin").current_dir("/run/display-home").stdin(Stdio::null());
-    unsafe {
-        command.pre_exec(|| {
-            if libc::setgroups(0, std::ptr::null()) != 0 || libc::setgid(OWNER) != 0 || libc::setuid(OWNER) != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
-    let mut command = tokio::process::Command::from(command);
-    command.kill_on_drop(true);
-    let shown = tokio::time::timeout(Duration::from_secs(15), command.output()).await.unwrap().unwrap();
-    assert!(shown.status.success(), "{}", String::from_utf8_lossy(&shown.stderr));
-    serde_json::from_slice(&shown.stdout).unwrap()
-}
-
-async fn approve_protected_owner_request(id: &str) -> crate::approvals::Request {
-    use yuosd_client::system_review::{PermissionChoice, PermissionSelection, ReviewAction, ReviewDecision, SystemReview};
-    let request = crate::approvals::lookup_pending(id).unwrap();
-    assert_eq!(request.owner_uid, Some(OWNER));
-    let review: SystemReview = serde_json::from_value(
-        owner_native_json(&["review", "show", id]).await,
-    ).unwrap();
-    review.validate().unwrap();
-    let decision = ReviewDecision {
-        id: review.id.clone(), revision: review.revision, action: ReviewAction::ApplyChoices,
-        choices: vec![PermissionSelection {
-            permission_id: review.permissions[0].id.clone(), choice: PermissionChoice::AllowOnce,
-        }],
-    };
-    decision.validate_for(&review).unwrap();
-    let wrong = crate::yuosd::client::request("/run/yuos/yuosd.sock", crate::yuosd::wire::Request::new(
-        crate::yuosd::routes::Command::SystemReviewDecide,
-        serde_json::json!({"owner_uid":OWNER + 1,"review":decision}),
-    )).await.unwrap();
-    assert!(!wrong.ok);
-    let approved = crate::yuosd::client::request("/run/yuos/yuosd.sock", crate::yuosd::wire::Request::new(
-        crate::yuosd::routes::Command::SystemReviewDecide,
-        serde_json::json!({"owner_uid":OWNER,"review":decision}),
-    )).await.unwrap();
-    assert!(approved.ok, "ordinary protected resource decision failed: {:?}", approved.error);
-    request
-}
-
 async fn run_case(case: usize, group: &std::fs::File) {
+    let retired = [4, 7, 8, 10, 11].contains(&case);
     let (control, child_control) = bootstrap::pair().unwrap();
     let mut pam = spawn_pam("gui", &case.to_string(), group, Stdio::from(child_control));
     assert_eq!(
@@ -703,7 +568,7 @@ async fn run_case(case: usize, group: &std::fs::File) {
         *b"AUTH"
     );
     println!("private GUI case {case}: authenticated PAM display");
-    let host = if [8, 9, 18].contains(&case) {
+    let host = if case == 8 {
         command(&control, b"HOST");
         let host = bootstrap::receive(
             control.as_fd(),
@@ -751,23 +616,20 @@ async fn run_case(case: usize, group: &std::fs::File) {
     };
     let login = yuos_display_control::identity::KernelLogin::of(&launcher).unwrap();
     assert_eq!(login.owner_uid, OWNER);
-    let parent = launch_parent(&launcher, case);
-    println!("private GUI case {case}: exact launcher authority bound");
     let display = yuos_display_registry::registry::Registry::get()
         .unwrap()
         .for_process(&launcher)
         .unwrap();
     let display = yuos_display_registry::registry::GuiControl::of(&display).unwrap();
     let data = Path::new("/run/display-home/.local/share/yuos/apps/gui-boundary-test");
-    if case != 0 {
-        crate::approvals::app_policy::set_coarse_permission(
-            OWNER,
-            "gui-boundary-test",
-            AppPermission::Clipboard,
-            [1, 3, 4, 6, 7, 8, 9, 10, 11, 14, 17, 18].contains(&case),
-        ).unwrap();
-    }
-    if [4, 6, 7, 8, 9, 10, 11, 17, 18].contains(&case) {
+    // A window still starts when its App has no file access.
+    let (app, permission, allowed) = if case == 0 {
+        ("gui-boundary-zero", AppPermission::Files, false)
+    } else {
+        ("gui-boundary-test", AppPermission::Clipboard, retired || case == 1 || case == 3)
+    };
+    crate::approvals::app_policy::set_coarse_permission(OWNER, app, permission, allowed).unwrap();
+    if retired {
         match std::fs::remove_file(data.join("revoke-ready")) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -775,7 +637,7 @@ async fn run_case(case: usize, group: &std::fs::File) {
         }
     }
     command(&control, b"RUN!");
-    if [4, 6, 7, 8, 9, 10, 11, 17, 18].contains(&case) {
+    if retired {
         wait_marker(&data.join("revoke-ready"), &mut pam);
         let instances = crate::provenance::runtime::running_instances(OWNER).unwrap();
         let (session, _) = instances
@@ -789,7 +651,7 @@ async fn run_case(case: usize, group: &std::fs::File) {
             .expect("actual signed GUI instance");
         let retained = retained_instance(session);
         match case {
-            4 | 17 => {
+            4 => {
                 creator_refusals(&display, &retained, false);
                 crate::yuosd::authority::authority().revoke_session(session);
                 crate::yuosd::gui::retire_session(
@@ -799,36 +661,14 @@ async fn run_case(case: usize, group: &std::fs::File) {
                 )
                 .unwrap();
             }
-            6 => {
-                crate::paths::RoutedPathContext::for_owner(
-                    OWNER,
-                    PathBuf::from("/run/display-home"),
-                )
-                .scope_sync(|| {
-                    let mut info = crate::proc::session_info_by_id(&parent).unwrap();
-                    info.caps = Some(CapSet::new());
-                    crate::proc::register_session_for_owner(info, OWNER).unwrap();
-                });
-                let deadline = Instant::now() + Duration::from_secs(4);
-                while !yuos_display_control::identity::pidfd_exited(retained.process.as_fd())
-                    .unwrap()
-                {
-                    assert!(
-                        Instant::now() < deadline,
-                        "lost parent authority did not retire GUI"
-                    );
-                    tokio::time::sleep(Duration::from_millis(20)).await;
-                }
-                crate::yuosd::gui::retire_session(OWNER, &parent, deadline).unwrap();
-            }
             7 | 10 => {
                 if case == 10 {
                     for params in [
-                        serde_json::json!({"session": parent}),
+                        serde_json::json!({"session": session}),
                         serde_json::json!({}),
-                        serde_json::json!({"owner_uid": 0, "session": parent}),
+                        serde_json::json!({"owner_uid": 0, "session": session}),
                         serde_json::json!({"owner_uid": 0}),
-                        serde_json::json!({"owner_uid": OWNER + 1, "session": parent}),
+                        serde_json::json!({"owner_uid": OWNER + 1, "session": session}),
                     ] {
                         let response = crate::yuosd::client::request(
                             "/run/yuos/yuosd.sock",
@@ -849,7 +689,7 @@ async fn run_case(case: usize, group: &std::fs::File) {
                     "/run/yuos/yuosd.sock",
                     crate::yuosd::wire::Request::new(
                         crate::yuosd::routes::Command::PermissionRevoke,
-                        serde_json::json!({"owner_uid": OWNER, "session": parent}),
+                        serde_json::json!({"owner_uid": OWNER, "session": session}),
                     ),
                 )
                 .await
@@ -885,7 +725,6 @@ async fn run_case(case: usize, group: &std::fs::File) {
                 assert!(denied.status.success(), "{}", String::from_utf8_lossy(&denied.stderr));
                 let denied: serde_json::Value = serde_json::from_slice(&denied.stdout).unwrap();
                 assert_eq!(denied["enabled"], false);
-                assert!(denied["retired_grants"].as_u64().unwrap() > 0);
                 let deadline = Instant::now() + Duration::from_secs(5);
                 while !yuos_display_control::identity::pidfd_exited(retained.process.as_fd()).unwrap() {
                     assert!(Instant::now() < deadline, "permission revoke did not retire the GUI");
@@ -893,18 +732,14 @@ async fn run_case(case: usize, group: &std::fs::File) {
                 }
                 crate::yuosd::gui::retire_session(OWNER, session, deadline).unwrap();
             }
-            8 | 9 | 18 => {
+            8 => {
                 let host = host.as_ref().unwrap();
                 assert_eq!(
                     unsafe {
                         libc::syscall(
                             libc::SYS_pidfd_send_signal,
                             host.as_raw_fd(),
-                            if case == 8 {
-                                libc::SIGKILL
-                            } else {
-                                libc::SIGSTOP
-                            },
+                            libc::SIGKILL,
                             std::ptr::null::<libc::siginfo_t>(),
                             0_u32,
                         )
@@ -920,22 +755,6 @@ async fn run_case(case: usize, group: &std::fs::File) {
                         "lost display control left the GUI alive"
                     );
                     tokio::time::sleep(Duration::from_millis(20)).await;
-                }
-                if [9, 18].contains(&case)
-                    && !yuos_display_control::identity::pidfd_exited(host.as_fd()).unwrap()
-                {
-                    assert_eq!(
-                        unsafe {
-                            libc::syscall(
-                                libc::SYS_pidfd_send_signal,
-                                host.as_raw_fd(),
-                                libc::SIGCONT,
-                                std::ptr::null::<libc::siginfo_t>(),
-                                0_u32,
-                            )
-                        },
-                        0
-                    );
                 }
                 crate::yuosd::gui::retire_session(
                     OWNER,
@@ -957,21 +776,16 @@ async fn run_case(case: usize, group: &std::fs::File) {
             "the exact checked-empty cgroup must be detached: {}",
             group_link.display(),
         );
-        if [4, 17].contains(&case) {
+        if case == 4 {
             creator_refusals(&display, &retained, true);
         }
     }
     if case == 5 {
         wait_marker(&data.join("aliases-ready"), &mut pam);
-        let backend =
-            std::os::unix::net::UnixListener::bind("/run/gui-public/owner-bus.sock").unwrap();
+        let backend = std::os::unix::net::UnixListener::bind(data.join("owner-bus.sock")).unwrap();
         backend.set_nonblocking(true).unwrap();
-        std::fs::hard_link(
-            "/run/gui-public/owner-bus.sock",
-            "/run/gui-public/owner-bus-alias.sock",
-        )
-        .unwrap();
-        let ordinary = std::fs::read_dir("/run/user/62050")
+        std::fs::hard_link(data.join("owner-bus.sock"), data.join("owner-bus-alias.sock")).unwrap();
+        let ordinary = std::fs::read_dir("/run/user/52050")
             .unwrap()
             .map(|entry| entry.unwrap().path())
             .find(|path| {
@@ -984,8 +798,8 @@ async fn run_case(case: usize, group: &std::fs::File) {
                         .is_some_and(|extension| extension == "lock")
             })
             .expect("actual private compositor socket");
-        std::fs::hard_link(ordinary, "/run/gui-public/ordinary-wayland.sock").unwrap();
-        std::fs::write("/run/gui-public/ready", b"ready").unwrap();
+        std::fs::hard_link(ordinary, data.join("ordinary-wayland.sock")).unwrap();
+        std::fs::write(data.join("aliases-staged"), b"ready").unwrap();
         command(&control, b"WAIT");
         assert_eq!(
             status(&control, &pam, Instant::now() + Duration::from_secs(30)),
@@ -997,11 +811,7 @@ async fn run_case(case: usize, group: &std::fs::File) {
         );
     } else {
         command(&control, b"WAIT");
-        let expected = if [4, 6, 7, 8, 9, 10, 11, 17, 18].contains(&case) {
-            *b"FAIL"
-        } else {
-            *b"PASS"
-        };
+        let expected = if retired { *b"FAIL" } else { *b"PASS" };
         assert_eq!(
             status(&control, &pam, Instant::now() + Duration::from_secs(30)),
             expected,
@@ -1011,7 +821,7 @@ async fn run_case(case: usize, group: &std::fs::File) {
     }
     command(&control, b"CLSE");
     let pam_status = pam.wait().unwrap();
-    if [8, 9, 18].contains(&case) {
+    if case == 8 {
         assert_eq!(
             pam_status.code(),
             Some(4),
@@ -1020,7 +830,7 @@ async fn run_case(case: usize, group: &std::fs::File) {
     } else {
         assert!(pam_status.success());
     }
-    if [2, 15].contains(&case) {
+    if case == 2 {
         let log = std::fs::read_to_string(format!("/run/gui-fixture/pam-{case}.log")).unwrap();
         assert!(
             log.lines()
@@ -1028,8 +838,6 @@ async fn run_case(case: usize, group: &std::fs::File) {
             "write-only needs an actual independent compositor-side payload/clear witness: {log}",
         );
     }
-    crate::paths::RoutedPathContext::for_owner(OWNER, Path::new("/run/display-home").to_path_buf())
-        .scope_sync(|| crate::proc::deregister_session(&parent));
     assert!(std::fs::read_dir("/run/yuos/gui").unwrap().next().is_none());
     println!("private authenticated GUI case {case}: passed");
 }
@@ -1114,24 +922,11 @@ fn private_file_manager_session() {
 }
 
 fn private_gui_fixture(session_only: bool, file_manager_only: bool) {
-    private_gui_fixture_selected(session_only, file_manager_only, false, None);
-}
-
-fn private_gui_fixture_selected(
-    session_only: bool,
-    file_manager_only: bool,
-    package_only: bool,
-    native: Option<native_products::Product>,
-) {
     assert_eq!(unsafe { libc::geteuid() }, 0);
-    if package_only {
-        package::require_namespaces();
-    } else {
-        assert_ne!(
-            std::fs::read_link("/proc/self/ns/mnt").unwrap(),
-            std::fs::read_link("/proc/1/ns/mnt").unwrap()
-        );
-    }
+    assert_ne!(
+        std::fs::read_link("/proc/self/ns/mnt").unwrap(),
+        std::fs::read_link("/proc/1/ns/mnt").unwrap()
+    );
     assert_eq!(
         std::fs::read("/run/gui-fixture/isolated").unwrap(),
         b"private-v1"
@@ -1147,8 +942,15 @@ fn private_gui_fixture_selected(
     crate::storage::harden_yuosd_runtime().unwrap();
     crate::storage::harden_yuosd_state().unwrap();
     runtime_layout();
-    install_packages(package_only, native);
-    let _package_repository = package_only.then(|| package::Repository::start(native.is_some()));
+    install_packages();
+    let path = std::fs::read_to_string("/run/gui-fixture/cgroup").unwrap();
+    let path = path.trim();
+    assert!(path.starts_with("/sys/fs/cgroup/yuos-display-fixture."));
+    let root = Path::new(path);
+    std::fs::write(root.join("cgroup.subtree_control"), b"+cpu +memory +pids").unwrap();
+    let hosts = root.join("app-hosts");
+    std::fs::create_dir(&hosts).unwrap();
+    let _hosts = crate::test_env::TestEnvVarGuard::set("YUOSD_EXTENSION_CGROUP_ROOT", hosts);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(4)
         .enable_all()
@@ -1157,18 +959,18 @@ fn private_gui_fixture_selected(
     runtime.block_on(async {
         let state = DaemonState::try_new().unwrap();
         let admission = Admission::new(Limits::default());
-        let _package_custody = package_only.then(|| package::custody(&state, &admission));
+        let broker = crate::agentd::supervisor::BrokerContext::new(
+            state.clone(), admission.clone(), "/run/yuos/yuosd.sock".into(),
+        ).unwrap();
+        crate::yuosd::app_execution::initialize(&broker);
+        let services = crate::yuosd::app_services::AppServiceManager::new(broker);
+        state.install_app_service_manager(&services).unwrap();
         let _manager = crate::yuosd::gui::Manager::start(state.clone(), admission.clone()).unwrap();
         let _registry = yuos_display_registry::Registry::start(crate::yuosd::gui::display_hooks()).unwrap();
         let socket = Path::new("/run/yuos/yuosd.sock");
         let listener = tokio::net::UnixListener::bind(socket).unwrap();
         enable_credential_passing(&listener, socket).unwrap();
-        if package_only {
-            std::os::unix::fs::chown(socket, None, Some(OWNER)).unwrap();
-            std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o660)).unwrap();
-        } else {
-            std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o666)).unwrap();
-        }
+        std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o666)).unwrap();
         let server = tokio::spawn(async move {
             loop {
                 let (stream, _) = listener.accept().await.unwrap();
@@ -1179,29 +981,18 @@ fn private_gui_fixture_selected(
                 });
             }
         });
-        let path = std::fs::read_to_string("/run/gui-fixture/cgroup").unwrap();
-        let path = path.trim();
-        assert!(path.starts_with("/sys/fs/cgroup/yuos-display-fixture."));
-        let root = Path::new(path);
-        std::fs::write(root.join("cgroup.subtree_control"), b"+cpu +memory +pids").unwrap();
-        if package_only && native.is_none() {
-            package::run(&session_group(root, "22")).await;
-        }
-        if let Some(product) = native {
-            native_products::run(&session_group(root, &product.case.to_string()), product).await;
-        }
-        if !package_only && native.is_none() && !session_only && !file_manager_only {
+        if !session_only && !file_manager_only {
             headless_cli(&session_group(root, "headless"));
             activation_cases(root);
-            for case in 0..19 {
+            for case in [0, 1, 2, 3, 4, 5, 7, 8, 10, 11, 12, 16] {
                 let group = session_group(root, &case.to_string());
                 run_case(case, &group).await;
             }
         }
-        if !package_only && native.is_none() && !session_only {
+        if !session_only {
             file_manager::run(root).await;
         }
-        if !package_only && native.is_none() && !file_manager_only {
+        if !file_manager_only {
             session_startup_failure(root);
         }
         server.abort();

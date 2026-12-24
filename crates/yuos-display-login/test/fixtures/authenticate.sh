@@ -14,9 +14,9 @@ mount --make-rprivate /
 mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /run
 printf '%s\n' \
     'root:x:0:0:root:/root:/bin/sh' \
-    'yuos-display-test:x:62050:62050:Private display fixture:/run/display-home:/bin/sh' \
+    'yuos-display-test:x:52050:52050:Private display fixture:/run/display-home:/bin/sh' \
     >"$private/passwd"
-printf '%s\n' 'root:x:0:' 'yuos-display-test:x:62050:' >"$private/group"
+printf '%s\n' 'root:x:0:' 'yuos-display-test:x:52050:' >"$private/group"
 hash=$(printf '%s\n' 'private-disposable-display-fixture-password' | openssl passwd -6 -stdin)
 printf 'root:!:20000:0:99999:7:::\nyuos-display-test:%s:20000:0:99999:7:::\n' "$hash" \
     >"$private/shadow"
@@ -25,7 +25,7 @@ mount --bind "$private/passwd" /etc/passwd
 mount --bind "$private/group" /etc/group
 mount --bind "$private/shadow" /etc/shadow
 mkdir -m 0700 /run/display-home
-chown 62050:62050 /run/display-home
+chown 52050:52050 /run/display-home
 mkdir -m 0700 "$private/pam"
 printf '%s\n' \
     'auth required pam_unix.so' \

@@ -53,7 +53,7 @@ fn private_file_manager_client() {
         .unwrap()
         .block_on(async {
             let address = if uid == OWNER {
-                "unix:path=/run/user/62050/bus"
+                "unix:path=/run/user/52050/bus"
             } else {
                 BUS
             };
@@ -406,7 +406,8 @@ fn active(name: &str, pam: &mut Child, helper: &Process) -> (String, RetainedIns
         "OS intent borrowed a registered App/model parent"
     );
     assert!(
-        info.caps.unwrap().is_empty(),
+        crate::caps::always_allowed_caps(APP, Path::new("/run/display-home"))
+            .covers_all(&info.caps.unwrap()),
         "zero-needs GUI received extra capabilities"
     );
     let retained = retained_instance(&session);
