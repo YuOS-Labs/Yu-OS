@@ -2186,11 +2186,10 @@ fn mediate_approval(used: &mut u32, lease: &Lease, ask: &ApprovalAsk) -> Approva
         ApprovalAsk::Boundary { .. } => unreachable!("boundary checks do not spend consent"),
         ApprovalAsk::Consume { .. } => {
             // A Yu Agent permission the owner allowed for this desktop login
-            // or this conversation.
+            // or this conversation, or a root command that only looks.
             if boundary == Boundary::Normal
                 && lease.consent_context == ConsentContext::Attended
-                && ask.operation_digest().is_none()
-                && verb != crate::caps::Verb::SYS_ROOT_EXEC
+                && (ask.operation_digest().is_none() || verb == crate::caps::Verb::SYS_ROOT_EXEC)
                 && crate::yuosd::login_session::covers(lease.owner_uid, session_id, &cap)
             {
                 match crate::yuosd::authority::authorize_worker_login_permission(
@@ -2203,13 +2202,14 @@ fn mediate_approval(used: &mut u32, lease: &Lease, ask: &ApprovalAsk) -> Approva
                     cap.clone(),
                 ) {
                     Ok(authority_grant) => {
+                        approve_root_exec(lease, verb, ask);
                         let authority_ref = authority_grant.id.audit_ref();
                         audit_approval(
                             lease,
                             verb,
                             scope,
                             risk,
-                            None,
+                            ask.operation_digest(),
                             "granted",
                             None,
                             Some(&authority_ref),
@@ -2247,20 +2247,7 @@ fn mediate_approval(used: &mut u32, lease: &Lease, ask: &ApprovalAsk) -> Approva
                         &grant,
                     ) {
                         Ok(authority_grant) => {
-                            if verb == crate::caps::Verb::SYS_ROOT_EXEC {
-                                let Some(digest) = ask.operation_digest() else {
-                                    return refuse(
-                                        lease,
-                                        ask,
-                                        "root command approval has no operation digest",
-                                    );
-                                };
-                                lease
-                                    .root_exec_approvals
-                                    .lock()
-                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                                    .insert(digest.to_string());
-                            }
+                            approve_root_exec(lease, verb, ask);
                             let authority_ref = authority_grant.id.audit_ref();
                             audit_approval(
                                 lease,
@@ -2359,6 +2346,17 @@ fn mediate_approval(used: &mut u32, lease: &Lease, ask: &ApprovalAsk) -> Approva
                 }
             }
         }
+    }
+}
+
+/// Let the worker run the root command that `ask` was granted for, once.
+fn approve_root_exec(lease: &Lease, verb: crate::caps::Verb, ask: &ApprovalAsk) {
+    if verb == crate::caps::Verb::SYS_ROOT_EXEC {
+        lease
+            .root_exec_approvals
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extend(ask.operation_digest().map(str::to_string));
     }
 }
 

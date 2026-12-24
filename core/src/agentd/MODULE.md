@@ -201,7 +201,10 @@ installs one.
   the desktop, Web and TUI can all ask. Its scope is the command the person
   sees and its digest decides what may run; both come from the worker, so
   `yuosd` refuses the ask unless the digest is that scope's own. Only an
-  administrator approves it, once.
+  administrator approves it, once or for every root command of the conversation;
+  for a standard account only once. `yuosd` grants a command that only looks
+  (`sandbox/look.rs`) without asking. An Activity that requires approval still
+  asks for each one.
 - There is no decide route. A worker can never approve anything, name another
   session or owner, or receive a reusable capability.
 - Mediation is bounded on both sides (`protocol::MAX_APPROVAL_ASKS`), refused

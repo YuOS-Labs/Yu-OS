@@ -85,7 +85,7 @@ Scope {
         if (asked?.kind === "phone_approval")
             return Tr.tr("Allow it only if your phone shows %1").arg(detail("Code"));
         if (rootCommand)
-            return "";
+            return term === "allow_conversation" ? Tr.tr("Every administrator command in this conversation will run without asking until you sign out.") : "";
         if (asked?.kind === "capability")
             return detail("Requested action") || detail("Requester-supplied reason") || (singleDirect ? selectable[0].blurb ?? "" : "");
         if (permissions.length === 0)
@@ -129,6 +129,8 @@ Scope {
             return Tr.tr("Allow Once");
         case "allow_session":
             return Tr.tr("Allow for Session");
+        case "allow_conversation":
+            return Tr.tr("Allow for Conversation");
         case "allow_forever":
             return Tr.tr("Always Allow");
         case "restore":
@@ -146,6 +148,8 @@ Scope {
             return Tr.tr("Once");
         case "allow_session":
             return timed ? Tr.tr("This Session") : Tr.tr("Until I Sign Out");
+        case "allow_conversation":
+            return Tr.tr("This Conversation");
         case "allow_forever":
             return Tr.tr("30 Days");
         default:

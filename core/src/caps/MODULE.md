@@ -73,8 +73,9 @@ device and everyday App capabilities macOS and Windows let any App request,
 plus an App publishing its own events. Every other verb is a system
 permission. `provenance::Ceiling::requires_administrator` applies the split:
 official packages keep system permissions, and any other package needs an
-administrator-authenticated approval for each use. So does every Agent command
-that runs as root (`sys.root-exec`). Like sudo,
+administrator-authenticated approval for each use. An Agent command that runs
+as root (`sys.root-exec`) needs one too, unless it only looks at names, sizes
+and dates or an administrator allowed the conversation. Like sudo,
 `yuosd/administrator.rs` lets the same owner reuse that authentication from
 one terminal session for five minutes.
 

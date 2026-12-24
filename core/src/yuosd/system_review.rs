@@ -169,12 +169,12 @@ const HELPER_REQUIRED: &str = "system review decisions require the privileged OS
 
 /// A pending Yu Agent capability request owned by `owner`.
 pub(super) fn agent_request(owner: u32, id: &str) -> Option<approvals::Request> {
+    pending_request(owner, id).filter(is_agent_request)
+}
+
+fn pending_request(owner: u32, id: &str) -> Option<approvals::Request> {
     match approvals::presentation::legacy_get(owner, id).ok()? {
-        approvals::presentation::LegacyReview::Pending(request)
-            if is_agent_request(&request) =>
-        {
-            Some(*request)
-        }
+        approvals::presentation::LegacyReview::Pending(request) => Some(*request),
         _ => None,
     }
 }
@@ -202,13 +202,27 @@ fn is_agent_request(request: &approvals::Request) -> bool {
         && !approvals::requires_administrator(request)
 }
 
-/// May the owner allow this permission for the conversation that asked? A
-/// critical one is decided every time.
+/// A Yu Agent command that would run as root.
+fn is_root_command(request: &approvals::Request) -> bool {
+    request.context == Some(crate::caps::ConsentContext::Attended)
+        && request.execution.is_some()
+        && request.verb == crate::caps::Verb::SYS_ROOT_EXEC.as_str()
+}
+
+/// May the owner allow this permission for the conversation that asked? Any
+/// other critical one is decided every time.
 pub(crate) fn conversation_request(request: &approvals::Request) -> bool {
-    is_agent_request(request)
-        && request
-            .risk
-            .is_some_and(|risk| risk != crate::caps::Risk::Critical)
+    is_root_command(request)
+        || is_agent_request(request)
+            && request
+                .risk
+                .is_some_and(|risk| risk != crate::caps::Risk::Critical)
+}
+
+/// May `owner` allow every root command of the conversation that asked? An
+/// administrator who helps a standard account approves one command at a time.
+pub(super) fn root_conversation(owner: u32, request: &approvals::Request) -> bool {
+    is_root_command(request) && !super::server::desktop_accounts::restricted(owner)
 }
 
 pub async fn decide(params: Value, client: &ClientIdentity) -> Result<Value, BrokerError> {
@@ -307,6 +321,14 @@ fn decide_app_permissions(
     presentation::app(&store::decide_with_permissions(owner, id, approve, verified.as_ref(), choices)?)
 }
 
+type Approve = fn(
+    &str,
+    GrantDuration,
+    Option<String>,
+    Option<String>,
+    Option<u32>,
+) -> Result<approvals::Resolved, String>;
+
 pub(super) fn apply_decision(
     owner: u32,
     decision: &ReviewDecision,
@@ -338,11 +360,16 @@ pub(super) fn apply_decision(
                 PermissionChoice::AllowOnce => Some(GrantDuration::Once),
                 PermissionChoice::AllowSession => Some(GrantDuration::Session),
                 PermissionChoice::AllowConversation => {
-                    if agent_request(owner, &decision.id).is_none() {
-                        return Err("only a Yu Agent conversation can keep this permission".into());
-                    }
+                    let request = pending_request(owner, &decision.id)
+                        .filter(conversation_request)
+                        .ok_or("only a Yu Agent conversation can keep this permission")?;
                     conversation = true;
-                    Some(GrantDuration::Session)
+                    // The conversation keeps root commands; no grant for one lasts.
+                    Some(if is_root_command(&request) {
+                        GrantDuration::Once
+                    } else {
+                        GrantDuration::Session
+                    })
                 }
                 PermissionChoice::AllowForever => Some(GrantDuration::Forever),
                 PermissionChoice::Restore => {
@@ -364,7 +391,7 @@ pub(super) fn apply_decision(
         }
     };
     let by = Some(format!("uid:{owner}"));
-    let approve = if administrator {
+    let approve: Approve = if administrator {
         approvals::approve_for_owner_as_administrator
     } else {
         approvals::approve_for_owner
@@ -374,7 +401,7 @@ pub(super) fn apply_decision(
         None => approvals::deny_for_owner(&decision.id, by, None, Some(owner))?,
     };
     if conversation {
-        allow_conversation(owner, &resolved.request);
+        allow_conversation(owner, &resolved.request, approve);
     // A Yu Agent "Allow for Session" lasts for this desktop login.
     } else if let (Some(GrantDuration::Session | GrantDuration::Forever), Some(client), false) =
         (duration, login, administrator)
@@ -394,7 +421,7 @@ pub(super) fn apply_decision(
 
 /// Allow the approved permission, for every target, in the conversation that
 /// asked, including the requests already waiting there.
-fn allow_conversation(owner: u32, approved: &approvals::Request) {
+fn allow_conversation(owner: u32, approved: &approvals::Request, approve: Approve) {
     let Some(verb) = crate::caps::Verb::parse(&approved.verb) else {
         return;
     };
@@ -407,7 +434,7 @@ fn allow_conversation(owner: u32, approved: &approvals::Request) {
         {
             continue;
         }
-        if let Err(error) = approvals::approve_for_owner(
+        if let Err(error) = approve(
             &waiting.id,
             GrantDuration::Once,
             Some(format!("uid:{owner}")),

@@ -400,6 +400,9 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
                             GrantDuration::Forever => PermissionChoice::AllowForever,
                         },
                     ));
+                    if super::root_conversation(owner, &request) {
+                        supported_choices.push(PermissionChoice::AllowConversation);
+                    }
                 }
                 Err(error) => {
                     status = ReviewStatus::Stale;

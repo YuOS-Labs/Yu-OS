@@ -10,7 +10,8 @@
 //! A permission allowed for one conversation covers every target of that
 //! permission in the conversation and its agents, whichever terminal approved
 //! it. It ends when the desktop logins open at that moment have signed out;
-//! without one (SSH, a text console) it lasts until `yuosd` restarts.
+//! without one (SSH, a text console) it lasts until `yuosd` restarts. Root
+//! commands are allowed this way only after an administrator's password.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
@@ -151,10 +152,12 @@ fn insert(entry: &mut Entry, cap: &Cap) {
     }
 }
 
-/// Does a live login of `owner`, or the conversation of `session_id`, allow
-/// its Yu Agent to use `cap`?
+/// May the Yu Agent of `owner` use `cap` in `session_id` without asking? A live
+/// login or the conversation allows it, or it is a root command that only looks.
 pub(crate) fn covers(owner: u32, session_id: &str, cap: &Cap) -> bool {
-    login_covers(owner, cap) || conversation_covers(owner, session_id, cap)
+    cap.verb == Verb::SYS_ROOT_EXEC && crate::sandbox::root_exec_only_looks(&cap.scope)
+        || login_covers(owner, cap)
+        || conversation_covers(owner, session_id, cap)
 }
 
 fn login_covers(owner: u32, cap: &Cap) -> bool {

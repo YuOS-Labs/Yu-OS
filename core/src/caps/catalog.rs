@@ -410,8 +410,8 @@ pub const CATALOG: &[CapMeta] = &[
         Verb::SYS_ROOT_EXEC,
         ScopeKind::Name,
         LocalizedStr::new("Run a command as administrator").zh("以管理员身份运行命令"),
-        LocalizedStr::new("Run this exact command with administrator privileges. Each command requires its own approval.")
-            .zh("以管理员权限运行这条确切的命令。每条命令都需要单独批准。"),
+        LocalizedStr::new("Run this exact command with administrator privileges. Allowing this conversation covers every such command in it until you sign out.")
+            .zh("以管理员权限运行这条确切的命令。如果允许本次对话，其中的所有此类命令都不再询问，直到你退出登录。"),
         "🔐",
         Risk::Critical,
     ),

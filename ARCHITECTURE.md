@@ -1602,6 +1602,8 @@ sudo, because any program can open a terminal; a third-party App's system
 permission or a root command needs an administrator's. `yuosd` keys the reuse of
 that password to the kernel-verified terminal session, accepts only
 one exact request, and remains the authority that mints and consumes the grant.
+A root command that only looks at names, sizes and dates needs no approval, and
+an administrator may allow the others for one conversation.
 Noninteractive input and explicit `--plain` retain the line interface. See
 [`docs/agent-terminal.md`](docs/agent-terminal.md).
 

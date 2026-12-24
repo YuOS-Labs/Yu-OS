@@ -47,6 +47,7 @@ CONFIRMATIONS = {
 CHOICES = {
     "allow_once": "Allow once",
     "allow_session": "Allow for this session",
+    "allow_conversation": "Allow for this conversation",
     "allow_forever": "Allow repeated use",
     "restore": "Remove block",
 }
@@ -93,6 +94,7 @@ CHINESE = {
         "之后它可以替你批准 Yu Agent 的请求。仅当你的手机显示此代码时才允许。",
     "Allow once": "仅此一次",
     "Allow for this session": "本次会话允许",
+    "Allow for this conversation": "本次对话允许",
     "Allow repeated use": "允许重复使用",
     "Remove block": "移除阻止",
     "Show a desktop panel?": "显示桌面面板？",

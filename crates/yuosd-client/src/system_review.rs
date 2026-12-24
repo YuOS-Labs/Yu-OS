@@ -141,7 +141,8 @@ pub enum PermissionChoice {
     AllowForever,
     AllowAlways,
     /// Allow this permission, for every target, in the Yu Agent conversation
-    /// that asked. Available wherever `AllowSession` is, so it is not listed.
+    /// that asked. Available wherever `AllowSession` is, so it is listed only
+    /// for a root command, which has no `AllowSession`.
     AllowConversation,
 }
 
@@ -434,11 +435,11 @@ impl ReviewDecision {
                 .iter()
                 .find(|permission| permission.id == selection.permission_id)
                 .ok_or_else(|| ReviewError("unknown permission selection".into()))?;
-            let choice = match selection.choice {
-                PermissionChoice::AllowConversation => PermissionChoice::AllowSession,
-                choice => choice,
-            };
-            if !permission.supported_choices.contains(&choice) {
+            let supported = &permission.supported_choices;
+            if !supported.contains(&selection.choice)
+                && !(selection.choice == PermissionChoice::AllowConversation
+                    && supported.contains(&PermissionChoice::AllowSession))
+            {
                 return Err(ReviewError(
                     "permission choice is not supported by the OS".into(),
                 ));

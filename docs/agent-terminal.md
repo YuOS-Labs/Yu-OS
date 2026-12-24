@@ -163,8 +163,10 @@ Controls:
 - **Authorize for session** allows that permission for any target in the current
   conversation and its agents, including requests already waiting there. It ends
   when you sign out of the desktop, or when `yuosd` restarts if you were not
-  signed in to the desktop. A new conversation asks again. Critical permissions,
-  root commands and a third-party App's system permission do not offer it.
+  signed in to the desktop. A new conversation asks again. For a root command it
+  covers every root command there and needs an administrator's password; a
+  standard account cannot use it. Other critical permissions and a third-party
+  App's system permission do not offer it.
 - Authorizing needs your password, because any program can open a
   terminal. Like sudo, the TUI briefly leaves the full screen to ask, then
   returns. That terminal then decides further Yu Agent requests without asking:
@@ -172,6 +174,8 @@ Controls:
   otherwise, for example over SSH or in WSL.
 - A third-party App's system permission and a command that runs as root need an
   administrator's password instead, reused for five minutes in that terminal.
+  Root commands that only look at names, sizes and dates (`du`, `df`, `ls`,
+  `stat`, and `find` without its actions) run without asking.
 - Permission prompts lead with the catalog's human action, target and effect,
   for example **Inspect file details**, **All files and folders**, and
   **See file names, sizes, and timestamps without reading the contents**.

@@ -394,7 +394,8 @@ the decision to `PKEXEC_UID`, and the broker rejects another owner's request.
 A third-party App's system permission and a Yu Agent root command instead use
 the administrator copy, `yuos-admin-approval-helper`, whose separate polkit
 action requires `auth_admin`; the broker accepts only that copy's decision for
-them.
+them. That decision may cover one root command or all of them in the conversation
+that asked, never a login.
 Polkit authorization is not cached (`auth_self_keep` and unconditional `yes`
 are not used). Instead, like sudo, the broker itself lets the same owner reuse
 an administrator's approval from one terminal session for five minutes, and
