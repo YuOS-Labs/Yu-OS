@@ -37,7 +37,7 @@ engine and private Qt runtime; they must not depend on a distribution
 | `native/caelestia/services/Quiet.qml` | Shared light/dark palette, Dock window projection and private presentation preferences |
 | `native/caelestia/services/WidgetHub.qml` | Unified catalog, live sensor/timer streams and App widget snapshot cache shared by Desktop cards and Dock pills |
 | `native/caelestia/components/{Glass,Spring,Glide}.qml`, `services/Motion.qml` | The glass of everything that floats, the spring that moves it, the highlight that glides through a list, and the Reduce motion setting |
-| `native/caelestia/modules/drawers/{TopBar,DockWidgets,QuietMenu}.qml` | Per-output reserved edge, floating Dock, unified live Dock widget pills and locally anchored Quiet panels |
+| `native/caelestia/modules/drawers/{TopBar,DockTip,DockWidgets,QuietMenu}.qml` | Per-output reserved edge, floating Dock, unified live Dock widget pills and locally anchored Quiet panels |
 | `native/caelestia/modules/drawers/{QuietPopup,NotificationPopup}.qml` | Popups that open where QuietMenu does; notification popups |
 | `native/caelestia/modules/drawers/UpdatePrompt.qml`, `native/caelestia/services/UpdateRestart.qml` | Restart prompt for prepared or installed updates, with a scheduled restart and snooze |
 | `native/caelestia/modules/background/WidgetCanvas.qml` | Per-display layout, editing and Unified Widget Gallery for Desktop widget cards |
@@ -116,8 +116,9 @@ and points the shortcut's `Icon=` at it.
 Qt loads artwork for the output's pixel ratio and the largest hover scale
 without cropping or changing the click or scroll geometry. The Agent button
 follows the same hover magnification as App icons and redraws its pixel avatar
-at the enlarged size. Hover labels are single-line, click-through and sit
-below the bar. The Shell renders text with the platform's native glyph
+at the enlarged size. The name of the App under the pointer appears beside the
+Dock in one line and lets clicks through; if the App has windows, the same piece
+of glass (`DockTip`) then grows into their previews. The Shell renders text with the platform's native glyph
 rasterizer rather than Qt's distance-field text.
 
 The Dock updates its model by desktop ID without resetting unchanged rows.

@@ -36,9 +36,7 @@ StyledWindow {
         || liveIsland.visible
         || showNearbyConfirm
         || nearbyConfirmBackdrop.opacity > 0.01
-        || root.topBar.dockTooltip !== ""
-        || (root.menu !== null && root.menu.trayHoverText !== "")
-        || (root.topBar.previewDesktopId !== "" && dockPreview.windows.length > 0 && root.topBar.menuPage === "")
+        || dockTip.visible
 
     name: "drawers"
     visible: hasContent
@@ -54,11 +52,25 @@ StyledWindow {
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.keyboardFocus: showNearbyConfirm ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
+    BackgroundEffect.blurRegion: Region {
+        x: Math.round(dockTip.x)
+        y: Math.round(dockTip.y)
+        width: dockTip.opacity > 0.08 ? Math.round(dockTip.width) : 0
+        height: dockTip.opacity > 0.08 ? Math.round(dockTip.height) : 0
+        radius: Math.round(dockTip.radius)
+    }
+
     mask: Region {
         Region { item: panels.osd.visible ? panels.osdWrapper : null }
         Region { item: panels.popouts.visible ? panels.popoutsWrapper : null }
         Region { item: liveIsland.shown ? liveIsland.pillItem : null }
-        Region { item: dockPreview.visible ? dockPreview : null }
+        Region {
+            // Fixed bounds avoid updating the compositor's input region on every animation frame.
+            x: dockTip.goal.x
+            y: dockTip.goal.y
+            width: dockTip.previewing ? dockTip.goal.width : 0
+            height: dockTip.previewing ? dockTip.goal.height : 0
+        }
         Region { item: root.showNearbyConfirm ? nearbyConfirmBackdrop : null }
     }
 
@@ -96,237 +108,11 @@ StyledWindow {
         z: 5
     }
 
-    Rectangle {
-        id: dockLabel
+    DockTip {
+        id: dockTip
 
-        // Keep the label out of the input mask so it cannot intercept clicks.
-        visible: !root.topBar.usesMagLabel && root.topBar.dockTooltip !== ""
-        x: Quiet.barPosition === "left" ? root.barAutoHideOffset + 6
-            : Quiet.barPosition === "right" ? parent.width - width - root.barAutoHideOffset - 6
-            : Math.max(6, Math.min(parent.width - width - 6, Math.round(root.topBar.dockTooltipPos - width / 2)))
-        y: Quiet.barVertical
-            ? Math.max(6, Math.min(parent.height - height - 6, Math.round(root.topBar.dockTooltipPos - height / 2)))
-            : Quiet.barPosition === "bottom" ? parent.height - height - root.barAutoHideOffset - 6 : root.barAutoHideOffset + 6
-        width: Math.min(label.implicitWidth + 16, 176, Math.max(0, parent.width - 12))
-        height: label.implicitHeight + 8
-        radius: 5
-        color: Quiet.panel
-        border.color: Quiet.line
-
-        Text {
-            id: label
-
-            anchors.fill: parent
-            anchors.leftMargin: 8
-            anchors.rightMargin: 8
-            text: root.topBar.dockTooltip
-            textFormat: Text.PlainText
-            color: Quiet.ink
-            font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
-            maximumLineCount: 1
-            elide: Text.ElideRight
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-        }
-    }
-
-    Rectangle {
-        id: trayLabel
-
-        // Click-through tooltip positioned to the right of the tray popup so it never covers icons.
-        readonly property string tipText: root.menu ? (root.menu.trayHoverText || "") : ""
-        readonly property real popupLeft: root.menu?.panelX ?? 0
-        readonly property real popupTop: root.menu?.panelY ?? 0
-        readonly property real preferredRightX: popupLeft + (root.menu?.panelWidth ?? 0) + 8
-
-        visible: tipText !== ""
-        z: 10
-        width: Math.min(trayLabelText.implicitWidth + 16, 220, Math.max(0, parent.width - 12))
-        height: trayLabelText.implicitHeight + 8
-        x: preferredRightX + width <= parent.width - 6
-            ? preferredRightX
-            : Math.max(6, popupLeft - width - 8)
-        y: Math.max(6, Math.min(parent.height - height - 6, Math.round(popupTop + (root.menu ? root.menu.trayHoverLocalY : 0) - height / 2)))
-        radius: 6
-        color: Quiet.panel
-        border.width: 1
-        border.color: Quiet.line
-
-        Text {
-            id: trayLabelText
-
-            anchors.fill: parent
-            anchors.leftMargin: 8
-            anchors.rightMargin: 8
-            text: trayLabel.tipText
-            textFormat: Text.PlainText
-            color: Quiet.ink
-            font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
-            maximumLineCount: 1
-            elide: Text.ElideRight
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-        }
-    }
-
-    Glass {
-        id: dockPreview
-
-        readonly property var windows: (root.topBar.previewWindows ?? []).slice(0, 4)
-        visible: root.topBar.previewDesktopId !== "" && windows.length > 0 && root.topBar.menuPage === ""
-        radius: 18
-        lift: 0.7
-        width: (Quiet.barVertical ? previewCol.implicitWidth : previewRow.implicitWidth) + 16
-        height: (Quiet.barVertical ? previewCol.implicitHeight : previewRow.implicitHeight) + 16
-
-        x: Quiet.barPosition === "left" ? root.barAutoHideOffset + 6
-            : Quiet.barPosition === "right" ? Math.max(6, parent.width - width - root.barAutoHideOffset - 6)
-            : Math.max(8, Math.min(parent.width - width - 8, Math.round(root.topBar.previewAnchorPos - width / 2)))
-        y: Quiet.barVertical
-            ? Math.max(8, Math.min(parent.height - height - 8, Math.round(root.topBar.previewAnchorPos - height / 2)))
-            : Quiet.barPosition === "bottom" ? Math.max(6, parent.height - height - root.barAutoHideOffset - 6) : root.barAutoHideOffset + 6
-
-        HoverHandler {
-            id: previewHover
-            onHoveredChanged: root.topBar.previewPopupHovered = hovered
-        }
-
-        Row {
-            id: previewRow
-            visible: !Quiet.barVertical
-            anchors.centerIn: parent
-            spacing: 8
-
-            Repeater {
-                model: !Quiet.barVertical && dockPreview.visible ? dockPreview.windows : []
-                delegate: WindowPreviewCard {}
-            }
-        }
-
-        Column {
-            id: previewCol
-            visible: Quiet.barVertical
-            anchors.centerIn: parent
-            spacing: 8
-
-            Repeater {
-                model: Quiet.barVertical && dockPreview.visible ? dockPreview.windows : []
-                delegate: WindowPreviewCard {}
-            }
-        }
-    }
-
-    component WindowPreviewCard: Rectangle {
-        id: card
-
-        required property var modelData
-        width: 212
-        height: 154
-        radius: 9
-        color: cardMouse.containsMouse ? Quiet.selected : Quiet.field
-        border.width: modelData.activated ? 1.5 : 1
-        border.color: modelData.activated ? Quiet.accent : Quiet.line
-
-        Column {
-            anchors.fill: parent
-            anchors.margins: 8
-            spacing: 6
-
-            Item {
-                width: parent.width
-                height: 22
-
-                Image {
-                    id: cardIcon
-                    anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 16
-                    height: 16
-                    sourceSize: Qt.size(16, 16)
-                    source: Quiet.icon(root.topBar.previewDesktopId)
-                    fillMode: Image.PreserveAspectFit
-                    asynchronous: true
-                }
-
-                Text {
-                    anchors.left: cardIcon.right
-                    anchors.leftMargin: 6
-                    anchors.right: closeBtn.left
-                    anchors.rightMargin: 4
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: card.modelData.title || Quiet.title(root.topBar.previewDesktopId)
-                    color: Quiet.ink
-                    font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
-                    font.weight: Font.Medium
-                    elide: Text.ElideRight
-                    maximumLineCount: 1
-                    textFormat: Text.PlainText
-                }
-
-                QuietButton {
-                    id: closeBtn
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 20
-                    height: 20
-                    padding: 0
-                    z: 2
-                    text: "\u00d7"
-                    onClicked: {
-                        if (card.modelData)
-                            card.modelData.close();
-                    }
-                }
-            }
-
-            Rectangle {
-                width: parent.width
-                height: 110
-                radius: 6
-                color: Quiet.panelTop
-                clip: true
-
-                ScreencopyView {
-                    id: liveView
-                    anchors.centerIn: parent
-                    captureSource: dockPreview.visible ? card.modelData : null
-                    live: dockPreview.visible
-                    paintCursor: false
-                    constraintSize: Qt.size(196, 110)
-                    visible: hasContent
-                }
-
-                Image {
-                    anchors.centerIn: parent
-                    width: 40
-                    height: 40
-                    sourceSize: Qt.size(40, 40)
-                    source: Quiet.icon(root.topBar.previewDesktopId)
-                    fillMode: Image.PreserveAspectFit
-                    visible: !liveView.hasContent
-                    opacity: 0.85
-                }
-            }
-        }
-
-        MouseArea {
-            id: cardMouse
-            anchors.fill: parent
-            anchors.topMargin: 28
-            hoverEnabled: true
-            acceptedButtons: Qt.LeftButton
-            onClicked: {
-                const tl = card.modelData;
-                const desktopId = root.topBar.previewDesktopId;
-                root.topBar.closePreview();
-                root.topBar.launched();
-                if (desktopId && root.topBar.genieOverlay
-                    && root.topBar.genieOverlay.restoreDesktopApp(desktopId, root.topBar.iconRectFor(desktopId)))
-                    return;
-                if (tl)
-                    Quiet.activateToplevel(tl, desktopId || "");
-            }
-        }
+        bar: root.topBar
+        dockEdge: root.barAutoHideOffset
     }
 
     Rectangle {

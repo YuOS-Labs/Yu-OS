@@ -146,6 +146,14 @@ hl.layer_rule({
 })
 
 hl.layer_rule({
+    name = "yuos-drawers",
+    match = { namespace = "^caelestia-drawers$" },
+    no_anim = true,
+    ignore_alpha = 0.05,
+    xray = false,
+})
+
+hl.layer_rule({
     name = "yuos-polkit",
     match = { namespace = "^caelestia-yuos-polkit$" },
     no_anim = true,

@@ -39,6 +39,8 @@ StyledWindow {
     property string previewDesktopId: ""
     property real previewAnchorPos: 0
     property bool previewPopupHovered: false
+    // The pointer has rested on an icon, so the next ones are named without a delay.
+    property bool rested: false
     property bool autoHideRevealed: false
 
     readonly property bool isVertical: Quiet.barVertical
@@ -65,7 +67,7 @@ StyledWindow {
     readonly property int itemStep: (isVertical ? itemHeight : itemWidth) + itemSpacing
     readonly property real logoScale: Math.min(28, Math.max(18, iconPx * 0.85)) / 24.0
     readonly property bool isLightBar: Quiet.barPalette.light
-    readonly property bool usesMagLabel: !isVertical && Quiet.barMagnify
+    readonly property bool magnifies: !isVertical && Quiet.barMagnify
     readonly property bool mediaPlaying: Boolean(Players.active && Players.active.isPlaying)
 
     readonly property bool hasFullscreen: {
@@ -438,9 +440,9 @@ StyledWindow {
     onBtnSizeChanged: Qt.callLater(publishAgentAnchor)
     readonly property var previewWindows: Quiet.windowsFor(previewDesktopId)
     readonly property string dockTooltip: {
-        if (!hoveredApp || hoverDelay.running || hoveredApp.view.moving || previewDesktopId !== "")
+        if (!hoveredApp || hoveredApp.view.moving || previewDesktopId !== "" || menuPage !== "" || Quiet.reordering)
             return "";
-        if (Quiet.windowsFor(hoveredApp.desktopId).length > 0)
+        if (magnifies ? magBestScale <= 1.2 : !rested)
             return "";
         const { name, description } = hoveredApp.Accessible;
         return description ? `${name} \u00b7 ${description}` : name;
@@ -530,7 +532,9 @@ StyledWindow {
     onHoveredAppChanged: {
         if (hoveredApp) {
             previewCloseTimer.stop();
-            hoverDelay.restart();
+            restEnd.stop();
+            if (!rested)
+                restStart.restart();
             const wins = Quiet.windowsFor(hoveredApp.desktopId);
             if (wins.length > 0) {
                 if (previewDesktopId !== "") {
@@ -545,7 +549,8 @@ StyledWindow {
                     previewCloseTimer.restart();
             }
         } else {
-            hoverDelay.stop();
+            restStart.stop();
+            restEnd.restart();
             previewOpenTimer.stop();
             if (!previewPopupHovered)
                 previewCloseTimer.restart();
@@ -560,8 +565,17 @@ StyledWindow {
     }
 
     Timer {
-        id: hoverDelay
+        id: restStart
+
         interval: 450
+        onTriggered: root.rested = true
+    }
+
+    Timer {
+        id: restEnd
+
+        interval: 200
+        onTriggered: root.rested = false
     }
 
     Timer {
@@ -604,15 +618,6 @@ StyledWindow {
         width: active ? Math.max(0, Math.round(barCapsule.width)) : 0
         height: active ? Math.max(0, Math.round(barCapsule.height)) : 0
         radius: root.dockRadius
-
-        Region {
-            readonly property bool pillVisible: magLabel.opacity > 0.05 && magLabel.width > 0
-            x: pillVisible ? Math.round(barContainer.x + magLabel.x) : 0
-            y: pillVisible ? Math.round(barContainer.y + magLabel.y) : 0
-            width: pillVisible ? Math.round(magLabel.width) : 0
-            height: pillVisible ? Math.round(magLabel.height) : 0
-            radius: Math.round(magLabel.radius)
-        }
     }
 
     mask: Region {
@@ -1888,55 +1893,6 @@ StyledWindow {
                         }
                         onClicked: root.openMenu("power", this)
                     }
-                }
-            }
-
-            // Lucent floating glass magnification name pill (lives in transparent headroom, never clips).
-            Rectangle {
-                id: magLabel
-
-                readonly property var activeItem: (root.usesMagLabel && root.magBestIndex >= 0 && root.magBestIndex < Quiet.dock.count)
-                    ? Quiet.dock.get(root.magBestIndex) : null
-                readonly property string labelText: activeItem ? Quiet.title(activeItem.desktopId ?? "") : ""
-                readonly property bool shown: root.usesMagLabel
-                    && root.magActive
-                    && root.magBestScale > 1.20
-                    && labelText.length > 0
-                    && !Quiet.reordering
-                    && root.previewDesktopId === ""
-                    && root.menuPage === ""
-                readonly property real targetX: Math.max(8, Math.min(barContainer.width - width - 8,
-                    barCapsule.x + root.magBestCenterX - width / 2))
-
-                z: 20
-                x: targetX
-                y: Quiet.barPosition === "top"
-                    ? barCapsule.y + barCapsule.height + 10
-                    : Math.max(2, barCapsule.y - height - 10)
-                width: Math.min(200, magLabelText.implicitWidth + 18)
-                height: 24
-                radius: 12
-                opacity: shown ? Math.min(1.0, (root.magBestScale - 1.20) * 8.0) : 0
-                scale: 0.94 + 0.06 * opacity
-                visible: opacity > 0.01
-                color: root.isLightBar
-                    ? Qt.rgba(0.985, 0.99, 1.0, 0.84)
-                    : Qt.rgba(0.10, 0.115, 0.15, 0.84)
-                border.width: 1
-                border.color: root.isLightBar
-                    ? Qt.rgba(0, 0, 0, 0.09)
-                    : Qt.rgba(1, 1, 1, 0.18)
-
-                Text {
-                    id: magLabelText
-                    anchors.centerIn: parent
-                    width: Math.min(180, implicitWidth)
-                    text: magLabel.labelText
-                    color: Quiet.barInk
-                    font.pixelSize: Math.round(11.5 * GlobalConfig.appearance.font.scale)
-                    font.weight: Font.Medium
-                    elide: Text.ElideRight
-                    textFormat: Text.PlainText
                 }
             }
         }

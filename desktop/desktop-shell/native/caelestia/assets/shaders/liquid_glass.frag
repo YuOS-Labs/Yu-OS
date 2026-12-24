@@ -96,7 +96,7 @@ void main() {
     // Translucent crystal glass body composited over Hyprland's native 3-pass live Kawase blur.
     // Pure neutral frosted crystal white in light mode (zero grey/blue cast); smoked liquid glass in dark mode.
     float alphaScale = clamp(uTint.a / 0.94, 0.35, 1.15);
-    float bodyAlpha = mix(0.56, 0.62, uLightMode) * alphaScale;
+    float bodyAlpha = mix(0.76, 0.74, uLightMode) * alphaScale;
     float upperFrac = vert ? (-lp.x / max(hp.x, 1.0)) : (lp.y / max(hp.y, 1.0));
     vec3 col = mix(uTint.rgb * mix(0.92, 0.975, uLightMode), uTint.rgb, smoothstep(-1.0, 1.0, upperFrac));
 

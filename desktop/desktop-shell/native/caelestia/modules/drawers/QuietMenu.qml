@@ -207,6 +207,14 @@ StyledWindow {
         width: shown ? Math.round(surface.width * surface.scale) : 0
         height: shown ? Math.round(surface.height * surface.scale) : 0
         radius: Math.round(surface.radius * surface.scale)
+
+        Region {
+            x: Math.round(trayName.x)
+            y: Math.round(trayName.y)
+            width: trayName.visible ? Math.round(trayName.width) : 0
+            height: trayName.visible ? Math.round(trayName.height) : 0
+            radius: trayName.radius
+        }
     }
 
     mask: Region {
@@ -366,6 +374,53 @@ StyledWindow {
         stiffness: 420
         damping: 36
         precision: 0.002
+    }
+
+    // The tray icon under the pointer by name, beside the panel so that it covers no icon.
+    Glass {
+        id: trayName
+
+        readonly property real beyond: root.panelX + root.panelWidth + 8
+        property string name
+
+        x: beyond + width <= root.width - 8 ? beyond : root.panelX - width - 8
+        y: beside.value
+        width: trayNameText.implicitWidth + 22
+        height: trayNameText.implicitHeight + 10
+        radius: height / 2
+        lift: 0.3
+        opacity: root.trayHoverText === "" ? 0 : 1
+        visible: opacity > 0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Motion.ms(110)
+            }
+        }
+
+        Binding on name {
+            when: root.trayHoverText !== ""
+            restoreMode: Binding.RestoreNone
+            value: root.trayHoverText
+        }
+
+        Spring {
+            id: beside
+
+            target: root.panelY + root.trayHoverLocalY - trayName.height / 2
+            animated: trayName.opacity > 0
+        }
+
+        Text {
+            id: trayNameText
+
+            anchors.centerIn: parent
+            text: trayName.name
+            textFormat: Text.PlainText
+            color: Quiet.ink
+            font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
+            font.weight: Font.Medium
+        }
     }
 
     Glass {
