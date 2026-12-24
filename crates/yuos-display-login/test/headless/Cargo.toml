@@ -16,7 +16,6 @@ path = "src/probe.rs"
 
 [dependencies]
 yuos-display-control = { path = "../../../../crates/yuos-display-control" }
-yuos-sdk = { path = "../../../../yuos-sdk/rust" }
 smithay = { path = "../vendor/smithay", default-features = false, features = ["wayland_frontend"] }
 wayland-server = "=0.31.13"
 calloop = "=0.14.4"

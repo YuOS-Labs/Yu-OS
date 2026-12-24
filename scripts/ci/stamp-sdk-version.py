@@ -78,7 +78,6 @@ def stamp_packages(display_version: str, semver_version: str) -> None:
     for cargo_lock in (
         ROOT / "Cargo.lock",
         ROOT / "desktop/agent/Cargo.lock",
-        ROOT / "crates/yuos-display-login/test/headless/Cargo.lock",
     ):
         cargo_lock.write_text(
             re.sub(
