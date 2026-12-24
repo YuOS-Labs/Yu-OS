@@ -56,7 +56,7 @@ Scope {
         "ai.storyteller.pdfcraft"
     ]
 
-    readonly property var allApps: {
+    readonly property var installedApps: {
         const entries = DesktopEntries.applications?.values ?? [];
         const _rt = Quiet.runtimeIcons;
         const byCanonical = new Map();
@@ -105,6 +105,32 @@ Scope {
             return a.name.localeCompare(b.name);
         });
         return list;
+    }
+
+    // The desktop ids as they are placed, one a line.
+    property string order: orderFile.text()
+
+    // Apps keep their places, and new ones come last, as on macOS.
+    readonly property var allApps: {
+        const ids = order.split("\n");
+        const placed = ids.map(id => installedApps.find(app => app.desktopId === id)).filter(app => app);
+        return [...placed, ...installedApps.filter(app => !ids.includes(app.desktopId))];
+    }
+
+    onAllAppsChanged: Qt.callLater(saveOrder)
+
+    // An app that is gone keeps its place: updating one can take it away for a moment.
+    function saveOrder(): void {
+        const ids = order.split("\n").filter(id => id);
+        order = [...ids, ...allApps.map(app => app.desktopId).filter(id => !ids.includes(id))].join("\n");
+        orderFile.setText(order);
+    }
+
+    function moveApp(desktopId: string, index: int): void {
+        const next = allApps.filter(app => app.desktopId !== desktopId)[index];
+        const ids = order.split("\n").filter(id => id !== desktopId);
+        ids.splice(next ? ids.indexOf(next.desktopId) : ids.length, 0, desktopId);
+        order = ids.join("\n");
     }
 
     readonly property var filteredApps: {
@@ -316,6 +342,14 @@ Scope {
     }
 
     FileView {
+        id: orderFile
+
+        path: `${Quickshell.env("YUOS_DATA_DIR")}/launchpad-order`
+        blockLoading: true
+        printErrors: false
+    }
+
+    FileView {
         id: openStateFile
         path: `${root.cacheDir}/lp-open`
         printErrors: false
@@ -376,6 +410,43 @@ Scope {
         }
     }
 
+    component AppIcon: Item {
+        id: appIcon
+
+        property var app
+
+        Image {
+            id: appIconImg
+
+            anchors.fill: parent
+            source: appIcon.app?.icon ?? ""
+            sourceSize: Qt.size(Math.ceil(appIcon.width * 1.5), Math.ceil(appIcon.width * 1.5))
+            fillMode: Image.PreserveAspectFit
+            asynchronous: true
+            smooth: true
+            visible: status === Image.Ready
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: 4
+            radius: Math.round(appIcon.width * 0.22)
+            color: "#38ffffff"
+            border.width: 1
+            border.color: "#44ffffff"
+            visible: appIconImg.status !== Image.Ready
+
+            Text {
+                anchors.centerIn: parent
+                text: (appIcon.app?.name || "?").slice(0, 1).toUpperCase()
+                color: "#ffffff"
+                font.pixelSize: Math.round(appIcon.width * 0.42)
+                font.weight: Font.DemiBold
+                textFormat: Text.PlainText
+            }
+        }
+    }
+
     Variants {
         model: Screens.screens
 
@@ -386,6 +457,8 @@ Scope {
             property real progress: root.targetProgress
             property bool wheelCooldown: false
             property real swipeSpeed: 0
+            // The App that is being moved to another place.
+            property var held: null
 
             readonly property int activeWsId: root.liveActiveWsId > 0 ? root.liveActiveWsId : Hypr.activeWsId
             readonly property int stageW: Math.max(640, (overlay.screen?.width ?? 0) > 0 ? overlay.screen.width : overlay.width)
@@ -444,6 +517,45 @@ Scope {
                 return Math.max(0, Math.min(1, (progress - away * 0.5) / 0.5));
             }
 
+            // Where the icon at this place is drawn, above its name.
+            function iconAt(index: int): point {
+                const place = index % perPage;
+                return Qt.point(sidePad + (place % cols + 0.5) * cellW - iconPx / 2,
+                    gridTop + (Math.floor(place / cols) + 0.5) * cellH - iconPx / 2 - 15);
+            }
+
+            function pickUp(app: var): void {
+                const at = iconAt(root.allApps.findIndex(other => other.desktopId === app.desktopId));
+                landing.stop();
+                lifted.x = at.x;
+                lifted.y = at.y;
+                lifted.grip = Qt.point(at.x - finger.point.position.x, at.y - finger.point.position.y);
+                held = app;
+                lifted.scale = 1.15;
+            }
+
+            // The others make room where the held icon is.
+            function carry(): void {
+                if (!held || !finger.active)
+                    return;
+                const at = finger.point.position;
+                lifted.x = at.x + lifted.grip.x;
+                lifted.y = at.y + lifted.grip.y;
+                const column = Math.max(0, Math.min(cols - 1, Math.floor((at.x - sidePad) / cellW)));
+                const row = Math.max(0, Math.min(rows - 1, Math.floor((at.y - gridTop) / cellH)));
+                const index = Math.min(root.allApps.length - 1, pager.currentIndex * perPage + row * cols + column);
+                if (root.allApps[index].desktopId !== held.desktopId)
+                    root.moveApp(held.desktopId, index);
+            }
+
+            function putDown(): void {
+                if (!held)
+                    return;
+                landing.to = iconAt(root.allApps.findIndex(app => app.desktopId === held.desktopId));
+                lifted.scale = 1;
+                landing.restart();
+            }
+
             Timer {
                 id: wheelResetTimer
                 interval: 240
@@ -472,6 +584,7 @@ Scope {
                         searchInput.forceActiveFocus();
                 } else {
                     root.searchText = "";
+                    held = null;
                 }
             }
 
@@ -708,9 +821,10 @@ Scope {
                         highlightRangeMode: ListView.StrictlyEnforceRange
                         highlightMoveDuration: Motion.ms(380)
                         boundsBehavior: Flickable.DragAndOvershootBounds
-                        interactive: overlay.pages.length > 1
+                        interactive: overlay.pages.length > 1 && !overlay.held
                         clip: true
                         model: overlay.pages.length
+                        onCurrentIndexChanged: overlay.carry()
 
                         delegate: Item {
                             id: pageItem
@@ -765,13 +879,13 @@ Scope {
                                             : overlay.surfaced(index % overlay.cols, Math.floor(index / overlay.cols))
 
                                         // The highlight takes its place once the icon has its size.
-                                        readonly property bool pointedAt: tileMouse.containsMouse && come === 1
+                                        readonly property bool pointedAt: tileMouse.containsMouse && come === 1 && !overlay.held
 
                                         onPointedAtChanged: pointed.hover(card, pointedAt)
                                         width: overlay.cellW
                                         height: overlay.cellH
                                         z: going ? 1 : 0
-                                        opacity: come
+                                        opacity: overlay.held?.desktopId === modelData.desktopId ? 0 : come
                                         scale: 0.55 + 0.45 * come
 
                                         Item {
@@ -799,7 +913,8 @@ Scope {
                                             spacing: 10
                                             width: appTile.width - 14
 
-                                            Item {
+                                            AppIcon {
+                                                app: appTile.modelData
                                                 width: overlay.iconPx
                                                 height: overlay.iconPx
                                                 anchors.horizontalCenter: parent.horizontalCenter
@@ -810,37 +925,6 @@ Scope {
                                                     NumberAnimation {
                                                         duration: Motion.ms(130)
                                                         easing.type: Easing.OutCubic
-                                                    }
-                                                }
-
-                                                Image {
-                                                    id: appIconImg
-
-                                                    anchors.fill: parent
-                                                    source: appTile.modelData.icon
-                                                    sourceSize: Qt.size(Math.ceil(overlay.iconPx * 1.5), Math.ceil(overlay.iconPx * 1.5))
-                                                    fillMode: Image.PreserveAspectFit
-                                                    asynchronous: true
-                                                    smooth: true
-                                                    visible: status === Image.Ready
-                                                }
-
-                                                Rectangle {
-                                                    anchors.fill: parent
-                                                    anchors.margins: 4
-                                                    radius: Math.round(overlay.iconPx * 0.22)
-                                                    color: "#38ffffff"
-                                                    border.width: 1
-                                                    border.color: "#44ffffff"
-                                                    visible: appIconImg.status !== Image.Ready
-
-                                                    Text {
-                                                        anchors.centerIn: parent
-                                                        text: (appTile.modelData.name || "?").slice(0, 1).toUpperCase()
-                                                        color: "#ffffff"
-                                                        font.pixelSize: Math.round(overlay.iconPx * 0.42)
-                                                        font.weight: Font.DemiBold
-                                                        textFormat: Text.PlainText
                                                     }
                                                 }
                                             }
@@ -884,7 +968,14 @@ Scope {
 
                                             anchors.fill: parent
                                             hoverEnabled: true
+                                            pressAndHoldInterval: 350
                                             onClicked: root.launchApp(appTile.modelData.desktopId)
+                                            onPressAndHold: mouse => {
+                                                if (root.searchText === "")
+                                                    overlay.pickUp(appTile.modelData);
+                                                else
+                                                    mouse.accepted = false;
+                                            }
                                         }
                                     }
                                 }
@@ -929,6 +1020,77 @@ Scope {
                                     onClicked: pager.currentIndex = dotSlot.index
                                 }
                             }
+                        }
+                    }
+
+                    AppIcon {
+                        id: lifted
+
+                        // From the pointer to its corner.
+                        property point grip
+
+                        app: overlay.held
+                        visible: !!overlay.held
+                        width: overlay.iconPx
+                        height: overlay.iconPx
+                        z: 30
+
+                        Behavior on scale {
+                            NumberAnimation {
+                                duration: Motion.ms(130)
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+
+                        ParallelAnimation {
+                            id: landing
+
+                            property point to
+
+                            onFinished: overlay.held = null
+
+                            NumberAnimation {
+                                target: lifted
+                                property: "x"
+                                to: landing.to.x
+                                duration: Motion.ms(200)
+                                easing.type: Easing.OutCubic
+                            }
+
+                            NumberAnimation {
+                                target: lifted
+                                property: "y"
+                                to: landing.to.y
+                                duration: Motion.ms(200)
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+                    }
+
+                    // On top of everything, as the icon it follows leaves its page when that is turned.
+                    Item {
+                        anchors.fill: parent
+                        z: 30
+
+                        PointHandler {
+                            id: finger
+
+                            readonly property int edge: !active || !overlay.held ? 0
+                                : point.position.x < overlay.sidePad / 2 ? -1
+                                : point.position.x > overlay.stageW - overlay.sidePad / 2 ? 1 : 0
+
+                            onPointChanged: overlay.carry()
+                            onActiveChanged: {
+                                if (!active)
+                                    overlay.putDown();
+                            }
+                        }
+
+                        Timer {
+                            interval: 700
+                            repeat: true
+                            running: finger.edge !== 0
+                            onTriggered: overlay.stepPage(finger.edge)
                         }
                     }
                 }

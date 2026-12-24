@@ -211,6 +211,10 @@ Dismiss and default acknowledgement are separate broker effects; hiding a
 popup does not acknowledge the OS notification. Popup mute is a presentation
 preference separate from the OS delivery policy.
 
+Launchpad keeps the order of its apps in `launchpad-order` under
+`YUOS_DATA_DIR`, one desktop id a line. New apps are added at the end, holding
+an icon moves it, and an app that is gone keeps its place.
+
 The workspace bar and window controls consume Root's closed desktop channel.
 Window mutations use its epoch-bound IDs, never native addresses. The bundled
 engine does not build Hyprland's raw IPC client; Layer Shell and focus grab
