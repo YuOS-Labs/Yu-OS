@@ -62,6 +62,7 @@ Scope {
             const appName = Quiet.title(desktopId) || cls || Tr.tr("Window");
             return {
                 identifier: w.identifier,
+                active: w.active,
                 title: `${w.title || appName}`,
                 appName: appName,
                 desktopId: desktopId,
@@ -77,9 +78,9 @@ Scope {
             if (list.length === 0)
                 return;
             items = list;
-            selectedIndex = list.length > 1
-                ? ((delta >= 0 ? 1 : list.length - 1) % list.length)
-                : 0;
+            // The window before the one in use, or the last one used when none is.
+            const next = list[0].active ? 1 : 0;
+            selectedIndex = (delta >= 0 ? next : list.length - 1) % list.length;
             overlay.open();
             active = true;
         } else if (items.length > 0) {

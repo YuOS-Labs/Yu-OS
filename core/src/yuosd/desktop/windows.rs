@@ -224,19 +224,9 @@ pub(super) async fn output_state(control: &GuiControl) -> Result<Value, String> 
     Ok(json!(outputs))
 }
 
+/// Keeps the compositor's order: most recently used first.
 fn values(windows: &[Window], epoch: Epoch) -> Vec<Value> {
-    let mut windows = windows.iter().collect::<Vec<_>>();
-    windows.sort_by(|left, right| {
-        right
-            .active()
-            .cmp(&left.active())
-            .then_with(|| left.app_id.cmp(&right.app_id))
-            .then_with(|| left.title.cmp(&right.title))
-    });
-    windows
-        .into_iter()
-        .map(|window| window.value(epoch))
-        .collect()
+    windows.iter().map(|window| window.value(epoch)).collect()
 }
 
 pub(crate) async fn list(control: &GuiControl, observe: bool) -> Result<Value, String> {

@@ -3,6 +3,7 @@
 #include "Hyprland.hpp"
 #include "YuOs.hpp"
 #include "../hyprland/src/config/shared/actions/ConfigActions.hpp"
+#include "../hyprland/src/desktop/history/WindowHistoryTracker.hpp"
 #include "../hyprland/src/desktop/state/FocusState.hpp"
 #include "../hyprland/src/desktop/state/WindowState.hpp"
 #include "../hyprland/src/desktop/view/window/Window.hpp"
@@ -18,6 +19,7 @@
 #include <algorithm>
 #include <array>
 #include <glaze/json.hpp>
+#include <ranges>
 #include <sstream>
 #include <vector>
 
@@ -274,7 +276,9 @@ namespace YuOs {
                 }
             }
         }
-        for (const auto& window : windows) {
+        // Most recently used first.
+        for (const auto& used : Desktop::History::windowTracker()->fullHistory() | std::views::reverse) {
+            const auto window = used.lock();
             if (managed(window))
                 result.windows.push_back(describe(window));
         }
