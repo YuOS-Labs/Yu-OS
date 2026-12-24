@@ -379,6 +379,7 @@ Scope {
             required property ShellScreen modelData
             property real progress: root.targetProgress
             property bool wheelCooldown: false
+            property real swipeSpeed: 0
 
             readonly property int activeWsId: root.liveActiveWsId > 0 ? root.liveActiveWsId : Hypr.activeWsId
             readonly property int stageW: Math.max(640, (overlay.screen?.width ?? 0) > 0 ? overlay.screen.width : overlay.width)
@@ -433,6 +434,12 @@ Scope {
                 id: wheelResetTimer
                 interval: 240
                 onTriggered: overlay.wheelCooldown = false
+            }
+
+            Timer {
+                id: swipeEndTimer
+                interval: 100
+                onTriggered: overlay.swipeSpeed = 0
             }
 
             function stepPage(delta: int): void {
@@ -526,12 +533,16 @@ Scope {
                     WheelHandler {
                         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                         onWheel: event => {
-                            if (overlay.wheelCooldown || overlay.pages.length <= 1)
-                                return;
                             const dx = event.angleDelta.x;
                             const dy = event.angleDelta.y;
                             const primary = Math.abs(dx) >= Math.abs(dy) ? dx : dy;
-                            if (Math.abs(primary) < 18)
+                            const speed = Math.abs(primary);
+                            // A swipe turns one page. It coasts on ever more slowly, so one that speeds up is another swipe.
+                            const touchpad = event.pixelDelta.x !== 0 || event.pixelDelta.y !== 0;
+                            const swiped = !touchpad || speed > overlay.swipeSpeed * 1.5;
+                            overlay.swipeSpeed = speed;
+                            swipeEndTimer.restart();
+                            if (overlay.wheelCooldown || !swiped || speed < 18 || overlay.pages.length <= 1)
                                 return;
                             overlay.wheelCooldown = true;
                             wheelResetTimer.restart();

@@ -16,6 +16,10 @@ in [`dependencies.lock.json`](hyprland-yuos/dependencies.lock.json).
 compiler layer of the Docker Official Image for each native architecture.
 The installed private C++ runtime carries the original GCC license and
 runtime exception; its compiler is not included.
+[`MacScroll.hpp`](hyprland-yuos/MacScroll.hpp) follows the scroll acceleration and
+momentum of [WebKit](https://github.com/WebKit/WebKit) at
+`8bdf75d90e4432e8d122bf4619ef968e610cc578`, under the BSD-2-Clause terms it carries.
+Its curve coefficients are the ones MacBook Pros report in their IORegistry.
 No Omarchy source is used. The Shell source snapshot in
 [`desktop-shell/`](desktop-shell/) was imported from
 `yuos-app` commit `35262bce654ad3c96ac0cdb602161b72131a621d`, tree

@@ -60,6 +60,7 @@
 #include "../../render/Renderer.hpp"
 #include "trackpad/TrackpadGestures.hpp"
 #include "../../pointer/cursor/CursorShapeOverrideController.hpp"
+#include "../../../../hyprland-yuos/Hyprland.hpp"
 
 #include <aquamarine/input/Input.hpp>
 #include <hyprutils/string/VarList.hpp>
@@ -1160,6 +1161,12 @@ void CInputManager::onMouseWheel(IPointer::SAxisEvent e, SP<IPointer> pointer) {
             else if (ISTOUCHPADSCROLL && PWINDOW->isScrollTouchpadOverridden())
                 factor = PWINDOW->getScrollTouchpad();
         }
+    }
+
+    if (ISTOUCHPADSCROLL && pointer && pointer->m_isTouchpad && !pointer->isVirtual()) {
+        if (!YuOs::touchpadScroll(e, pointer, factor))
+            return;
+        factor = 1;
     }
 
     double discrete = (e.deltaDiscrete != 0) ? (factor * e.deltaDiscrete / std::abs(e.deltaDiscrete)) : 0;

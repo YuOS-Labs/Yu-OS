@@ -1583,7 +1583,7 @@ local function yuos_apply_input_preferences()
     local tp_drag_lock = yuos_ron_bool(tp_raw, "drag_lock", false) and 1 or 0
     local tp_natural = yuos_ron_bool(tp_raw, "natural_scroll", true)
     local tp_dwt = yuos_ron_bool(tp_raw, "disable_while_typing", true)
-    local tp_scroll = yuos_clamp(yuos_ron_num(tp_raw, "scroll_factor", 1.0), 0.1, 10.0)
+    local tp_scroll = yuos_clamp(yuos_ron_num(tp_raw, "scroll_factor", 1.0), 0.03, 32.0)
     local tp_scroll_method_raw = yuos_ron_ident(tp_raw, "method", "TwoFinger")
     local tp_scroll_method = tp_scroll_method_raw == "Edge" and "edge"
         or (tp_scroll_method_raw == "NoScroll" and "no_scroll" or "2fg")

@@ -349,7 +349,7 @@ impl OwnerFiles {
             parse_bool_after(&input_touchpad, "natural_scroll:").unwrap_or(true);
         let tp_scroll_factor = parse_number_after(&input_touchpad, "scroll_factor:")
             .unwrap_or(1.0)
-            .clamp(0.1, 10.0);
+            .clamp(0.03, 32.0);
         let tp_clickfinger = !input_touchpad.contains("ButtonAreas");
         let tp_tap_to_click = parse_bool_after(&input_touchpad, "enabled:").unwrap_or(true);
         let tp_tap_button_map = if input_touchpad.contains("LeftMiddleRight") {

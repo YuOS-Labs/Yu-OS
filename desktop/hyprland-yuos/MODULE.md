@@ -78,6 +78,20 @@ share one rounded outline: the surface's rounding box extends up through the
 title bar, so only the outer corners are rounded and the seam is square.
 Caption buttons follow Windows 11 metrics (46x32 buttons, 10px vector glyphs,
 hover fill, red close hover, restore glyph while maximized).
+`TouchpadScroll.cpp` decides how far a touchpad scrolls, so that every window
+moves by the same distance, as on macOS. [`MacScroll.hpp`](MacScroll.hpp) has the
+acceleration and momentum of macOS and the curves of Apple's own trackpads.
+`input:touchpad:scroll_factor` is the speed from Settings; 1 is the default of
+macOS. After the fingers lift, one event for each frame of the display carries the
+scroll on until it comes to rest or the fingers return. Some toolkits multiply the
+distance. They are recognized by the files their process has mapped and get it
+divided first; `TOOLKITS` lists them. Chromium, Firefox and GTK start inertia of
+their own from the last events before the stop, so they are shown a short rest first.
+Sideways swipes in them and in the Shell end when the fingers lift, because going back,
+turning a page and dismissing a notification wait for that. Chromium's own inertia then
+goes much further than that of macOS, so its last events carry the speed that takes it
+as far.
+[Apps](../../docs/app-development.md#touchpad-scrolling) scroll by the distance as it is.
 `Desktop.cpp` handles the closed Root list/observe/focus/close operations
 against native stable window IDs. On native window, workspace and output
 events it marks the view as changed, without opening a second socket.

@@ -323,6 +323,7 @@ add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../hyprland-yuos"
 target_sources(hyprland_lib PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../hyprland-yuos/Selection.cpp")
 target_sources(hyprland_lib PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../hyprland-yuos/Desktop.cpp")
 target_sources(hyprland_lib PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../hyprland-yuos/DesktopVision.cpp")
+target_sources(hyprland_lib PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../hyprland-yuos/TouchpadScroll.cpp")
 target_link_libraries(hyprland_lib PUBLIC yuos_compositor_adapter)
 
 target_include_directories(hyprland_lib PUBLIC ${deps_INCLUDE_DIRS} ${LUA_INCLUDE_DIRS})

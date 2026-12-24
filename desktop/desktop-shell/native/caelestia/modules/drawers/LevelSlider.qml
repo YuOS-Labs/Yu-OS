@@ -140,7 +140,9 @@ Item {
                 root.pull = 0;
             }
             onWheel: wheel => {
-                root.moved(Math.max(0, Math.min(1, root.shown + (wheel.angleDelta.y > 0 ? 0.05 : -0.05))));
+                // A touchpad goes from one end to the other in 500 points.
+                const change = wheel.pixelDelta.y / 500 || Math.sign(wheel.angleDelta.y) * 0.05;
+                root.moved(Math.max(0, Math.min(1, root.shown + change)));
             }
         }
     }

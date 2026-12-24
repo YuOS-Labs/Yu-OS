@@ -268,6 +268,24 @@ user can choose another language for a single App; it arrives the same way.
 Keep ids, logs and results for the Agent in English. `yu app lint` checks the
 translation files.
 
+### Touchpad scrolling
+
+Scrolling works as on macOS. The system decides how far a touchpad scrolls and
+lets it coast after the fingers lift, so every App scrolls alike.
+
+A window gets `wl_pointer` axis events from the source `finger`. Their values are
+the exact distance in logical pixels, and they go on after the fingers lift.
+`axis_stop` follows once the scroll has come to rest. Move the content by that
+distance:
+
+- Do not multiply it, and do not multiply it by the scale of the display.
+- Do not add inertia.
+- Let steps, such as changing the volume or turning a page, follow the distance
+  and not the number of events.
+
+GTK 4, Qt, Chromium, Electron and Firefox need no changes: the system knows what
+these toolkits do with the distance and allows for it.
+
 ### Calling another App
 
 An App may call one exact MCP tool of another App only when both sides
