@@ -131,7 +131,7 @@ same way through `Glide`. A hollow mark
 indicates that a focus or launch request is still in progress. It clears when
 the request settles, not when a window is assumed to have opened.
 The bar and Quiet panels share light/dark surfaces and rounded controls.
-Menus, panels, notifications and labels are all `Glass`, which draws the glass
+Menus, panels, prompts, notifications, labels and the window switcher are all `Glass`, which draws the glass
 and its shadow; the window blurs what lies behind it by giving the same
 rectangle to its blur region. QuietMenu's window covers the free area of the
 screen and never moves: the panel inside it changes place, size and page, and
