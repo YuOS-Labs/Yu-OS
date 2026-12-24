@@ -176,6 +176,7 @@ LayerSurface::LayerSurface(LayerShellIntegration* shell, QtWaylandClient::QWayla
 	this->set_exclusive_zone(QHighDpi::toNativePixels(s.exclusiveZone, qwindow));
 	this->set_keyboard_interactivity(toWaylandKeyboardFocus(s.keyboardFocus));
 
+	this->committed = s;
 	this->bridge->surface = this;
 }
 
