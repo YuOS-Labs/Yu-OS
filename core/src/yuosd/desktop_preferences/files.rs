@@ -272,9 +272,6 @@ impl PreferenceStore for OwnerFiles {
         {
             self.sync_background(entries);
         }
-        if matches!(namespace, Namespace::Idle) && self.home.starts_with("/home/") {
-            self.sync_idle_config(&directory);
-        }
         if matches!(namespace, Namespace::Compositor) && self.home.starts_with("/home/") {
             self.sync_compositor_config(&directory);
         }
@@ -594,120 +591,6 @@ impl OwnerFiles {
             if let Some(parent) = path.parent() {
                 let _ = std::fs::create_dir_all(parent);
                 if let Ok(serialized) = serde_json::to_string(&serde_json::Value::Object(obj)) {
-                    let _ = std::fs::write(&path, format!("{serialized}\n"));
-                }
-            }
-        }
-    }
-
-    fn sync_idle_config(&self, directory: &File) {
-        let parse_ron_ms = |raw: Option<String>| -> Option<Option<u64>> {
-            let trimmed = raw?.trim().to_string();
-            if trimmed == "None" {
-                return Some(None);
-            }
-            let inner = trimmed
-                .strip_prefix("Some(")
-                .and_then(|s| s.strip_suffix(')'))
-                .unwrap_or(&trimmed)
-                .trim();
-            inner.parse::<u64>().ok().map(Some)
-        };
-        let screen_off = parse_ron_ms(self.read_key(directory, "screen_off_time").ok().flatten())
-            .unwrap_or(Some(900_000));
-        let suspend_ac = parse_ron_ms(self.read_key(directory, "suspend_on_ac_time").ok().flatten())
-            .unwrap_or(None);
-        let suspend_bat = parse_ron_ms(
-            self.read_key(directory, "suspend_on_battery_time")
-                .ok()
-                .flatten(),
-        )
-        .unwrap_or(Some(1_800_000));
-        let lock_delay = parse_ron_ms(self.read_key(directory, "lock_delay").ok().flatten())
-            .unwrap_or(Some(0));
-
-        let seconds = |ms: Option<u64>| match ms {
-            Some(ms) if ms > 0 => (true, (ms / 1000).max(60)),
-            _ => (false, 86_400),
-        };
-        let (screen_enabled, screen_sec) = seconds(screen_off);
-        let (ac_enabled, ac_sec) = seconds(suspend_ac);
-        let (bat_enabled, bat_sec) = seconds(suspend_bat);
-        let lock_enabled = screen_enabled && lock_delay.is_some();
-        let lock_sec = screen_sec + lock_delay.unwrap_or(0) / 1000;
-
-        let timeouts = serde_json::json!([
-            {
-                "enabled": lock_enabled,
-                "timeout": lock_sec,
-                "idleAction": "lock"
-            },
-            {
-                "enabled": screen_enabled,
-                "timeout": screen_sec,
-                "idleAction": "dpms off",
-                "returnAction": "dpms on"
-            },
-            {
-                "enabled": ac_enabled,
-                "timeout": ac_sec,
-                "idleAction": "suspend-ac"
-            },
-            {
-                "enabled": bat_enabled,
-                "timeout": bat_sec,
-                "idleAction": "suspend-battery"
-            }
-        ]);
-
-        for rel in [
-            ".local/share/yuos/apps/desktop-shell/desktop-shell/.config/caelestia/shell.json",
-            ".local/share/yuos/apps/desktop-shell/.config/caelestia/shell.json",
-            ".config/caelestia/shell.json",
-        ] {
-            let path = self.home.join(rel);
-            let mut root = std::fs::read_to_string(&path)
-                .ok()
-                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-                .and_then(|val| val.as_object().cloned())
-                .unwrap_or_default();
-            let general = root
-                .entry("general")
-                .or_insert_with(|| serde_json::json!({}));
-            if !general.is_object() {
-                *general = serde_json::json!({});
-            }
-            if let Some(general_obj) = general.as_object_mut() {
-                let idle = general_obj
-                    .entry("idle")
-                    .or_insert_with(|| serde_json::json!({}));
-                if !idle.is_object() {
-                    *idle = serde_json::json!({});
-                }
-                if let Some(idle_obj) = idle.as_object_mut() {
-                    idle_obj.insert("timeouts".into(), timeouts.clone());
-                }
-            }
-            let utilities = root
-                .entry("utilities")
-                .or_insert_with(|| serde_json::json!({}));
-            if !utilities.is_object() {
-                *utilities = serde_json::json!({});
-            }
-            if let Some(utilities_obj) = utilities.as_object_mut() {
-                let toasts = utilities_obj
-                    .entry("toasts")
-                    .or_insert_with(|| serde_json::json!({}));
-                if !toasts.is_object() {
-                    *toasts = serde_json::json!({});
-                }
-                if let Some(toasts_obj) = toasts.as_object_mut() {
-                    toasts_obj.insert("configLoaded".into(), serde_json::Value::Bool(false));
-                }
-            }
-            if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
-                if let Ok(serialized) = serde_json::to_string(&serde_json::Value::Object(root)) {
                     let _ = std::fs::write(&path, format!("{serialized}\n"));
                 }
             }

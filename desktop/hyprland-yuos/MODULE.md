@@ -189,6 +189,9 @@ picture on screen until the Shell's wallpaper fades in over it.
 [`background-default`](session/background-default) installs as
 `/usr/share/cosmic/com.yuos.Background/v1/all`, so Settings shows the same
 default desktop wallpaper as the Shell until someone chooses another.
+[`idle-defaults`](session/idle-defaults) does the same for the idle times in
+`/usr/share/cosmic/com.yuos.Idle/v1/`: displays off and locked after 15 minutes,
+and sleep after 30 on battery only.
 [`DisplaySleep.qml`](session/oobe/DisplaySleep.qml) turns the displays off after
 five unused minutes at the login screen and, on battery, sleeps after thirty.
 Cage does not scale displays and spreads one window across all of them, so the

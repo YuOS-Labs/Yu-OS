@@ -174,6 +174,10 @@ case "$component" in
             usr/lib/systemd/user/yuos-sign-in-profile.service
             usr/lib/systemd/user/yuos-sign-in-profile.path
             usr/share/yuos/flatpak/flathub.flatpakrepo
+            usr/share/cosmic/com.yuos.Idle/v1/lock_delay
+            usr/share/cosmic/com.yuos.Idle/v1/screen_off_time
+            usr/share/cosmic/com.yuos.Idle/v1/suspend_on_ac_time
+            usr/share/cosmic/com.yuos.Idle/v1/suspend_on_battery_time
             usr/share/yuos/oobe/greeter.qml
             usr/share/yuos/oobe/lock.qml
             usr/share/yuos/oobe/DisplaySleep.qml

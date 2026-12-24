@@ -216,6 +216,9 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
         install -Dm0644 "$project/assets/brand/wallpaper/$wall" "$stage/usr/share/backgrounds/yuos/$wall"
     done
     install -Dm0644 "$session/background-default" "$stage/usr/share/cosmic/com.yuos.Background/v1/all"
+    for file in "$session"/idle-defaults/*; do
+        install -Dm0644 "$file" "$stage/usr/share/cosmic/com.yuos.Idle/v1/${file##*/}"
+    done
     install -Dm0644 "$project/assets/brand/wallpaper/yuos-default-blurred.jpg" "$stage/usr/share/yuos/oobe/wallpaper-blurred.jpg"
     for name in yuos-app-launch yuos-anr-dialog yuos-permission-dialog yuos-system-settings yuos-updates yuos-setup-update yuos-error-notify yuos-bug-report; do
         install -Dm0755 "$session/$name" "$stage/usr/libexec/$name"
@@ -449,6 +452,9 @@ for wall in yuos-default.jpg yuos-daylight.jpg yuos-sage.jpg yuos-sand.jpg yuos-
     install -Dm0644 "$project/assets/brand/wallpaper/$wall" "$stage/usr/share/backgrounds/yuos/$wall"
 done
 install -Dm0644 "$session/background-default" "$stage/usr/share/cosmic/com.yuos.Background/v1/all"
+for file in "$session"/idle-defaults/*; do
+    install -Dm0644 "$file" "$stage/usr/share/cosmic/com.yuos.Idle/v1/${file##*/}"
+done
 install -Dm0644 "$project/assets/brand/wallpaper/yuos-default-blurred.jpg" "$stage/usr/share/yuos/oobe/wallpaper-blurred.jpg"
 install -Dm0644 "$project/assets/brand/wallpaper/NOTICE" "$license/wallpaper.NOTICE"
 install -Dm0644 "$project/LICENSE" "$license/wallpaper.LICENSE"

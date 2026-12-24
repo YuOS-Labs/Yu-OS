@@ -212,6 +212,11 @@ Shell again. The authenticated OS
 session subscriber observes that exit and lets PAM retire the exact display
 session. The Shell does not need authority to terminate a Linux user.
 
+`daemons/IdleMonitors.qml` turns the displays off, locks and sleeps at the times
+in `~/.config/cosmic/com.yuos.Idle/v1/`, or the system defaults in
+`/usr/share/cosmic/`. It follows each file, so a change from Settings or `yuosd`
+applies at once. Keep no other copy of these times.
+
 The Lock button and idle lock request use `ipc.invoke:desktop.session.lock`
 through the private broker. The Shell no longer contains a lock renderer,
 PAM conversation or unlock command. The OS owns the native lock for this

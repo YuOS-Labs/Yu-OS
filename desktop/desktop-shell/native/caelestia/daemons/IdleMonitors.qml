@@ -12,31 +12,105 @@ import qs.services
 Scope {
     id: root
 
+    readonly property string choices: `${Quickshell.env("HOME")}/.config/cosmic/com.yuos.Idle/v1`
     readonly property bool hasPlayer: Players.list.some(p => p.isPlaying)
-    readonly property bool isCharging: !UPower.onBattery
-    readonly property bool enabled: !(GlobalConfig.general.idle.inhibitWhenAudio && hasPlayer)
+    readonly property bool enabled: UserSwitch.onScreen && !(GlobalConfig.general.idle.inhibitWhenAudio && hasPlayer)
 
-    function handleIdleAction(action: var): void {
-        if (!action)
-            return;
-
-        if (action === "lock")
-            ScreenLock.request();
-        else if (action === "dpms off")
-            Quickshell.execDetached(["/usr/bin/hyprctl", "dispatch", 'hl.dsp.dpms({ action = "off" })']);
-        else if (action === "dpms on")
-            Quickshell.execDetached(["/usr/bin/hyprctl", "dispatch", 'hl.dsp.dpms({ action = "on" })']);
-        else if (action === "suspend-ac" || action === "suspend-battery")
-            sleep.running = true;
+    function setDisplays(state: string): void {
+        Quickshell.execDetached(["/usr/bin/hyprctl", "dispatch", `hl.dsp.dpms({ action = "${state}" })`]);
     }
 
-    Connections {
-        target: SessionManager
+    // The owner's choice in milliseconds, or the system default until they make one. null is never.
+    component IdleTime: Scope {
+        id: time
 
-        function onAboutToSleep(): void {
-            if (GlobalConfig.general.idle.lockBeforeSleep)
-                ScreenLock.request();
+        required property string key
+        readonly property var ms: {
+            const value = /\d+/.exec(own.loaded ? own.text() : standard.text());
+            return value ? Number(value[0]) : null;
         }
+
+        FileView {
+            id: own
+
+            path: folder.running ? "" : `${root.choices}/${time.key}`
+            watchChanges: true
+            printErrors: false
+            onFileChanged: reload()
+        }
+
+        FileView {
+            id: standard
+
+            path: `/usr/share/cosmic/com.yuos.Idle/v1/${time.key}`
+        }
+    }
+
+    // An IdleMonitor goes silent once its timeout changes, so each time gets a new one.
+    component IdleAction: Variants {
+        id: action
+
+        property var ms
+        signal idle()
+        signal active()
+
+        model: ms > 0 ? [ms] : []
+
+        IdleMonitor {
+            required property real modelData
+
+            enabled: root.enabled
+            timeout: modelData / 1000
+            onIsIdleChanged: isIdle ? action.idle() : action.active()
+        }
+    }
+
+    // A folder that does not exist yet cannot be watched.
+    Process {
+        id: folder
+
+        running: true
+        command: ["/usr/bin/mkdir", "-p", root.choices]
+    }
+
+    IdleTime {
+        id: displayOff
+
+        key: "screen_off_time"
+    }
+
+    IdleTime {
+        id: lockDelay
+
+        key: "lock_delay"
+    }
+
+    IdleTime {
+        id: sleepOnAc
+
+        key: "suspend_on_ac_time"
+    }
+
+    IdleTime {
+        id: sleepOnBattery
+
+        key: "suspend_on_battery_time"
+    }
+
+    IdleAction {
+        ms: displayOff.ms > 0 && lockDelay.ms !== null ? displayOff.ms + lockDelay.ms : null
+        onIdle: ScreenLock.request()
+    }
+
+    IdleAction {
+        ms: displayOff.ms
+        onIdle: root.setDisplays("off")
+        onActive: root.setDisplays("on")
+    }
+
+    IdleAction {
+        ms: UPower.onBattery ? sleepOnBattery.ms : sleepOnAc.ms
+        onIdle: sleep.running = true
     }
 
     Process {
@@ -45,28 +119,12 @@ Scope {
         command: ["/bin/sh", "-c", "systemctl suspend-then-hibernate || systemctl suspend"]
     }
 
-    Variants {
-        model: GlobalConfig.general.idle.timeouts.values
+    Connections {
+        target: SessionManager
 
-        IdleMonitor {
-            required property var modelData
-
-            enabled: {
-                if (!UserSwitch.onScreen || !root.enabled || !(modelData.enabled ?? true))
-                    return false;
-                if (modelData.inhibitWhenAudio && root.hasPlayer)
-                    return false;
-                if (modelData.inhibitWhenCharging && root.isCharging)
-                    return false;
-                if (modelData.idleAction === "suspend-ac" && !root.isCharging)
-                    return false;
-                if (modelData.idleAction === "suspend-battery" && root.isCharging)
-                    return false;
-                return true;
-            }
-            timeout: modelData.timeout
-            respectInhibitors: modelData.respectInhibitors ?? true
-            onIsIdleChanged: root.handleIdleAction(isIdle ? modelData.idleAction : modelData.returnAction)
+        function onAboutToSleep(): void {
+            if (GlobalConfig.general.idle.lockBeforeSleep)
+                ScreenLock.request();
         }
     }
 }
