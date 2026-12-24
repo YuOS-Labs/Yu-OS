@@ -62,7 +62,7 @@ pub(super) fn dispatch_app(
     }
 
     // Special: `yu app install <source>` — authenticate and review the
-    // permission requests before publishing the App. AI consent is separate.
+    // permission requests before publishing the App.
     // Lives in the `app` namespace because it is an admin operation against the
     // App layer — no AI gate involved.
     if app_name == "install" {
@@ -75,15 +75,6 @@ pub(super) fn dispatch_app(
     // hand-writing the manifest. Pure file generation; no AI gate.
     if app_name == "create" {
         return create_cmd(&args[1..]);
-    }
-
-    // Special: `yu app consent <sub> [<name>] [...]` — review / grant /
-    // revoke a user's explicit approval of an App's manifest AI policy.
-    // Lives in the `app` namespace because it is an inherently per-app
-    // user decision.
-    if app_name == "consent" {
-        let discovered = apps::discover(&apps_dir);
-        return consent_cmd(&args[1..], &discovered);
     }
 
     // Special: `yu app pack <dir> [--out <file.deb>] [--arch all|amd64|arm64]` —
@@ -421,11 +412,10 @@ fn tool_cmd(
     }
 }
 
-/// `yu app install <source-dir> [--review] [--yes] [--no-consent] [--force]`
+/// `yu app install <source-dir> [--review] [--yes] [--force]`
 /// `yu app install --recover <app-id>` checks a recorded outcome without publication.
 ///
-/// Reviews a signed App, asks Root to publish under its configured App root,
-/// and separately presents the App's AI consent policy.
+/// Reviews a signed App and asks Root to publish under its configured App root.
 ///
 /// Validation:
 ///   * `<source>/app.json` must parse via `Manifest::from_json` — same
@@ -455,10 +445,10 @@ fn tool_cmd(
 ///     publish restores the backup.
 ///
 /// Permission disclosure happens after verification and before publication,
-/// including for non-AI Apps, replacement installs and deferred AI consent.
+/// including for replacement installs.
 /// `--review` returns the authenticated request without installing anything.
-/// `--yes` can use existing OS confirmation, never replace first review or
-/// grant AI consent. Publication requires the authenticated Root broker.
+/// `--yes` can use existing OS confirmation, never replace first review.
+/// Publication requires the authenticated Root broker.
 /// Developer installation is blocked until quarantined Root publication exists.
 pub(super) fn install_cmd(args: &[String]) -> Result<Option<String>, String> {
     if args.iter().any(|arg| arg == "--recover") {
@@ -739,12 +729,10 @@ fn install_cmd_with_publisher(
         .find(|a| !a.starts_with("--"))
         .cloned()
         .ok_or_else(|| {
-            "usage: yu app install <source-dir> [--review] [--yes] [--no-consent] [--force]"
-                .to_string()
+            "usage: yu app install <source-dir> [--review] [--yes] [--force]".to_string()
         })?;
     let review_only = args.iter().any(|a| a == "--review");
     let auto_yes = args.iter().any(|a| a == "--yes");
-    let no_consent = args.iter().any(|a| a == "--no-consent");
     let force = args.iter().any(|a| a == "--force");
     let dev_trust = args.iter().any(|a| a == "--dev-trust");
 
@@ -789,7 +777,7 @@ fn install_cmd_with_publisher(
     // If the app declares a `desktop` surface, emit a freedesktop
     // launcher so it appears in the applibrary/launcher. The launcher's
     // Exec routes through `yu app <id> <exec>` so the GUI process is
-    // kernel-spawned and inherits the app's identity/audit/consent.
+    // kernel-spawned and inherits the app's identity and audit.
     match write_desktop_entry(&manifest) {
         Ok(Some(path)) => {
             envelope["desktop"] = json!({ "generated": true, "path": path });
@@ -803,69 +791,6 @@ fn install_cmd_with_publisher(
         }
     }
 
-    let needs_consent = manifest.ai.is_some();
-    if !needs_consent {
-        envelope["consent"] = json!({
-            "needed": false,
-            "reason": "no_ai_block",
-        });
-        return Ok(Some(envelope.to_string()));
-    }
-
-    if permission_review.requests_install_ai() {
-        envelope["consent"] = json!({
-            "needed": true,
-            "mode": "protected_install_review",
-            "hint": "Optional GUI AI follows the installing owner's explicit OS review choice; directory installs are reviewed for UID 0 only."
-        });
-        return Ok(Some(envelope.to_string()));
-    }
-
-    if no_consent || auto_yes {
-        envelope["consent"] = json!({
-            "needed": true,
-            "granted": false,
-            "deferred": true,
-            "reason": "installation_does_not_grant_ai_consent",
-            "hint": format!("Run `yu app consent grant {}` to approve.", manifest.id),
-        });
-        return Ok(Some(envelope.to_string()));
-    }
-
-    use crate::ai::consent;
-    let policy = manifest.ai.as_ref().unwrap();
-    let review = consent::format_for_review(&manifest.id, policy);
-    if !auto_yes {
-        use std::io::{BufRead, Write};
-        let mut stderr = std::io::stderr().lock();
-        let _ = writeln!(stderr, "{review}");
-        let _ = write!(stderr, "Approve this AI policy? [y/N] ");
-        let _ = stderr.flush();
-        let mut line = String::new();
-        std::io::stdin()
-            .lock()
-            .read_line(&mut line)
-            .map_err(|e| format!("read stdin: {e}"))?;
-        let answer = line.trim().to_ascii_lowercase();
-        if answer != "y" && answer != "yes" {
-            envelope["consent"] = json!({
-                "needed": true,
-                "granted": false,
-                "reason": "user_declined",
-                "hint": format!("Run `yu app consent grant {}` to approve later.", manifest.id),
-            });
-            return Ok(Some(envelope.to_string()));
-        }
-    }
-
-    let record = consent::Consent::approve(policy.clone());
-    consent::save(&manifest.id, &record)?;
-    envelope["consent"] = json!({
-        "needed": true,
-        "granted": true,
-        "approved_at": record.approved_at,
-        "path": consent::consent_path(&manifest.id).display().to_string(),
-    });
     Ok(Some(envelope.to_string()))
 }
 
@@ -1135,187 +1060,6 @@ fn desktop_text(key: &str, text: &crate::i18n::LocalizedText) -> String {
             _ => format!("{key}[{}]={value}\n", language.replace('-', "_")),
         })
         .collect()
-}
-
-/// `yu app consent <sub> [...]` — review / grant / revoke the user's
-/// explicit approval of an App's manifest AI policy. The gate refuses
-/// every AI call from an App that lacks a fresh consent record; this
-/// CLI is how the user produces, inspects, and revokes those records.
-///
-/// Subcommands:
-///   * `list`                       — every installed AI-using app +
-///                                    its consent status.
-///   * `show <app>`                 — print the stored consent JSON
-///                                    (or `present: false`).
-///   * `path <app>`                 — print the on-disk file path.
-///   * `grant <app> [--yes]`        — review the manifest's AI block
-///                                    and persist the approval.
-///                                    Interactive y/N by default;
-///                                    `--yes` skips the prompt.
-///   * `revoke <app>`               — delete the consent record.
-pub(super) fn consent_cmd(
-    args: &[String],
-    discovered: &std::collections::BTreeMap<String, apps::App>,
-) -> Result<Option<String>, String> {
-    use crate::ai::consent;
-
-    let sub = args.first().map(String::as_str).unwrap_or("");
-    match sub {
-        "" | "--help" | "-h" | "help" => Ok(Some(
-            json!({
-                "app": "consent",
-                "description": "Approve, inspect, or revoke an App's AI policy.",
-                "subcommands": {
-                    "list":    "yu app consent list",
-                    "show":    "yu app consent show <app>",
-                    "path":    "yu app consent path <app>",
-                    "grant":   "yu app consent grant <app> [--yes]",
-                    "revoke":  "yu app consent revoke <app>",
-                },
-                "hint": "An App with an `ai` block in its manifest cannot make AI calls until you have granted consent.",
-            })
-            .to_string(),
-        )),
-
-        "list" => {
-            let mut rows = Vec::new();
-            for (id, app) in discovered {
-                let policy = match &app.manifest.ai {
-                    Some(p) => p,
-                    None => continue,
-                };
-                let stored = consent::load(id)?;
-                let (status, changed): (&str, Vec<String>) = match &stored {
-                    None => ("missing", Vec::new()),
-                    Some(c) => match consent::freshness(policy, c) {
-                        consent::Freshness::Fresh => ("fresh", Vec::new()),
-                        consent::Freshness::Stale { changed } => ("stale", changed),
-                    },
-                };
-                let mut row = json!({
-                    "app": id,
-                    "status": status,
-                    "path": consent::consent_path(id).display().to_string(),
-                });
-                if let Some(c) = &stored {
-                    row["approved_at"] = json!(c.approved_at);
-                }
-                if !changed.is_empty() {
-                    row["changed"] = json!(changed);
-                }
-                rows.push(row);
-            }
-            Ok(Some(
-                json!({
-                    "ai_apps": rows.len(),
-                    "consents": rows,
-                    "hint": "Run `yu app consent grant <app>` for any 'missing' or 'stale' entry.",
-                })
-                .to_string(),
-            ))
-        }
-
-        "show" => {
-            let app = args
-                .get(1)
-                .ok_or_else(|| "usage: yu app consent show <app>".to_string())?;
-            let stored = consent::load(app)?;
-            Ok(Some(
-                json!({
-                    "app": app,
-                    "path": consent::consent_path(app).display().to_string(),
-                    "present": stored.is_some(),
-                    "consent": stored,
-                })
-                .to_string(),
-            ))
-        }
-
-        "path" => {
-            let app = args
-                .get(1)
-                .ok_or_else(|| "usage: yu app consent path <app>".to_string())?;
-            Ok(Some(
-                json!({
-                    "app": app,
-                    "path": consent::consent_path(app).display().to_string(),
-                })
-                .to_string(),
-            ))
-        }
-
-        "grant" => {
-            let app_id = args
-                .get(1)
-                .ok_or_else(|| "usage: yu app consent grant <app> [--yes]".to_string())?;
-            let auto = args.iter().skip(2).any(|a| a == "--yes");
-
-            let installed = discovered
-                .get(app_id)
-                .ok_or_else(|| format!("unknown app: {app_id}"))?;
-            let policy = installed.manifest.ai.as_ref().ok_or_else(|| {
-                format!("app `{app_id}` has no `ai` block in its manifest — nothing to consent to")
-            })?;
-
-            let review = consent::format_for_review(app_id, policy);
-            if !auto {
-                use std::io::{BufRead, Write};
-                let mut stderr = std::io::stderr().lock();
-                let _ = writeln!(stderr, "{review}");
-                let _ = write!(stderr, "Approve this AI policy? [y/N] ");
-                let _ = stderr.flush();
-                let mut line = String::new();
-                std::io::stdin()
-                    .lock()
-                    .read_line(&mut line)
-                    .map_err(|e| format!("read stdin: {e}"))?;
-                let answer = line.trim().to_ascii_lowercase();
-                if answer != "y" && answer != "yes" {
-                    return Ok(Some(
-                        json!({
-                            "app": app_id,
-                            "granted": false,
-                            "reason": "user_declined",
-                            "path": consent::consent_path(app_id).display().to_string(),
-                        })
-                        .to_string(),
-                    ));
-                }
-            }
-
-            let record = consent::Consent::approve(policy.clone());
-            consent::save(app_id, &record)?;
-            Ok(Some(
-                json!({
-                    "app": app_id,
-                    "granted": true,
-                    "approved_at": record.approved_at,
-                    "path": consent::consent_path(app_id).display().to_string(),
-                    "policy": record.policy,
-                })
-                .to_string(),
-            ))
-        }
-
-        "revoke" => {
-            let app = args
-                .get(1)
-                .ok_or_else(|| "usage: yu app consent revoke <app>".to_string())?;
-            let removed = consent::delete(app)?;
-            Ok(Some(
-                json!({
-                    "app": app,
-                    "revoked": removed,
-                    "path": consent::consent_path(app).display().to_string(),
-                })
-                .to_string(),
-            ))
-        }
-
-        other => Err(format!(
-            "unknown consent subcommand: {other}. try: list | show | path | grant | revoke"
-        )),
-    }
 }
 
 /// `yu app pack <dir> [--out <file.deb>] [--arch all|amd64|arm64]` —

@@ -146,7 +146,7 @@ fn app_operation_accepts_stdin_in(args: &[String], root: &Path) -> bool {
     let app_id = &args[1];
     if matches!(
         app_id.as_str(),
-        "lint" | "tool" | "install" | "create" | "consent" | "stdio"
+        "lint" | "tool" | "install" | "create" | "stdio"
     ) {
         return false;
     }

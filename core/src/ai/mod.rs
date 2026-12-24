@@ -1,12 +1,11 @@
 //! Configured model dispatch for the System Agent and authenticated Apps.
 //!
-//! The App gate applies exact capability, policy and consent checks.
+//! The App gate applies exact capability, safety and budget checks.
 //! The model service accounts for App and System Agent usage separately.
 
 pub(crate) mod app_tools;
 pub mod budget;
 pub mod chat;
-pub mod consent;
 pub mod gate;
 pub mod inference;
 pub(crate) mod model_service;

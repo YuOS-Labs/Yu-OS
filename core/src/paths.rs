@@ -37,7 +37,7 @@ use std::path::{Path, PathBuf};
 // `yu agent ask` from a non-root user lands at the yuosd socket; yuosd
 // runs as root with `HOME=/root`. Every per-user resolver in this file
 // reads the `HOME` env var directly, so without an override yuosd
-// looks for the user's config / credentials / consents under `/root/...`
+// looks for the user's config / credentials under `/root/...`
 // rather than `/home/<user>/...`.
 //
 // Callers (the agent service worker) wrap each yuosd-routed job in
@@ -45,7 +45,7 @@ use std::path::{Path, PathBuf};
 // directory. Inside that scope, [`user_config_dir`] / [`user_data_dir`]
 // — and every helper transitively built on top of them
 // ([`user_credentials_dir`], [`user_app_override_path`],
-// [`user_app_consent_path`], [`user_budget_config_path`], …) — see
+// [`user_budget_config_path`], …) — see
 // the override instead of the daemon's own `HOME`. Outside any
 // `with_home_override` scope the resolvers fall back to the `HOME`
 // env var exactly as before.
@@ -418,25 +418,12 @@ pub fn user_credentials_dir() -> PathBuf {
     user_data_dir().join("credentials")
 }
 
-/// Per-app user override file:
-/// `$HOME/.config/yuos/apps/<app_id>.json`. Missing is normal and
-/// means "no overrides, inherit the manifest verbatim". See
-/// [`crate::ai::overrides`] for the schema and merge semantics.
+/// The owner's AI limit for one App:
+/// `$HOME/.config/yuos/apps/<app_id>.json`. Missing is normal and means
+/// no limit of its own. See [`crate::ai::overrides`].
 pub fn user_app_override_path(app_id: &str) -> PathBuf {
     user_config_dir()
         .join("apps")
-        .join(format!("{app_id}.json"))
-}
-
-/// Per-app user consent file:
-/// `$HOME/.config/yuos/consents/<app_id>.json`. Records the user's
-/// explicit approval of an App's declared AI policy, snapshotted at
-/// the moment of approval. Missing means "the user has never seen the
-/// app's AI block", which the gate treats as `consent_required`. See
-/// [`crate::ai::consent`] for the schema and freshness semantics.
-pub fn user_app_consent_path(app_id: &str) -> PathBuf {
-    user_config_dir()
-        .join("consents")
         .join(format!("{app_id}.json"))
 }
 

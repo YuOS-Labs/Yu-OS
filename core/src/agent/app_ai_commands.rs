@@ -1,4 +1,3 @@
-use crate::apps;
 use serde_json::{json, Value};
 
 /// `yu agent budget` — inspect per-app AI spend.
@@ -84,10 +83,8 @@ pub(super) fn budget_cmd(args: &[String]) -> Result<Value, String> {
     }
 }
 
-/// `yu agent override <show|path|effective> <app>` — read-only
-/// inspection of the per-user override file at
-/// `$HOME/.config/yuos/apps/<app>.json`. There is no `set` / `write`
-/// subcommand by design: the Cosmic Settings UI is the sole writer.
+/// `yu agent override <show|path> <app>` — read-only inspection of the
+/// owner's AI limit for one App at `$HOME/.config/yuos/apps/<app>.json`.
 pub(super) fn override_cmd(args: &[String]) -> Result<Value, String> {
     use crate::ai::overrides;
 
@@ -114,33 +111,7 @@ pub(super) fn override_cmd(args: &[String]) -> Result<Value, String> {
                 "path": overrides::override_path(app).display().to_string(),
             }))
         }
-        "effective" => {
-            let app = args
-                .get(1)
-                .ok_or_else(|| "usage: yu agent override effective <app>".to_string())?;
-            let apps_dir = std::env::var("YUOS_APPS_DIR")
-                .map(std::path::PathBuf::from)
-                .unwrap_or_else(|_| std::path::PathBuf::from("/usr/lib/yuos/apps"));
-            let installed = apps::discover_verified(&apps_dir)
-                .get(app)
-                .cloned()
-                .ok_or_else(|| format!("unknown app `{app}`"))?;
-            let manifest_policy =
-                installed.manifest.ai.as_ref().ok_or_else(|| {
-                    format!("app `{app}` has no `ai` block — nothing to override")
-                })?;
-            let ovr = overrides::load(app)?;
-            let disabled = ovr.as_ref().map(|o| o.disabled).unwrap_or(false);
-            let effective = overrides::apply_to_policy(manifest_policy, ovr.as_ref());
-            Ok(json!({
-                "app": app,
-                "disabled": disabled,
-                "manifest": manifest_policy,
-                "override": ovr,
-                "effective": effective,
-            }))
-        }
-        _ => Err("usage: yu agent override <show|path|effective> <app>".to_string()),
+        _ => Err("usage: yu agent override <show|path> <app>".to_string()),
     }
 }
 

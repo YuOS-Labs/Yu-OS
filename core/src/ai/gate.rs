@@ -7,21 +7,6 @@
 //!   ai::gate::chat_blocking ─── caps::require(ai.*, name(model))
 //!          │                          │
 //!          │                          ▼
-//!          │                  manifest.ai origin allowlist
-//!          │                          │   ▲
-//!          │                          │   │ tighten only:
-//!          │                          │   │   safety = stricter(M, U)
-//!          │                          │   │   origins = M ∩ U
-//!          │                          │   │
-//!          │                          │   └─ user override
-//!          │                          │      ($HOME/.config/yuos/apps/<id>.json)
-//!          │                          │
-//!          │                          ▼
-//!          │                  user consent (snapshot of manifest AI block)
-//!          │                          │   missing  → ConsentRequired
-//!          │                          │   drifted  → ConsentStale
-//!          │                          │   ($HOME/.config/yuos/consents/<id>.json)
-//!          │                          ▼
 //!          │                  OS-level model from agent.toml
 //!          │                          │
 //!          │                          ▼
@@ -39,29 +24,13 @@
 //!                              budget::settle (reported usage)
 //! ```
 //!
-//! Strict-mode is on by default for the OS; an app whose manifest has
-//! no `ai` block can never reach a model — manifest validation refuses
-//! to register such an app in the first place if it declared an
-//! `ai.*` need. This file is the runtime defence on top of that:
-//! even if a session somehow carries an AI verb, the gate still
-//! re-checks the manifest's origin allowlist and uses the OS-owned
+//! An App may use AI once its owner allows the `ai` permission. The gate
+//! spends that exact capability on every call and uses the OS-owned
 //! provider/model from `/etc/yuos/agent.toml`. **Apps never pick the
 //! model** — the machine owner does, once, in agent config.
 //!
-//! On top of the manifest, the kernel reads a per-user override file
-//! at `$HOME/.config/yuos/apps/<id>.json`. It can raise the safety
-//! profile, shrink the origin allowlist, or disable an App. Existing
-//! owner-set per-App limits are also preserved. See
-//! [`crate::ai::overrides`] for the merge semantics.
-//!
-//! Above and orthogonal to overrides, the kernel requires a fresh
-//! [`crate::ai::consent`] record — a JSON snapshot of the App's
-//! manifest AI block that the user has explicitly approved (via
-//! `yu app consent grant <id>` or the equivalent UI). A missing
-//! record denies with `consent_required`; a drifted snapshot denies
-//! with `consent_stale`. Consent tracks the manifest, not the
-//! override, so a developer pushing a looser update always forces a
-//! re-prompt regardless of the user's local tightening.
+//! The owner can also set a monthly limit for one App; see
+//! [`crate::ai::overrides`].
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -339,7 +308,7 @@ impl Modality {
     }
 
     /// True for the stable App-facing modalities. Other selectors are
-    /// rejected before app lookup, consent, capability, or budget work.
+    /// rejected before app lookup, capability, or budget work.
     fn is_chat_like(self) -> bool {
         matches!(self, Modality::Chat | Modality::ChatUntrusted)
     }
@@ -386,44 +355,11 @@ pub enum AiError {
     #[error("unknown app `{0}` — not present in YUOS_APPS_DIR")]
     UnknownApp(String),
 
-    #[error("app `{app}` has no `ai` block in its manifest — AI is disabled for it")]
-    NoAiPolicy { app: String },
-
-    #[error(
-        "app `{0}` is disabled by the user (set `disabled: true` in \
-         $HOME/.config/yuos/apps/{0}.json)"
-    )]
-    AppDisabled(String),
-
-    #[error("user override for app `{app}` is malformed: {detail}")]
-    BadOverride { app: String, detail: String },
-
-    #[error(
-        "app `{app}` has not been approved yet — run `yu app consent grant {app}` \
-         to review its AI policy and approve"
-    )]
-    ConsentRequired { app: String },
-
     #[error("AI permission {verb} for app `{app}` is off; allow it in Settings → Applications")]
     ModelSettingsRequired { app: String, verb: crate::caps::Verb },
 
-    #[error(
-        "consent for app `{app}` is stale (changed: {changed:?}) — \
-         run `yu app consent grant {app}` to review the new AI policy and re-approve"
-    )]
-    ConsentStale { app: String, changed: Vec<String> },
-
-    #[error("stored consent for app `{app}` is malformed: {detail}")]
-    BadConsent { app: String, detail: String },
-
     #[error("invalid prompt origin `{0}` — try trusted, user-input, external-content")]
     BadOrigin(String),
-
-    #[error(
-        "origin `{got}` is not in the app's declared origins; \
-         allowed: {allowed:?}"
-    )]
-    OriginNotAllowed { got: String, allowed: Vec<String> },
 
     #[error("invalid request: {0}")]
     ModalityConflict(String),
@@ -477,23 +413,14 @@ impl AiError {
             | AiError::InvalidToolTurn(_)
             | AiError::MissingInput { .. }
             | AiError::InvalidInference(_) => "INVALID_ARGS",
-            AiError::NoAiPolicy { .. }
-            | AiError::AppDisabled(_)
-            | AiError::ConsentRequired { .. }
-            | AiError::ModelSettingsRequired { .. }
-            | AiError::ConsentStale { .. }
-            | AiError::OriginNotAllowed { .. }
-            | AiError::Denied(_) => "PERMISSION_DENIED",
+            AiError::ModelSettingsRequired { .. } | AiError::Denied(_) => "PERMISSION_DENIED",
             AiError::Budget(BudgetError::OverUnitCap { .. })
             | AiError::UserBudgetExceeded
             | AiError::RequestBudgetExceeded { .. } => "BUDGET_EXCEEDED",
             AiError::Safety(_) => "SAFETY_VIOLATION",
             AiError::ModalityNotSupported(_) => "UNKNOWN_VERB",
             AiError::Provider(_) => "KERNEL_UNAVAILABLE",
-            AiError::BadOverride { .. }
-            | AiError::BadConsent { .. }
-            | AiError::Budget(_)
-            | AiError::Internal(_) => "INTERNAL_ERROR",
+            AiError::Budget(_) | AiError::Internal(_) => "INTERNAL_ERROR",
         }
     }
 }
@@ -596,15 +523,8 @@ async fn chat_with_authority(
 pub(crate) fn denial_reason_token(err: &AiError) -> &'static str {
     match err {
         AiError::UnknownApp(_) => "unknown_app",
-        AiError::NoAiPolicy { .. } => "no_ai_policy",
-        AiError::AppDisabled(_) => "app_disabled",
-        AiError::BadOverride { .. } => "bad_override",
-        AiError::ConsentRequired { .. } => "consent_required",
         AiError::ModelSettingsRequired { .. } => "model_permission_required",
-        AiError::ConsentStale { .. } => "consent_stale",
-        AiError::BadConsent { .. } => "bad_consent",
         AiError::BadOrigin(_) => "bad_origin",
-        AiError::OriginNotAllowed { .. } => "origin_not_allowed",
         AiError::ModalityConflict(_) => "modality_conflict",
         AiError::ModalityNotSupported(_) => "modality_not_supported",
         AiError::ToolsNotSupported => "tools_not_supported",
@@ -973,14 +893,6 @@ fn parse_origin(s: &str) -> Result<PromptOrigin, AiError> {
         "user-input" | "user_input" => Ok(PromptOrigin::UserInput),
         "external-content" | "external_content" => Ok(PromptOrigin::ExternalContent),
         other => Err(AiError::BadOrigin(other.to_string())),
-    }
-}
-
-fn origin_label(o: &PromptOrigin) -> String {
-    match o {
-        PromptOrigin::Trusted => "trusted".into(),
-        PromptOrigin::UserInput => "user-input".into(),
-        PromptOrigin::ExternalContent => "external-content".into(),
     }
 }
 

@@ -190,7 +190,7 @@ and CLI lint consume the same static `apps::lint` implementation. These App
 providers consume provenance; provenance does not depend on Apps, Agent or
 `yuosd`. The backend accepts a pre-publication review callback and re-verifies
 the reviewed package before publication, without supplying permission or
-running an App entrypoint. CLI flags, trusted terminal review, AI consent and
+running an App entrypoint. CLI flags, trusted terminal review and
 post-publication presentation remain in the router. Signed directory publication
 uses the Root-only `app.directory_install` controller; it never becomes a Store
 directory fallback.
@@ -286,10 +286,8 @@ paths and uses the same checked fence/retirement through a direct kernel-UID-0, 
 broker route. Root selects its configured App root, consumes the exact protected
 review inside publication, and retains durable admission blocking on incomplete
 cleanup or uncertain publication; disconnection never cancels the controller.
-An authenticated optional GUI chat request makes a separate model-bound AI
-choice available in the install review. Root records it against the exact
-owner, signed package and AI policy only after the installer verifies success;
-the existing GUI grant issuer and AI gate both require that choice.
+The install review asks about the `ai` permission like any other; Root saves
+the answer with the owner's other App permissions, and Settings can change it.
 Publication dispatch is durable before tree writes and cannot be replayed after
 an unknown outcome. `yu app install --recover <app-id>` only verifies the
 original installed package/manifest, destination/delivery ownership and absence
@@ -809,8 +807,8 @@ limit is owner-set across Apps. Summary/usage/budget/review output and bounded s
 requests remain unchanged. The OS alone owns Agent execution, providers,
 credentials, consent, budgets, safety, audit and `self:summarize` memory storage.
 The manifest now fixes its existing wildcard AI requirement instead of borrowing
-model scopes that cannot satisfy its runtime check; the AI consent snapshot and
-stored grants do not change. Other products call SDK AI directly, never this App.
+model scopes that cannot satisfy its runtime check; stored grants do not
+change. Other products call SDK AI directly, never this App.
 See [the compatibility note](docs/updating.md#summarize-source-and-ai-scope-binding).
 
 DB, KV, Net and Summarize evolve through their manifest/MCP contracts, public SDK API and

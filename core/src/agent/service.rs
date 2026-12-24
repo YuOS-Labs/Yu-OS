@@ -3942,11 +3942,10 @@ async fn run_one_routed_job(job: &Job) -> FinishOutcome {
     // override AND redirect every per-user path resolver
     // (`paths::user_config_dir`, `paths::user_data_dir`, and
     // therefore `paths::user_credentials_dir`,
-    // `paths::user_app_override_path`, `paths::user_app_consent_path`,
-    // `paths::user_budget_config_path`, …) to the owner's home before
-    // running the rest of the job. Every `config::current_snapshot()` inside the
-    // agent loop — and every credential / consent / app-override
-    // lookup reached transitively from tool implementations, the LLM
+    // `paths::user_app_override_path`, `paths::user_budget_config_path`, …)
+    // to the owner's home before running the rest of the job. Every
+    // `config::current_snapshot()` inside the agent loop — and every
+    // credential / app-limit lookup reached transitively from tool implementations, the LLM
     // gate, and the delegate tool — will see the user's
     // provider/model/keys rather than the daemon's defaults.
     //

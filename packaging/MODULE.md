@@ -239,7 +239,7 @@ AI Helpers supplies `summarize` from `capabilities/ai-helpers/apps/summarize`
 and MCP use SDK AI plus OS policy/memory exports; providers, credentials,
 consent, budgets, safety, audit and memory storage never enter the payload.
 The AI binding correction matches the unchanged runtime check and preserves
-the AI consent snapshot, budgets, result shape and `self:summarize` namespace.
+budgets, result shape and the `self:summarize` namespace.
 No App production or helper source remains under OS `apps/`.
 
 ## Tests

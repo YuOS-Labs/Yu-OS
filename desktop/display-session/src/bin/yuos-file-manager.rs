@@ -62,7 +62,7 @@ mod desktop {
         }
         if matches!(
             app.as_str(),
-            "stdio" | "lint" | "tool" | "install" | "create" | "consent"
+            "stdio" | "lint" | "tool" | "install" | "create"
         ) {
             return Err("App routing preference cannot select a yu CLI management namespace");
         }

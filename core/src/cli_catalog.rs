@@ -258,7 +258,7 @@ pub fn builtin_namespaces() -> Vec<NamespaceEntry> {
                 ("chat", "Open the Agent TUI (--plain for the line interface)"),
                 ("serve", "Run the authenticated local Agent web UI"),
                 ("budget", "Inspect App and per-user AI budget units"),
-                ("override", "Inspect per-user App AI overrides"),
+                ("override", "Inspect the AI limit set for one App"),
                 ("status", "Show the active provider and Agent readiness"),
                 (
                     "usage",
@@ -429,9 +429,8 @@ pub fn nested_commands(path: &[&str]) -> Option<Vec<CommandEntry>> {
             ("path", "Show the per-user budget configuration path"),
         ],
         ["agent", "override"] => vec![
-            ("show", "Show one App's stored override"),
-            ("path", "Show one App's override path"),
-            ("effective", "Show one App's effective AI policy"),
+            ("show", "Show one App's stored AI limit"),
+            ("path", "Show the path of that limit"),
         ],
         ["agent", "sessions"] => vec![
             ("list", "List recorded conversations"),

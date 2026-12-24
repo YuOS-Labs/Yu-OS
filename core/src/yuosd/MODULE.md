@@ -60,7 +60,7 @@ and agent tasks.
 | `routes.rs` | The route registry: wire name, typed decode, access class, budget, audit fields, authorization descriptor, handler |
 | `authority/` | The capability authority: grants, opaque handles, attenuation, the route middleware and its audit facts |
 | `agent_client.rs` | Client RPC for agent task submit/result/cancel/status |
-| `ai.rs`, `../ai/` | Authenticated App model calls; owner configuration, live capabilities, exact optional GUI AI choices, shared budget and unthrottled dispatch |
+| `ai.rs`, `../ai/` | Authenticated App model calls; owner configuration, live capabilities, shared budget and unthrottled dispatch |
 | `tasks.rs` | Task queue, summary/list, cancel, retry, and session continuity |
 | `agents.rs` | Owner-scoped agent-tree registry, durable leased mailboxes, spawn/follow-up/interrupt, terminal reports, and idle-agent wakeups; also mails a conversation what the external agents it delegated to report through `agent.external.report` |
 | `conversations.rs`, `conversations/` | Owner-scoped Agent conversation create/get/list/update/fork/revert, stable frontend UUID projection, verified task/message annotations, bounded actual Job metadata, owner-identity snapshots, and non-destructive replay exclusions; no task execution or authority |
@@ -92,7 +92,7 @@ and agent tasks.
 | `app_permissions.rs` | Capability-gated App permission service: verified declarations, owner/App deny gates, pending durable restoration, fine-grained revocation; no approval authority or fixed UI identity |
 | `gui/`, `app_sessions/gui.rs` | Root-supervised default/named GUI instances; signed entry/selector binding, exclusive GUI needs or legacy operation-only needs, live parent/grant/policy checks, independent selection rights and checked retirement |
 | `../../../crates/yuos-display-registry/` | Root PAM/login activation registry and compositor control; owner sockets or Wayland labels cannot register authority |
-| `system_review.rs`, `system_review/presentation.rs` | Shared App/capability review projection, owner-scoped display revisions, root-only choices, fresh package verification and one-use App confirmation; optional AI choice activates only after the installer verifies completion |
+| `system_review.rs`, `system_review/presentation.rs` | Shared App/capability review projection, owner-scoped display revisions, root-only choices, fresh package verification and one-use App confirmation |
 | `administrator.rs` | Sudo-style terminal ticket: after the `auth_admin` helper approves, the same owner's approvals from that terminal session reuse it for five minutes; after the owner's own password, their Yu Agent requests reuse it for as long, or until sign-out when they are signed in to the desktop; keyed by controlling terminal, session id and leader start time, in memory only. Also asks for an administrator's password when a standard account changes software for everyone or signals another account's process, and when anyone changes services |
 | `login_session.rs` | Yu Agent decisions and "Allow for Session" choices that last for one authenticated desktop login: keyed by kernel `loginuid`/`sessionid`, ended by the display epoch, in memory only; also the terminal's per-conversation permissions, keyed by owner and root conversation; groups the System diagnostics capabilities |
 | `app_services.rs`, `app_services/retirement.rs` | Persistent owner/App service manager, retained cleanup custody, lifecycle policy, capacity/restart control, and single-use call authorization |

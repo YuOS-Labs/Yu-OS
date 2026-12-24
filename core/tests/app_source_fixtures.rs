@@ -616,7 +616,7 @@ fn published_kv_fixture_preserves_cli_defaults_without_external_permissions() {
 }
 
 #[test]
-fn published_summarize_preserves_cli_ai_consent_and_independent_memory_contract() {
+fn published_summarize_preserves_cli_ai_and_independent_memory_contract() {
     use yu::caps::manifest::{AiPolicy, Manifest};
     use yu::caps::permissions::AppPermission;
 
@@ -656,12 +656,7 @@ fn published_summarize_preserves_cli_ai_consent_and_independent_memory_contract(
         "safety": "strict", "origins": ["external-content"],
     }))
     .unwrap();
-    let consent = yu::ai::consent::Consent::approve(original.clone());
     assert_eq!(manifest.ai.as_ref().unwrap(), &original);
-    assert_eq!(
-        yu::ai::consent::freshness(manifest.ai.as_ref().unwrap(), &consent),
-        yu::ai::consent::Freshness::Fresh
-    );
     for value in [
         json!({}),
         json!({"text": false}),

@@ -890,17 +890,12 @@ and ship an app
 | `yu app lint [<id>]` | Check declared MCP entrypoints and translation files, and look for blocked model-provider imports in Python files. Run on every discovered App if no ID is given. |
 | `yu app tool list [<id>]` | Show the manifest-declared MCP tools this App exposes through the private Gateway. |
 | `yu app install <dir> --review` | Verify the package and return its requested permissions, scopes, conditions, AI policy and execution surfaces as JSON, without installing or granting anything. |
-| `sudo yu app install <dir> [--force] [--no-consent] [--yes]` | Ask Root to publish a signed App into its configured App root after protected review. `--yes` cannot replace first review. `--no-consent` defers the separate legacy AI prompt. Installing an unsigned directory with `--dev-trust` is not supported. |
+| `sudo yu app install <dir> [--force] [--yes]` | Ask Root to publish a signed App into its configured App root after protected review. `--yes` cannot replace first review. Installing an unsigned directory with `--dev-trust` is not supported. |
 | `yu review pending` | List and present the current user's App reviews and existing capability requests using the shared OS review contract. |
 | `yu review watch` | Print the current user's pending reviews as JSON lines, one line whenever they change. |
 | `yu review show <id>` | Display one owner-scoped review and its authenticated permission disclosure. |
 | `yu review approve <id>` | Confirm an App package and choose any newly requested, supported GUI permissions, or decide a separate capability request through the interactive OS helper. |
 | `yu review deny <id>` | Cancel the current user's pending review through the owner-scoped OS route, without a privilege prompt or capability grant. |
-| `yu app consent list` | Which apps you have granted AI consent to. |
-| `yu app consent show <id>` | Display the manifest's AI block. |
-| `yu app consent grant <id> [--yes]` | Grant AI consent. |
-| `yu app consent revoke <id>` | Revoke it. |
-| `yu app consent path <id>` | Print the consent record path. |
 
 ### Installation permission review
 
@@ -925,18 +920,16 @@ to the App's windows, commands and MCP service, and remains saved until changed
 in Settings. An unchanged choice for the same publisher is carried forward.
 Full disk access, accessibility and input monitoring are never offered here:
 only Settings turns them on. A third-party App's system permissions are not
-install choices; an administrator approves each use. The optional
-system AI choice described below is bound to the exact package and model, not
-carried forward like ordinary GUI choices.
+install choices; an administrator approves each use.
 
 Exact App builds selected by the OS release use its
 [preinstalled defaults](../packaging/README.md#preinstalled-app-defaults)
 on direct local launches. Apps cannot opt themselves in through a declaration.
 
 Signed global directory installation requires Root and creates a protected
-Root-owner OS request before publishing, including `--force`, `--yes`,
-`--no-consent` and in-place installs. `--review` remains nonmutating and does
-not require installation authority.
+Root-owner OS request before publishing, including `--force`, `--yes` and
+in-place installs. `--review` remains nonmutating and does not require
+installation authority.
 A terminal or native desktop presenter sends the displayed decision through
 `yuos-approval-helper --system-review-json`, authenticated by polkit. Without an
 interactive terminal or a previous matching OS decision, installation returns
@@ -967,7 +960,7 @@ The reusable [directory-install backend](../core/src/apps/installation.rs)
 owns source validation, private staging, in-place revalidation and filesystem
 replacement/recovery. It and `yu app lint` use the same
 [static lint implementation](../core/src/apps/lint.rs), without executing App
-entrypoints. CLI flags, OS review presentation and AI consent remain in the
+entrypoints. CLI flags and OS review presentation remain in the
 router; actual signed publication uses the closed Root-only
 `app.directory_install` route. Root selects its configured App root and verified
 App ID, retaining existing normalized nested layouts. A different CLI-local

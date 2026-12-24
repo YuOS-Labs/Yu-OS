@@ -96,49 +96,28 @@ fn describe_app(
     locale: Locale,
 ) -> Result<SystemReview, String> {
     let permissions = disclosure.permissions.iter().map(|permission| {
-        let ai_choice = record.ai_choice(permission, ceiling)?;
-        let id = match &ai_choice {
-            Some((id, _)) => id.clone(),
-            None => permission.decision_id()?,
-        };
+        let id = permission.decision_id()?;
         // A third-party App's system permission is never a saved choice: an
         // administrator approves its use.
         let administrator = ceiling.requires_administrator(&crate::caps::Cap::new(
             permission.verb,
             permission.scope.clone(),
         ));
-        let current = record.permission_choices.get(&id).or_else(|| {
-            ai_choice.is_none().then(|| previous.get(&id)).flatten()
-        }).filter(|_| !administrator).map(|choice| {
-            if *choice && !record.is_revoked_ai_choice(&id) { PermissionChoice::AllowAlways } else { PermissionChoice::Deny }
-        });
+        let current = record.permission_choices.get(&id).or_else(|| previous.get(&id))
+            .filter(|_| !administrator)
+            .map(|choice| if *choice { PermissionChoice::AllowAlways } else { PermissionChoice::Deny });
         let selectable = status == ReviewStatus::Pending && current.is_none()
-            && (ai_choice.is_some() || (record.can_choose_permissions()
-                && permission.persistent_cap(ceiling).is_some()));
+            && record.can_choose_permissions()
+            && permission.persistent_cap(ceiling).is_some();
         Ok(ReviewPermission {
             id,
             verb: permission.verb.as_str().to_string(),
             label: permission.permission.label().get(locale).into(),
-            blurb: if permission.requests_install_ai() {
-                locale.pick(
-                    "Optional. Allows this App's declared AI policy for this model after installation. The App may send text to the provider shown. Leaving AI off does not block the App.",
-                    "可选。允许此 App 声明的 AI 策略在安装后用于此模型。此 App 可能会将文本发送给所示的提供商。不开启 AI 不会阻止此 App。",
-                ).into()
-            } else {
-                permission.permission.description().get(locale).into()
-            },
+            blurb: permission.permission.description().get(locale).into(),
             risk: risk(permission.risk),
             scope: ReviewScope {
                 kind: ScopeKind::Fixed,
-                description: match &ai_choice {
-                    Some((_, cap)) => format!("{} · {}", cap.scope.human_target(locale),
-                        record.ai_model.as_ref().expect("AI choice has a model").provider),
-                    None if permission.requests_install_ai() => locale.pick(
-                        "Owner-configured model (no eligible model selected for this review)",
-                        "所有者配置的模型（本次查看没有选定符合条件的模型）",
-                    ).into(),
-                    None => permission.scope.human_target(locale),
-                },
+                description: permission.scope.human_target(locale),
             },
             condition: permission.when.as_ref().map(serde_json::to_string).transpose()
                 .map_err(|error| format!("encode displayed permission condition: {error}"))?,
@@ -154,17 +133,10 @@ fn describe_app(
                     "这是系统权限。此第三方 App 使用它时，必须由管理员批准。",
                 )
             } else if current.is_some() {
-                if ai_choice.is_some() {
-                    locale.pick(
-                        "This choice takes effect only after verified installation. You can turn it off in Settings → Applications.",
-                        "此选择仅在经过验证的安装完成后生效。你可以在“设置”→“应用程序”中将其关闭。",
-                    )
-                } else {
-                    locale.pick(
-                        "Your choice is saved. Change it in Settings → Applications.",
-                        "你的选择已存储。可在“设置”→“应用程序”中更改。",
-                    )
-                }
+                locale.pick(
+                    "Your choice is saved. Change it in Settings → Applications.",
+                    "你的选择已存储。可在“设置”→“应用程序”中更改。",
+                )
             } else if permission.permission.tier() == PermissionTier::SettingsOnly {
                 locale.pick(
                     "Installing the app does not grant this access. You can turn it on in Settings → Applications.",
@@ -236,15 +208,7 @@ fn describe_app(
     }
     if let Some(policy) = &disclosure.ai_policy {
         disclosures.push(ReviewDetail {
-            label: if record.ai_model.is_some() {
-                locale.pick(
-                    "AI policy (included only if you explicitly allow the AI choice)",
-                    "AI 策略（仅当你明确允许 AI 选项时才包含）",
-                )
-            } else {
-                locale.pick("AI policy (separate consent required)", "AI 策略（需要单独同意）")
-            }
-            .into(),
+            label: locale.pick("AI policy", "AI 策略").into(),
             value: serde_json::to_string_pretty(policy).map_err(|error| error.to_string())?,
         });
     }

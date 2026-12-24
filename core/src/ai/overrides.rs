@@ -1,59 +1,17 @@
-//! Per-user overrides for an installed App's AI policy.
+//! The owner's monthly AI limit for one App.
 //!
-//! Lives at `$HOME/.config/yuos/apps/<app_id>.json`. The Cosmic
-//! Settings UI (Settings → AI → App permissions) writes this file
-//! when the user adjusts safety or the origin allowlist for
-//! an installed App. The kernel reads it on every AI call and uses
-//! the *effective* policy — never the raw manifest.
-//!
-//! # Tighten only — never loosen
-//!
-//! User overrides can only tighten the manifest's declared policy.
-//! There is no field that lets a user grant the App something the
-//! manifest didn't already ask for. Merge rules:
-//!
-//!   * `disabled = true` — hard kill switch. Every AI call from this
-//!     App is denied at the gate with `denial_reason = "app_disabled"`.
-//!     Use this to silence a noisy App without uninstalling it.
-//!   * Legacy `ai.budget` overrides are read separately from the App
-//!     policy; they are owner settings, not publisher declarations.
-//!   * `ai.safety` — the **stricter** of `(manifest, override)`. A
-//!     user can require Strict on an App that only asked for Standard;
-//!     they cannot weaken a Strict-by-default App to Minimal.
-//!   * `ai.origins` — the **intersection** of the two lists. A user
-//!     can shrink an App's origin allowlist (e.g. ban
-//!     `external-content` on a summariser they no longer trust); they
-//!     cannot add an origin the App did not declare.
-//!
-//! Any override field set to `null` (or absent) inherits the manifest
-//! value verbatim. The file may also be entirely missing — that is
-//! the default case for a freshly-installed App.
-//!
-//! # No CLI writer
-//!
-//! The kernel does **not** ship a write surface for this file. The
-//! UI is the sole writer. A read-only `yu agent override show <app>`
-//! exists for debugging.
+//! Lives at `$HOME/.config/yuos/apps/<app_id>.json`, and is normally absent.
+//! Whether an App may use AI at all is its `ai` permission, not this file.
 
 use std::fs;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::caps::manifest::{AiPolicy, AiSafety, PromptOrigin};
 use crate::paths;
 
-/// On-disk shape of `<user_config>/apps/<app_id>.json`. Every field
-/// is optional; absent means "inherit from manifest".
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct UserOverride {
-    /// Hard kill switch. When `true`, every AI call from this App is
-    /// denied at the gate, regardless of manifest.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub disabled: bool,
-
-    /// Overrides for the manifest's `ai` block. Each sub-field is
-    /// independently optional.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai: Option<AiOverride>,
 }
@@ -62,20 +20,12 @@ pub struct UserOverride {
 pub struct AiOverride {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget: Option<AiBudgetOverride>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub safety: Option<AiSafety>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub origins: Option<Vec<PromptOrigin>>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct AiBudgetOverride {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub monthly_units: Option<u64>,
-}
-
-fn is_false(b: &bool) -> bool {
-    !*b
 }
 
 /// Path the loader checks. Absent file is normal.
@@ -98,38 +48,11 @@ pub fn load(app_id: &str) -> Result<Option<UserOverride>, String> {
     Ok(Some(parsed))
 }
 
-/// Apply a user override on top of the manifest AI policy. The
-/// returned policy is what the gate enforces. Pure function — no I/O.
-pub fn apply_to_policy(manifest: &AiPolicy, ovr: Option<&UserOverride>) -> AiPolicy {
-    let mut out = manifest.clone();
-    let Some(ovr) = ovr else { return out };
-    let Some(ai) = ovr.ai.as_ref() else { return out };
-
-    if let Some(s) = ai.safety {
-        out.safety = stricter(out.safety, s);
-    }
-    if let Some(origins) = &ai.origins {
-        out.origins.retain(|m| origins.contains(m));
-    }
-    out
-}
-
 pub(super) fn monthly_limit(ovr: Option<&UserOverride>) -> u64 {
     ovr.and_then(|value| value.ai.as_ref())
         .and_then(|ai| ai.budget)
         .and_then(|budget| budget.monthly_units)
         .unwrap_or(0)
-}
-
-/// Promote to the stricter of two safety profiles. Strict > Standard
-/// > Minimal. Used to merge user override onto manifest.
-fn stricter(a: AiSafety, b: AiSafety) -> AiSafety {
-    use AiSafety::*;
-    match (a, b) {
-        (Strict, _) | (_, Strict) => Strict,
-        (Standard, _) | (_, Standard) => Standard,
-        (Minimal, Minimal) => Minimal,
-    }
 }
 
 #[cfg(test)]

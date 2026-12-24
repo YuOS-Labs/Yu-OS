@@ -1,7 +1,7 @@
 //! App directory validation and publication, independent of CLI and broker orchestration.
 //!
 //! The caller supplies permission review before publication and separately owns
-//! developer trust, AI consent, audit reporting and desktop registration. This
+//! developer trust, audit reporting and desktop registration. This
 //! backend neither grants permission nor executes App code.
 
 use std::fs;

@@ -74,7 +74,7 @@ persistence, and structured primitive dispatch.
 | `src/yuosd/system_review.rs` | Root-broker review preparation, pending/show, privileged decisions and confirmation consumption |
 | `src/yuosd/system_review/presentation.rs` | Authenticated App/capability projection into the shared terminal and native desktop DTO |
 | `src/router/system_review.rs` | Terminal review presentation and trusted-helper decisions; no local approval state |
-| `src/router/app_commands.rs` | App CLI flags/output, trusted OS review, separate developer/AI consent and post-publication audit/desktop registration |
+| `src/router/app_commands.rs` | App CLI flags/output, trusted OS review, developer trust and post-publication audit/desktop registration |
 | `src/audit.rs` | Hash-chained audit persistence |
 | `src/audit_policy.rs` | Per-command/per-tool allowlist every durable audit projection applies |
 | `src/session/` | Session storage and lifecycle |

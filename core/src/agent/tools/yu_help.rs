@@ -200,7 +200,6 @@ fn discover_apps() -> Value {
             "tool": "Inspect App session tools",
             "install": "Install an App from a source directory",
             "create": "Scaffold a new App",
-            "consent": "Inspect and manage App AI consent",
         },
         "model_tool": "yu_tool_search",
         "next": "Search permitted MCP App tools with yu_tool_search.",
@@ -419,10 +418,6 @@ fn app_management(name: &str) -> Option<(&'static str, &'static [&'static str])>
         "install" => Some(("Install an App from a source directory", &[])),
         "create" => Some(("Scaffold a new App", &[])),
         "tool" => Some(("Inspect App session tools", &["list"])),
-        "consent" => Some((
-            "Inspect and manage App AI consent",
-            &["list", "show", "path", "grant", "revoke"],
-        )),
         _ => None,
     }
 }

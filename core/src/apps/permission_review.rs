@@ -38,12 +38,6 @@ pub struct RequestedPermission {
     pub uses: Vec<PermissionUse>,
 }
 
-impl RequestedPermission {
-    pub(crate) fn requests_install_ai(&self) -> bool {
-        self.permission == AppPermission::Ai
-    }
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ServiceDisclosure {
     pub lifecycle: McpLifecycle,
@@ -83,10 +77,6 @@ pub struct PermissionReview {
 }
 
 impl PermissionReview {
-    pub(crate) fn requests_install_ai(&self) -> bool {
-        self.permissions.iter().any(|permission| permission.requests_install_ai())
-    }
-
     pub fn from_manifest(manifest: &Manifest) -> Result<Self, String> {
         let mut permissions = Vec::with_capacity(manifest.permissions.len());
         for &perm in &manifest.permissions {
@@ -246,7 +236,7 @@ impl PermissionReview {
         }
         if let Some(policy) = &self.ai_policy {
             text.push_str(&format!(
-                "\nAI policy (requires separate consent):\n{}\n",
+                "\nAI policy:\n{}\n",
                 serde_json::to_string_pretty(policy)
                     .map_err(|error| format!("format App AI policy: {error}"))?,
             ));

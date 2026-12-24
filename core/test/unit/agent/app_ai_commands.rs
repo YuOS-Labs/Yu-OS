@@ -5,7 +5,6 @@ fn override_cmd_help_shape() {
     let err = override_cmd(&[]).unwrap_err();
     assert!(err.contains("show"));
     assert!(err.contains("path"));
-    assert!(err.contains("effective"));
 }
 
 #[test]

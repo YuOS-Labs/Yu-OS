@@ -124,7 +124,7 @@ pub struct LlmRunRecord {
 
     /// Short stable token describing **why** the gate denied
     /// (`"no_ai_policy" | "unknown_verb" | "bad_origin" |
-    /// "origin_not_allowed" | "untrusted_verb_required" |
+    /// "untrusted_verb_required" |
     /// "model_not_allowed" | "no_default_model" | "caps_denied" |
     /// "budget_exceeded" | "safety_block" | "unknown_app" |
     /// "internal"`). `None` when `decision == "allowed"`.

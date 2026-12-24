@@ -184,19 +184,13 @@ async fn distinguishes_app_management_from_installed_apps() {
     let app = parse(tool.exec(json!({"path": ["app"]})).await);
     assert!(app["management"].get("install").is_some());
 
-    let consent = parse(tool.exec(json!({"path": ["app", "consent"]})).await);
-    assert_eq!(consent["kind"], "namespace");
-    assert!(consent["subcommands"]
-        .as_array()
-        .unwrap()
-        .contains(&json!("grant")));
+    let tools = parse(tool.exec(json!({"path": ["app", "tool"]})).await);
+    assert_eq!(tools["kind"], "namespace");
+    assert!(tools["subcommands"].as_array().unwrap().contains(&json!("list")));
 
-    let grant = parse(
-        tool.exec(json!({"path": ["app", "consent", "grant"]}))
-            .await,
-    );
-    assert_eq!(grant["command"], "yu app consent grant");
-    assert_eq!(grant["model_callable"], false);
+    let list = parse(tool.exec(json!({"path": ["app", "tool", "list"]})).await);
+    assert_eq!(list["command"], "yu app tool list");
+    assert_eq!(list["model_callable"], false);
 }
 
 #[tokio::test]

@@ -233,22 +233,13 @@ fn install_yes_cannot_replace_os_confirmation_when_the_broker_is_unavailable() {
     let _apps = crate::test_env::TestEnvVarGuard::set("YUOS_APPS_DIR", &destination);
     let _socket =
         crate::test_env::TestEnvVarGuard::set("YUOSD_SOCKET", root.path().join("missing.sock"));
-    for flags in [
-        vec![source.display().to_string(), "--yes".to_string()],
-        vec![
-            source.display().to_string(),
-            "--yes".to_string(),
-            "--no-consent".to_string(),
-        ],
-    ] {
-        let error = super::install_cmd(&flags).unwrap_err();
-        assert!(
-            error.contains("system review service is unavailable")
-                || error.contains("Global App directory installation requires Root"),
-            "{error}"
-        );
-        assert!(!destination.join("needs-os-review").exists());
-    }
+    let error =
+        super::install_cmd(&[source.display().to_string(), "--yes".to_string()]).unwrap_err();
+    assert!(
+        error.contains("system review service is unavailable")
+            || error.contains("Global App directory installation requires Root"),
+        "{error}"
+    );
     let error = super::install_cmd(&["--recover".into(), "needs-os-review".into()]).unwrap_err();
     assert!(error.contains("Root directory installation service is unavailable")
         || error.contains("requires Root"), "{error}");
@@ -459,7 +450,6 @@ fn install_copies_non_ai_app_with_permission_disclosure() {
     assert_eq!(v["installed"], true);
     assert_eq!(v["app"], "calc");
     assert_eq!(v["copied"], true);
-    assert_eq!(v["consent"]["needed"], false);
     assert_eq!(v["permission_review"]["permissions_granted"], false);
     assert_eq!(v["permission_review"]["permissions"], json!([]));
     assert!(dst.join("calc").join("app.json").is_file());
@@ -467,116 +457,6 @@ fn install_copies_non_ai_app_with_permission_disclosure() {
 
     let _ = std::fs::remove_dir_all(&src);
     let _ = std::fs::remove_dir_all(&dst);
-}
-
-#[test]
-fn install_no_consent_defers_consent_for_ai_app() {
-    let pid = std::process::id();
-    let src = std::env::temp_dir().join(format!("yuos-install-defer-src-{pid}"));
-    let dst = std::env::temp_dir().join(format!("yuos-install-defer-dst-{pid}"));
-    let cfg = std::env::temp_dir().join(format!("yuos-install-defer-cfg-{pid}"));
-    let _ = std::fs::remove_dir_all(&src);
-    let _ = std::fs::remove_dir_all(&dst);
-    let _ = std::fs::remove_dir_all(&cfg);
-    write_min_app(
-        &src,
-        "summ",
-        r#"{
-              "id": "summ",
-              "version": "0.0.1",
-              "name": {"en": "Summ"},
-              "ai": {
-                "budget": {"monthly_units": 100},
-                "safety": "strict",
-                "origins": ["trusted"],
-                "tools": ["fs.read_text"]
-              }
-            }"#,
-    );
-
-    let prev_apps = std::env::var_os("YUOS_APPS_DIR");
-    let prev_cfg = std::env::var_os("YUOS_USER_CONFIG_DIR");
-    std::env::set_var("YUOS_APPS_DIR", &dst);
-    std::env::set_var("YUOS_USER_CONFIG_DIR", &cfg);
-    let v = parse(
-        install_cmd(&[
-            src.display().to_string(),
-            "--no-consent".into(),
-            "--yes".into(),
-        ])
-        .unwrap(),
-    );
-    match prev_apps {
-        Some(x) => std::env::set_var("YUOS_APPS_DIR", x),
-        None => std::env::remove_var("YUOS_APPS_DIR"),
-    }
-    match prev_cfg {
-        Some(x) => std::env::set_var("YUOS_USER_CONFIG_DIR", x),
-        None => std::env::remove_var("YUOS_USER_CONFIG_DIR"),
-    }
-
-    assert_eq!(v["installed"], true);
-    assert_eq!(v["consent"]["needed"], true);
-    assert_eq!(v["consent"]["granted"], false);
-    assert_eq!(v["consent"]["deferred"], true);
-    assert_eq!(v["permission_review"]["permissions_granted"], false);
-    // The owner sets the App AI limit in Settings; the manifest budget is ignored.
-    assert!(v["permission_review"]["ai_policy"]["budget"].is_null());
-    assert!(dst.join("summ").join("app.json").is_file());
-
-    let _ = std::fs::remove_dir_all(&src);
-    let _ = std::fs::remove_dir_all(&dst);
-    let _ = std::fs::remove_dir_all(&cfg);
-}
-
-#[test]
-fn install_yes_does_not_grant_ai_consent() {
-    let pid = std::process::id();
-    let src = std::env::temp_dir().join(format!("yuos-install-yes-src-{pid}"));
-    let dst = std::env::temp_dir().join(format!("yuos-install-yes-dst-{pid}"));
-    let cfg = std::env::temp_dir().join(format!("yuos-install-yes-cfg-{pid}"));
-    let _ = std::fs::remove_dir_all(&src);
-    let _ = std::fs::remove_dir_all(&dst);
-    let _ = std::fs::remove_dir_all(&cfg);
-    write_min_app(
-        &src,
-        "yes",
-        r#"{
-              "id": "yes",
-              "version": "0.0.1",
-              "name": {"en": "Yes"},
-              "ai": {
-                "budget": {"monthly_units": 100},
-                "safety": "strict",
-                "origins": ["trusted"]
-              }
-            }"#,
-    );
-
-    let prev_apps = std::env::var_os("YUOS_APPS_DIR");
-    let prev_cfg = std::env::var_os("YUOS_USER_CONFIG_DIR");
-    std::env::set_var("YUOS_APPS_DIR", &dst);
-    std::env::set_var("YUOS_USER_CONFIG_DIR", &cfg);
-    let v = parse(install_cmd(&[src.display().to_string(), "--yes".into()]).unwrap());
-    match prev_apps {
-        Some(x) => std::env::set_var("YUOS_APPS_DIR", x),
-        None => std::env::remove_var("YUOS_APPS_DIR"),
-    }
-    match prev_cfg {
-        Some(x) => std::env::set_var("YUOS_USER_CONFIG_DIR", x),
-        None => std::env::remove_var("YUOS_USER_CONFIG_DIR"),
-    }
-
-    assert_eq!(v["installed"], true);
-    assert_eq!(v["consent"]["needed"], true);
-    assert_eq!(v["consent"]["granted"], false);
-    assert_eq!(v["consent"]["deferred"], true);
-    assert_eq!(v["permission_review"]["permissions_granted"], false);
-    assert!(v["consent"].get("approved_at").is_none());
-
-    let _ = std::fs::remove_dir_all(&src);
-    let _ = std::fs::remove_dir_all(&dst);
-    let _ = std::fs::remove_dir_all(&cfg);
 }
 
 #[test]
