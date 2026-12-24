@@ -111,11 +111,9 @@ pub(crate) fn build_thinking_request_body(
     include_stream_usage: bool,
 ) -> Result<serde_json::Value> {
     let mut body = build_request_body_inner(request, model, stream, include_stream_usage, true)?;
-    if let Some(effort) = request
-        .extra
-        .get("__yuos_reasoning_effort")
-        .and_then(serde_json::Value::as_str)
-    {
+    let quick = request.extra["__yuos_desktop_visual"] == true;
+    let effort = request.extra["__yuos_reasoning_effort"].as_str();
+    if let Some(effort) = if quick { Some("low") } else { effort } {
         // The levels all three services support.
         body["reasoning_effort"] = serde_json::json!(match effort {
             "minimal" | "low" => "low",

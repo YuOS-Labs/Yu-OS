@@ -148,6 +148,8 @@ mod linux {
     /// Stands for the whole screen where a window ID is expected.
     const SCREEN: u64 = 0;
     const REVEAL_TIMEOUT: Duration = Duration::from_millis(1500);
+    /// Time for an App to show what an action did.
+    const RESULT_SETTLE: Duration = Duration::from_millis(300);
     const USER_TAKEOVER_MSG: &str =
         "User took control of the desktop; stop visual automation and ask the user how to proceed";
 
@@ -160,6 +162,12 @@ mod linux {
         observed: Option<Observation>,
         tree: Option<Tree>,
         taken_over: bool,
+        /// The model looks at pictures, so an action answers with one of its result.
+        sees: bool,
+        /// The output of the last whole-screen picture; empty is the focused one.
+        output: String,
+        /// The windows there were at the last picture.
+        windows: Vec<String>,
     }
 
     struct Tree {
@@ -202,6 +210,9 @@ mod linux {
                 observed: None,
                 tree: None,
                 taken_over: false,
+                sees: false,
+                output: String::new(),
+                windows: Vec::new(),
             }
         }
 
@@ -227,7 +238,12 @@ mod linux {
             if self.request_count > REQUEST_LIMIT || job.owner_uid != Some(self.display.owner_uid) {
                 return Err("Desktop visual task budget or owner binding is unavailable".into());
             }
-            let outcome = self.dispatch(store, job, operation).await;
+            let changes_screen = operation.changes_screen();
+            let mut outcome = self.dispatch(store, job, operation).await;
+            if let (true, true, Ok(Reply::Data { value })) = (self.sees, changes_screen, &mut outcome) {
+                let done = std::mem::take(value);
+                outcome = Ok(self.with_result(store, job, done).await);
+            }
             if let Err(err) = &outcome {
                 if err.contains("User took control") {
                     self.taken_over = true;
@@ -365,8 +381,32 @@ mod linux {
                 Operation::Press { keys, window } => {
                     self.press(store, job, window.as_deref(), keys).await?
                 }
-                Operation::Type { text, window } => {
-                    self.type_text(store, job, window.as_deref(), text).await?
+                Operation::Type {
+                    text,
+                    window,
+                    x,
+                    y,
+                    then,
+                } => {
+                    if then.as_deref().is_some_and(|keys| !valid_keys(keys)) {
+                        return Err("`then` is a key chord such as Return or ctrl+s".into());
+                    }
+                    if let Some(place) = x.zip(y) {
+                        let click = MouseAct::Click {
+                            button: MouseButton::Left,
+                            count: 1,
+                        };
+                        self.mouse(store, job, None, place, Some(click)).await?;
+                        tokio::time::sleep(Duration::from_millis(120)).await;
+                    }
+                    let typed = self.type_text(store, job, window.as_deref(), text).await?;
+                    match then {
+                        Some(keys) => {
+                            tokio::time::sleep(Duration::from_millis(120)).await;
+                            self.press(store, job, window.as_deref(), keys).await?
+                        }
+                        None => typed,
+                    }
                 }
                 Operation::Focus { window } => {
                     let native = self.native(&window)?;
@@ -464,6 +504,39 @@ mod linux {
             })
         }
 
+        /// Answers an action with a picture of what came of it: the same window, or the whole
+        /// screen when that window closed or another one opened.
+        async fn with_result(&mut self, store: &Store, job: &Job, mut done: Value) -> Reply {
+            tokio::time::sleep(RESULT_SETTLE).await;
+            let known = std::mem::take(&mut self.windows);
+            let now = self.window_ids().await.unwrap_or_default();
+            let here = self.access.map(|window| self.label(window));
+            let whole = self.access == Some(SCREEN)
+                || now.iter().any(|window| !known.contains(window))
+                || here.is_some_and(|window| !now.contains(&window));
+            let screen = whole.then(|| self.output.clone());
+            match self.observe(store, job, None, screen, None).await {
+                Ok(Reply::Frame { mut value, image }) => {
+                    if let (Some(value), Some(done)) = (value.as_object_mut(), done.as_object_mut()) {
+                        done.remove("next");
+                        value.append(done);
+                    }
+                    Reply::Frame { value, image }
+                }
+                _ => Reply::Data { value: done },
+            }
+        }
+
+        async fn window_ids(&self) -> Result<Vec<String>, String> {
+            let snapshot = window_snapshot(&self.display, false).await?;
+            Ok(snapshot["windows"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|window| window["identifier"].as_str().map(str::to_owned))
+                .collect())
+        }
+
         async fn observe(
             &mut self,
             store: &Store,
@@ -474,6 +547,9 @@ mod linux {
         ) -> Result<Reply, String> {
             let stays = selected.is_none() && self.access == Some(SCREEN);
             let (window, native) = if screen.is_some() || stays {
+                if let Some(name) = screen {
+                    self.output = if name == "active" { String::new() } else { name };
+                }
                 (self.look_at_screen(store, job).await?, SCREEN)
             } else {
                 let (window, native, _) = self.ensure_access(store, job, selected, false).await?;
@@ -488,9 +564,7 @@ mod linux {
                     &self.display,
                     Command::VisualCapture {
                         identifier: native,
-                        output: screen
-                            .filter(|name| name != "active")
-                            .unwrap_or_default(),
+                        output: if native == SCREEN { self.output.clone() } else { String::new() },
                         observation: observation.clone(),
                         region,
                     },
@@ -519,6 +593,8 @@ mod linux {
                     "bytes": bytes, "sha256": sha256,
                 }),
             )?;
+            self.sees = true;
+            self.windows = self.window_ids().await?;
             self.observed = Some(Observation {
                 id: observation,
                 window: native,
@@ -1031,16 +1107,13 @@ mod linux {
             {
                 return Err("The image dimensions do not match the desktop observation".into());
             }
-            let png = STANDARD
+            let image = STANDARD
                 .decode(&self.image)
                 .map_err(|_| "Invalid window image encoding")?;
-            if !png.starts_with(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
-                || png.get(16..20) != Some(&self.width.to_be_bytes())
-                || png.get(20..24) != Some(&self.height.to_be_bytes())
-            {
-                return Err("The window image does not match its PNG dimensions".into());
+            if !image.starts_with(b"\xff\xd8\xff") && !image.starts_with(b"\x89PNG\r\n") {
+                return Err("The compositor returned an unknown image format".into());
             }
-            Ok((png.len(), crate::crypto::sha256_hex(&png)))
+            Ok((image.len(), crate::crypto::sha256_hex(&image)))
         }
     }
 

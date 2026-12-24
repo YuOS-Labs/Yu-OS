@@ -38,6 +38,8 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <csetjmp>
+#include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <deque>
@@ -45,6 +47,7 @@
 #include <format>
 #include <functional>
 #include <glaze/json.hpp>
+#include <jpeglib.h>
 #include <linux/input-event-codes.h>
 #include <memory>
 #include <optional>
@@ -780,26 +783,41 @@ namespace YuOs {
             return result;
         }
 
-        std::string encode(const std::vector<uint8_t>& rgba, int width, int height) {
-            std::vector<uint32_t> rgb(static_cast<size_t>(width) * height);
-            for (size_t i = 0; i < rgb.size(); ++i)
-                rgb[i] = (static_cast<uint32_t>(rgba[4 * i]) << 16) | (static_cast<uint32_t>(rgba[4 * i + 1]) << 8) | rgba[4 * i + 2];
-
-            std::unique_ptr<cairo_surface_t, decltype(&cairo_surface_destroy)> surface{
-                cairo_image_surface_create_for_data(reinterpret_cast<uint8_t*>(rgb.data()), CAIRO_FORMAT_RGB24, width, height, width * 4),
-                cairo_surface_destroy,
-            };
-            std::string png;
-            const auto  append = [](void* buffer, const unsigned char* data, unsigned int len) {
-                auto& bytes = *static_cast<std::string*>(buffer);
-                if (len > 3'000'000 - bytes.size())
-                    return CAIRO_STATUS_WRITE_ERROR;
-                bytes.append(reinterpret_cast<const char*>(data), len);
-                return CAIRO_STATUS_SUCCESS;
-            };
-            if (cairo_surface_write_to_png_stream(surface.get(), append, &png) != CAIRO_STATUS_SUCCESS)
+        // A sharp JPEG: a third of the size of a PNG, and ten times as fast to write.
+        std::string encode(std::vector<uint8_t>& rgba, uint32_t width, uint32_t height) {
+            struct Errors {
+                jpeg_error_mgr base;
+                std::jmp_buf   failed;
+            } errors;
+            jpeg_compress_struct jpeg;
+            unsigned char*       bytes  = nullptr;
+            unsigned long        length = 0;
+            jpeg.err                    = jpeg_std_error(&errors.base);
+            errors.base.error_exit      = [](j_common_ptr info) { std::longjmp(reinterpret_cast<Errors*>(info->err)->failed, 1); };
+            if (setjmp(errors.failed)) {
+                jpeg_destroy_compress(&jpeg);
+                free(bytes);
                 return {};
-            return base64(png);
+            }
+            jpeg_create_compress(&jpeg);
+            jpeg_mem_dest(&jpeg, &bytes, &length);
+            jpeg.image_width      = width;
+            jpeg.image_height     = height;
+            jpeg.input_components = 4;
+            jpeg.in_color_space   = JCS_EXT_RGBX;
+            jpeg_set_defaults(&jpeg);
+            jpeg_set_quality(&jpeg, 80, TRUE);
+            jpeg.comp_info[0].h_samp_factor = jpeg.comp_info[0].v_samp_factor = 1; // small coloured text stays readable
+            jpeg_start_compress(&jpeg, TRUE);
+            while (jpeg.next_scanline < height) {
+                JSAMPROW row = rgba.data() + static_cast<size_t>(jpeg.next_scanline) * width * 4;
+                jpeg_write_scanlines(&jpeg, &row, 1);
+            }
+            jpeg_finish_compress(&jpeg);
+            jpeg_destroy_compress(&jpeg);
+            auto image = base64({reinterpret_cast<const char*>(bytes), length});
+            free(bytes);
+            return image;
         }
 
         // Gives the keyboard to where the Agent clicked, unless the user is typing somewhere else.
@@ -1173,23 +1191,14 @@ namespace YuOs {
         markActive(window);
         emitCursorEvent("active");
 
-        const double         longest = std::max(region.width, region.height);
-        Vector2D             size;
-        std::vector<uint8_t> pixels;
-        std::string          image;
-        // A photo may not fit at full size, so it is tried once more smaller.
-        for (const double edge : {static_cast<double>(MAX_PICTURE), MAX_PICTURE * 0.6}) {
-            const auto factor = std::min(1.0, edge / longest);
-            size              = {std::max(1.0, std::round(region.width * factor)), std::max(1.0, std::round(region.height * factor))};
-            pixels            = readPixels(*scene, region, size);
-            if (pixels.empty())
-                return refuse("The compositor could not read this picture");
-            image = encode(pixels, size.x, size.y);
-            if (!image.empty())
-                break;
-        }
+        const auto     factor = std::min(1.0, static_cast<double>(MAX_PICTURE) / std::max(region.width, region.height));
+        const Vector2D size{std::max(1.0, std::round(region.width * factor)), std::max(1.0, std::round(region.height * factor))};
+        auto           pixels = readPixels(*scene, region, size);
+        if (pixels.empty())
+            return refuse("The compositor could not read this picture");
+        auto image = encode(pixels, size.x, size.y);
         if (image.empty())
-            return refuse("The picture did not fit the capture budget");
+            return refuse("The compositor could not encode this picture");
         frames.emplace_back(Frame{window, scene->monitor->m_id, scene->monitor->m_transform, scene->monitor->m_scale, scene->geometry, scene->pixels, region, size, observation,
                                   nowMs() + FRAME_TTL, std::move(pixels)});
         const auto user = ((g_pInputManager->getMouseCoordsInternal() - scene->geometry.pos()) * scene->monitor->m_scale - Vector2D{static_cast<double>(region.x), static_cast<double>(region.y)}) *

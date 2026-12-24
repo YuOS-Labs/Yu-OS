@@ -13,6 +13,7 @@ endif()
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(YUOS_WAYLAND REQUIRED IMPORTED_TARGET wayland-server>=1.22.91)
+pkg_check_modules(YUOS_JPEG REQUIRED IMPORTED_TARGET libjpeg)
 find_package(Threads REQUIRED)
 
 add_library(yuos_compositor_rust STATIC IMPORTED GLOBAL)
@@ -26,7 +27,7 @@ target_compile_features(yuos_compositor_adapter PUBLIC cxx_std_20)
 target_include_directories(yuos_compositor_adapter PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_options(yuos_compositor_adapter PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(yuos_compositor_adapter PUBLIC
-    yuos_compositor_rust PkgConfig::YUOS_WAYLAND Threads::Threads ${CMAKE_DL_LIBS} m
+    yuos_compositor_rust PkgConfig::YUOS_WAYLAND PkgConfig::YUOS_JPEG Threads::Threads ${CMAKE_DL_LIBS} m
 )
 
 if(PROJECT_IS_TOP_LEVEL)

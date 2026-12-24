@@ -10,7 +10,7 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use super::openai_chat::omit_sampling_knobs;
+use super::openai_chat::{omit_sampling_knobs, use_max_completion_tokens};
 use crate::agent::llm::{
     ChatRequest, ChatResponse, ContentBlock, FinishReason, LlmError, Result, Role, StreamEvent,
     ToolCall, ToolChoice, Usage,
@@ -72,11 +72,10 @@ pub(crate) fn build_request_body(
         if let Some(max_tokens) = request.max_tokens.filter(|&v| v > 0) {
             object.insert("max_output_tokens".into(), serde_json::json!(max_tokens));
         }
-        if let Some(effort) = request
-            .extra
-            .get("__yuos_reasoning_effort")
-            .and_then(serde_json::Value::as_str)
-        {
+        // A step on screen is seen and checked in the next picture, so it needs little thought.
+        let quick = request.extra["__yuos_desktop_visual"] == true && use_max_completion_tokens(model);
+        let effort = request.extra["__yuos_reasoning_effort"].as_str();
+        if let Some(effort) = if quick { Some("low") } else { effort } {
             object.insert("reasoning".into(), serde_json::json!({ "effort": effort }));
         }
         // GPT-5 / o-series / Gemini 3-4 reasoning models keep default sampling.
