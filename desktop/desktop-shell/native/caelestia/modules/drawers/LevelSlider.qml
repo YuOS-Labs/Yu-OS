@@ -11,6 +11,9 @@ Item {
     required property real reading
     readonly property real shown: Math.max(0, Math.min(1, reading))
     readonly property real knobSize: 18
+    property color fill: Quiet.accent
+    // Off where the slider already lies on a surface of its own.
+    property bool framed: true
     readonly property real travel: Math.max(1, track.width - knobSize)
     property bool dragging: false
     property real dragged: 0
@@ -55,6 +58,7 @@ Item {
     }
 
     Rectangle {
+        visible: root.framed
         anchors.fill: parent
         radius: Quiet.tileRadius
         color: Quiet.field
@@ -95,7 +99,7 @@ Item {
                 width: Math.max(0, knob.x + knob.width / 2 - groove.x)
                 height: parent.height
                 radius: parent.radius
-                color: Quiet.accent
+                color: root.fill
             }
         }
 

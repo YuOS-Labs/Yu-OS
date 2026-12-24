@@ -14,6 +14,8 @@ layout(std140, binding = 0) uniform buf {
     vec4 uTint;     // a is how solid the glass is
     vec4 uHole;     // Glass lying on top (x, y, half width, half height from the centre), cut out
     float uHoleRadius;
+    vec2 uPool;     // The edge it drops from (y from the centre), and how far the two still cling:
+                    // positive when that edge is above, negative when it is below
 };
 
 float box(vec2 p, vec2 b, float r) {
@@ -31,6 +33,12 @@ void main() {
     vec2 b = uSize * 0.5 - uPad;
     float r = min(uRadius, min(b.x, b.y));
     float d = box(p, b, r);
+    float cling = abs(uPool.y);
+    if (cling > 0.0) {
+        float away = (p.y - uPool.x) * sign(uPool.y);
+        float near = max(cling - abs(d - away), 0.0) / cling;
+        d = min(d, away) - near * near * cling * 0.25;
+    }
 
     // Which way the edge faces: -1 up, 1 down.
     vec2 q = abs(p) - b + r;

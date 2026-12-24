@@ -39,6 +39,7 @@ engine and private Qt runtime; they must not depend on a distribution
 | `native/caelestia/components/{Glass,Spring,Glide}.qml`, `services/Motion.qml` | The glass of everything that floats, the spring that moves it, the highlight that glides through a list, and the Reduce motion setting |
 | `native/caelestia/modules/drawers/{TopBar,DockTip,DockWidgets,QuietMenu}.qml` | Per-output reserved edge, floating Dock, unified live Dock widget pills and locally anchored Quiet panels |
 | `native/caelestia/modules/drawers/{QuietPopup,NotificationPopup}.qml` | Popups that open where QuietMenu does; notification popups |
+| `native/caelestia/modules/drawers/LiveIsland.qml` | Volume, brightness, microphone, input method, next track, charging, file transfer and toast messages, in one piece of glass that drops out of the Dock |
 | `native/caelestia/modules/drawers/UpdatePrompt.qml`, `native/caelestia/services/UpdateRestart.qml` | Restart prompt for prepared or installed updates, with a scheduled restart and snooze |
 | `native/caelestia/modules/background/WidgetCanvas.qml` | Per-display layout, editing and Unified Widget Gallery for Desktop widget cards |
 | `native/caelestia/modules/background/widgets/` | `WidgetCard` and one face per widget, shared by the desktop, the gallery and the clock editor |
@@ -137,6 +138,12 @@ the input region follows only where the panel comes to rest. Closing a panel
 fades its last page out while immediately releasing keyboard focus and pointer input.
 Animate with `Spring` or a duration from `Motion.ms()`, so that Reduce motion
 in Settings applies.
+
+What the system says in passing goes through `LiveIsland`: levels arrive through
+`ShellState.osdRequested`, messages through `Toaster`. It has one piece of glass,
+so something new takes the place of what is there and the glass changes shape. A
+file on its way stays until it has arrived. Over a fullscreen window it moves to
+the overlay layer, because that window covers everything below.
 
 The Shell starts one `yu __desktop-events` connection, with an
 initial snapshot and subsequent updates only on relevant changes. The Root

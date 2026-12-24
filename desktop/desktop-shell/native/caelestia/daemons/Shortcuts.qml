@@ -35,29 +35,8 @@ Scope {
 
     IpcHandler {
         function toggle(drawer: string): void {
-            if (drawer === "launcher") {
-                if (!root.hasFullscreen)
-                    DesktopMenu.launch(DesktopMenu.launcher);
-                return;
-            }
-            if (list().split("\n").includes(drawer)) {
-                const screenState = ShellState.forActive();
-                screenState[drawer] = !screenState[drawer];
-            } else {
-                console.warn(lc, `Drawer "${drawer}" does not exist`);
-            }
-        }
-
-        function list(): string {
-            const screenState = ShellState.forActive();
-            return Object.keys(screenState).filter(k => typeof screenState[k] === "boolean").join("\n");
-        }
-
-        function isOpen(drawer: string): string {
-            const screenState = ShellState.forActive();
-            if (typeof screenState[drawer] !== "boolean")
-                return "unknown";
-            return screenState[drawer] ? "1" : "0";
+            if (drawer === "launcher" && !root.hasFullscreen)
+                DesktopMenu.launch(DesktopMenu.launcher);
         }
 
         target: "drawers"
@@ -93,12 +72,5 @@ Scope {
         }
 
         target: "toaster"
-    }
-
-    LoggingCategory {
-        id: lc
-
-        name: "caelestia.qml.shortcuts"
-        defaultLogLevel: LoggingCategory.Info
     }
 }

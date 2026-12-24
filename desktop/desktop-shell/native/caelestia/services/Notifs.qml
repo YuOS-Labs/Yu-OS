@@ -38,8 +38,8 @@ Singleton {
 
     // A critical one, such as a ringing alarm, waits for an answer and always shows.
     function mayPopup(critical = false): bool {
-        return !ShellState.anySidebarOpen() && (critical || !PersistentState.doNotDisturb
-            && (GlobalConfig.notifs.fullscreen !== NotifsFullscreen.Off || !hasFullscreen()));
+        return critical || !PersistentState.doNotDisturb
+            && (GlobalConfig.notifs.fullscreen !== NotifsFullscreen.Off || !hasFullscreen());
     }
 
     function enqueue(event: var, next = false): void {

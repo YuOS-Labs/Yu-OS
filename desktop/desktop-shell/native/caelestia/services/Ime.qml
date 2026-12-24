@@ -28,31 +28,20 @@ Singleton {
     readonly property bool active: label !== "EN"
 
     property bool ready: false
-    property string lastLabel: ""
 
     function toggle(): void {
         if (item)
             item.activate();
     }
 
-    Component.onCompleted: {
-        if (rawIcon) {
-            ready = true;
-            lastLabel = label;
-        }
-    }
-
+    // The language that is on when the input method starts is not a change.
     onRawIconChanged: {
-        if (!rawIcon)
-            return;
-        if (!ready) {
-            ready = true;
-            lastLabel = label;
-            return;
-        }
-        if (label !== lastLabel) {
-            lastLabel = label;
-            ShellState.osdRequested("im");
-        }
+        if (rawIcon)
+            Qt.callLater(() => ready = true);
     }
+    onLabelChanged: {
+        if (ready)
+            ShellState.osdRequested("im");
+    }
+    Component.onCompleted: ready = rawIcon !== ""
 }

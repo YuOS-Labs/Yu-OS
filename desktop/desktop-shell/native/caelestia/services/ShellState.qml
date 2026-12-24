@@ -40,25 +40,6 @@ Singleton {
         return root.ungrantedOptionalNeeds !== null && !root.ungrantedOptionalNeeds.includes(index);
     }
 
-    function anySidebarOpen(): bool {
-        return states.instances.some(s => s.sidebar);
-    }
-
-    function forScreen(screen: ShellScreen): ScreenState {
-        for (const s of states.instances)
-            if (s.modelData === screen)
-                return s;
-        return null;
-    }
-
-    function forActive(): ScreenState {
-        const mon = Hypr.focusedMonitor;
-        for (const s of states.instances)
-            if (Hypr.monitorFor(s.modelData) === mon)
-                return s;
-        return null;
-    }
-
     function componentsFor(screen: ShellScreen): Components {
         for (const c of components.instances)
             if (c.modelData === screen)
@@ -75,14 +56,6 @@ Singleton {
     }
 
     Variants {
-        id: states
-
-        model: Screens.screens
-
-        ScreenState {}
-    }
-
-    Variants {
         id: components
 
         model: Screens.screens
@@ -95,9 +68,7 @@ Singleton {
 
         property var background
         property var rootWindow
-        property var interactionWrapper
         property var bar
-        property var panels
 
         function find(name: string, rootItem: Item): var {
             return CUtils.findChild(rootItem ?? rootWindow?.contentItem, name);

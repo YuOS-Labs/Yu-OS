@@ -36,7 +36,6 @@ msgid "Select"
 msgstr "选择"
 
 #: components/filedialog/DialogButtons.qml
-#: modules/bar/popouts/WirelessPassword.qml
 msgctxt "button"
 msgid "Cancel"
 msgstr "取消"
@@ -346,242 +345,19 @@ msgstr "✓ Dock"
 msgid "+ Dock"
 msgstr "+ Dock"
 
-#: modules/bar/popouts/AudioPopout.qml
-msgctxt "audio output device"
-msgid "Output device"
-msgstr "输出设备"
-
-#: modules/bar/popouts/AudioPopout.qml
-msgctxt "audio input device"
-msgid "Input device"
-msgstr "输入设备"
-
-#: modules/bar/popouts/AudioPopout.qml
-msgid "Audio unavailable"
-msgstr "音频不可用"
-
-#: modules/bar/popouts/AudioPopout.qml
-msgid "Volume (muted)"
-msgstr "音量（已静音）"
-
-#: modules/bar/popouts/AudioPopout.qml
-#, qt-format
-msgid "Volume (%1%)"
-msgstr "音量（%1%）"
-
-#: modules/bar/popouts/AudioPopout.qml
-#: modules/bar/popouts/Bluetooth.qml
-msgid "Open settings"
-msgstr "打开设置"
-
-#: modules/bar/popouts/Battery.qml
-#, qt-plural-format
-msgid "%n day"
-msgid_plural "%n days"
-msgstr[0] "%n 天"
-
-#: modules/bar/popouts/Battery.qml
-#, qt-plural-format
-msgid "%n hour"
-msgid_plural "%n hours"
-msgstr[0] "%n 小时"
-
-#: modules/bar/popouts/Battery.qml
-#, qt-plural-format
-msgid "%n min"
-msgid_plural "%n mins"
-msgstr[0] "%n 分钟"
-
-#: modules/bar/popouts/Battery.qml
-msgctxt "duration component separator"
-msgid ", "
-msgstr " "
-
-#: modules/bar/popouts/Battery.qml
-msgctxt "power profile"
-msgid "Balanced"
-msgstr "均衡"
-
-#: modules/bar/popouts/Battery.qml
-msgctxt "power profile"
-msgid "Performance"
-msgstr "性能"
-
-#: modules/bar/popouts/Battery.qml
-msgctxt "power profile"
-msgid "Power saver"
-msgstr "节能"
-
-#: modules/bar/popouts/Battery.qml
-msgctxt "power profile"
-msgid "Unknown"
-msgstr "未知"
-
-#: modules/bar/popouts/Battery.qml
-msgid "The device is too hot"
-msgstr "设备温度过高"
-
-#: modules/bar/popouts/Battery.qml
-msgid "The device is on a lap"
-msgstr "设备放在腿上"
-
-#: modules/bar/popouts/Battery.qml
-msgid "Unknown reason"
-msgstr "未知原因"
-
-#: modules/bar/popouts/Battery.qml
-#, qt-format
-msgctxt "battery remaining"
-msgid "Remaining: %1%"
-msgstr "剩余电量：%1%"
-
-#: modules/bar/popouts/Battery.qml
-msgid "No battery detected"
-msgstr "未检测到电池"
-
-#: modules/bar/popouts/Battery.qml
-#, qt-format
-msgid "Power profile: %1"
-msgstr "电源模式：%1"
-
-#: modules/bar/popouts/Battery.qml
-#, qt-format
-msgid "Time remaining: %1"
-msgstr "剩余时间：%1"
-
-#: modules/bar/popouts/Battery.qml
-msgid "Calculating remaining battery life..."
-msgstr "正在计算剩余使用时间…"
-
-#: modules/bar/popouts/Battery.qml
-#, qt-format
-msgid "Time until charged: %1"
-msgstr "充满还需：%1"
-
-#: modules/bar/popouts/Battery.qml
-msgid "Fully charged!"
-msgstr "已充满"
-
-#: modules/bar/popouts/Battery.qml
-msgid "Calculating time until charged..."
-msgstr "正在计算充满所需时间…"
-
-#: modules/bar/popouts/Battery.qml
-msgid "Performance degraded"
-msgstr "性能已降低"
-
-#: modules/bar/popouts/Bluetooth.qml
 #: modules/drawers/QuietMenu.qml
 #: services/WidgetHub.qml
 msgid "Bluetooth"
 msgstr "蓝牙"
 
-#: modules/bar/popouts/Bluetooth.qml
-#: modules/bar/popouts/Network.qml
-msgctxt "toggle label"
-msgid "Enabled"
-msgstr "启用"
-
-#: modules/bar/popouts/Bluetooth.qml
-msgctxt "bluetooth adapter state"
-msgid "Discovering"
-msgstr "搜索设备"
-
-#: modules/bar/popouts/Bluetooth.qml
-#, qt-plural-format
-msgid "%n device available (%1 connected)"
-msgid_plural "%n devices available (%1 connected)"
-msgstr[0] "%n 台可用设备（%1 台已连接）"
-
-#: modules/bar/popouts/Bluetooth.qml
-#: modules/bar/popouts/Network.qml
-#, qt-plural-format
-msgid "%n device available"
-msgid_plural "%n devices available"
-msgstr[0] "%n 台可用设备"
-
-#: modules/bar/popouts/LockStatus.qml
-msgid "Caps lock enabled"
-msgstr "大写锁定已开启"
-
-#: modules/bar/popouts/LockStatus.qml
-msgid "Caps lock disabled"
-msgstr "大写锁定已关闭"
-
-#: modules/bar/popouts/LockStatus.qml
-msgid "Num lock enabled"
-msgstr "数字锁定已开启"
-
-#: modules/bar/popouts/LockStatus.qml
-msgid "Num lock disabled"
-msgstr "数字锁定已关闭"
-
-#: modules/bar/popouts/Network.qml
-msgid "Wireless"
-msgstr "无线网络"
-
-#: modules/bar/popouts/Network.qml
-#, qt-plural-format
-msgid "%n network available"
-msgid_plural "%n networks available"
-msgstr[0] "%n 个可用网络"
-
-#: modules/bar/popouts/Network.qml
-msgid "Rescan networks"
-msgstr "重新扫描网络"
-
-#: modules/bar/popouts/Network.qml
-msgid "Ethernet"
-msgstr "以太网"
-
-#: modules/bar/popouts/Network.qml
-msgctxt "unknown network interface"
-msgid "Unknown"
-msgstr "未知"
-
-#: modules/bar/popouts/TrayMenu.qml
 #: modules/drawers/QuietMenu.qml
 msgctxt "button"
 msgid "Back"
 msgstr "返回"
 
-#: modules/bar/popouts/WirelessPassword.qml
-msgid "Connect"
-msgstr "连接"
-
-#: modules/bar/popouts/WirelessPassword.qml
-msgid "Enter password"
-msgstr "输入密码"
-
-#: modules/bar/popouts/WirelessPassword.qml
-#, qt-format
-msgid "Network: %1"
-msgstr "网络：%1"
-
-#: modules/bar/popouts/WirelessPassword.qml
-msgid "Unknown network"
-msgstr "未知网络"
-
-#: modules/bar/popouts/WirelessPassword.qml
-msgid "Connection failed. Please check your password and try again."
-msgstr "连接失败。请检查密码后重试。"
-
-#: modules/bar/popouts/WirelessPassword.qml
-msgid "Connecting..."
-msgstr "正在连接…"
-
-#: modules/bar/popouts/WirelessPassword.qml
 #: modules/polkit/PolkitPrompt.qml
 msgid "Password"
 msgstr "密码"
-
-#: modules/bar/popouts/kblayout/KbLayout.qml
-msgid "No active keyboard layout"
-msgstr "没有活动的键盘布局"
-
-#: modules/bar/popouts/kblayout/KbLayout.qml
-msgid "Open Settings"
-msgstr "打开设置"
 
 #: modules/drawers/ContentWindow.qml
 msgid "Pause Wi-Fi to receive files?"
@@ -1495,108 +1271,6 @@ msgstr "无法连接 Yu OS AI。"
 #: modules/textaction/TextAction.qml
 msgid "Working…"
 msgstr "正在处理…"
-
-#: modules/windowinfo/Buttons.qml
-msgid "Move to workspace"
-msgstr "移到工作区"
-
-#: modules/windowinfo/Buttons.qml
-msgid "Tile"
-msgstr "平铺"
-
-#: modules/windowinfo/Buttons.qml
-msgid "Float"
-msgstr "浮动"
-
-#: modules/windowinfo/Buttons.qml
-msgid "Unpin"
-msgstr "取消固定"
-
-#: modules/windowinfo/Buttons.qml
-msgid "Pin"
-msgstr "固定"
-
-#: modules/windowinfo/Buttons.qml
-msgid "Close"
-msgstr "关闭"
-
-#: modules/windowinfo/Details.qml
-#: modules/windowinfo/Preview.qml
-msgid "No active client"
-msgstr "没有活动窗口"
-
-#: modules/windowinfo/Details.qml
-#, qt-format
-msgid "Position: %1, %2"
-msgstr "位置：%1, %2"
-
-#: modules/windowinfo/Details.qml
-#, qt-format
-msgid "Size: %1 x %2"
-msgstr "大小：%1 x %2"
-
-#: modules/windowinfo/Details.qml
-#, qt-format
-msgid "Workspace: %1"
-msgstr "工作区：%1"
-
-#: modules/windowinfo/Details.qml
-#, qt-format
-msgid "Monitor: %1"
-msgstr "显示器：%1"
-
-#: modules/windowinfo/Details.qml
-msgid "Monitor: unknown"
-msgstr "显示器：未知"
-
-#: modules/windowinfo/Details.qml
-msgid "Floating: yes"
-msgstr "浮动：是"
-
-#: modules/windowinfo/Details.qml
-msgid "Floating: no"
-msgstr "浮动：否"
-
-#: modules/windowinfo/Details.qml
-msgid "Xwayland: yes"
-msgstr "Xwayland：是"
-
-#: modules/windowinfo/Details.qml
-msgid "Xwayland: no"
-msgstr "Xwayland：否"
-
-#: modules/windowinfo/Details.qml
-msgid "Pinned: yes"
-msgstr "已固定：是"
-
-#: modules/windowinfo/Details.qml
-msgid "Pinned: no"
-msgstr "已固定：否"
-
-#: modules/windowinfo/Details.qml
-msgid "Fullscreen state: off"
-msgstr "全屏状态：关闭"
-
-#: modules/windowinfo/Details.qml
-msgid "Fullscreen state: maximised"
-msgstr "全屏状态：最大化"
-
-#: modules/windowinfo/Details.qml
-msgid "Fullscreen state: on"
-msgstr "全屏状态：开启"
-
-#: modules/windowinfo/Details.qml
-msgid "Fullscreen state: unknown"
-msgstr "全屏状态：未知"
-
-#: modules/windowinfo/Preview.qml
-msgid "Try switching to a window"
-msgstr "试试切换到一个窗口"
-
-#: modules/windowinfo/Preview.qml
-#, qt-format
-msgid "%1 on monitor %2 at %3, %4"
-msgstr "%1，位于显示器 %2 的 %3, %4"
 
 #: plugin/src/Caelestia/Config/generalconfig.hpp
 msgid "Low battery"
@@ -3098,3 +2772,7 @@ msgstr "给植物浇水"
 #: modules/drawers/NotificationEntry.qml
 msgid "Report a bug"
 msgstr "报告问题"
+
+#: modules/drawers/DockTip.qml
+msgid "Close"
+msgstr "关闭"

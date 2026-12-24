@@ -4,23 +4,20 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Layouts
 import QtQuick.Shapes
-import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.components
 import qs.components.containers
 import qs.services
 
+// What appears beside the Dock and goes again by itself.
 StyledWindow {
     id: root
 
     required property StyledWindow topBar
     property var menu: null
-    readonly property alias interactionWrapper: panels
-    readonly property ScreenState screenState: ShellState.forScreen(screen)
     readonly property bool isTargetModalScreen: {
         for (const s of Screens.screens) {
             if (Hypr.monitorFor(s)?.focused)
@@ -29,17 +26,11 @@ StyledWindow {
         return root.screen?.name === Quiet.primaryDisplayName;
     }
     readonly property bool showNearbyConfirm: Quiet.nearbyConfirmPending && isTargetModalScreen
-    readonly property bool hasContent: screenState.osd
-        || panels.osd.reveal > 0
-        || panels.popouts.hasCurrent
-        || panels.popoutsWrapper.offsetScale < 1
-        || liveIsland.visible
-        || showNearbyConfirm
-        || nearbyConfirmBackdrop.opacity > 0.01
-        || dockTip.visible
+    // A Dock that hides itself reserves no room, so this window lies under it.
+    readonly property real dockEdge: Quiet.barAutoHide || topBar.hasFullscreen ? topBar.outerExtent * topBar.slideProgress : 0
 
     name: "drawers"
-    visible: hasContent
+    visible: tip.visible || island.active || showNearbyConfirm || nearbyConfirmBackdrop.opacity > 0.01
     anchors {
         top: true
         bottom: true
@@ -49,29 +40,43 @@ StyledWindow {
     // Stay inside the panel's exclusive zone, whichever edge it is on.
     WlrLayershell.exclusionMode: ExclusionMode.Normal
     exclusiveZone: 0
-    WlrLayershell.layer: WlrLayer.Top
+    // A film in fullscreen covers everything below this layer, and its volume changes too.
+    WlrLayershell.layer: topBar.hasFullscreen ? WlrLayer.Overlay : WlrLayer.Top
     WlrLayershell.keyboardFocus: showNearbyConfirm ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     BackgroundEffect.blurRegion: Region {
-        x: Math.round(dockTip.x)
-        y: Math.round(dockTip.y)
-        width: dockTip.opacity > 0.08 ? Math.round(dockTip.width) : 0
-        height: dockTip.opacity > 0.08 ? Math.round(dockTip.height) : 0
-        radius: Math.round(dockTip.radius)
+        x: Math.round(tip.x)
+        y: Math.round(tip.y)
+        width: tip.opacity > 0.08 ? Math.round(tip.width) : 0
+        height: tip.opacity > 0.08 ? Math.round(tip.height) : 0
+        radius: Math.round(tip.radius)
+
+        Region {
+            x: Math.round(island.glass.x)
+            y: Math.round(island.glass.parent.y + island.glass.y)
+            width: island.active ? Math.round(island.glass.width) : 0
+            height: island.active ? Math.round(island.glass.height) : 0
+            radius: Math.round(island.glass.radius)
+        }
     }
 
+    // Fixed bounds avoid updating the compositor's input region on every animation frame.
     mask: Region {
-        Region { item: panels.osd.visible ? panels.osdWrapper : null }
-        Region { item: panels.popouts.visible ? panels.popoutsWrapper : null }
-        Region { item: liveIsland.shown ? liveIsland.pillItem : null }
+        x: tip.goal.x
+        y: tip.goal.y
+        width: tip.previewing ? tip.goal.width : 0
+        height: tip.previewing ? tip.goal.height : 0
+
         Region {
-            // Fixed bounds avoid updating the compositor's input region on every animation frame.
-            x: dockTip.goal.x
-            y: dockTip.goal.y
-            width: dockTip.previewing ? dockTip.goal.width : 0
-            height: dockTip.previewing ? dockTip.goal.height : 0
+            x: island.rest.x
+            y: island.rest.y
+            width: island.shown ? island.rest.width : 0
+            height: island.shown ? island.rest.height : 0
         }
-        Region { item: root.showNearbyConfirm ? nearbyConfirmBackdrop : null }
+
+        Region {
+            item: root.showNearbyConfirm ? nearbyConfirmBackdrop : null
+        }
     }
 
     Connections {
@@ -82,37 +87,19 @@ StyledWindow {
         }
     }
 
-    Panels {
-        id: panels
-
-        screen: root.screen
-        screenState: root.screenState
-        borderThickness: 8
-
-        Surface { panel: panels.popoutsWrapper; visible: panels.popouts.visible }
-    }
-
-    readonly property int barAutoHideOffset: (Quiet.barAutoHide || root.topBar.hasFullscreen) ? root.topBar.outerExtent : 0
-
-    LiveIsland {
-        id: liveIsland
-
-        suppressed: root.topBar.hasFullscreen
-        primaryScreen: root.screen?.name === Quiet.primaryDisplayName
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: Quiet.barVertical
-            ? 16
-            : (Quiet.barPosition === "bottom"
-                ? parent.height - height - root.barAutoHideOffset - 22
-                : root.barAutoHideOffset + 22)
-        z: 5
-    }
-
     DockTip {
-        id: dockTip
+        id: tip
 
         bar: root.topBar
-        dockEdge: root.barAutoHideOffset
+        dockEdge: root.dockEdge
+    }
+
+    LiveIsland {
+        id: island
+
+        anchors.fill: parent
+        bar: root.topBar
+        dockEdge: root.dockEdge
     }
 
     Rectangle {
@@ -298,32 +285,7 @@ StyledWindow {
 
     ShellState.ComponentRef {
         screen: root.screen
-        slot: "interactionWrapper"
-        component: panels
-    }
-
-    ShellState.ComponentRef {
-        screen: root.screen
         slot: "bar"
         component: root.topBar
-    }
-
-    ShellState.ComponentRef {
-        screen: root.screen
-        slot: "panels"
-        component: panels
-    }
-
-    component Surface: Rectangle {
-        required property Item panel
-
-        x: panel.x
-        y: panel.y
-        width: panel.width
-        height: panel.height
-        z: -1
-        visible: panel.visible
-        color: Quiet.panel
-        radius: 8
     }
 }
