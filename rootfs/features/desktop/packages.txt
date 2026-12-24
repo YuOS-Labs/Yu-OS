@@ -284,6 +284,8 @@ exfatprogs
 gvfs
 gvfs-backends
 gvfs-fuse
+# Most AppImages mount themselves with FUSE 2; without it they do not start.
+libfuse2t64
 # usbmuxd pairs with iPhones ("Trust This Computer"); without it
 # iOS exposes an empty photo library over gphoto2.
 usbmuxd

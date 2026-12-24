@@ -112,6 +112,9 @@ application/x-debian-package=com.yuos.Store.desktop
 application/x-deb=com.yuos.Store.desktop
 application/vnd.flatpak.ref=com.yuos.Store.desktop
 application/vnd.flatpak.repo=com.yuos.Store.desktop
+application/x-makeself=com.yuos.Store.desktop
+application/vnd.appimage=com.yuos.Store.desktop
+application/x-iso9660-appimage=com.yuos.Store.desktop
 x-scheme-handler/appstream=com.yuos.Store.desktop
 x-scheme-handler/mime=com.yuos.Store.desktop
 

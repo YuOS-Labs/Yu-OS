@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <!-- shared-mime-info has no rule for .run, so it sees a script or a program. -->
+  <mime-type type="application/x-makeself">
+    <comment>Installer</comment>
+    <comment xml:lang="zh_CN">安装程序</comment>
+    <generic-icon name="package-x-generic"/>
+    <glob pattern="*.run"/>
+  </mime-type>
+</mime-info>
