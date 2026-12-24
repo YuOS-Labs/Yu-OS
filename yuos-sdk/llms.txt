@@ -12,15 +12,16 @@ Read the **Core Rules** and **Minimal Template** below first, then use the **Tas
    - Mark CLI handlers with `@command` (defaults to the function name; takes `args: list[str]` and returns a JSON-serializable value).
    - Mark the desktop entry with zero-argument `@desktop` (`def main():`).
    - If an App only implements `@command` or only implements `@desktop`, the SDK automatically returns an unavailable-surface JSON response when the other surface is launched.
-3. **User-intent file access**:
-   - On the CLI, declaring an argument with `"kind": "path"` **automatically grants `fs.read`** on the file passed by the user. Do **not** add a `from-arg` `fs.read` entry to `needs`.
-   - In a desktop GUI, `gui.open_file()` **automatically grants `fs.read`** on the user-selected file.
-   - Always store App-private state in `app.data_dir()` (requires no permissions).
-4. **System AI gate**:
+3. **Permissions**: Declare each one once, in the top-level `permissions` array of `app.json` (e.g. `"permissions": ["network", "files"]`). It covers every command, MCP tool and window. Commands and tools have no permissions of their own; an App with a `needs` field does not install. `yuos-sdk/reference.html#permissions` lists them all.
+4. **Files that need no permission**:
+   - On the CLI, an argument with `"kind": "path"` gives the App read access to the file the user names.
+   - In a desktop GUI, `gui.open_file()` gives the App read access to the file the user picks.
+   - Always store App-private state in `app.data_dir()`.
+5. **System AI**:
    - Never import OpenAI / Anthropic / provider SDKs directly. Always call `yuos_sdk.ai` (`chat`, `chat_stream`, `embed`, `tts`, `stt`, `imagegen`, `decide`).
-   - Add `"ai": {}` at the top level of `app.json` and use string shorthand in `needs` (e.g. `"needs": ["ai.chat"]`).
+   - Declare `"permissions": ["ai"]`. Yu OS asks the user once, the first time the App uses it.
    - Pass raw `bytes` to `chat(..., images=[...])` and `stt(audio_bytes)` (Yu OS auto-detects PNG/JPEG/WebP and WAV/MP3/Ogg). `tts` and `imagegen` return raw bytes in `.output.audio` and `.output.image`.
-5. **Local testing & packaging**:
+6. **Local testing & packaging**:
    - Test locally with `yu app dev ./<dir> <command>` (and `yu app dev ./<dir> --gui`).
    - For local AI testing outside a Yu OS session, set `YUOS_DEV_AI_URL=http://localhost:11434/v1` (plus optional per-slot `YUOS_DEV_AI_CHAT_MODEL`, `YUOS_DEV_AI_EMBED_MODEL`, `YUOS_DEV_AI_TTS_MODEL`, `YUOS_DEV_AI_STT_MODEL`, `YUOS_DEV_AI_IMAGEGEN_MODEL`, `YUOS_DEV_AI_DECIDE_MODEL`, or fallback `YUOS_DEV_AI_MODEL`).
    - Validate with `yu app lint <id>`, package with `yu app pack ./<dir>`, and submit with `yu app submit <file.deb>`.
@@ -36,12 +37,11 @@ Read the **Core Rules** and **Minimal Template** below first, then use the **Tas
   "version": "0.1.0",
   "name": {"en": "My App"},
   "runtime": "python",
-  "ai": {},
+  "permissions": ["ai"],
   "operations": {
     "summarize": {
       "label": {"en": "Summarize a file"},
-      "args": [{"name": "file", "kind": "path", "required": true}],
-      "needs": ["ai.chat"]
+      "args": [{"name": "file", "kind": "path", "required": true}]
     }
   }
 }

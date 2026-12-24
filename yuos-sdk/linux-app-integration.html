@@ -44,17 +44,16 @@
       <p class="lead">Wrap an existing C/C++ Linux binary or integrate your existing Qt, GTK, Electron, or native Linux application with the Yu OS SDK. Select your preferred SDK wrapper language in the top-right tab bar.</p>
 
       <h2 id="wrap-binary">1. Wrap an Existing C/C++ Linux Binary</h2>
-      <p>Keep your compiled C/C++ binary in <code>bin/my-cpp-tool</code> and wrap it with the SDK in your chosen language to add Yu OS AI and sandboxed permissions. Note that declaring <code>"kind": "path"</code> in <code>app.json</code> automatically grants read access to the user-supplied file without any <code>needs</code> boilerplate:</p>
+      <p>Keep your compiled C/C++ binary in <code>bin/my-cpp-tool</code> and wrap it with the SDK in your chosen language to add Yu OS AI and sandboxed permissions. Note that declaring <code>"kind": "path"</code> in <code>app.json</code> gives the App read access to the file the user names, without a permission:</p>
       <pre><code>{
   "id": "my-analyzer",
   "version": "1.0.0",
   "name": {"en": "My Analyzer"},
-  "ai": {},
+  "permissions": ["ai"],
   "operations": {
     "analyze": {
       "label": {"en": "Analyze a file and summarize results"},
-      "args": [{"name": "file", "kind": "path", "required": true}],
-      "needs": ["ai.chat"]
+      "args": [{"name": "file", "kind": "path", "required": true}]
     }
   }
 }</code></pre>

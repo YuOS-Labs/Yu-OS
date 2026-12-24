@@ -57,9 +57,8 @@
           <tr><td><code>name</code></td><td><code>{"en": string, ...}</code></td><td>Yes</td><td>Display name per language. Every text in <code>app.json</code> can carry translations (<code>{"en": "Files", "zh-CN": "文件"}</code>); see <a href="api.html#python-mod-i18n">translated text</a>.</td></tr>
           <tr><td><code>runtime</code></td><td><code>"python" | "node" | "binary" | "shell"</code></td><td>No (default <code>"python"</code>)</td><td>How Yu OS launches the App entry point.</td></tr>
           <tr><td><code>entry</code></td><td><code>string</code></td><td>No</td><td>Entry file relative to the App directory.</td></tr>
-          <tr><td><code>permissions</code></td><td><code>string[]</code></td><td>No</td><td>Coarse App permissions (e.g. <code>"calendar-write"</code>, <code>"notifications"</code>, <code>"files"</code>, <code>"network"</code>, <code>"ai"</code>).</td></tr>
+          <tr><td><code>permissions</code></td><td><code>string[]</code></td><td>No</td><td>What the App may use beyond its own data (e.g. <code>"network"</code>, <code>"files"</code>, <code>"ai"</code>); see <a href="#permissions">Permissions</a>.</td></tr>
           <tr><td><code>app_calls</code></td><td><code>string[]</code></td><td>For App&rarr;App</td><td>Exact <code>"&lt;target-app-id&gt;/&lt;tool&gt;"</code> entries this App calls via <code>app_calls</code>.</td></tr>
-          <tr><td><code>ai</code></td><td><code>object ({})</code></td><td>When using <code>ai.*</code></td><td>Enables system AI access for this App.</td></tr>
           <tr><td><code>operations</code></td><td><code>Record&lt;string, Operation&gt;</code></td><td>For CLI / Desktop</td><td>Commands shared by CLI and Desktop (<code>--gui</code>).</td></tr>
           <tr><td><code>mcp</code></td><td><code>McpService</code></td><td>For Agent tools</td><td>Tools exposed to the built-in Yu OS System Agent (<code>schema_version: 2</code>).</td></tr>
         </tbody>
@@ -70,7 +69,7 @@
         <thead><tr><th>Arg <code>kind</code></th><th>Value Type</th><th>Behavior</th></tr></thead>
         <tbody>
           <tr><td><code>"text"</code></td><td><code>string</code></td><td>Free-form UTF-8 string.</td></tr>
-          <tr><td><code>"path"</code></td><td><code>string</code> (file path)</td><td>Expands <code>./</code> and <code>~/</code> and <strong>automatically grants read access (<code>fs.read</code>)</strong> to the user-supplied file in the sandbox without needing a <code>needs</code> entry.</td></tr>
+          <tr><td><code>"path"</code></td><td><code>string</code> (file path)</td><td>Expands <code>./</code> and <code>~/</code> and gives the App read access to the file the user names, without a permission.</td></tr>
           <tr><td><code>"integer"</code></td><td><code>int</code></td><td>Whole number; non-integers are rejected before launch.</td></tr>
           <tr><td><code>"number"</code></td><td><code>float</code></td><td>Integer or decimal number.</td></tr>
           <tr><td><code>"bool"</code></td><td><code>boolean</code></td><td>Boolean flag (defaults to <code>--name</code> CLI flag).</td></tr>
@@ -118,27 +117,37 @@
       </table>
 
       <h2 id="permissions">Permissions</h2>
-      <p>Declare permissions in the <code>needs</code> array of each operation or MCP tool in <code>app.json</code>. AI permissions take no scope and can be written as strings (<code>"needs": ["ai.chat"]</code>). User-supplied files (CLI <code>"kind": "path"</code> arguments and <code>gui.open_file()</code> selections) automatically receive read access without needing a <code>needs</code> entry.</p>
+      <p>Declare each permission once, in the top-level <code>permissions</code> array: <code>"permissions": ["network", "files"]</code>. It covers the whole App: commands, MCP tools, windows and background services. Commands and tools have no permissions of their own, and an App whose <code>app.json</code> has a <code>needs</code> field does not install.</p>
+      <p>The App's own data, files the user picks (<code>gui.open_file()</code>) or names on the command line (<code>"kind": "path"</code>), windows and dialogs, copying to the clipboard, and playing sound need no permission.</p>
 
       <table class="summary-table">
-        <thead><tr><th>Permission</th><th>Scope</th><th>Description</th></tr></thead>
+        <thead><tr><th>Permission</th><th>What the App can do</th><th>When the user is asked</th></tr></thead>
         <tbody>
-          <tr><td><code>ai.chat</code>, <code>ai.embed</code>, <code>ai.audio.tts</code>, <code>ai.audio.stt</code>, <code>ai.image.generate</code>, <code>ai.decide</code></td><td>None (string shorthand)</td><td>Call the corresponding <code>ai.*</code> model capability.</td></tr>
-          <tr><td><code>fs.read</code>, <code>fs.write</code>, <code>fs.delete</code>, <code>fs.meta</code>, <code>fs.watch</code></td><td><code>owner-path</code> / <code>from-arg</code> / <code>app-data</code></td><td>Read, write, delete, stat, or watch files in the declared path scope.</td></tr>
-          <tr><td><code>ui.prompt</code></td><td><code>fixed</code> (<code>save-file</code> / <code>select-folder</code>)</td><td>Open the native Save dialog or Folder picker.</td></tr>
-          <tr><td><code>ui.notify</code></td><td><code>wild</code></td><td>Post desktop notifications.</td></tr>
-          <tr><td><code>net.dial</code>, <code>net.resolve</code>, <code>net.probe</code></td><td><code>host</code> / <code>wild</code></td><td>Outbound network connections and DNS lookups.</td></tr>
-          <tr><td><code>net.listen</code></td><td><code>host</code> / <code>wild</code></td><td>Bind a local listening socket.</td></tr>
-          <tr><td><code>device.camera</code>, <code>device.microphone</code>, <code>device.audio</code>, <code>device.location</code>, <code>device.bluetooth</code>, <code>device.printer</code></td><td><code>wild</code> / <code>name</code></td><td>Access camera, microphone, audio, location, Bluetooth, or printer hardware.</td></tr>
-          <tr><td><code>desktop.capture</code></td><td><code>wild</code></td><td>Capture screenshots or screen recordings.</td></tr>
-          <tr><td><code>desktop.media.observe</code>, <code>desktop.media.control</code></td><td><code>wild</code></td><td>Observe or control active media playback.</td></tr>
-          <tr><td><code>clipboard.read</code>, <code>clipboard.write</code></td><td><code>name</code> (<code>selection</code> / <code>history</code>)</td><td>Read or write the clipboard.</td></tr>
-          <tr><td><code>calendar-write</code> (<code>data.calendar.write</code>)</td><td><code>name:local</code></td><td>EventKit-style write-only permission: add local Calendar events and Todo tasks via <code>calendar.create_event</code> / <code>create_task</code> without reading existing items.</td></tr>
-          <tr><td><code>calendar-invitations</code> (<code>data.calendar.invitation</code>)</td><td><code>name:local</code></td><td>Propose and apply one owner-approved iCalendar invitation change without reading Calendar or sending RSVP.</td></tr>
-          <tr><td><code>ipc.invoke</code> (via <code>app_calls</code>)</td><td><code>name:&lt;target-app-id&gt;/&lt;tool&gt;</code></td><td>Invoke one mutually declared MCP tool on another App through the OS Gateway (prompted once on first use for third-party Apps).</td></tr>
-          <tr><td><code>data.kv.*</code>, <code>data.log.write</code></td><td><code>app:&lt;id&gt;</code></td><td>Access App-owned KV storage and structured logs.</td></tr>
+          <tr><td><code>network</code></td><td>Connect to the network and listen on local ports.</td><td>Never. The user can turn it off in Settings.</td></tr>
+          <tr><td><code>background</code></td><td>Run scheduled tasks and start at login.</td><td>Never. The user can turn it off in Settings.</td></tr>
+          <tr><td><code>usb</code></td><td>Use connected USB devices.</td><td>Never. The user can turn it off in Settings.</td></tr>
+          <tr><td><code>printing</code></td><td>Print.</td><td>Never. The user can turn it off in Settings.</td></tr>
+          <tr><td><code>files</code></td><td>Read and write Documents, Downloads, Pictures, Music, Videos and Desktop.</td><td>Once, the first time the App uses it.</td></tr>
+          <tr><td><code>camera</code></td><td>Take photos and video.</td><td>Once, the first time the App uses it.</td></tr>
+          <tr><td><code>microphone</code></td><td>Record audio.</td><td>Once, the first time the App uses it.</td></tr>
+          <tr><td><code>location</code></td><td>Read the current location.</td><td>Once, the first time the App uses it.</td></tr>
+          <tr><td><code>bluetooth</code></td><td>Find and use Bluetooth devices.</td><td>Once, the first time the App uses it.</td></tr>
+          <tr><td><code>contacts</code></td><td>Read and update contacts.</td><td>Once, the first time the App uses it.</td></tr>
+          <tr><td><code>calendar</code></td><td>Read and update calendar events.</td><td>Once, the first time the App uses it.</td></tr>
+          <tr><td><code>calendar-write</code></td><td>Add events and tasks with <code>calendar.create_event</code> and <code>create_task</code>, without reading existing ones.</td><td>Once, the first time the App uses it.</td></tr>
+          <tr><td><code>calendar-invitations</code></td><td>Apply one invitation change the user confirmed, without reading the calendar or sending a reply.</td><td>Once, the first time the App uses it.</td></tr>
+          <tr><td><code>screen</code></td><td>Take screenshots and record the screen.</td><td>Once, the first time the App uses it.</td></tr>
+          <tr><td><code>notifications</code></td><td>Show notifications.</td><td>Once, the first time the App uses it.</td></tr>
+          <tr><td><code>apps</code></td><td>Use tools of other Apps, open them, and control media playback.</td><td>Once, the first time the App uses it.</td></tr>
+          <tr><td><code>clipboard</code></td><td>Read the clipboard and manage its history.</td><td>Once, the first time the App uses it.</td></tr>
+          <tr><td><code>ai</code></td><td>Use the AI models the user set up, within the user's AI budget.</td><td>Once, the first time the App uses it.</td></tr>
+          <tr><td><code>browser</code></td><td>Read and control pages in the user's browser.</td><td>Once, the first time the App uses it.</td></tr>
+          <tr><td><code>full-disk</code></td><td>Read and write every file in the home folder and on mounted volumes.</td><td>Never. The user turns it on in Settings.</td></tr>
+          <tr><td><code>accessibility</code></td><td>Read and control other Apps' windows.</td><td>Never. The user turns it on in Settings.</td></tr>
+          <tr><td><code>input-monitoring</code></td><td>Watch or send keyboard and pointer input.</td><td>Never. The user turns it on in Settings.</td></tr>
         </tbody>
       </table>
+      <p>Managing the computer itself, such as accounts, packages, services or the firewall, is for Yu OS's own Apps.</p>
 
       <h2 id="app-to-app">App IDs &amp; Controlled App-to-App Calls</h2>
       <p>Apps never connect to each other directly. Every cross-App action goes through the OS daemon (<code>yuosd</code>), which verifies package signatures, manifest declarations, and user consent.</p>

@@ -146,7 +146,7 @@ the exact `<app-id>/<tool>` in `app_calls`, the target tool lists it (or
 `"*"`) in `app_access.callers`, and `caller.id` is the signed caller App id.
 Only `app` callers may carry `assertions`, bounded caller-supplied strings
 whose names the target lists in `app_access.assertions`. The target is
-authorized only from its own `needs[]`. See ARCHITECTURE.md. The legacy `access.system_agent: false` keeps
+authorized only from its own permissions. See ARCHITECTURE.md. The legacy `access.system_agent: false` keeps
 the service CLI-only, and `access.external_agents` has no effect.
 
 The [local Calendar invitation API](../../../docs/app-development.md#local-calendar-invitation-writes)

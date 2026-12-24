@@ -49,7 +49,7 @@ pub(super) fn dispatch_app(
     if app_name == "lint" {
         let discovered = apps::discover(&apps_dir);
         let target = args.get(1).map(String::as_str);
-        return lint_apps(&discovered, target);
+        return lint_apps(&apps_dir, &discovered, target);
     }
 
     // Special: `yu app tool list [<name>]` — list session-exposed
@@ -121,6 +121,9 @@ pub(super) fn dispatch_app(
 
     // Check if it's a known app
     let Some(app) = target_app else {
+        if let Some(error) = apps::manifest_error(&apps_dir, app_name) {
+            return Err(error);
+        }
         let discovered = apps::discover(&apps_dir);
         let names: Vec<&String> = discovered.keys().collect();
         return Err(format!("unknown app: {app_name}. installed: {names:?}"));
@@ -297,6 +300,7 @@ pub(super) fn schema_requested(args: &[String]) -> bool {
 /// imports in every `*.py` file under each app's directory and reports
 /// the offenders.
 fn lint_apps(
+    apps_dir: &Path,
     discovered: &std::collections::BTreeMap<String, apps::App>,
     target: Option<&str>,
 ) -> Result<Option<String>, String> {
@@ -307,6 +311,9 @@ fn lint_apps(
         Some(name) => match discovered.get(name) {
             Some(a) => vec![a],
             None => {
+                if let Some(error) = apps::manifest_error(apps_dir, name) {
+                    return Err(error);
+                }
                 let names: Vec<&String> = discovered.keys().collect();
                 return Err(format!("unknown app: {name}. installed: {names:?}"));
             }

@@ -467,7 +467,7 @@ that descriptor and re-checks the digest.
 ### One snapshot for the whole launch
 
 `bridge::AppLaunch` parses the manifest **once**, out of the verified
-snapshot. The App id, the capability `needs`, the runtime selection, the
+snapshot. The App id, its permissions, the runtime selection, the
 entry file and the stdin contract all come from that one parse. Nothing
 in the launch path re-reads `app.json` or re-resolves the package by
 path, so the bytes that decided the capability grant and the bytes that

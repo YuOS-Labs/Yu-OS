@@ -1,49 +1,26 @@
-//! App manifest — declarative capability requirements.
+//! App manifest — what an App offers and which permissions it uses.
 //!
-//! Every app on Yu OS ships an `app.json` in this shape. Apps speak
-//! the same vocabulary as the kernel: each operation lists the
-//! [`Cap`](super::cap::Cap)s it needs, and the kernel mediates every
-//! invocation through that list. There is no implicit access path; if
-//! an op doesn't declare a need, it cannot exercise the corresponding
-//! verb.
+//! Every App on Yu OS ships an `app.json` in this shape. Permissions belong
+//! to the whole App; see [`super::permissions`]. Anything it does not
+//! declare, it cannot do.
 //!
 //! ## JSON shape (informal)
 //!
 //! ```jsonc
 //! {
-//!   "id": "fs",
+//!   "id": "photo-log",
 //!   "version": "0.2.0",
-//!   "name":    "Files",
-//!   "summary": "Browse, read, write, and search files.",
-//!   "icon":    "📁",
+//!   "name":    { "en": "Photo Log", "zh-CN": "照片日志" },
+//!   "summary": { "en": "List the photos taken on a day." },
 //!   "runtime": "python",
 //!   "entry":   "main.py",
+//!   "permissions": ["files"],
 //!
 //!   "operations": {
-//!     "ls": {
-//!       "label":   "List files",
-//!       "summary": "Show the names of files inside a folder.",
+//!     "day": {
+//!       "label": { "en": "List a day" },
 //!       "args": [
-//!         { "name": "path", "kind": "path", "required": true }
-//!       ],
-//!       "needs": [
-//!         {
-//!           "verb": "fs.meta",
-//!           "scope": { "kind": "from-arg", "arg": "path" },
-//!           "why":  "Read directory entries to list files."
-//!         }
-//!       ]
-//!     },
-//!
-//!     "rm": {
-//!       "label": "Delete a file",
-//!       "args": [ { "name": "path", "kind": "path", "required": true } ],
-//!       "needs": [
-//!         {
-//!           "verb": "fs.delete",
-//!           "scope": { "kind": "from-arg", "arg": "path" },
-//!           "why":  "Remove the file you specified."
-//!         }
+//!         { "name": "date", "kind": "text", "required": true }
 //!       ]
 //!     }
 //!   }
@@ -54,22 +31,18 @@
 //!
 //! - `id` is `[a-z][a-z0-9_-]*` and matches the directory name (the
 //!   caller checks the latter).
-//! - Every `name`, `label`, `summary`, and `why` must include at least
-//!   an English translation.
-//! - Every `verb` must be a recognised [`Verb`] (otherwise serde fails
-//!   at parse time).
-//! - Every `from-arg` scope must reference an arg the operation
-//!   actually declares.
+//! - Every `name`, `label` and `summary` must include at least an English
+//!   translation.
+//! - Every permission must be a known one (otherwise serde fails at parse
+//!   time).
 //! - `runtime` ∈ {python, node, shell, binary}.
-//! - Authors must declare a scope explicitly. There is no implicit
-//!   wildcard; `wild` is a separate variant authors opt into knowingly.
 //!
 //! ## MCP tools
 //!
 //! An app exposes a long-lived MCP server through its `mcp` block.
-//! Each tool inside it has the same `args` + `needs` shape as an
-//! operation, so capability gating and audit are identical to the
-//! one-shot CLI path. The kernel spawns the server (via the runtime,
+//! Each tool inside it has the same `args` shape as an operation, and
+//! permissions and audit are identical to the one-shot CLI path. The
+//! kernel spawns the server (via the runtime,
 //! using `McpService.entry` or the runtime's default `server.<ext>`),
 //! runs the MCP handshake, and registers each tool with the agent's
 //! [`ToolRegistry`]. See `docs/app-ai-integration.md` §12.
@@ -125,14 +98,12 @@ pub struct Manifest {
     #[serde(default)]
     pub entry: Option<String>,
 
-    /// Coarse permissions requested by the app (`network`, `files`, `ai`, ...).
-    /// Replaces per-operation and per-tool `needs`.
+    /// Permissions of the whole App (`network`, `files`, `ai`, ...).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub permissions: Vec<super::permissions::AppPermission>,
 
     /// Operations the app exposes, keyed by command name. The key is
-    /// the verb the agent sees; the body describes its inputs and
-    /// capability needs.
+    /// the verb the agent sees; the body describes its inputs.
     #[serde(default)]
     pub operations: BTreeMap<String, Operation>,
 
@@ -145,11 +116,8 @@ pub struct Manifest {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub widgets: BTreeMap<String, Widget>,
 
-    /// AI policy. Required iff any operation declares an `ai.*` need.
-    /// Absent means the app cannot exercise any AI verb at all — even
-    /// if the user explicitly granted it. Authors describe how much
-    /// the app may spend, what prompt origins it accepts, and which
-    /// safety profile it expects.
+    /// The kinds of text the App sends to AI models, shown when it is
+    /// installed. The `ai` permission is what allows the calls.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai: Option<AiPolicy>,
 
@@ -565,9 +533,8 @@ pub(crate) fn argument_is_required(
 
 /// Declares the long-lived MCP server the app launches when an agent
 /// needs its tools. The agent attaches to this server through the
-/// kernel's MCP bridge; every `tools/call` it makes is caps-gated
-/// using the manifest's per-tool `needs[]` and audited the same way
-/// `yu ai chat` is.
+/// kernel's MCP bridge; every `tools/call` it makes is held to the App's
+/// permissions and audited the same way `yu ai chat` is.
 ///
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -593,8 +560,7 @@ pub struct McpService {
 
     /// Tools the app advertises through this service. The list is
     /// authoritative: the kernel only forwards `tools/call` requests
-    /// for names that appear here, and runs the declared `needs[]` as
-    /// the cap gate before forwarding.
+    /// for names that appear here.
     #[serde(default)]
     pub tools: Vec<McpTool>,
 }
@@ -646,9 +612,8 @@ fn default_mcp_system_agent() -> bool {
 
 /// One MCP-callable tool the app exposes through its [`McpService`].
 ///
-/// Mirrors [`Operation`] field-for-field on purpose: `args` + `needs`
-/// drive both the agent's view (auto-generated JSON Schema for the
-/// model) and the kernel's enforcement (cap resolution at call time).
+/// Mirrors [`Operation`]: `args` drives the agent's view, an auto-generated
+/// JSON Schema for the model.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct McpTool {

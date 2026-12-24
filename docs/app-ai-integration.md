@@ -40,18 +40,6 @@ block define the App service surface:
             "kind": "name",
             "required": true
           }
-        ],
-        "needs": [
-          {
-            "verb": "data.db.read",
-            "scope": {
-              "kind": "from-arg",
-              "arg": "id"
-            },
-            "why": {
-              "en": "Read the requested note."
-            }
-          }
         ]
       }
     ]
@@ -64,7 +52,7 @@ The signed manifest is authoritative for:
 - App and package identity;
 - tool names and model-visible summaries;
 - argument schemas, defaults, choices, and conditions;
-- target capabilities; and
+- the App's permissions; and
 - service entrypoint and lifecycle.
 
 Runtime code binds implementation functions by tool name only. A server cannot
@@ -114,14 +102,14 @@ Every App service call checks both the caller and the target:
 | Check | Meaning |
 | --- | --- |
 | Caller identity and MCP exposure | Is this a live System Agent task and does the verified App expose this tool? |
-| Target capability needs | What may the target App do while handling this call? |
+| Target permissions | What may the target App do while handling this call? |
 
 The authenticated System Agent sees the App's enabled tools from its `mcp`
 declaration. An explicit `mcp.access.system_agent: false` keeps the service
 available to the owner through the CLI.
 
-After authenticating the caller, `yuosd` derives the target's capabilities from that
-tool's signed `needs[]` and effective validated arguments. The resulting
+After authenticating the caller, `yuosd` derives the target's capabilities from
+the App's signed `permissions` and what the owner allows. The resulting
 `AppGateway` grant is:
 
 - bound to the target `app-mcp` session and call task;
@@ -266,7 +254,7 @@ The audit trail binds:
 
 - caller principal, owner, session, and task;
 - target App, package id, content digest, and tool;
-- capability generation and exact derived needs;
+- capability generation and the exact capabilities used;
 - call/trace lineage and deadline;
 - Gateway grant issue, spend, clear, and revocation; and
 - bounded result or structured refusal.

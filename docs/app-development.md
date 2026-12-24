@@ -112,7 +112,7 @@ untyped handler registrations remain available.
 ## App integration
 
 Agent-to-App integration uses `schema_version: 2` and one
-top-level `mcp` service containing lifecycle, tools, and capability needs.
+top-level `mcp` service containing its lifecycle and tools.
 `operations` define human-facing commands for `yu app <id> <operation>`.
 
 The built-in System Agent coordinates Apps through their enabled MCP tools.
@@ -288,7 +288,7 @@ The target sees `context.caller.kind == "app"` and `context.caller.id == "caller
 If the target declares bounded `context.assertions`, they are caller claims,
 not OS-verified facts.
 The OS binds the caller id to its signed package, authorizes the target only
-from its own `needs[]`, audits and deadline-bounds the call. Built-in Apps
+from its own permissions, audits and deadline-bounds the call. Built-in Apps
 call each other without a prompt; third-party callers will get a one-time OS
 consent prompt per caller, tool and user (revocable in Settings → Privacy)
 and currently receive `not_authorized`. See
@@ -499,9 +499,10 @@ its declared kind is rejected before launch. Missing required booleans are
 rejected before optional booleans are materialized as `false`. A destructive
 confirmation uses `"required": true, "choices": [true]`, so omission and
 `--confirm=false` both fail before capability resolution.
-For a mode-specific confirmation, use `required_when` with the same
-`arg-present`, `arg-equals`, or `arg-not-equals` condition model as capability
-needs. The argument is accepted exactly when the condition applies and is then
+For a mode-specific confirmation, use `required_when` with an `arg-present`,
+`arg-equals`, or `arg-not-equals` condition, such as
+`{"kind": "arg-equals", "arg": "provider", "value": "google"}`.
+The argument is accepted exactly when the condition applies and is then
 required. The condition must reference an earlier argument; conditionally
 required arguments cannot be repeatable or also declare `required: true`,
 or defaults. A conditional confirmation still declares
@@ -541,8 +542,7 @@ arrays, and normalizes path values. One shared effective-call resolver feeds
 the in-process gate, daemon gate, and forwarded tool arguments.
 
 Provider, host, destination, and server selection are explicit typed
-arguments. Conditional needs bind fixed or caller-supplied scopes only after
-the selected provider/mode condition applies.
+arguments.
 
 An operation may set `stdin: true` to receive explicitly forwarded caller
 input. The top-level CLI opts in with `--stdin` only for operations declaring
@@ -733,120 +733,31 @@ cp -r /usr/lib/yuos/apps/notify ~/my-apps/my-notify
 # rename the id in app.json AND rename the directory to match
 ```
 
-## 5. Capability gating
+## 5. Permissions
 
-Any operation that touches a controlled resource — files, network,
-secrets, AI, the user's screen — has to declare it in the manifest
-**and** check it at runtime.
-
-Declare it in `operations.<op>.needs[]`:
-
-```jsonc
-"send": {
-  "label": { "en": "Send a notification" },
-  "needs": [
-    {
-      "verb": "ui.notify",
-      "scope": { "kind": "wild" },
-      "why": { "en": "Display a notification on your screen." }
-    }
-  ]
-}
-```
-
-`scope.kind` is one of (kebab-case;
-[`manifest.rs:462`](../core/src/caps/manifest.rs)):
-
-* `"wild"` — anything matches. Use for verbs without natural scope
-  (`ui.notify`, `time.delay`).
-* `"fixed"` — hard-code a scope: `{"kind": "fixed", "scope": {...}}`.
-  Useful for ops that always touch the same resource.
-* `"from-arg"` — late binding: `{"kind": "from-arg", "arg": "path"}`
-  reads the named op argument and constructs the scope from it. Without a
-  transform it works for `path` / `host` / `name`. The optional safe
-  `transform` is `parent` for a path's containing directory or `url-host`
-  for the exact host and effective port parsed from a text URL. `url-host`
-  resolves HTTP and HTTPS defaults to ports 80 and 443, preserves explicit
-  ports and bracketed IPv6, and rejects schemes without a known or explicit
-  port. App-side URL checks must derive the identical scope; HTTP clients apply
-  the same scope, including for every redirect hop. The shared
-  App-owned `tests/shared/vectors/url_host_scope_vectors.json` corpus locks Rust and Python behavior
-  for UTS-46 ignored/mapped/contextual/rejected input, IDNA/punycode domains,
-  legacy IPv4 forms, IPv6 compression, and ports. Production images provide
-  `idna >= 3.3, < 4`; missing or unsupported versions fail closed. Core's
-  `url 2.5.8` parser materializes caller URLs as canonical ASCII effective
-  arguments before capability derivation and child dispatch. Python therefore
-  never reinterprets caller Unicode on the initial request; it applies UTS-46
-  itself only when canonicalizing redirect locations before requesting their
-  authority. Rust browser/JavaScript consumers use
-  `obscura_net::effective_host_scope` so every initial and redirect policy
-  check includes the same effective port and bracketed IPv6 form.
-* `"from-arg-map"` — map explicit argument values to predefined scopes:
-  `{"kind": "from-arg-map", "arg": "mode", "values": {...}}`.
-* `"from-arg-or-wild"` — derive a scope from an argument normally, but use a
-  wildcard when the separately declared boolean argument named by `wild_when`
-  is `true`:
-  `{"kind": "from-arg-or-wild", "arg": "target", "wild_when": "all"}`.
-
-Needs that apply only in one mode declare `when` explicitly:
+An App can always use its own data, show windows and dialogs, copy to the
+clipboard, play sound, and open files the user picks or names on the command
+line. Anything else is a permission. Declare each one once, at the top level of
+`app.json`:
 
 ```jsonc
-{
-  "verb": "fs.read",
-  "scope": { "kind": "from-arg", "arg": "file" },
-  "when": { "kind": "arg-present", "arg": "file" },
-  "why": { "en": "Read the optional file when one was supplied." }
-}
+"permissions": ["network", "files"]
 ```
 
-`arg-equals` gates provider/mode-specific fixed needs:
-`{"kind":"arg-equals","arg":"provider","value":"google"}`. An inactive
-condition omits only that declared need. Once active, missing arguments and
-unmapped `from-arg-map` values remain errors. An optional scope argument needs
-a condition checking that argument, or a `when` exactly matching the argument's
-`required_when` (same kind, referenced argument and comparison value).
-The matching condition makes the argument mandatory before capability
-resolution; an inactive condition yields no capability. Conditional booleans
-have no implicit `false` default. Unconditional optional bindings and mismatched
-conditions are rejected at manifest load time. `arg-not-equals` provides the
-inverse comparison when one mode must omit authority.
+It covers the whole App: commands, MCP tools, windows and services. Commands
+and tools have no permissions of their own, and a manifest with a `needs` field
+is refused. [The SDK reference](../yuos-sdk/reference.html#permissions) lists
+every permission and when the user is asked.
 
-Check it at runtime by importing the internal runtime:
+The OS enforces permissions outside the App, so App code has nothing to check
+first. A refused SDK call raises an error; catch it and tell the user what does
+not work. An App that computes a target at runtime, such as an HTTP redirect,
+can ask in advance with `app.check_permission`.
 
-```python
-from yuos_sdk import policy
-from yuos_sdk.app import command
+Managing the computer itself, such as accounts, packages, services or the
+firewall, is for official Yu OS Apps. A third-party App cannot declare it.
 
-@command("notify")
-def notify(args):
-    try:
-        policy.require("ui.notify", wild=True)
-    except policy.PermissionDenied as denied:
-        return {"error": str(denied), "denial": denied.denial}
-    except policy.PolicyUnavailable as exc:
-        return {"error": f"capability check failed: {exc}"}
-    ...
-```
-
-`policy.require(verb, *, path=..., host=..., name=..., self_ref=..., wild=False)`
-uses the hidden kernel policy bridge and raises `PermissionDenied` on deny
-([`yuos-sdk/python/src/yuos_sdk/policy.py:79-106`](../yuos-sdk/python/src/yuos_sdk/policy.py)).
-Pass exactly one scope keyword (or `wild=True` for unscoped verbs).
-
-Use `policy.check(...)` (same signature, returns the raw decision
-envelope) when you want to surface "would-be-denied" without aborting.
-
-### App permissions and system permissions
-
-Like macOS and Windows, a verb is either an App permission or a system
-permission; [the SDK reference](../yuos-sdk/reference.html#permissions) lists
-them with their macOS and Windows equivalents. Any signed App may declare App
-permissions, and the owner approves them as usual. Official Yu OS Apps keep
-system permissions. A third-party App's system permission is never delegated
-from the launcher, saved as an install or Settings choice, or granted to an
-optional GUI need: each launch or call files a request that only an
-administrator can approve, once, through
-`/usr/local/bin/yuos-admin-approval-helper` and polkit `auth_admin`.
+### Approving in a terminal
 
 A `yu` command waiting in a terminal shows each request and asks for the
 matching password there, like sudo: the owner's for an App permission and an
@@ -920,9 +831,8 @@ rejected because capability matching does not expand them.
 
 ## 7. AI features
 
-Use the SDK to call the model configured in Yu OS Settings. Declare `"ai": {}`
-and add `"needs": [{"verb": "ai.chat"}]` to the operation, MCP tool, or GUI
-entry. From an App with `ai.chat` and approved access to the file:
+Use the SDK to call the model configured in Yu OS Settings. Declare
+`"permissions": ["ai"]`:
 
 ```python
 from pathlib import Path
@@ -941,14 +851,24 @@ See the SDK reference for [model capabilities](../yuos-sdk/api.html#python-mod-a
 [typed errors](../yuos-sdk/reference.html#handle-ai-errors), and
 [App-owned functions](../yuos-sdk/reference.html#app-owned-tools).
 
-| Calling surface | Owner consent |
-|---|---|
-| An operation, MCP tool, or GUI call declaring AI in required `needs` | The owner grants separate consent to the App's AI policy with `yu app consent grant <id>`. Changes to the policy require renewed consent. |
-| An eligible GUI entry using [optional model permissions](#model-permissions-in-settings) | The owner explicitly allows the App to use that model in Settings → Applications. The Store can also offer optional text AI during installation. Neither path requires a second `consent grant` for the selected GUI entry. |
+Yu OS asks the owner once, the first time the App uses AI. The Store can offer
+the choice during installation, and the owner can change it in Settings →
+Applications. The owner sets the App inference limit in Settings → AI Budget.
 
-Both paths enforce the matching capability and input policy. The owner sets
-the App inference limit in Settings → AI Budget. An optional model choice
-applies to the selected GUI entry.
+If the owner does not allow it, the SDK raises `AiDenied`. Say in the App what
+does not work, and offer a button that opens the App's page in Settings:
+
+```python
+from yuos_sdk import ai
+
+try:
+    speech = ai.tts(text)
+except ai.AiDenied:
+    ...  # show your message, with ai.open_permission_settings as the button
+```
+
+Keep the message visible if Settings does not open. Reopen the App after the
+owner changes the choice.
 
 ## 8. Developer commands
 
@@ -1176,8 +1096,8 @@ this while writing the manifest:
   CPU, wall clock and captured output. A worker cannot daemonize: the
   whole process group and cgroup are killed when the operation ends, is
   cancelled or times out.
-* **Authority.** `yuos_sdk.policy` and every `yu` call the app makes
-  go through a private broker endpoint bound to that one launch, which
+* **Authority.** Every SDK and `yu` call the app makes goes through a
+  private broker endpoint bound to that one launch, which
   relays them to `yuosd` under a launcher-held grant. `yuosd` still
   decodes, authorizes and spends the exact capability against the live
   App workload grant, so the endpoint can only narrow what the app may do. An
@@ -1201,13 +1121,11 @@ render graphs without creating another installed App identity:
   "desktop": {
     "exec": "--gui",
     "entry": "bin/window",
-    "needs": [],
     "entries": {
       "applet": {
         "entry": "bin/widget",
         "exec": "open",
-        "name": {"en": "Workbench widget"},
-        "needs": []
+        "name": {"en": "Workbench widget"}
       }
     }
   }
@@ -1228,127 +1146,17 @@ environment.
 
 `desktop.entry` overrides only the default GUI's package-relative file. Without
 it, top-level `entry` or the runtime default is used. Ordinary operations and
-`mcp.entry` are unchanged. Each additional entry requires `entry`, `exec`,
-localized `name` (including `en`) and an explicit `needs` array. Names match
+`mcp.entry` are unchanged. Each additional entry requires `entry`, `exec` and a
+localized `name` (including `en`). Every window shares the App's permissions.
+Names match
 `[a-z][a-z0-9_-]*`, at most 64 ASCII bytes, with at most 64 extra entries.
 Optional `panel_applet` defaults to false independently on each extra surface;
 it controls presentation environment only, not LayerShell or resource rights.
 
-`desktop.needs`, when present, is the default GUI's exclusive declaration:
-`[]` requests no capabilities. Omission retains the legacy constrained union
-of fixed/wild `operations.*.needs`. An additional GUI always uses only its own
-needs, never another GUI's, ordinary operations' or MCP tools' needs.
-Explicit `null` is invalid, not omission. Fixed needs outside the launcher's
-delegation require the existing exact-owner capability approval; wild needs
-can inherit only bounded same-verb launcher authority. Argument-bound and
-explicit conditional GUI needs are disclosed as unsupported/unbound and are
-not granted at startup. The old operation-needs union retains its legacy
-condition behavior. Literal GUI argv does not bind operation argument names
-or authorize a later file-picker selection.
-
-Both the default GUI and a named GUI may additionally declare an
-`optional_needs` array using the same Need model:
-
-```json
-{
-  "needs": [{
-    "verb": "ui.panel",
-    "scope": {"kind": "fixed", "scope": {"kind": "wild"}},
-    "why": {"en": "Required panel display"}
-  }],
-  "optional_needs": [{
-    "verb": "sys.identity",
-    "scope": {"kind": "fixed", "scope": {"kind": "name", "value": "manage"}},
-    "why": {"en": "Optional account management"}
-  }]
-}
-```
-
-Omission means `[]`; explicit `null` is invalid. The field belongs only to
-`desktop` or `desktop.entries.<name>`, not ordinary operations or MCP tools.
-It never borrows default/other GUI, operation or MCP permissions. Mandatory
-`needs` still refuse startup when authorization is missing or denied. In
-particular, required LayerShell authority must remain a mandatory `ui.panel`
-need. Adding the same permission to `optional_needs` does not relax it.
-For legacy default GUIs, authors must explicitly declare their required
-`desktop.needs` subset before moving a feature out of the old operation union.
-
-Optional missing, denied or ask-unapproved rights leave features unavailable
-without blocking GUI startup or asking for new consent. Root may admit only
-already authenticated parent rights or an existing exact owner/session/scope
-reusable approval, spending one use while retaining its expiry. Once-grants,
-restoration receipts and another session's approvals cannot supply optional
-startup rights. Wild bindings keep the same bounded parent-only meaning.
-Package, App-deny, Activity, Workspace and protected-resource/mount rules
-still apply; unsupported optional resources are not mounted as a fallback.
-Optional argument-bound/conditional needs remain unbound. AI needs still
-require a valid AI policy and remain budget-gated.
-
-#### Optional system AI at installation
-
-To offer optional chat AI at installation, add `"ai": {}` and list
-`{"verb": "ai.chat"}` in the GUI's `optional_needs`. The Store choice
-applies to the selected GUI entry and the user's configured chat model.
-
-Only verified publisher-signed Apps requesting this optional feature get this
-choice, and only when a model is configured. The protected Store reviews show
-the provider, model and AI policy; accepting installation alone does not enable
-it. Explicit Allow takes effect only after verified publication. Normal owner
-GUI launches may then call the same SDK `ai.chat` without a second AI prompt.
-Turning it off in Settings → Applications retires the current grant. A declined
-or unavailable choice leaves ordinary App use available. The installation
-choice is for chat; all supported models can be managed as described below.
-
-Signed directory installation remains a direct Root publication and the
-protected review belongs to UID 0. It must not enable an ordinary user's AI
-session. The ordinary owner can make a separate choice in Settings.
-
-#### Model permissions in Settings
-
-Declare `"ai": {}` and add a model capability to the GUI entry's
-`optional_needs`. For example, to offer speech synthesis:
-
-```json
-{"verb": "ai.audio.tts"}
-```
-
-An eligible signed App starts without the right. When the user requests the
-feature, catch the SDK's permission error. For `detail.reason ==
-"model_permission_required"`, show App-owned copy such as “Enable speech
-for this App in Settings → Applications.” Open Settings only when the user
-selects that action:
-
-```python
-try:
-    speech = ai.tts(text)
-except ai.AiDenied as error:
-    if error.payload.get("detail", {}).get("reason") != "model_permission_required":
-        raise
-    # Show your prompt; use ai.open_permission_settings as the button handler.
-```
-
-The button uses the separate `desktop.launch` capability scoped to
-`com.yuos.Settings`. If unavailable, keep the manual Settings instructions
-visible. Opening Settings does not authorize or send the prompt. After the
-owner enables the exact App/model choice, reopen the App and let the user
-retry. Changing a choice retires the old App session. A changed package or
-destination requires its own choice. This grants no access to other Apps, filesystem,
-provider credentials, or model-selection authority.
-
-The authenticated review lists required and optional purposes separately and
-includes optional declarations in the permission-contract digest and deny
-inventory. Root registration reports `optional_needs_ungranted` indexes, also
-projected as `YUOS_APP_OPTIONAL_NEEDS_UNGRANTED_JSON` for the selected GUI.
-This is an initial presentation snapshot, not permission authority or a promise
-that a provider is ready. Apps must retain normal live policy/provider checks
-and handle existing denial errors. No later approval silently widens the
-running grant; expiry/revocation retains checked instance retirement.
-This contract does not widen a running GUI's permissions.
-
 #### Open a user-selected file
 
-An ordinary publisher-signed GUI can show the system **Open** dialog without
-declaring `fs.read` or `ui.prompt`. The dialog identifies the App. The user's
+An ordinary publisher-signed GUI can show the system **Open** dialog without a
+permission. The dialog identifies the App. The user's
 choice authorizes reading only that file in the requesting window; the OS
 does not ask for a second approval.
 
@@ -1372,56 +1180,13 @@ no Home listing, sibling-file access, write, create, or save permission.
 Folder and Save remain separate modes. Their returned URI is a selection, not
 filesystem access.
 
-A GUI requiring a bounded owner-relative filesystem request can instead use
-the common Need binding:
-
-```json
-{
-  "verb": "fs.delete",
-  "scope": {"kind": "owner-path", "path": "Documents/**"},
-  "why": {"en": "Delete the owner's selected documents"}
-}
-```
-
-Root resolves this only against authenticated `PathContext.home`, for example
-`path:/home/alice/Documents/**`; neither manifest/request owner fields, `HOME`,
-`YUOS_OWNER_HOME`, cwd nor SDK output select the authority. The same binding
-works for operation and MCP needs through their Root-derived contexts.
-Only Path-kind verbs accept it. Paths must be normalized relative paths:
-no absolute, backslash, empty/dot/dotdot segment, colon, `$`, NUL/control or
-other `*` pattern. A trailing `/**` selects a subtree; `**` alone selects the
-authenticated home subtree. Literal spaces and Unicode are retained; path and
-resolved path fit 4096 UTF-8 bytes and literal segments fit 255 bytes.
-Root applies existing canonical Path-scope containment and rejects symlink
-escapes from the owner's home. Normal protected-resource and descriptor/mount
-checks remain mandatory, including refusal of `home/**` when it contains
-credential roots. This declaration does not make that resource view available.
-
-Owner-path needs request an exact bounded capability via normal authorization.
-Existing low-risk owner scopes may cover them; a missing High-risk `fs.delete`
-scope requires exact-owner approval. No default capability or Admin bootstrap
-is added, and legacy Wild inheritance is unchanged. Protected review shows the
-actual owner-resolved canonical scope while retaining the declared purpose.
-SDK `manifest.resolve_owner_path` (`ResolveOwnerPath` in Go) is only a lexical
-preview: it reads no home/environment/filesystem and grants or mounts nothing.
-Root independently derives the owner and canonical target before authorization.
-
-Panel hosting separately requires `ui.panel` with fixed canonical Wild scope,
-for example `"scope":{"kind":"fixed","scope":{"kind":"wild"}}`. This High-risk
-resourceless right is absent from the System Agent ceiling; normal exact-owner
-approval remains necessary. `ui.window`, a panel
-label, `panel_applet` and clipboard rights do not imply it. Root projects
-LayerShell only from the actual installed instance's live grant; selection
-read/write, capture, virtual keyboard and global input remain independent.
-
 Root retains the exact selected package, name, entry and selector throughout
 registration and launch. Each target must be an authenticated regular file in
 both the signed file tree and envelope entrypoint inventory, executable for a
 binary runtime. The same sandbox, process identity, owner review, live grants,
 App deny gates, renewal and checked retirement apply to every surface. The App
 data/session/audit identity and cross-owner mutation fence remain App-scoped.
-Protected review discloses every target and its exact needs/purposes; the new
-fields enter its comparison digest but grant nothing.
+Protected review lists every target and the App's permissions.
 
 The public core helpers `Manifest::gui_entry(name)`,
 `gui_entry_for_cli(selector)` and `gui_entrypoints()` resolve manifest data
@@ -1433,12 +1198,6 @@ existing ordinary/MCP entries: if `desktop` exists, use
 All four public SDK manifest types retain these optional fields; wire/ABI 1
 is unchanged. This source contract does not publish an SDK/platform artifact,
 adopt a pin, admit unsupported resources or complete installed GUI acceptance.
-
-Declared needs and display transport availability are not native resource or
-installed GUI acceptance. The authenticated Host must retain live grants,
-independent selection/LayerShell checks and checked resource retirement.
-Unsupported resources, private IPC and owner-home views remain explicit gates;
-an App preflight is never a substitute for actual provider enforcement.
 
 ### MCP service lifetime and Activity work
 
@@ -1491,7 +1250,7 @@ for trust, revocation, and rollback.
 | Publisher unknown or package no longer verifies | Check the [system trust store](extension-provenance.md#trust-roots) and verify that the signed directory has not changed. |
 | App or tool not found | Run `yu app` and `yu app tool list <id>`. Check the declared entrypoint and use the `<app-id>.<command>` tool name for CLI resolution. |
 | Missing MCP call context | Run the installed App through `yu app <id> <command>` or the Gateway, not by sending a bare `tools/call` request to its executable. |
-| Permission denied | Check the caller's invoke approval and the tool's signed `needs` separately. For AI, also check the [consent path for the calling surface](#7-ai-features). |
+| Permission denied | Check that `permissions` in `app.json` lists what the call uses, and that the owner allows it in Settings → Applications. |
 | Install outcome is unknown | Follow the [directory-install recovery procedure](#installation-permission-review), not another install attempt. |
 
 ## See also

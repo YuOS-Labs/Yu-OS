@@ -26,7 +26,7 @@ declares a `path` argument, this fragment describes a possible update:
 }
 ```
 
-Keep the command's normal `args`, `needs`, and execution behavior. Declaring
+Keep the command's normal `args` and execution behavior. Declaring
 an effect neither adds permissions nor replaces any capability, approval,
 validation, or audit requirement.
 

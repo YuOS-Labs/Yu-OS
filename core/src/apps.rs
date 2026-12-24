@@ -173,6 +173,15 @@ pub fn find_verified(apps_dir: &Path, app_id: &str) -> Result<App, String> {
     }
 }
 
+/// Why the App in `<apps_dir>/<id>` cannot be read, such as an `app.json`
+/// with an unknown field.
+pub fn manifest_error(apps_dir: &Path, id: &str) -> Option<String> {
+    let path = apps_dir.join(id).join("app.json");
+    let text = std::fs::read_to_string(&path).ok()?;
+    let error = AppManifest::from_json(&text).err()?;
+    Some(format!("{}: {error}", path.display()))
+}
+
 /// Resolve one App from a new filesystem verification.
 ///
 /// Authority that outlives discovery uses this path before every

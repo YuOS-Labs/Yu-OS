@@ -95,10 +95,10 @@ fn lint_cli_projects_the_shared_violations_and_preserves_its_envelope() {
                  the MCP server. Run `yu app tool list <app>` to inspect the declared tool surface.",
     });
     for target in [None, Some("linted")] {
-        assert_eq!(parse(lint_apps(&discovered, target).unwrap()), expected);
+        assert_eq!(parse(lint_apps(root.path(), &discovered, target).unwrap()), expected);
     }
     assert_eq!(
-        lint_apps(&discovered, Some("absent")).unwrap_err(),
+        lint_apps(root.path(), &discovered, Some("absent")).unwrap_err(),
         "unknown app: absent. installed: [\"linted\"]"
     );
 
@@ -107,7 +107,7 @@ fn lint_cli_projects_the_shared_violations_and_preserves_its_envelope() {
     reseal_app(&directory, "linted");
     let discovered = apps::discover(root.path());
     assert_eq!(
-        parse(lint_apps(&discovered, Some("linted")).unwrap()),
+        parse(lint_apps(root.path(), &discovered, Some("linted")).unwrap()),
         json!({
             "results": [{"app":"linted","ok":true,"violations":[]}],
             "ok": true,

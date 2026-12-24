@@ -856,11 +856,10 @@ This keeps local, sandboxed, and remote implementations interchangeable.
   projection check and tools still validate arguments before exact capability
   enforcement.
 - Runtime dispatch runs guardrails and pre/post hooks around tool calls.
-- App manifests declare capability needs; bundled apps enforce them through
-  `yuos_sdk.policy`.
+- App manifests declare permissions; the OS enforces them outside the App.
 - The authenticated built-in System Agent discovers and calls only enabled MCP
-  tools declared by verified installed Apps. The target receives only the
-  independently derived needs of that signed tool.
+  tools declared by verified installed Apps. The target receives only its own
+  App's permissions.
 - A model response is data, never authorization.
 
 ### AI ownership
@@ -2268,7 +2267,7 @@ target App's MCP tool; there is no second bus.
   that trust was not withdrawn. A request never names its own caller.
 - **The target authorizes itself.** The Gateway mints an `app` principal with
   an empty capability ceiling and derives the grant solely from the target
-  tool's own `needs[]`, approved exactly as for an Agent call. The caller's
+  App's own permissions, approved exactly as for an Agent call. The caller's
   grants never flow to the target, and the caller only receives that tool's
   result — never the target's other data or storage.
 - **Assertions are caller statements.** A provider may list
@@ -2307,7 +2306,7 @@ ability to select another target. See the [invitation SDK contract](docs/app-dev
 Agent-to-App calls use the private App Gateway. `yuosd` authenticates the
 built-in Agent's task and Host, re-verifies the installed package and enabled
 MCP exposure, and checks the exact tool, generation and deadline. It derives
-the target grant from that tool's `needs[]`; there is no App-invocation grant.
+the target grant from that App's permissions; there is no App-invocation grant.
 
 The authenticated local CLI path shares that authority model but derives its
 principal differently. `app_service.cli_call` accepts only the exact App id,
@@ -2316,7 +2315,7 @@ the call context, capability ceiling, verified package, owner uid, and deadline
 from the peer's kernel-reported identity, its process ancestry / registered
 launcher session, and the installed manifest — never from the request. A CLI
 principal may address a service even when the legacy MCP exposure switch is
-explicitly off. The target `needs[]` are derived, ceiling-clamped, approved, single-call
+explicitly off. The target's permissions are derived, ceiling-clamped, approved, single-call
 bound, and audited. An Extension Host can neither reach this route nor forge a
 CLI identity, and the route can never mint a private-task-host principal. Both
 the CLI and task-host paths converge on the same owner/App service manager, so

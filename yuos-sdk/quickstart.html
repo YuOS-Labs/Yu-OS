@@ -72,12 +72,11 @@ yuos-sdk = { git = "https://github.com/YuOS-Labs/Yu-OS.git", tag = "yuos-sdk-v0.
   "version": "0.1.0",
   "name": {"en": "Hello AI"},
   "runtime": "python",
-  "ai": {},
+  "permissions": ["ai"],
   "operations": {
     "summarize": {
       "label": {"en": "Summarize text in one sentence"},
-      "args": [{"name": "text", "kind": "text", "required": true}],
-      "needs": ["ai.chat"]
+      "args": [{"name": "text", "kind": "text", "required": true}]
     }
   }
 }</code></pre>
@@ -89,12 +88,11 @@ yuos-sdk = { git = "https://github.com/YuOS-Labs/Yu-OS.git", tag = "yuos-sdk-v0.
   "name": {"en": "Hello AI"},
   "runtime": "node",
   "entry": "index.js",
-  "ai": {},
+  "permissions": ["ai"],
   "operations": {
     "summarize": {
       "label": {"en": "Summarize text in one sentence"},
-      "args": [{"name": "text", "kind": "text", "required": true}],
-      "needs": ["ai.chat"]
+      "args": [{"name": "text", "kind": "text", "required": true}]
     }
   }
 }</code></pre>
@@ -106,12 +104,11 @@ yuos-sdk = { git = "https://github.com/YuOS-Labs/Yu-OS.git", tag = "yuos-sdk-v0.
   "name": {"en": "Hello AI"},
   "runtime": "binary",
   "entry": "bin/hello-ai",
-  "ai": {},
+  "permissions": ["ai"],
   "operations": {
     "summarize": {
       "label": {"en": "Summarize text in one sentence"},
-      "args": [{"name": "text", "kind": "text", "required": true}],
-      "needs": ["ai.chat"]
+      "args": [{"name": "text", "kind": "text", "required": true}]
     }
   }
 }</code></pre>
@@ -123,12 +120,11 @@ yuos-sdk = { git = "https://github.com/YuOS-Labs/Yu-OS.git", tag = "yuos-sdk-v0.
   "name": {"en": "Hello AI"},
   "runtime": "binary",
   "entry": "bin/hello-ai",
-  "ai": {},
+  "permissions": ["ai"],
   "operations": {
     "summarize": {
       "label": {"en": "Summarize text in one sentence"},
-      "args": [{"name": "text", "kind": "text", "required": true}],
-      "needs": ["ai.chat"]
+      "args": [{"name": "text", "kind": "text", "required": true}]
     }
   }
 }</code></pre>

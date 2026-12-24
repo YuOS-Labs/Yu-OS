@@ -211,7 +211,7 @@ Documentation-only changes do not require code tests.
   App→App calls exist only as the controlled, mutually declared mechanism in
   [ARCHITECTURE.md](ARCHITECTURE.md#controlled-app-to-app-calls): caller
   `app_calls`, provider `app_access`, signed-package caller identity, target
-  authority from its own `needs[]`, audit and deadline. Do not add other
+  authority from its own permissions, audit and deadline. Do not add other
   App-to-App permissions. The built-in System Agent calls enabled App MCP
   tools through the authenticated App Host.
 - Privileged or model-visible behavior must remain capability-gated and
@@ -236,14 +236,14 @@ edit; new builds automatically consume App `main`, while installed changes
 still require signed package delivery. Coordinate an OS change only when its public SDK/runtime,
 protocol, authorization or other platform contract actually changes.
 
-1. Update `app.json` operation args and `needs`.
+1. Update `app.json` operation args and `permissions`.
 2. Implement or change the declared entrypoint's handler.
-3. Validate untrusted args before the policy check.
+3. Validate untrusted args before using them.
 4. Update the App's behavior tests (`test_main.py` or explicitly declared tests).
 5. Run `yu app lint <id>` when the binary is available.
 
 Permission-related changes must also remain visible in the OS-generated
-installation review, including conditional needs, argument constraints, AI
+installation review, including argument constraints, AI
 input policy and System Agent MCP availability. A review digest is comparison
 data, never an authorization token. Ordinary installation or selecting a
 default handler grants no requested capabilities. Preinstalled App defaults

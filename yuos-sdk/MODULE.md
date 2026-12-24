@@ -9,7 +9,7 @@ Rust, Python, Node, and Go bindings.
 
 - Maintain versioned wire types and operation/capability schemas.
 - Define the MCP-first App service contract: lifecycle, caller restrictions,
-  manifest-declared tools, and capability needs.
+  and manifest-declared tools.
 - Only the built-in System Agent calls enabled App MCP tools as an Agent; the
   authenticated owner's direct CLI/UI is separate. Apps call other Apps only
   through the controlled, mutually declared `app_calls`/`app_access` path
@@ -112,57 +112,14 @@ MCP-only Apps need no shadow operation. Missing declarations still mean unknown
 effects, not an inferred read-only classification. See the normative
 object/effect contracts above.
 
-The optional `desktop.entry`, `desktop.needs` and `desktop.entries` contract
-retains separate signed GUI executables under one App identity. Every named
-entry requires `entry`, one literal `exec`, localized `name`, and its own
-`needs`; optional `panel_applet` is presentation only. Explicit default GUI
-needs, including `[]`, never recover the legacy operation union; omission does.
-Named selection is `yu app <id> --gui:<name>`, not an executable/path argument.
-All four generated manifest types retain these fields, including Go's
-presence-sensitive default needs. See
+The optional `desktop.entry` and `desktop.entries` contract retains separate
+signed GUI executables under one App identity. Every named entry requires
+`entry`, one literal `exec` and a localized `name`; optional `panel_applet` is
+presentation only. Named selection is `yu app <id> --gui:<name>`, not an
+executable/path argument. All four generated manifest types retain these
+fields. See
 [the GUI contract](../docs/app-development.md#multiple-gui-entries-under-one-app-identity).
 Wire/ABI 1 is unchanged; source changes alone publish no new SDK or platform.
-
-`wire/v1/owner_path_need.schema.json` and `owner_path.vectors.json` define
-bounded `scope: {kind: "owner-path", path: "Documents/**"}` requests. The public
-four-language `manifest` helpers validate syntax and provide lexical previews,
-without environment/filesystem access, grants or mounts. MCP loaders check the
-binding on every declared operation/MCP/default/named-GUI surface. Root supplies
-the authenticated owner home, rechecks canonical containment and retains normal
-protected-resource checks and exact-owner capability approval. A preview is
-never authorization. Root resolution without authenticated context fails closed;
-SDK preview arguments do not authenticate an owner.
-
-The additive GUI-only `optional_needs` arrays use the existing Need/localized
-purpose models on the default desktop and each named entry. They default empty,
-never weaken mandatory needs, and are included in authenticated review/digest
-and deny inventory. Missing or denied optional rights do not block startup or
-prompt: Root admits only existing authenticated parent/reusable exact-owner
-authority and retains policy, provenance, lifetime and checked retirement.
-All four generated bindings preserve the arrays; pure owner-path validation
-also checks them. Root startup indexes in
-`YUOS_APP_OPTIONAL_NEEDS_UNGRANTED_JSON` are presentation only. Existing live
-policy/provider errors remain authoritative; no dynamic widening is implied.
-
-The draft GUI `request_file_read(node)` / `file_read_status(selection_id, node)`
-facades (idiomatic names in Node/Go) use the ordinary controlled stdin transport
-and shared generated validators. A proposed native FUSE inode, pending status
-or approval ID grants no content. Root alone binds exact owner/window/file,
-consumes protected review once and installs a separate finite read lease,
-without widening the startup/parent grant. No path, owner, window, boolean
-approval or raw source FD crosses the facade. See the draft contract above;
-this is not SDK publication, an artifact/pin adoption, a trusted picker UI or
-write/watch authority through a read facade. The separate draft selected-write
-and reserved-save facades above still require their own Root decision and
-canonical effect checks.
-
-The separate draft creation facades propose only a native parent-directory node
-and one bounded literal UTF-8 leaf. They use independent Root `fs.write` review,
-the same bounded window ledger and a one-shot NOREPLACE scratch slot. Selected
-or reserved is not saved; only verified canonical completion reports `created`.
-Creation grants neither owner-content read nor subsequent overwrite. Generated
-`x-max-utf8-bytes` string constraints keep filename byte bounds consistent
-across the four clients; no lossy name/parent conversion is permitted.
 
 ## Dependencies
 

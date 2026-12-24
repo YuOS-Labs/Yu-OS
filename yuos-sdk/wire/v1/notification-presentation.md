@@ -31,9 +31,8 @@ Presentation content, action clicks, printed JSON, `contract_digest` and
 `--yes` are not first-review proof or permission decisions. Consistent
 terminal/desktop review, protected state and per-App allow-within-scope,
 ask/deny controls belong to the OS review/controller contract across GUI,
-MCP and background execution. App purposes come from verified `needs[].why`;
-this interface adds no purpose or plugin flag. It exposes no permission
-toggle or revocation claim.
+MCP and background execution. This interface adds no purpose or plugin flag. It
+exposes no permission toggle or revocation claim.
 
 ## Methods and signals
 
