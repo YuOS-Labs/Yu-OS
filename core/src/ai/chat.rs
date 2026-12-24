@@ -288,50 +288,16 @@ fn broker_reply(
     Err(super::wire_error(code, error.message, None))
 }
 
-/// Verify the caller is the App they claim to be.
-///
-/// `arg_app` is the `--app <id>` value parsed from the CLI; `env_app`
-/// is the current process's `YUOS_APP_ID` claim (or `None` if unset).
-/// [`enforce_identity_for`] additionally verifies the registered App
-/// session and process ancestry.
-///
-/// A bare-process invocation (no `YUOS_APP_ID`) is rejected with a
-/// dev-friendly hint; an env value that disagrees with `--app` is
-/// rejected as cross-App impersonation.
-fn enforce_identity(arg_app: &str, env_app: Option<&str>) -> Result<(), String> {
+/// An App asks only for itself. `arg_app` is its `--app`, `env_app` its
+/// `YUOS_APP_ID`, which a person's shell and the Agent do not have.
+pub(super) fn enforce_identity(arg_app: &str, env_app: Option<&str>) -> Result<(), String> {
     match env_app {
-        None => Err(format!(
-            "`yu ai chat` must be invoked by the kernel via `yu app {arg_app} <op>`. \
-             YUOS_APP_ID is not set, so the claimed App identity is missing."
-        )),
         Some(env) if env != arg_app => Err(format!(
             "identity mismatch: --app={arg_app} but YUOS_APP_ID={env}. \
              An App may only request AI calls for its registered identity."
         )),
-        Some(_) => Ok(()),
+        _ => Ok(()),
     }
-}
-
-/// Convenience wrapper used by sibling subcommands (`yu ai tool`)
-/// that want the same identity enforcement as `yu ai chat`. Reads
-/// `YUOS_APP_ID` from the current process env.
-pub fn enforce_identity_for(arg_app: &str) -> Result<(), String> {
-    if std::env::var_os("YUOS_EXTENSION_HOST").is_none()
-        || std::env::var("YUOS_PERMS_MODE").as_deref() == Ok("permissive")
-    {
-        return Ok(());
-    }
-    enforce_identity(arg_app, std::env::var("YUOS_APP_ID").ok().as_deref())?;
-    let session = crate::proc::current_session_info_for_caps()
-        .ok_or_else(|| "App identity session is not registered".to_string())?;
-    if session.app_id.as_deref() != Some(arg_app) {
-        return Err(format!(
-            "App identity mismatch: session `{}` is registered for {:?}, not `{arg_app}`",
-            session.session_id, session.app_id
-        ));
-    }
-    crate::caps::enforcement::require_current_session_identity(&session.session_id, session.pid)
-        .map_err(|error| format!("App identity ancestry check failed: {error}"))
 }
 
 /// Normalize the legacy flag; the gate rejects nonempty lists.

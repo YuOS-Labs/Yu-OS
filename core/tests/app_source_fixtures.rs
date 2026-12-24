@@ -617,7 +617,7 @@ fn published_kv_fixture_preserves_cli_defaults_without_external_permissions() {
 
 #[test]
 fn published_summarize_preserves_cli_ai_and_independent_memory_contract() {
-    use yu::caps::manifest::{AiPolicy, Manifest};
+    use yu::caps::manifest::Manifest;
     use yu::caps::permissions::AppPermission;
 
     let directory = app_sources::app_dir("summarize");
@@ -652,11 +652,6 @@ fn published_summarize_preserves_cli_ai_and_independent_memory_contract() {
         .unwrap();
     assert_eq!(call.values, supplied);
     assert_eq!(manifest.permissions, [AppPermission::Ai]);
-    let original: AiPolicy = serde_json::from_value(json!({
-        "safety": "strict", "origins": ["external-content"],
-    }))
-    .unwrap();
-    assert_eq!(manifest.ai.as_ref().unwrap(), &original);
     for value in [
         json!({}),
         json!({"text": false}),

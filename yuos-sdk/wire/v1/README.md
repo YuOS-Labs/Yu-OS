@@ -61,7 +61,7 @@ The v1 chat `budget` snapshot is App-scoped. `units_cap` is zero unless a
 legacy owner-set per-App override applies. The owner aggregate and its limit
 are only shown in system Settings, not returned to Apps.
 
-A GUI model choice that is off returns `PERMISSION_DENIED` with
+An App whose `ai` permission is off gets `PERMISSION_DENIED` with
 `detail.reason = "model_permission_required"`, the `app_id` and `verb`, and
 `settings_page = "applications"`. `yu ai settings` opens that page for a GUI
 with the separate `desktop.launch:com.yuos.Settings` grant. It cannot grant

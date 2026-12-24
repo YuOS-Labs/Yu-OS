@@ -21,35 +21,20 @@
 //!
 //! Every successful or denied Tool call appends one row to
 //! `<log_dir>/ai.jsonl` with `verb = "ai.tool.<name>"`, sharing the
-//! same `LlmRunRecord` shape that `yu ai chat` already uses. The
-//! kernel-side identity check (`enforce_identity_for`, see
-//! `core/src/ai/chat.rs`) is shared so impersonation is impossible.
+//! same `LlmRunRecord` shape that `yu ai chat` already uses.
 //!
-//! Allowlist enforcement
-//! ---------------------
-//!
-//! Every call into [`execute`] performs three gates **in order**:
-//!   1. Catalog lookup — unknown names emit `unknown_tool`.
-//!   2. Manifest allowlist — the App's `ai.tools[]` must include
-//!      the name, else `tool_not_in_policy` (or `no_ai_policy` if
-//!      the manifest has no `ai` block at all).
-//!   3. Capability check — `caps::require(verb, scope)` must pass,
-//!      else `caps_denied`.
-//!
-//! The catalog check comes first so a typo always reports as
-//! "unknown tool" rather than "you didn't declare a tool that
-//! doesn't exist".
+//! What allows a call is the Tool's own capability: `caps::require(verb,
+//! scope)`, else `caps_denied`. Unknown names report `unknown_tool` first.
 
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use crate::apps;
-use crate::caps::{require, Scope, Verb};
+use crate::caps::{require, Denial, Scope, Verb};
 
 /// One entry in the Tool catalog.
 ///
-/// `name` is the stable identifier Apps put in their manifest and use to call
-/// the primitive. `verb` and the derived scope determine the capability check.
+/// `name` is the stable identifier Apps call the primitive by. `verb` and the
+/// derived scope determine the capability check.
 #[derive(Debug, Clone, Serialize)]
 pub struct ToolDef {
     pub name: &'static str,
@@ -186,12 +171,10 @@ pub struct ToolResult {
 #[derive(Debug)]
 pub(super) enum ToolExecutionError {
     UnknownTool(String),
-    UnknownApp(String),
     InvalidArgs(String),
     PermissionDenied {
         message: String,
-        detail: Option<Value>,
-        reason: &'static str,
+        detail: Value,
     },
     Internal(String),
 }
@@ -200,7 +183,6 @@ impl ToolExecutionError {
     pub(super) fn wire_code(&self) -> &'static str {
         match self {
             Self::UnknownTool(_) => "UNKNOWN_VERB",
-            Self::UnknownApp(_) => "UNKNOWN_APP",
             Self::InvalidArgs(_) => "INVALID_ARGS",
             Self::PermissionDenied { .. } => "PERMISSION_DENIED",
             Self::Internal(_) => "INTERNAL_ERROR",
@@ -212,15 +194,8 @@ impl ToolExecutionError {
             "error": self.to_string(),
             "code": self.wire_code(),
         });
-        let detail = match self {
-            Self::PermissionDenied {
-                detail: Some(detail),
-                ..
-            } if detail.is_object() => Some(detail.clone()),
-            _ => None,
-        };
-        if let Some(detail) = detail {
-            error["detail"] = detail;
+        if let Self::PermissionDenied { detail, .. } = self {
+            error["detail"] = detail.clone();
         }
         error.to_string()
     }
@@ -228,9 +203,8 @@ impl ToolExecutionError {
     fn audit_class(&self) -> (&'static str, &'static str) {
         match self {
             Self::UnknownTool(_) => ("denied", "unknown_tool"),
-            Self::UnknownApp(_) => ("denied", "unknown_app"),
             Self::InvalidArgs(_) => ("denied", "invalid_args"),
-            Self::PermissionDenied { reason, .. } => ("denied", reason),
+            Self::PermissionDenied { .. } => ("denied", "caps_denied"),
             Self::Internal(_) => ("error", "tool_impl_error"),
         }
     }
@@ -240,7 +214,6 @@ impl std::fmt::Display for ToolExecutionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UnknownTool(message)
-            | Self::UnknownApp(message)
             | Self::InvalidArgs(message)
             | Self::Internal(message)
             | Self::PermissionDenied { message, .. } => f.write_str(message),
@@ -250,20 +223,25 @@ impl std::fmt::Display for ToolExecutionError {
 
 impl std::error::Error for ToolExecutionError {}
 
+impl From<Denial> for ToolExecutionError {
+    fn from(denial: Denial) -> Self {
+        Self::PermissionDenied {
+            message: format!("denied: {}", denial.summary()),
+            detail: denial.to_json(),
+        }
+    }
+}
+
 /// Execute one Tool call. Performs:
 ///   1. Catalog lookup (`unknown_tool` if missing).
-///   2. Manifest allowlist check.
-///   3. Capability check via `caps::require(verb, scope-derived-from-args)`.
-///   4. Tool-specific impl.
+///   2. Capability check via `caps::require(verb, scope-derived-from-args)`.
+///   3. Tool-specific impl.
 ///
-/// Filesystem tools bind steps 3 and 4 to one no-follow file descriptor:
+/// Filesystem tools bind steps 2 and 3 to one no-follow file descriptor:
 /// the descriptor's resolved target is authorized and that same descriptor
 /// is then consumed. This prevents a mutable pathname from being swapped
 /// between the capability decision and the operation.
 ///
-/// Identity enforcement is the caller's responsibility — `yu ai tool`
-/// validates the env claim, registered App session, and process ancestry
-/// before reaching this function, sharing the gate with `yu ai chat`.
 pub(super) fn execute(
     tool_name: &str,
     app_id: &str,
@@ -314,51 +292,6 @@ pub(super) fn execute(
     outcome
 }
 
-/// Resolve `app_id` to its installed manifest and require `tool_name`
-/// to appear in the manifest's `ai.tools[]` allowlist. The kernel
-/// uses `YUOS_APPS_DIR` (default `/usr/lib/yuos/apps`) to discover
-/// installed Apps — same convention `yu ai chat` uses.
-///
-/// Errors remain typed through audit and wire serialization so callers
-/// never infer authorization state from human-readable text.
-fn require_tool_in_app_policy(app_id: &str, tool_name: &str) -> Result<(), ToolExecutionError> {
-    if std::env::var_os("YUOS_EXTENSION_HOST").is_none()
-        || std::env::var("YUOS_PERMS_MODE").as_deref() == Ok("permissive")
-    {
-        return Ok(());
-    }
-    let apps_dir = std::env::var("YUOS_APPS_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| std::path::PathBuf::from("/usr/lib/yuos/apps"));
-    let discovered = apps::discover_verified(&apps_dir);
-    let app = discovered
-        .get(app_id)
-        .ok_or_else(|| ToolExecutionError::UnknownApp(format!("unknown app: {app_id}")))?;
-    let Some(policy) = app.manifest.ai.as_ref() else {
-        return Err(ToolExecutionError::PermissionDenied {
-            message: format!(
-                "no ai policy: app `{app_id}` has no `ai` block in its manifest — \
-                 it cannot use `yu ai tool`. Add an `ai.tools[]` allowlist and re-install."
-            ),
-            detail: None,
-            reason: "no_ai_policy",
-        });
-    };
-    if !policy.tools.iter().any(|t| t == tool_name) {
-        return Err(ToolExecutionError::PermissionDenied {
-            message: format!(
-                "tool not in ai.tools: `{tool_name}` is not in app `{app_id}`'s \
-                 manifest `ai.tools[]` allowlist (declared: {:?}). Add it to the \
-                 manifest and re-install.",
-                policy.tools
-            ),
-            detail: None,
-            reason: "tool_not_in_policy",
-        });
-    }
-    Ok(())
-}
-
 fn execute_inner(
     tool_name: &str,
     app_id: &str,
@@ -371,27 +304,14 @@ fn execute_inner(
         ))
     })?;
 
-    // Argument shape is checked before the App-policy lookup so bad
-    // calls report as such instead of leaking "your manifest doesn't
-    // declare this tool" for a request that was malformed anyway.
     let scope = derive_scope(tool, args).map_err(ToolExecutionError::InvalidArgs)?;
-
-    require_tool_in_app_policy(app_id, tool.name)?;
 
     let result = match tool.name {
         "fs.read_text" => {
             let target = open_and_authorize_fs_target(
                 args["path"].as_str().expect("derive_scope validated path"),
                 FsTargetKind::RegularFile,
-                |opened_scope| {
-                    require(tool.verb, opened_scope).map_err(|denial| {
-                        ToolExecutionError::PermissionDenied {
-                            message: format!("denied: {}", denial.summary()),
-                            detail: Some(denial.to_json()),
-                            reason: "caps_denied",
-                        }
-                    })
-                },
+                |opened_scope| require(tool.verb, opened_scope).map_err(Into::into),
             )?;
             impl_fs_read_text(args, target).map_err(ToolExecutionError::Internal)?
         }
@@ -399,24 +319,12 @@ fn execute_inner(
             let target = open_and_authorize_fs_target(
                 args["path"].as_str().expect("derive_scope validated path"),
                 FsTargetKind::Directory,
-                |opened_scope| {
-                    require(tool.verb, opened_scope).map_err(|denial| {
-                        ToolExecutionError::PermissionDenied {
-                            message: format!("denied: {}", denial.summary()),
-                            detail: Some(denial.to_json()),
-                            reason: "caps_denied",
-                        }
-                    })
-                },
+                |opened_scope| require(tool.verb, opened_scope).map_err(Into::into),
             )?;
             impl_fs_list(args, target).map_err(ToolExecutionError::Internal)?
         }
         "kv.get" => {
-            require(tool.verb, scope).map_err(|denial| ToolExecutionError::PermissionDenied {
-                message: format!("denied: {}", denial.summary()),
-                detail: Some(denial.to_json()),
-                reason: "caps_denied",
-            })?;
+            require(tool.verb, scope)?;
             impl_kv_get(app_id, args).map_err(ToolExecutionError::Internal)?
         }
         other => {

@@ -15,7 +15,7 @@
 //!          │                          │   $HOME/.config/yuos/ai/budget.json
 //!          │                          │   (0 = unlimited)
 //!          │                          ▼
-//!          │                  safety::redact (Strict / Standard)
+//!          │                  safety::redact
 //!          │                          │
 //!          │                          ▼
 //!          └──────►  llm::registry::build(provider).chat_stream(ChatRequest)
@@ -50,10 +50,9 @@ use crate::agent::llm::{
     Provider as LlmProvider, Result as LlmResult,
 };
 use crate::agent::safety::redact::Redactor;
-use crate::apps;
-use crate::caps::manifest::{AiSafety, PromptOrigin};
-use crate::caps::{self, Scope, Verb};
+use crate::caps::{self, Cap, Scope, Verb};
 use crate::config;
+use crate::yuosd::authority::Decision;
 
 use super::app_tools::AppTools;
 use super::budget::BudgetError;
@@ -72,9 +71,7 @@ pub(super) const APP_INPUT: &str = "app";
 /// verb directly. See [`Modality::derive`] for the rules.
 #[derive(Debug, Clone, Default)]
 pub struct ChatRequest {
-    /// App id this call is attributed to. The gate looks up the app's
-    /// manifest to honour its `ai` policy (prompt origin allowlist,
-    /// safety profile). The model is **not** under app
+    /// App id this call is attributed to. The model is **not** under app
     /// control — the OS picks it from `/etc/yuos/agent.toml`.
     pub app_id: String,
     /// Where the prompt text originated — `"trusted"`, `"user-input"`,
@@ -337,7 +334,7 @@ pub struct BudgetReport {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReviewReport {
-    /// Safety profile actually applied to this call.
+    /// Always `standard`: secrets are redacted before a prompt leaves.
     pub safety: String,
     /// True if the prompt was modified by the redactor before being
     /// sent upstream. The redacted text itself is not echoed back.
@@ -352,10 +349,7 @@ pub struct ReviewReport {
 pub enum AiError {
     #[error("{0}")]
     InvalidInference(&'static str),
-    #[error("unknown app `{0}` — not present in YUOS_APPS_DIR")]
-    UnknownApp(String),
-
-    #[error("AI permission {verb} for app `{app}` is off; allow it in Settings → Applications")]
+    #[error("App `{app}` may not use AI ({verb}); allow it in Settings → Applications")]
     ModelSettingsRequired { app: String, verb: crate::caps::Verb },
 
     #[error("invalid prompt origin `{0}` — try trusted, user-input, external-content")]
@@ -406,7 +400,6 @@ pub enum AiError {
 impl AiError {
     pub fn wire_code(&self) -> &'static str {
         match self {
-            AiError::UnknownApp(_) => "UNKNOWN_APP",
             AiError::BadOrigin(_)
             | AiError::ModalityConflict(_)
             | AiError::ToolsNotSupported
@@ -450,7 +443,7 @@ pub async fn chat(req: ChatRequest) -> Result<ChatResult, AiError> {
 
 pub(crate) async fn chat_authorized(
     req: ChatRequest,
-    authority: &crate::yuosd::authority::Decision,
+    authority: &Decision,
     output: Option<&tokio::sync::mpsc::Sender<String>>,
 ) -> Result<ChatResult, AiError> {
     authority
@@ -461,7 +454,7 @@ pub(crate) async fn chat_authorized(
 
 async fn chat_with_authority(
     req: ChatRequest,
-    authority: Option<&crate::yuosd::authority::Decision>,
+    authority: Option<&Decision>,
     output: Option<&tokio::sync::mpsc::Sender<String>>,
 ) -> Result<ChatResult, AiError> {
     let started = std::time::Instant::now();
@@ -516,13 +509,10 @@ async fn chat_with_authority(
     result
 }
 
-/// Stable, lower-cased machine token classifying a gate denial. Kept
-/// in lockstep with the [`AiError`] variants — operators and tests
-/// rely on the exact spellings, so don't rename without updating the
-/// grep'able doc on [`LlmRunRecord::denial_reason`].
+/// Stable, lower-cased machine token classifying a gate denial, for
+/// [`LlmRunRecord::denial_reason`]. Operators search for the exact spelling.
 pub(crate) fn denial_reason_token(err: &AiError) -> &'static str {
     match err {
-        AiError::UnknownApp(_) => "unknown_app",
         AiError::ModelSettingsRequired { .. } => "model_permission_required",
         AiError::BadOrigin(_) => "bad_origin",
         AiError::ModalityConflict(_) => "modality_conflict",
@@ -541,32 +531,43 @@ pub(crate) fn denial_reason_token(err: &AiError) -> &'static str {
     }
 }
 
-pub(super) fn app_policy(
-    app_id: &str,
-    origin: &str,
-    verb: crate::caps::Verb,
-    authority: Option<&crate::yuosd::authority::Decision>,
-) -> Result<(crate::caps::manifest::AiPolicy, u64), AiError> {
-    let _ = (origin, verb, authority);
-    let user_override = overrides::load(app_id).ok().flatten();
-    let policy = crate::caps::manifest::AiPolicy {
-        safety: crate::caps::manifest::AiSafety::Standard,
-        origins: vec![
-            PromptOrigin::Trusted,
-            PromptOrigin::UserInput,
-            PromptOrigin::ExternalContent,
-        ],
-        tools: crate::ai::tools::list_names()
-            .into_iter()
-            .map(str::to_string)
-            .collect(),
+/// Spend the App's AI permission for one call.
+pub(super) fn require_permission(
+    authority: Option<&Decision>,
+    app: &str,
+    verb: Verb,
+    model: &str,
+) -> Result<(), AiError> {
+    let Some(authority) = authority else {
+        return caps::require(verb, Scope::name(model))
+            .map(drop)
+            .map_err(|denial| AiError::Denied(denial.to_json()));
     };
-    Ok((policy, overrides::monthly_limit(user_override.as_ref())))
+    let cap = Cap::new(verb, Scope::name(model));
+    match authority.require(cap.clone()) {
+        Ok(_) => Ok(()),
+        Err(_) if !authority.caps().covers(&cap) => {
+            Err(AiError::ModelSettingsRequired { app: app.into(), verb })
+        }
+        Err(error) => Err(AiError::Denied(serde_json::json!({"error": error}))),
+    }
+}
+
+/// The owner's monthly limit for one App, zero for none. A saved limit that
+/// cannot be read refuses the call: ignoring it would lift the limit.
+pub(super) fn monthly_limit(app: &str) -> Result<u64, AiError> {
+    match overrides::load(app) {
+        Ok(saved) => Ok(overrides::monthly_limit(saved.as_ref())),
+        Err(error) => {
+            tracing::warn!(app, %error, "could not read an App's AI limit");
+            Err(AiError::Internal(format!("the AI limit saved for `{app}` cannot be read")))
+        }
+    }
 }
 
 async fn chat_inner(
     req: &ChatRequest,
-    authority: Option<&crate::yuosd::authority::Decision>,
+    authority: Option<&Decision>,
     output: Option<&tokio::sync::mpsc::Sender<String>>,
 ) -> Result<ChatResult, AiError> {
     let modality = Modality::derive(req)?;
@@ -576,50 +577,29 @@ async fn chat_inner(
     let verb = modality.verb();
     let config = config::current_snapshot();
     let cfg = &config.agent;
-    let images = chat_images(&req.images, req.origin == APP_INPUT || modality == Modality::ChatUntrusted);
-    if cfg.model == crate::caps::manifest::CONFIGURED_AI_MODEL {
+    let model = cfg.model.clone();
+    // The broker withholds every answer given before the permission is spent.
+    require_permission(authority, &req.app_id, verb, &model)?;
+    if model == crate::caps::manifest::CONFIGURED_AI_MODEL {
         return Err(AiError::Provider("Configure a chat model in Yu OS settings".into()));
     }
-    let model = cfg.model.clone();
-    let authorization = authority.map(|authority| {
-        authority.require(crate::caps::Cap::new(verb, Scope::name(&model)))
-    });
-    let (policy, app_cap) = app_policy(&req.app_id, &req.origin, verb, authority)?;
-    // Spend the exact model capability before releasing input diagnostics.
-    if let Some(authorization) = authorization {
-        let _authorized = authorization
-            .map_err(|error| AiError::Denied(serde_json::json!({"error": error})))?;
-    } else {
-        caps::require(verb, Scope::name(&model)).map_err(|d| AiError::Denied(d.to_json()))?;
-    }
+    let app_cap = monthly_limit(&req.app_id)?;
     validate_inputs(req, modality)?;
-    let images = images?;
+    let images = chat_images(&req.images, req.origin == APP_INPUT || modality == Modality::ChatUntrusted)?;
     if !images.is_empty() && (cfg.provider == "llama_local"
         || llm::metadata::lookup(&model).is_some_and(|model| !model.supports_vision))
     {
         return Err(AiError::Provider("Choose a chat model that accepts images in Yu OS settings".into()));
     }
 
-    // 7. Apply safety pipeline to the prompt (when present).
-    let (prompt_for_provider, mut prompt_redacted) = match req.prompt.as_deref() {
-        Some(p) if !p.is_empty() => {
-            let (out, changed) = apply_safety(p, policy.safety);
-            (Some(out), changed)
-        }
-        _ => (None, false),
-    };
+    let (prompt, mut prompt_redacted) = redact(req.prompt.as_deref().unwrap_or_default());
 
-    let prompt = prompt_for_provider.ok_or(AiError::MissingInput {
-        modality: modality.label(),
-        field: "prompt",
-    })?;
-
-    // 8. Build the exact provider request. Output is unlimited unless the
-    // App sets its own `max_units`; usage is recorded after the call.
+    // Output is unlimited unless the App sets its own `max_units`; usage is
+    // recorded after the call.
     let mut llm_req = build_chat_request(&model, &prompt, req.system.as_deref());
     llm_req.messages[0].content.extend(images);
     llm_req.tools = req.app_tools.project(
-        &cfg.provider, &model, policy.safety, &mut llm_req.messages, &mut prompt_redacted,
+        &cfg.provider, &model, &mut llm_req.messages, &mut prompt_redacted,
     )?;
     if !llm_req.tools.is_empty() {
         llm_req.tool_choice = ToolChoice::Auto;
@@ -685,7 +665,7 @@ async fn chat_inner(
             units_cap: app_cap,
         },
         review: ReviewReport {
-            safety: safety_label(policy.safety),
+            safety: "standard".into(),
             prompt_redacted,
         },
         tool_calls,
@@ -776,8 +756,7 @@ fn app_provider_error(error: llm::LlmError) -> String {
     }
 }
 
-/// Per-modality required-input check. Runs after origin validation so
-/// the "missing prompt" error doesn't mask an earlier policy denial.
+/// Per-modality required-input check.
 fn validate_inputs(req: &ChatRequest, m: Modality) -> Result<(), AiError> {
     if !req.tools.is_empty() {
         return Err(AiError::ToolsNotSupported);
@@ -825,66 +804,15 @@ fn validate_inputs(req: &ChatRequest, m: Modality) -> Result<(), AiError> {
 // Helpers
 // ---------------------------------------------------------------------------
 
-/// Cached app lookup. `apps::discover` walks the apps directory and
-/// re-parses every manifest on every call — that's fine for a CLI
-/// invocation but pathological inside the gate, which is on the hot
-/// path of every AI request. We cache the discovered map for up to
-/// 60 seconds; this is short enough that `yuos apps add` is visible
-/// within an interactive session and long enough to avoid re-walking
-/// the disk on tight request loops.
-///
-/// `YUOS_APPS_DIR` is read as part of the cache key so test setups
-/// that flip the env between cases (and `setup`/`teardown` blocks)
-/// still see fresh results when they override the dir.
-fn lookup_app(app_id: &str) -> Result<apps::App, AiError> {
-    use std::collections::BTreeMap;
-    use std::sync::Mutex;
-    use std::sync::OnceLock;
-    use std::time::{Duration, Instant};
-
-    struct Entry {
-        dir: std::path::PathBuf,
-        map: BTreeMap<String, apps::App>,
-        fetched_at: Instant,
-    }
-    static CACHE: OnceLock<Mutex<Option<Entry>>> = OnceLock::new();
-    const TTL: Duration = Duration::from_secs(60);
-
-    let apps_dir = std::env::var("YUOS_APPS_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| std::path::PathBuf::from("/usr/lib/yuos/apps"));
-
-    let cache = CACHE.get_or_init(|| Mutex::new(None));
-    // Fast path: read the cache and clone the requested app out.
-    if let Ok(guard) = cache.lock() {
-        if let Some(entry) = guard.as_ref() {
-            if entry.dir == apps_dir && entry.fetched_at.elapsed() < TTL {
-                return entry
-                    .map
-                    .get(app_id)
-                    .cloned()
-                    .ok_or_else(|| AiError::UnknownApp(app_id.to_string()));
-            }
-        }
-    }
-
-    // Slow path: rebuild the cache. We re-acquire the lock just
-    // long enough to swap the new entry in; concurrent calls may
-    // each re-discover once, which is benign (the second result
-    // overwrites the first with identical data).
-    let discovered = apps::discover_verified(&apps_dir);
-    let result = discovered
-        .get(app_id)
-        .cloned()
-        .ok_or_else(|| AiError::UnknownApp(app_id.to_string()));
-    if let Ok(mut guard) = cache.lock() {
-        *guard = Some(Entry {
-            dir: apps_dir,
-            map: discovered,
-            fetched_at: Instant::now(),
-        });
-    }
-    result
+/// Where the prompt content originated, as declared by the App.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PromptOrigin {
+    /// Written by the App developer.
+    Trusted,
+    /// Typed by the user in this session.
+    UserInput,
+    /// Fetched from outside, such as an email, a web page or a file.
+    ExternalContent,
 }
 
 fn parse_origin(s: &str) -> Result<PromptOrigin, AiError> {
@@ -896,24 +824,11 @@ fn parse_origin(s: &str) -> Result<PromptOrigin, AiError> {
     }
 }
 
-fn safety_label(s: AiSafety) -> String {
-    match s {
-        AiSafety::Strict => "strict".into(),
-        AiSafety::Standard => "standard".into(),
-        AiSafety::Minimal => "minimal".into(),
-    }
-}
-
-pub(super) fn apply_safety(prompt: &str, safety: AiSafety) -> (String, bool) {
-    match safety {
-        AiSafety::Minimal => (prompt.to_string(), false),
-        AiSafety::Standard | AiSafety::Strict => {
-            let redactor = Redactor::default_set();
-            let redacted = redactor.redact(prompt);
-            let changed = redacted != prompt;
-            (redacted, changed)
-        }
-    }
+/// Remove secrets such as API keys; also says whether there were any.
+pub(super) fn redact(text: &str) -> (String, bool) {
+    let redacted = Redactor::default_set().redact(text);
+    let changed = redacted != text;
+    (redacted, changed)
 }
 
 fn chat_images(
@@ -978,9 +893,9 @@ fn build_chat_request(
 // The kernel-resident agent (everything reachable via `yu agent ask`,
 // `yu agent chat`, the yuos-agent-bridge HTTP service, the doctor,
 // the vision/author/delegate paths, …) is NOT an installed app — it
-// has no manifest, no `ai` block, no per-app allowlist. But it still
-// spends real tokens against real providers, so it deserves the same
-// kernel-level oversight that real apps get:
+// has no manifest and no per-app limit. But it still spends real
+// tokens against real providers, so it deserves the same kernel-level
+// oversight that real apps get:
 //
 //   * `caps::require(Verb::AI_CHAT, name(model))` — defence-in-depth
 //     check AND structured audit emission to `caps.jsonl`.

@@ -206,12 +206,6 @@ fn describe_app(
             value: serde_json::to_string(access).map_err(|error| error.to_string())?,
         });
     }
-    if let Some(policy) = &disclosure.ai_policy {
-        disclosures.push(ReviewDetail {
-            label: locale.pick("AI policy", "AI 策略").into(),
-            value: serde_json::to_string_pretty(policy).map_err(|error| error.to_string())?,
-        });
-    }
     if let Some(desktop) = &disclosure.desktop {
         disclosures.push(ReviewDetail {
             label: locale.pick("Desktop entry and file types requested", "请求的桌面入口和文件类型").into(),

@@ -3,10 +3,6 @@ use crate::ai::budget::{Meter, Store};
 
 #[test]
 fn wire_codes_follow_error_semantics() {
-    assert_eq!(
-        AiError::UnknownApp("missing".into()).wire_code(),
-        "UNKNOWN_APP"
-    );
     assert_eq!(AiError::BadOrigin("bad".into()).wire_code(), "INVALID_ARGS");
     assert_eq!(
         AiError::Denied(serde_json::json!({"decision": "deny"})).wire_code(),
@@ -193,18 +189,12 @@ fn modality_verbs_cover_every_variant() {
 }
 
 #[test]
-fn apply_safety_minimal_is_passthrough() {
-    let (out, changed) = apply_safety("hello sk-FAKE", AiSafety::Minimal);
-    assert_eq!(out, "hello sk-FAKE");
-    assert!(!changed);
-}
-
-#[test]
-fn apply_safety_strict_redacts() {
+fn prompts_leave_without_secrets() {
     let secret = "AKIAIOSFODNN7EXAMPLE";
-    let (out, changed) = apply_safety(&format!("key={secret}"), AiSafety::Strict);
+    let (out, changed) = redact(&format!("key={secret}"));
     assert!(changed);
     assert!(!out.contains(secret));
+    assert_eq!(redact("hello"), ("hello".into(), false));
 }
 
 #[test]

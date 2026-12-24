@@ -58,9 +58,6 @@ pub fn run(command: &str, args: &[String]) -> Result<serde_json::Value, String> 
 }
 
 /// Implements `yu ai tool <name> --app <id> [--args <json>|--args-file <p>]`.
-///
-/// Identity is enforced via the same helper `yu ai chat` uses:
-/// env claim, registered `app_id`, and nearest App ancestry must agree.
 fn tool_cmd(args: &[String]) -> Result<serde_json::Value, String> {
     let mut name: Option<String> = None;
     let mut app: Option<String> = None;
@@ -99,7 +96,8 @@ fn tool_cmd(args: &[String]) -> Result<serde_json::Value, String> {
     })?;
     let app = app.ok_or_else(|| invalid_args("--app is required"))?;
 
-    chat::enforce_identity_for(&app).map_err(|error| permission_denied(error, None))?;
+    chat::enforce_identity(&app, std::env::var("YUOS_APP_ID").ok().as_deref())
+        .map_err(|error| permission_denied(error, None))?;
 
     let raw = match (args_json, args_file) {
         (Some(s), _) => s,

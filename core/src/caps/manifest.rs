@@ -116,10 +116,10 @@ pub struct Manifest {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub widgets: BTreeMap<String, Widget>,
 
-    /// The kinds of text the App sends to AI models, shown when it is
-    /// installed. The `ai` permission is what allows the calls.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ai: Option<AiPolicy>,
+    /// Ignored; Apps built for earlier releases still have it. The `ai`
+    /// permission alone allows AI calls.
+    #[serde(default, skip_serializing)]
+    pub ai: serde::de::IgnoredAny,
 
     /// The single MCP-first App service contract, and the only place a
     /// manifest may declare agent-callable tools. Absent means the app
@@ -147,87 +147,6 @@ pub struct Manifest {
     /// resolver.
     #[serde(default)]
     pub dependencies: serde_json::Value,
-}
-
-// ---------------------------------------------------------------------------
-// AI policy
-// ---------------------------------------------------------------------------
-
-/// App AI input policy. Model selection and monthly budgets belong to the
-/// owner, not this declaration.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct AiPolicy {
-    /// Safety profile applied to every call. `strict` and `standard`
-    /// both run prompt-secret redaction (the kernel scrubs obvious
-    /// API keys / tokens / PEM blocks before the prompt reaches the
-    /// provider); `minimal` disables redaction and runs in
-    /// audit-only mode. The owner can lower a profile per-call with
-    /// `ai.bypass`; the app cannot.
-    ///
-    /// Reserved tiers — additional pipeline stages (injection
-    /// detection, response-side redaction, classifier-driven
-    /// human-in-the-loop review) may be added later without
-    /// renaming the variants. Apps should declare the tier they
-    /// *intend*; the kernel decides what runs inside it.
-    #[serde(default)]
-    pub safety: AiSafety,
-
-    /// Which prompt origins the app expects to handle. The kernel
-    /// rejects calls whose declared `origin` is not in this list.
-    /// Defaults to `["trusted"]` — apps must opt in to receiving
-    /// external content.
-    #[serde(default = "default_origins")]
-    pub origins: Vec<PromptOrigin>,
-
-    /// Allowlist of standalone legacy catalog operations (never model tools).
-    /// Each entry must be a known tool in
-    /// `crate::ai::tools::CATALOG`; unknown names are rejected at
-    /// install time so a typo can never reach the gate.
-    ///
-    /// The kernel still gates each actual tool call on the underlying
-    /// `needs` (e.g. `fs.read`). The default empty list exposes no catalog
-    /// operations; App-owned model functions use the chat request instead.
-    #[serde(default)]
-    pub tools: Vec<String>,
-}
-
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-pub enum AiSafety {
-    /// Prompt-secret redaction enabled. Default for any app
-    /// handling external content. Reserved as the home for
-    /// stricter pipeline stages added in future releases.
-    #[default]
-    Strict,
-    /// Prompt-secret redaction enabled. Same scrub set as `strict`
-    /// today; behaves as a distinct tier so future stricter stages
-    /// can land in `strict` without renaming.
-    Standard,
-    /// Audit-only. Redaction disabled. Reserved for fully trusted
-    /// system apps; user must confirm at install time.
-    Minimal,
-}
-
-/// Where the prompt content originated. Carrying this on every AI
-/// call gives the kernel a stable signal for downstream policy
-/// decisions (auditing, origin-allowlists in the manifest, and
-/// future safety stages that may treat external content more
-/// strictly than developer-authored prompts).
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-pub enum PromptOrigin {
-    /// Prompt is fully authored by the app developer.
-    Trusted,
-    /// Prompt contains text the user typed in this session.
-    UserInput,
-    /// Prompt contains content fetched from outside (email body, web
-    /// page, file contents, another agent's output). Apps must opt
-    /// in to receiving this origin via `ai.origins[]`.
-    ExternalContent,
-}
-
-fn default_origins() -> Vec<PromptOrigin> {
-    vec![PromptOrigin::Trusted]
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -886,31 +805,10 @@ pub enum ManifestError {
     #[error("manifest field `{field}`: {detail}")]
     TopLevelTextInvalid { field: &'static str, detail: String },
     #[error(
-        "operation `{op}`: need #{idx} (verb `{verb}`) is an AI verb but the manifest \
-         has no `ai` block — declare one with budget, safety, and origins"
-    )]
-    AiNeedMissingPolicy {
-        op: String,
-        idx: usize,
-        verb: String,
-    },
-    #[error(
-        "manifest `ai` block: `origins` list is empty — at least one of \
-         `trusted`, `user-input`, `external-content` is required"
-    )]
-    AiPolicyNoOrigins,
-    #[error(
         "manifest field `{field}`: apps cannot request `ai.bypass`; it is \
          reserved for the device owner"
     )]
     AiBypassNotAllowedForApps { field: &'static str },
-    #[error(
-        "manifest `ai.tools[]`: unknown tool `{name}` — not in the kernel \
-         catalog. Run `yu ai tools` to list known tools."
-    )]
-    AiUnknownTool { name: String },
-    #[error("manifest `ai.tools[]`: tool `{name}` declared twice")]
-    AiDuplicateTool { name: String },
     #[error("manifest `mcp` requires `schema_version: 2`")]
     McpSchemaVersion,
     #[error("manifest `mcp.tools` must contain at least one tool")]
@@ -957,15 +855,6 @@ pub enum ManifestError {
         tool: String,
         field: &'static str,
         detail: String,
-    },
-    #[error(
-        "mcp tool `{tool}`: need #{idx} (verb `{verb}`) is an AI verb but the \
-         manifest has no `ai` block — declare one with budget, safety, and origins"
-    )]
-    McpAiNeedMissingPolicy {
-        tool: String,
-        idx: usize,
-        verb: String,
     },
     #[error("manifest `desktop` block: {field}: {detail}")]
     DesktopInvalid { field: &'static str, detail: String },
@@ -1108,23 +997,6 @@ impl Manifest {
         Ok(m)
     }
 
-    /// Verify every entry in `ai.tools[]` exists in the kernel
-    /// catalog. The caller passes the catalog (typically
-    /// `crate::ai::tools::list_names()`) so this module stays free
-    /// of the `ai` dependency. No-op if the manifest has no `ai`
-    /// block or an empty allowlist.
-    pub fn validate_tools_against_catalog(&self, catalog: &[&str]) -> Result<(), ManifestError> {
-        let Some(policy) = self.ai.as_ref() else {
-            return Ok(());
-        };
-        for name in &policy.tools {
-            if !catalog.contains(&name.as_str()) {
-                return Err(ManifestError::AiUnknownTool { name: name.clone() });
-            }
-        }
-        Ok(())
-    }
-
     /// Parse one `app_calls` entry into `(app_id, tool)`.
     pub fn parse_app_call(entry: &str) -> Option<(&str, &str)> {
         let (app, tool) = entry.split_once('/')?;
@@ -1257,18 +1129,6 @@ impl Manifest {
                 field: "name",
                 detail: d,
             })?;
-
-        if let Some(policy) = &self.ai {
-            if policy.origins.is_empty() {
-                return Err(ManifestError::AiPolicyNoOrigins);
-            }
-            let mut seen = std::collections::BTreeSet::new();
-            for name in &policy.tools {
-                if !seen.insert(name.as_str()) {
-                    return Err(ManifestError::AiDuplicateTool { name: name.clone() });
-                }
-            }
-        }
 
         for (op_name, op) in &self.operations {
             if !is_valid_operation_key(op_name) {

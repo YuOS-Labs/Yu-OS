@@ -6,7 +6,7 @@ fn stt_detects_its_audio_format_from_bytes() {
         Input::Stt {
             audio_base64: STANDARD.encode(audio),
         }
-        .prepare(AiSafety::Strict)
+        .prepare()
     };
     let cases: [(&[u8], &str); 4] = [
         (b"RIFF\x24\0\0\0WAVEfmt ", "wav"),

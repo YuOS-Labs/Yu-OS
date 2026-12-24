@@ -12,8 +12,8 @@ use serde_json::{json, Value};
 use crate::agent::llm::run_log::{self, LlmRunRecord};
 use crate::agent::llm::types::{FinishReason, Usage};
 use crate::agent::media::tts::AudioFormat;
-use crate::caps::manifest::AiSafety;
-use crate::caps::{Cap, Scope, Verb};
+use crate::caps::manifest::CONFIGURED_AI_MODEL;
+use crate::caps::Verb;
 use crate::model::tasks::decision::{DecisionRequest, Question};
 use crate::yuosd::authority::Decision;
 use crate::yuosd::routes::Command;
@@ -91,17 +91,17 @@ impl Input {
         }
     }
 
-    fn prepare(self, safety: AiSafety) -> Result<Prepared, AiError> {
-        fn text(value: String, safety: AiSafety) -> Result<String, AiError> {
+    fn prepare(self) -> Result<Prepared, AiError> {
+        fn text(value: String) -> Result<String, AiError> {
             if value.trim().is_empty() {
                 return Err(AiError::InvalidInference("AI input text cannot be blank"));
             }
-            Ok(gate::apply_safety(&value, safety).0)
+            Ok(gate::redact(&value).0)
         }
         Ok(match self {
-            Self::Embed { text: data } => Prepared::Embed(text(data, safety)?),
-            Self::Tts { text: data } => Prepared::Tts(text(data, safety)?),
-            Self::Imagegen { prompt } => Prepared::Imagegen(text(prompt, safety)?),
+            Self::Embed { text: data } => Prepared::Embed(text(data)?),
+            Self::Tts { text: data } => Prepared::Tts(text(data)?),
+            Self::Imagegen { prompt } => Prepared::Imagegen(text(prompt)?),
             Self::Stt { audio_base64 } => {
                 let audio = STANDARD.decode(audio_base64).map_err(|_| {
                     AiError::InvalidInference("audio must be standard padded base64")
@@ -248,15 +248,19 @@ async fn run_inner(
     let origin = request.origin.as_str();
     let verb = request.input.verb();
     let cfg = crate::config::current_snapshot();
-    let target = providers::Target::resolve(verb, &cfg)?;
-    model.clone_from(&target.model);
-    let authorization = authority.require(Cap::new(verb, Scope::name(&target.model)));
-    let (policy, app_cap) = gate::app_policy(app, origin, verb, Some(authority))?;
-    let _authorized = authorization.map_err(|error| AiError::Denied(json!({"error": error})))?;
+    let target = providers::Target::resolve(verb, &cfg);
+    if let Ok(target) = &target {
+        model.clone_from(&target.model);
+    }
+    // The broker withholds every answer given before the permission is spent.
+    let configured = target.as_ref().map_or(CONFIGURED_AI_MODEL, |target| target.model.as_str());
+    gate::require_permission(Some(authority), app, verb, configured)?;
+    let target = target?;
+    let app_cap = gate::monthly_limit(app)?;
     if !target.is_configured() {
         return Err(AiError::Provider("The configured AI model is unavailable; check Yu OS settings".into()));
     }
-    let input = request.input.prepare(policy.safety)?;
+    let input = request.input.prepare()?;
     let units = input.units()?;
     if let Some(limit) = request.max_units.filter(|limit| units > *limit) {
         return Err(AiError::RequestBudgetExceeded {

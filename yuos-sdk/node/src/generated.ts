@@ -331,7 +331,7 @@ export interface Manifest {
   entry?: string;
   permissions?: ("network" | "background" | "usb" | "printing" | "files" | "camera" | "microphone" | "location" | "bluetooth" | "contacts" | "calendar" | "calendar-invitations" | "calendar-write" | "screen" | "notifications" | "apps" | "clipboard" | "ai" | "browser" | "full-disk" | "accessibility" | "input-monitoring")[];
   operations?: Record<string, unknown>;
-  ai?: Aipolicy;
+  ai?: Record<string, unknown>;
   mcp?: Mcpservice;
   objects?: Record<string, unknown>;
   widgets?: Record<string, Widget>;
@@ -457,17 +457,6 @@ export interface Needcondition {
   kind: "arg-present" | "arg-equals" | "arg-not-equals";
   arg: string;
   value?: unknown;
-}
-
-/**
- * aiPolicy.
- * App AI origin and safety policy. The owner configures models and budgets in
- * system Settings.
- */
-export interface Aipolicy {
-  safety?: "strict" | "standard" | "minimal";
-  origins?: ("trusted" | "user-input" | "external-content")[];
-  tools?: string[];
 }
 
 /**

@@ -28,7 +28,6 @@ fn manifest() -> Manifest {
 fn disclosure_covers_coarse_permission_tiers_and_service_without_granting() {
     let review = PermissionReview::from_manifest(&manifest()).unwrap();
     assert!(!review.permissions_granted);
-    assert!(review.ai_policy.is_none());
     let encoded = serde_json::to_value(&review).unwrap();
     assert_eq!(encoded["schema_version"], 1);
     assert_eq!(encoded["permissions_granted"], false);

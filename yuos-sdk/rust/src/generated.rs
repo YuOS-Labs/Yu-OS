@@ -348,7 +348,7 @@ pub struct Manifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operations: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ai: Option<Aipolicy>,
+    pub ai: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp: Option<Mcpservice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -489,19 +489,6 @@ pub struct Needcondition {
     pub arg: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<serde_json::Value>,
-}
-
-/// aiPolicy
-/// App AI origin and safety policy. The owner configures models and budgets in
-/// system Settings.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct Aipolicy {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub safety: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub origins: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tools: Option<Vec<String>>,
 }
 
 /// mcpService

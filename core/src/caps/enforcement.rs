@@ -94,9 +94,6 @@ pub enum Mode {
 
 impl Mode {
     fn from_env() -> Self {
-        if process_has_no_new_privs() && std::env::var_os("YUOS_EXTENSION_HOST").is_some() {
-            return Mode::Strict;
-        }
         match std::env::var("YUOS_PERMS_MODE").as_deref() {
             Ok("permissive") => Mode::Permissive,
             // Includes the explicit "strict" value and any other value

@@ -386,43 +386,6 @@ fn install_rejects_missing_manifest() {
 }
 
 #[test]
-fn install_rejects_unknown_tool_in_manifest() {
-    let pid = std::process::id();
-    let src = std::env::temp_dir().join(format!("yuos-install-bad-tool-src-{pid}"));
-    let dst = std::env::temp_dir().join(format!("yuos-install-bad-tool-dst-{pid}"));
-    let _ = std::fs::remove_dir_all(&src);
-    let _ = std::fs::remove_dir_all(&dst);
-    write_min_app(
-        &src,
-        "bad",
-        r#"{
-              "id": "bad",
-              "version": "0.0.1",
-              "name": {"en": "Bad"},
-              "ai": {
-                "budget": {"monthly_units": 1},
-                "safety": "strict",
-                "origins": ["trusted"],
-                "tools": ["fs.unicorn"]
-              }
-            }"#,
-    );
-
-    let prev_apps = std::env::var_os("YUOS_APPS_DIR");
-    std::env::set_var("YUOS_APPS_DIR", &dst);
-    let err = install_cmd(&[src.display().to_string()]).unwrap_err();
-    match prev_apps {
-        Some(x) => std::env::set_var("YUOS_APPS_DIR", x),
-        None => std::env::remove_var("YUOS_APPS_DIR"),
-    }
-    let _ = std::fs::remove_dir_all(&src);
-    let _ = std::fs::remove_dir_all(&dst);
-
-    assert!(err.contains("manifest catalog check"), "got: {err}");
-    assert!(err.contains("fs.unicorn"), "got: {err}");
-}
-
-#[test]
 fn install_copies_non_ai_app_with_permission_disclosure() {
     let pid = std::process::id();
     let src = std::env::temp_dir().join(format!("yuos-install-noai-src-{pid}"));
@@ -748,7 +711,6 @@ fn dev_and_pack_run_and_package_unsigned_app_with_string_needs() {
   "version": "0.1.0",
   "name": {"en": "Hello Dev"},
   "permissions": ["ai"],
-  "ai": {},
   "operations": {
     "echo": {
       "label": {"en": "Echo text"},

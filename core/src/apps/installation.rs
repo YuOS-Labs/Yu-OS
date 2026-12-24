@@ -55,10 +55,6 @@ impl DirectoryInstall {
             .map_err(|e| format!("read {}: {e}", manifest_path.display()))?;
         let manifest = AppManifest::from_json(&body)
             .map_err(|e| format!("parse {}: {e}", manifest_path.display()))?;
-        let catalog = crate::ai::tools::list_names();
-        manifest
-            .validate_tools_against_catalog(&catalog)
-            .map_err(|e| format!("manifest catalog check: {e}"))?;
 
         let dest = match existing {
             Some(path) => {
@@ -273,9 +269,6 @@ fn validate_install_tree(
             manifest.id
         ));
     }
-    manifest
-        .validate_tools_against_catalog(&crate::ai::tools::list_names())
-        .map_err(|e| format!("{description} manifest catalog check: {e}"))?;
 
     let app = App {
         manifest: manifest.clone(),

@@ -286,7 +286,7 @@ type Manifest struct {
 	Entry string `json:"entry,omitempty"`
 	Permissions []string `json:"permissions,omitempty"`
 	Operations map[string]interface{} `json:"operations,omitempty"`
-	Ai *Aipolicy `json:"ai,omitempty"`
+	Ai map[string]interface{} `json:"ai,omitempty"`
 	Mcp *Mcpservice `json:"mcp,omitempty"`
 	Objects map[string]interface{} `json:"objects,omitempty"`
 	Widgets map[string]Widget `json:"widgets,omitempty"`
@@ -388,15 +388,6 @@ type Needcondition struct {
 	Kind string `json:"kind"`
 	Arg string `json:"arg"`
 	Value *interface{} `json:"value,omitempty"`
-}
-
-// Aipolicy — aiPolicy.
-// App AI origin and safety policy. The owner configures models and budgets in
-// system Settings.
-type Aipolicy struct {
-	Safety string `json:"safety,omitempty"`
-	Origins []string `json:"origins,omitempty"`
-	Tools []string `json:"tools,omitempty"`
 }
 
 // Mcpservice — mcpService.

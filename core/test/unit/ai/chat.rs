@@ -29,10 +29,8 @@ fn rejects_unknown_flag() {
 }
 
 #[test]
-fn identity_rejects_unset_env() {
-    let err = enforce_identity("summarize", None).unwrap_err();
-    assert!(err.contains("YUOS_APP_ID is not set"), "got: {err}");
-    assert!(err.contains("summarize"), "got: {err}");
+fn identity_leaves_callers_other_than_apps_alone() {
+    assert!(enforce_identity("summarize", None).is_ok());
 }
 
 #[test]

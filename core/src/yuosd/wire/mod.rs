@@ -319,7 +319,7 @@ impl Fault {
             Fault::TooManyRequests => "yuosd has too many requests in flight",
             Fault::RouteBusy => "this yuosd command has too many requests in flight",
             Fault::DuplicateRequest => "this request id was already served",
-            Fault::NotAuthorized => "yuosd command requires root",
+            Fault::NotAuthorized => "the caller is not authorized for this yuosd command",
             Fault::RouteTimeout => "yuosd command exceeded its time budget",
             Fault::JournalUnavailable => {
                 "yuosd could not record this mutation in the session journal and refused to run it"

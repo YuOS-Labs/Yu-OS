@@ -27,9 +27,8 @@ pub type AppManifest = crate::caps::manifest::Manifest;
 /// `provenance` is `Ok` only when the whole package authenticated. An
 /// `Err` App is **quarantined**: it still appears in listings (with the
 /// reason) so an operator can see and fix it, but no authority-bearing
-/// caller may use its manifest. Capability derivation, AI policy,
-/// session launch and command dispatch all go through
-/// [`App::require_verified`].
+/// caller may use its manifest. Capability derivation, session launch
+/// and command dispatch all go through [`App::require_verified`].
 #[derive(Debug, Clone)]
 pub struct App {
     pub manifest: AppManifest,

@@ -306,7 +306,7 @@ fn system_review_rejects_corrupted_permission_snapshots() {
     review.contract_digest = "not-the-reviewed-contract".into();
     save(&review).unwrap();
     assert!(get(1000, &review.id).is_err());
-    assert!(pending(1000, 100).is_err());
+    assert!(pending(1000, 100).unwrap().is_empty());
 }
 
 #[test]

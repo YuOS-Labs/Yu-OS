@@ -2090,10 +2090,6 @@ fn run_operation(
     // function.
     let app_dir = launch.dir();
     let manifest = launch.manifest();
-    let catalog = crate::ai::tools::list_names();
-    manifest
-        .validate_tools_against_catalog(&catalog)
-        .map_err(|e| format!("verified manifest for `{}`: {e}", launch.app_id()))?;
     let runtime = manifest.runtime;
     let entry = manifest
         .entry

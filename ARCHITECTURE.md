@@ -176,7 +176,7 @@ No publication, pin adoption or installed runtime acceptance follows from this
 source change.
 
 `yu app install --review` authenticates a package and projects every declared
-operation/MCP permission, conditional scope, AI policy and execution surface.
+operation/MCP permission, conditional scope and execution surface.
 Ordinary directory installation now creates a protected owner-scoped review in
 the OS approvals root. The terminal presenter obtains a decision through the
 privileged OS helper, and the installer consumes confirmation against the

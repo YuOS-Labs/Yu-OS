@@ -322,7 +322,7 @@ class Manifest(_ManifestRequired, total=False):
     entry: str
     permissions: List[str]
     operations: Dict[str, Any]
-    ai: "Aipolicy"
+    ai: Dict[str, Any]
     mcp: "Mcpservice"
     objects: Dict[str, Any]
     widgets: Dict[str, "Widget"]
@@ -447,16 +447,6 @@ class Needcondition(_NeedconditionRequired, total=False):
     """needCondition.
     """
     value: Any
-
-class Aipolicy(TypedDict, total=False):
-    """aiPolicy.
-
-    App AI origin and safety policy. The owner configures models and budgets in
-    system Settings.
-    """
-    safety: str
-    origins: List[str]
-    tools: List[str]
 
 class _McpserviceRequired(TypedDict):
     tools: List["Mcptool"]

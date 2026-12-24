@@ -5,10 +5,9 @@ use serde_json::Value;
 use yuos_sdk::generated::{AiAppTool, AiChatRequest, AiToolTurn};
 
 use crate::agent::llm::types::{ChatResponse, ContentBlock, FinishReason, Message, Role, Tool};
-use crate::caps::manifest::AiSafety;
 use crate::yuosd::wire::bounded::AI_CHAT_REQUEST_BYTES;
 
-use super::gate::{apply_safety, AiError, ChatRequest, ProposedToolCall};
+use super::gate::{redact, AiError, ChatRequest, ProposedToolCall};
 
 #[derive(Debug, Default, Clone)]
 pub(crate) struct AppTools {
@@ -67,7 +66,6 @@ impl AppTools {
         &self,
         provider: &str,
         model: &str,
-        safety: AiSafety,
         messages: &mut Vec<Message>,
         redacted: &mut bool,
     ) -> Result<Vec<Tool>, AiError> {
@@ -108,7 +106,7 @@ impl AppTools {
             }
             let mut assistant = Vec::new();
             if let Some(text) = &turn.text {
-                let (text, changed) = apply_safety(text, safety);
+                let (text, changed) = redact(text);
                 *redacted |= changed;
                 assistant.push(ContentBlock::Text { text });
             }
@@ -146,7 +144,7 @@ impl AppTools {
                     .ok_or(AiError::InvalidToolTurn(
                         "provide one result for every tool call",
                     ))?;
-                let (content, changed) = apply_safety(&result.content, safety);
+                let (content, changed) = redact(&result.content);
                 *redacted |= changed;
                 assistant.push(ContentBlock::ToolUse {
                     id: call.id.clone(),

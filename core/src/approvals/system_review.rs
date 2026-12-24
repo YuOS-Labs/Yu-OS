@@ -174,9 +174,6 @@ fn snapshot(package: &VerifiedPackage) -> Result<(Manifest, PermissionReview), S
     if manifest.id != package.id() {
         return Err("App manifest identity does not match the authenticated package".into());
     }
-    manifest
-        .validate_tools_against_catalog(&crate::ai::tools::list_names())
-        .map_err(|error| format!("App review catalog check: {error}"))?;
     let review = PermissionReview::from_manifest(&manifest)?;
     Ok((manifest, review))
 }
@@ -280,9 +277,11 @@ fn records(owner: u32) -> Result<Vec<ReviewRecord>, String> {
         {
             continue;
         }
-        let record = read_record(&path)?;
-        if record.owner_uid == owner {
-            records.push(record);
+        match read_record(&path) {
+            Ok(record) if record.owner_uid == owner => records.push(record),
+            Ok(_) => {}
+            // One that another release wrote must not stop every App.
+            Err(error) => tracing::warn!(review = %path.display(), %error, "skipped a system review"),
         }
     }
     records.sort_by_key(|record| (record.requested_at, record.id.clone()));

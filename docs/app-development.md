@@ -889,7 +889,7 @@ and ship an app
 | `yu app submit <file.deb> [--repo <owner/repo>]` | Submit a packaged `.deb` archive to the Store review queue (`YuOS-Labs/yuos-app/submissions/incoming/`). |
 | `yu app lint [<id>]` | Check declared MCP entrypoints and translation files, and look for blocked model-provider imports in Python files. Run on every discovered App if no ID is given. |
 | `yu app tool list [<id>]` | Show the manifest-declared MCP tools this App exposes through the private Gateway. |
-| `yu app install <dir> --review` | Verify the package and return its requested permissions, scopes, conditions, AI policy and execution surfaces as JSON, without installing or granting anything. |
+| `yu app install <dir> --review` | Verify the package and return its requested permissions, scopes, conditions and execution surfaces as JSON, without installing or granting anything. |
 | `sudo yu app install <dir> [--force] [--yes]` | Ask Root to publish a signed App into its configured App root after protected review. `--yes` cannot replace first review. Installing an unsigned directory with `--dev-trust` is not supported. |
 | `yu review pending` | List and present the current user's App reviews and existing capability requests using the shared OS review contract. |
 | `yu review watch` | Print the current user's pending reviews as JSON lines, one line whenever they change. |
@@ -908,7 +908,7 @@ remain unresolved until invocation: listing a file or host parameter is not
 permission to access every file or host.
 
 The review also lists the declared desktop surface, MCP lifecycle and external
-Agent access, and the AI policy. Its `contract_digest` describes the
+Agent access. Its `contract_digest` describes the
 permission-related contract, including argument constraints, conditions and
 execution surfaces. It excludes the App version and capability-purpose text,
 so changing release numbers or explanations alone does not imply a permission

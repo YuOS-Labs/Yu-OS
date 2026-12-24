@@ -6,13 +6,11 @@ entry below is:
 
 * **Verb-bound** — each Tool maps to exactly one capability verb
   (e.g. `fs.read`, `data.kv.read`). The kernel runs `caps::require`
-  against the App's grant before any side-effect, so listing a Tool
-  in `ai.tools[]` does *not* widen the App's permissions.
+  against the App's grant before any side-effect. That capability is
+  all a call needs; the manifest does not list Tools.
 
-* **Identity-pinned** — the bridge derives the App identity from the
-  verified package and binds the launch to a daemon-registered workload.
-  Process environment and CLI flags are runtime inputs, not independent
-  identity proofs.
+* **Attributed** — an App can only name itself in `--app`. The grant
+  comes from its registered session, not from that flag.
 
 * **Audited** — `yu ai tool` writes one `LlmRunRecord` per
   invocation to the same `<log_dir>/ai.jsonl` stream as `yu ai
@@ -37,13 +35,8 @@ see [`docs/app-ai-integration.md`](./app-ai-integration.md).
 
 ## Calling a catalog operation from App code
 
-The App explicitly calls `yu ai tool <name>` or the SDK's `tools.call`. Its
-manifest must list the name in `ai.tools[]`, and the call needs the matching
-capability and scope. No model or Agent is invoked.
-
-Unknown names in `ai.tools[]` are rejected at install/launch time
-(see `Manifest::validate_tools_against_catalog`); duplicates are
-rejected by `Manifest::validate()`.
+The App explicitly calls `yu ai tool <name>` or the SDK's `tools.call`. The
+call needs the matching capability and scope. No model or Agent is invoked.
 
 ---
 
@@ -64,8 +57,8 @@ Read a UTF-8 text file. Returns the file body.
 
 * **Verb** `fs.read`
 * **Scope binding** `from-arg path` — the `path` argument is the
-  scope the gate enforces. Listing this tool does not let the App
-  read files outside the App's granted `fs.read` scope. The kernel opens
+  scope the gate enforces. The App cannot read files outside its
+  granted `fs.read` scope. The kernel opens
   the file without following a final symlink, authorizes the opened
   descriptor's resolved target, and reads from that same descriptor.
 * **Args**
@@ -197,7 +190,6 @@ catalog can never drift from the implementation:
 After landing the change:
 
 * `yu ai tools` will start reporting the new entry.
-* Apps must list the name in `app.json`'s `ai.tools[]` before using
-  `yu ai tool <name>`. This does not attach it to inference.
+* Apps can use `yu ai tool <name>`. This does not attach it to inference.
 * The audit stream will record `model="tool:<your_name>"` rows; no
   dashboard changes are needed.

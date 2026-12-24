@@ -652,12 +652,8 @@ fn full_example_round_trips() {
     assert_eq!(back.permissions, [crate::caps::AppPermission::Files]);
 }
 
-// ---------------------------------------------------------------
-// AI policy block
-// ---------------------------------------------------------------
-
 #[test]
-fn ai_block_with_valid_policy_parses() {
+fn apps_built_with_the_former_ai_block_still_load() {
     let m = Manifest::from_json(
         r#"{
               "id": "summarize",
@@ -666,22 +662,14 @@ fn ai_block_with_valid_policy_parses() {
               "permissions": ["ai"],
               "ai": {
                 "safety": "strict",
-                "origins": ["external-content"]
-              },
-              "operations": {
-                "run": {
-                  "label": {"en": "Summarize text"}
-                }
+                "origins": [],
+                "tools": ["fs.unicorn"]
               }
             }"#,
     )
     .unwrap();
-    let policy = m.ai.as_ref().unwrap();
-    assert_eq!(policy.safety, AiSafety::Strict);
-    assert_eq!(policy.origins, vec![PromptOrigin::ExternalContent]);
-    assert!(!serde_json::to_value(policy).unwrap().as_object().unwrap().contains_key("budget"));
+    assert!(serde_json::to_value(&m).unwrap().get("ai").is_none());
 }
-
 
 #[test]
 fn ai_bypass_is_not_a_coarse_permission() {
@@ -689,136 +677,6 @@ fn ai_bypass_is_not_a_coarse_permission() {
         "id":"rogue","version":"1","name":{"en":"Rogue"},"permissions":["ai.bypass"]
     }"#).unwrap_err();
     assert!(matches!(error, ManifestError::Json(_)));
-}
-
-#[test]
-fn ai_block_with_empty_origins_rejected() {
-    let err = Manifest::from_json(
-        r#"{
-              "id": "summarize",
-              "version": "0.1",
-              "name": {"en": "Summarize"},
-              "ai": {
-                "budget": {"monthly_units": 1},
-                "safety": "strict",
-                "origins": []
-              }
-            }"#,
-    )
-    .unwrap_err();
-    assert!(matches!(err, ManifestError::AiPolicyNoOrigins));
-}
-
-#[test]
-fn ai_origins_default_to_trusted() {
-    let m = Manifest::from_json(
-        r#"{
-              "id": "summarize",
-              "version": "0.1",
-              "name": {"en": "Summarize"},
-              "ai": {
-                "budget": {"monthly_units": 1},
-                "safety": "strict"
-              }
-            }"#,
-    )
-    .unwrap();
-    let policy = m.ai.as_ref().unwrap();
-    assert_eq!(policy.origins, vec![PromptOrigin::Trusted]);
-}
-
-#[test]
-fn ai_tools_default_to_empty_list() {
-    let m = Manifest::from_json(
-        r#"{
-              "id": "summarize",
-              "version": "0.1",
-              "name": {"en": "Summarize"},
-              "ai": {
-                "budget": {"monthly_units": 1},
-                "safety": "strict",
-                "origins": ["trusted"]
-              }
-            }"#,
-    )
-    .unwrap();
-    let policy = m.ai.as_ref().unwrap();
-    assert!(policy.tools.is_empty());
-}
-
-#[test]
-fn ai_tools_duplicate_entry_rejected() {
-    let err = Manifest::from_json(
-        r#"{
-              "id": "summarize",
-              "version": "0.1",
-              "name": {"en": "Summarize"},
-              "ai": {
-                "budget": {"monthly_units": 1},
-                "safety": "strict",
-                "origins": ["trusted"],
-                "tools": ["fs.read_text", "kv.get", "fs.read_text"]
-              }
-            }"#,
-    )
-    .unwrap_err();
-    assert!(matches!(err, ManifestError::AiDuplicateTool { ref name } if name == "fs.read_text"));
-}
-
-#[test]
-fn ai_tools_unknown_name_rejected_against_catalog() {
-    let m = Manifest::from_json(
-        r#"{
-              "id": "summarize",
-              "version": "0.1",
-              "name": {"en": "Summarize"},
-              "ai": {
-                "budget": {"monthly_units": 1},
-                "safety": "strict",
-                "origins": ["trusted"],
-                "tools": ["fs.read_text", "fs.unicorn"]
-              }
-            }"#,
-    )
-    .unwrap();
-    let err = m
-        .validate_tools_against_catalog(&["fs.read_text", "kv.get"])
-        .unwrap_err();
-    assert!(matches!(err, ManifestError::AiUnknownTool { ref name } if name == "fs.unicorn"));
-}
-
-#[test]
-fn ai_tools_known_names_pass_catalog_check() {
-    let m = Manifest::from_json(
-        r#"{
-              "id": "summarize",
-              "version": "0.1",
-              "name": {"en": "Summarize"},
-              "ai": {
-                "budget": {"monthly_units": 1},
-                "safety": "strict",
-                "origins": ["trusted"],
-                "tools": ["fs.read_text", "kv.get"]
-              }
-            }"#,
-    )
-    .unwrap();
-    assert!(m
-        .validate_tools_against_catalog(&["fs.read_text", "fs.list", "kv.get"])
-        .is_ok());
-}
-
-#[test]
-fn manifest_without_ai_block_skips_tool_catalog_check() {
-    let m = Manifest::from_json(
-        r#"{
-              "id": "calc",
-              "version": "0.1",
-              "name": {"en": "Calc"}
-            }"#,
-    )
-    .unwrap();
-    assert!(m.validate_tools_against_catalog(&[]).is_ok());
 }
 
 // -----------------------------------------------------------------

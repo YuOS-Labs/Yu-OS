@@ -35,7 +35,7 @@
       "description": "Optional human CLI operations keyed by command name. Each is invokable as `yu app <id> <op>` but is never an Agent tool. Values conform to #/$defs/operation.",
       "additionalProperties": { "$ref": "#/$defs/operation" }
     },
-    "ai": { "$ref": "#/$defs/aiPolicy", "description": "AI policy. Required iff any operation, MCP tool or GUI entry declares an ai.* need." },
+    "ai": { "type": "object", "deprecated": true, "description": "Ignored. The `ai` permission alone allows AI calls. Omit this object in new manifests." },
     "mcp": { "$ref": "#/$defs/mcpService", "description": "The App's authenticated MCP service and sole Agent/App tool interface." },
     "objects": {
       "type": "object",
@@ -355,16 +355,6 @@
         "kind": { "type": "string", "enum": ["arg-present", "arg-equals", "arg-not-equals"] },
         "arg": { "type": "string" },
         "value": { "not": { "type": "null" } }
-      }
-    },
-    "aiPolicy": {
-      "type": "object",
-      "description": "App AI origin and safety policy. The owner configures models and budgets in system Settings.",
-      "additionalProperties": true,
-      "properties": {
-        "safety": { "type": "string", "enum": ["strict", "standard", "minimal"], "description": "Safety profile. Defaults to strict." },
-        "origins": { "type": "array", "items": { "type": "string", "enum": ["trusted", "user-input", "external-content"] }, "description": "Prompt origins the app accepts. Defaults to [\"trusted\"]." },
-        "tools": { "type": "array", "items": { "type": "string" }, "description": "Allowlist for legacy standalone catalog operations, not model tools." }
       }
     },
     "mcpService": {

@@ -420,9 +420,6 @@ fn tool_cmd(
 /// Validation:
 ///   * `<source>/app.json` must parse via `Manifest::from_json` — same
 ///     rules every existing App goes through at discover/launch time.
-///   * `ai.tools[]` must be a subset of the live kernel catalog
-///     (`crate::ai::tools::list_names()`); typoed entries are rejected
-///     before anything is copied to disk.
 ///   * The manifest's `id` is the install destination dir name. If the
 ///     source's parent dir name differs, that's fine — the manifest is
 ///     authoritative.
@@ -1168,10 +1165,6 @@ pub(super) fn dev_cmd(args: &[String], stdin_data: Option<Vec<u8>>) -> Result<Op
         .map_err(|e| format!("read {}: {e}", manifest_path.display()))?;
     let manifest = apps::AppManifest::from_json(&body)
         .map_err(|e| format!("parse {}: {e}", manifest_path.display()))?;
-    let catalog = crate::ai::tools::list_names();
-    manifest
-        .validate_tools_against_catalog(&catalog)
-        .map_err(|e| format!("manifest catalog check: {e}"))?;
     let app_probe = apps::App {
         manifest: manifest.clone(),
         dir: dir.to_path_buf(),
@@ -1255,7 +1248,9 @@ pub(super) fn dev_cmd(args: &[String], stdin_data: Option<Vec<u8>>) -> Result<Op
         .env("YUOS_ARGS_JSON", &args_json)
         .env("YUOS_DATA_DIR", &data_dir_str)
         .env("YUOS_APPS_DIR", &apps_dir_str);
-    if manifest.ai.is_some() && env::var_os("YUOS_DEV_AI_URL").is_none() {
+    if manifest.permissions.contains(&crate::caps::AppPermission::Ai)
+        && env::var_os("YUOS_DEV_AI_URL").is_none()
+    {
         proc.env("YUOS_DEV_AI_URL", "http://127.0.0.1:11434/v1");
     }
     if env::var_os("YUOS_SDK_PYTHON_DIR").is_none() {

@@ -595,8 +595,8 @@ rather than dropped:
 
 - `yu app` lists it with `"trust": "quarantined"`, `"runnable": false`
   and the reason.
-- Capability derivation, AI policy resolution, session binding and
-  command dispatch all refuse it.
+- Capability derivation, session binding and command dispatch all
+  refuse it.
 - Skills and MCP packages appear in the loader/discovery diagnostics
   with the same reason.
 

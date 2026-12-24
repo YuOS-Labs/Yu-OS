@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::caps::manifest::{
-    AiPolicy, Arg, Desktop, Manifest, McpAccess, McpLifecycle, NeedCondition, Runtime,
+    Arg, Desktop, Manifest, McpAccess, McpLifecycle, NeedCondition, Runtime,
 };
 use crate::caps::{AppPermission, Risk, Scope, Verb};
 use crate::i18n::LocalizedText;
@@ -61,7 +61,6 @@ pub struct PermissionReview {
     pub app_version: String,
     pub name: LocalizedText,
     pub permissions: Vec<RequestedPermission>,
-    pub ai_policy: Option<AiPolicy>,
     pub service: Option<ServiceDisclosure>,
     pub desktop: Option<Desktop>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -117,7 +116,6 @@ impl PermissionReview {
             app_version: manifest.version.clone(),
             name: manifest.name.clone(),
             permissions,
-            ai_policy: manifest.ai.clone(),
             service: manifest.mcp.as_ref().map(|service| ServiceDisclosure {
                 lifecycle: service.lifecycle,
                 access: service.access.clone(),
@@ -156,7 +154,8 @@ impl PermissionReview {
             "schema_version": self.schema_version,
             "app_id": self.app_id,
             "permissions": permissions,
-            "ai_policy": self.ai_policy,
+            // Kept so that confirmations saved by earlier releases still match.
+            "ai_policy": null,
             "service": self.service,
             "desktop": self.desktop,
         });
@@ -232,13 +231,6 @@ impl PermissionReview {
                 gui.runtime.as_str(),
                 quote(&gui.entry)?,
                 quote(&gui.exec)?,
-            ));
-        }
-        if let Some(policy) = &self.ai_policy {
-            text.push_str(&format!(
-                "\nAI policy:\n{}\n",
-                serde_json::to_string_pretty(policy)
-                    .map_err(|error| format!("format App AI policy: {error}"))?,
             ));
         }
         Ok(text)

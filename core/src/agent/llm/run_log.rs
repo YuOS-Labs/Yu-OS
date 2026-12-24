@@ -122,12 +122,9 @@ pub struct LlmRunRecord {
     #[serde(default = "default_decision")]
     pub decision: String,
 
-    /// Short stable token describing **why** the gate denied
-    /// (`"no_ai_policy" | "unknown_verb" | "bad_origin" |
-    /// "untrusted_verb_required" |
-    /// "model_not_allowed" | "no_default_model" | "caps_denied" |
-    /// "budget_exceeded" | "safety_block" | "unknown_app" |
-    /// "internal"`). `None` when `decision == "allowed"`.
+    /// Short stable token describing **why** the gate denied, such as
+    /// `"caps_denied"` or `"budget_exceeded"`; `ai::gate` lists them.
+    /// `None` when `decision == "allowed"`.
     #[serde(default)]
     pub denial_reason: Option<String>,
 

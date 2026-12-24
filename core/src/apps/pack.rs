@@ -46,10 +46,6 @@ pub(crate) fn pack_app_deb(
         .map_err(|e| format!("read {}: {e}", manifest_path.display()))?;
     let manifest = AppManifest::from_json(&raw_manifest)
         .map_err(|e| format!("parse {}: {e}", manifest_path.display()))?;
-    let catalog = crate::ai::tools::list_names();
-    manifest
-        .validate_tools_against_catalog(&catalog)
-        .map_err(|e| format!("manifest catalog check: {e}"))?;
     let app_probe = super::App {
         manifest: manifest.clone(),
         dir: source_dir.to_path_buf(),
