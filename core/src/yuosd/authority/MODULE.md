@@ -10,7 +10,8 @@ before its handler runs.
 ## Responsibilities
 
 - Issue grants bound to a principal, subject, audience, capability set, issuer,
-  expiry, use budget and lineage.
+  use budget and lineage. Time does not end a grant: revocation, a spent budget
+  or the end of its process does.
 - Reference them by opaque, non-enumerable handles that are never serialized,
   logged or stored in the clear.
 - Enforce monotonic attenuation: caps, audience, expiry and use budget only ever
@@ -19,8 +20,8 @@ before its handler runs.
   a multi-capability spend is all-or-none.
 - Provide the mandatory route middleware and the decision handlers re-check
   through.
-- Emit typed audit facts for every issuance, attenuation, use, exhaustion,
-  expiry and revocation.
+- Emit typed audit facts for every issuance, attenuation, use, exhaustion and
+  revocation.
 
 ## Key Files
 
@@ -41,8 +42,12 @@ before its handler runs.
 | --- | --- | --- |
 | `Peer` | Acts for the connecting process; no grant is resolved | daemon, task/Activity views, operation previews, context, permission, transaction, App registration, scheduler |
 | `Session` | Addressed by an App/MCP session; runs under the grant derived at bind | privileged system providers |
-| `PeerSession` | Addressed by the caller's own registered session; authenticated from process ancestry and given a single-use request-scoped grant | `system.package.restore`, `system.service.restore`, `credential.oauth-refresh` |
+| `PeerSession` | Addressed by the caller's own registered session; authenticated from process ancestry and given a single-use grant that ends with the request. An App or MCP session is held to its own capabilities | `system.package.restore`, `system.service.restore`, `credential.oauth-refresh` |
 | `Handle` | Addressed by the opaque handle itself | App session bind / set-transient / deregister |
+
+A program the signed-in person runs may name the App it speaks for in `app_id`.
+An App or MCP session may not: it is whoever the daemon registered, and one
+registered without an App fails every App-only check.
 
 The Calendar invitation route spends a live gateway grant even for official
 Apps; ambient host authority cannot satisfy it. The separate exact owner
@@ -171,8 +176,8 @@ spending. Unregistered grants use the real backend and still deny missing
 evidence; Root process fixtures use that backend, not the unit data provider.
 
 A change here needs adversarial coverage, not only a happy path: handle guessing
-and theft, a same-uid sibling, pid reuse, wrong audience/session/App, an
-expired, revoked or exhausted grant, a parent revocation cascade, an attenuation
+and theft, a same-uid sibling, pid reuse, wrong audience/session/App, a
+revoked or exhausted grant, a parent revocation cascade, an attenuation
 that widens any dimension or introduces `Scope::Wild`, lineage depth and count,
 concurrent double-use, an all-or-none multi-capability spend, and a fresh daemon
 holding nothing.

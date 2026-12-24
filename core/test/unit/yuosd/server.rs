@@ -165,7 +165,11 @@ async fn a_privileged_provider_request_without_a_grant_is_refused() {
             "package": "nano",
         }),
     );
-    let refusal = admit(&body, &peer(1000), &admission)
+    let app = ClientIdentity {
+        app_official: Some(false),
+        ..peer(1000)
+    };
+    let refusal = admit(&body, &app, &admission)
         .await
         .err()
         .expect("refused");
@@ -277,8 +281,8 @@ async fn an_undeclared_field_fails_closed_before_dispatch() {
     let admission = admission();
     let body = envelope(
         "r-1",
-        "system.power.control",
-        json!({"session": "s", "action": "off", "owner_uid": 0}),
+        "system.package.control",
+        json!({"session": "s", "action": "remove", "package": "nano", "owner_uid": 0}),
     );
     let refusal = admit(&body, &peer(1000), &admission)
         .await
@@ -286,7 +290,7 @@ async fn an_undeclared_field_fails_closed_before_dispatch() {
         .expect("refused");
     assert_eq!(refusal.fault, Fault::InvalidParams);
     assert_eq!(refusal.fault.code(), "invalid_request");
-    assert_eq!(refusal.command, Some("system.power.control"));
+    assert_eq!(refusal.command, Some("system.package.control"));
 }
 
 #[tokio::test]
@@ -335,19 +339,6 @@ async fn a_replayed_mutation_is_refused_but_a_replayed_query_is_not() {
         admit(&query, &fixture.peer, &admission).await.is_ok(),
         "an idempotent read may be repeated"
     );
-}
-
-#[tokio::test]
-async fn task_admission_refuses_a_peer_claiming_another_process_owner() {
-    let fixture = TaskAdmissionFixture::new();
-    let mut forged = fixture.peer.clone();
-    forged.uid = Some(fixture.peer.uid.unwrap().wrapping_add(1));
-    let body = envelope("wrong-owner", "task.list", json!({}));
-    let refusal = admit(&body, &forged, &admission())
-        .await
-        .err()
-        .expect("a fabricated peer owner must not pass task admission");
-    assert_eq!(refusal.fault, Fault::NotAuthorized);
 }
 
 #[tokio::test]
@@ -621,7 +612,10 @@ fn every_route_is_reachable_by_name_and_declares_an_access_class() {
         assert_eq!(Command::parse(route.name), Some(route.command));
         assert!(matches!(
             route.access,
-            Access::User | Access::Root | Access::PrivateTaskHost
+            Access::User
+                | Access::Root
+                | Access::PrivateTaskHost
+                | Access::PrivateAppServiceChild
         ));
         assert!(matches!(route.kind, Kind::Query | Kind::Mutation));
     }

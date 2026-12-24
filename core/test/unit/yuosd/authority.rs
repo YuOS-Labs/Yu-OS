@@ -27,6 +27,15 @@ fn client() -> crate::yuosd::client_identity::ClientIdentity {
     }
 }
 
+/// The same process speaking for an App that is not official. Unlike the
+/// signed-in person's own programs it holds only what it was granted.
+fn app_client() -> crate::yuosd::client_identity::ClientIdentity {
+    crate::yuosd::client_identity::ClientIdentity {
+        app_official: Some(false),
+        ..client()
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The registry is the only authorization surface
 // ---------------------------------------------------------------------------
@@ -99,6 +108,8 @@ fn route_audiences_match_their_families() {
             name if name.starts_with("task.")
                 || name.starts_with("activity.")
                 || name.starts_with("agent.conversation.")
+                || name.starts_with("agent.external.")
+                || name.starts_with("system.unlock.")
                 || name == "operation.preview" =>
             {
                 Audience::Task
@@ -113,7 +124,10 @@ fn route_audiences_match_their_families() {
                 Audience::Context
             }
             name if name.starts_with("notification.") => Audience::Notification,
-            name if name.starts_with("permission.") || name.starts_with("system.review.") => {
+            name if name.starts_with("permission.")
+                || name.starts_with("phone_approval.")
+                || name.starts_with("system.review.") =>
+            {
                 Audience::Permission
             }
             name if name.starts_with("transaction.") => Audience::Transaction,
@@ -177,13 +191,16 @@ fn privileged_provider_routes_resolve_a_session_grant() {
     // to a session, never through the peer's ambient identity. The two
     // rollback routes use the peer's own registered session because the
     // rollback client holds no standing grant; everything else runs
-    // under the App session grant issued at bind.
+    // under the App session grant issued at bind. Unlocking the desktop
+    // with a paired phone serves the owner's own programs only, and its
+    // provider refuses everything else.
     for route in ROUTES {
         if !(route.name.starts_with("system.") || route.name.starts_with("gui.file.read.")
             || route.name.starts_with("gui.file.write.") || route.name == "gui.file.save.reserve"
             || route.name == "gui.capture.control")
             || route.name == "system.operations"
             || route.name.starts_with("system.review.")
+            || route.name.starts_with("system.unlock.")
             || matches!(route.name, "system.package.status" | "system.package.recover")
         {
             continue;
@@ -307,7 +324,7 @@ async fn a_session_route_without_a_session_field_is_refused() {
         "system.power.control",
         &DESCRIPTOR,
         &serde_json::json!({"action": "status"}),
-        &client(),
+        &app_client(),
     )
     .await
     .expect_err("a route addressed by session must name one");
@@ -327,7 +344,7 @@ async fn an_unknown_session_is_refused_exactly_like_somebody_elses() {
         "system.power.control",
         &DESCRIPTOR,
         &serde_json::json!({"session": "app-does-not-exist"}),
-        &client(),
+        &app_client(),
     )
     .await
     .expect_err("nothing answers to an unknown session");
@@ -354,7 +371,7 @@ async fn a_request_field_cannot_name_its_own_owner() {
         "caps": [{"verb": "sys.power", "scope": "*"}],
     });
     assert_eq!(
-        authorize("system.power.control", &DESCRIPTOR, &injected, &client())
+        authorize("system.power.control", &DESCRIPTOR, &injected, &app_client())
             .await
             .expect_err("injection does not create authority"),
         Fault::NotAuthorized
@@ -475,7 +492,7 @@ async fn a_peer_session_route_refuses_a_session_the_peer_does_not_own() {
             "system.package.restore",
             &DESCRIPTOR,
             &serde_json::json!({"session": "not-a-registered-session"}),
-            &client(),
+            &app_client(),
         )
         .await
         .expect_err("an unregistered session is refused"),
@@ -497,7 +514,7 @@ async fn a_peer_session_route_still_needs_a_session_field() {
             "credential.oauth-refresh",
             &DESCRIPTOR,
             &serde_json::json!({"namespace": "default", "credential": "TOKEN"}),
-            &client(),
+            &app_client(),
         )
         .await
         .expect_err("a session-addressed route must name one"),
@@ -714,7 +731,7 @@ fn a_request_scoped_grant_cannot_be_spent_twice() {
         Principal::of_process(current_uid(), std::process::id()).expect("name this process");
     let (_handle, view) = store
         .issue(Issuance {
-            issuer: Issuer::TrustedSession,
+            issuer: Issuer::AppSessionAuthority,
             principal,
             binding: Binding::ProcessTree,
             subject: Subject::session("app-request-scoped"),
@@ -759,9 +776,8 @@ fn app_session_grants_are_unbounded_only_where_they_stay_bound() {
     // The launch and session grants are deliberately `Unbounded` in
     // uses: an App makes many provider calls over its life, and
     // counting them would be arbitrary. What bounds them instead is
-    // stated here so the exception cannot quietly widen: both expire,
-    // both are pinned to a live process, and both are revoked when the
-    // session ends.
+    // stated here so the exception cannot quietly widen: both are pinned
+    // to a live process, and both are revoked when the session ends.
     let store = authority();
     store.clear_for_test();
     let principal =
@@ -782,11 +798,10 @@ fn app_session_grants_are_unbounded_only_where_they_stay_bound() {
     let handle = handle.into_wire();
 
     assert_eq!(view.uses_remaining, None, "unbounded in uses");
-    assert!(view.expires_in.as_secs() > 0, "but bounded in time");
     assert_eq!(
         view.bound_pid,
         std::process::id(),
-        "and pinned to a process"
+        "but pinned to a process"
     );
 
     // Revocation is the third bound, and it is immediate.
@@ -885,7 +900,7 @@ fn conversation_context_cannot_select_a_grants_subject_or_owner() {
 }
 
 fn session_descriptor() -> &'static RouteAuthority {
-    &Command::parse("system.power.control")
+    &Command::parse("system.package.control")
         .expect("route exists")
         .route()
         .authority

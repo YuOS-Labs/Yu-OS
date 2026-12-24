@@ -60,6 +60,23 @@ impl Authorized {
     }
 }
 
+/// Withdraws a grant minted for one request when that request ends,
+/// whether or not the route spent it.
+#[derive(Debug)]
+pub(super) struct RequestGrant(GrantId);
+
+impl RequestGrant {
+    pub(super) fn new(id: GrantId) -> Self {
+        Self(id)
+    }
+}
+
+impl Drop for RequestGrant {
+    fn drop(&mut self) {
+        authority().revoke(self.0);
+    }
+}
+
 /// The authorization context for one in-flight request.
 #[derive(Debug)]
 pub struct Decision {
@@ -84,6 +101,7 @@ pub struct Decision {
     /// Whether the owning route still owes a capability check.
     obligation: bool,
     exercised: AtomicBool,
+    _request_grant: Option<RequestGrant>,
 }
 
 impl Decision {
@@ -115,11 +133,17 @@ impl Decision {
             session,
             obligation: requirement.is_route_derived(),
             exercised: AtomicBool::new(false),
+            _request_grant: None,
         }
     }
 
     pub(super) fn with_official(mut self, official: bool) -> Self {
-        self.official |= official;
+        self.official = official;
+        self
+    }
+
+    pub(super) fn holding(mut self, grant: Option<RequestGrant>) -> Self {
+        self._request_grant = grant;
         self
     }
 
@@ -193,7 +217,7 @@ impl Decision {
     /// from the registry row and not from the request, so an App that
     /// renamed its own row cannot reach another App's provider.
     pub fn require_app(&self, app_id: &str) -> Result<(), String> {
-        if self.official || self.subject.app_id.is_none() {
+        if self.official {
             return Ok(());
         }
         match self.subject.app_id.as_deref() {

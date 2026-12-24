@@ -21,7 +21,7 @@ pub async fn chat(
         AiChat::Text(body) => body.app_id.as_str(),
         AiChat::Request(body) => body.app_id.as_str(),
     }.to_owned();
-    require_app(authority, &app_id)?;
+    authority.require_app(&app_id).map_err(BrokerError::authorization)?;
     let home = client.require_home_dir()?;
     let (req, stream) = match body {
         AiChat::Text(body) => (gate::ChatRequest {
@@ -66,7 +66,7 @@ pub async fn infer(
 ) -> Result<Value, BrokerError> {
     let body: super::wire::requests::AiInference = serde_json::from_value(params)
         .map_err(|_| BrokerError::execution("invalid inference request"))?;
-    require_app(authority, body.app_id.as_str())?;
+    authority.require_app(body.app_id.as_str()).map_err(BrokerError::authorization)?;
     let home = client.require_home_dir()?;
     crate::paths::with_user_override(authority.owner_uid(), home.clone(), async {
         crate::config::with_snapshot(crate::config::load_user_config(), async {
@@ -81,25 +81,6 @@ pub async fn infer(
         .await
     })
     .await
-}
-
-fn require_app(authority: &Decision, app_id: &str) -> Result<(), BrokerError> {
-    if authority.app_id().is_none()
-        || authority.app_id() == Some(app_id)
-        || authority.issuer() == super::authority::Issuer::TrustedSession
-    {
-        return Ok(());
-    }
-    authority
-        .require_app(app_id)
-        .map_err(BrokerError::authorization)?;
-    let session = authority.session().map_err(BrokerError::authorization)?;
-    if session.pending_bind || session.app_id.as_deref() != authority.app_id() {
-        return Err(BrokerError::authorization(
-            "AI requires the registered, bound App session",
-        ));
-    }
-    Ok(())
 }
 
 fn error_reply(app_id: &str, error: gate::AiError) -> BrokerError {

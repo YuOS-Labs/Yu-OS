@@ -76,6 +76,7 @@ use serde_json::Value;
 
 use crate::caps::CapSet;
 
+use decision::RequestGrant;
 pub use decision::{Authorized, Decision};
 pub use grant::{
     Attenuation, AttenuationError, Audience, AudienceSet, Binding, Issuance, Issuer, Principal,
@@ -221,7 +222,10 @@ const WORKER_APPROVAL_GRANT_TTL: std::time::Duration = std::time::Duration::from
 ///
 /// Capabilities are read from the row rather than invented, and they
 /// are only a ceiling: the route still has to spend the exact one it
-/// needs, and the grant expires in minutes whatever happens.
+/// needs, and the grant is withdrawn when the request ends.
+///
+/// Only the daemon's own sessions carry its trust. An App or MCP session
+/// gets an App grant, so it is held to the capabilities its owner allowed.
 async fn mint_peer_session_grant(
     route_name: &'static str,
     descriptor: &RouteAuthority,
@@ -277,7 +281,8 @@ async fn mint_peer_session_grant(
         crate::yuosd::trust_withdrawal::check_session(uid, session_id)
             .map_err(AuthorityError::AppPolicy)?;
     }
-    let activity = if session.app_id.is_some() || session.group.as_deref() == Some("mcp") {
+    let app_session = session.app_id.is_some() || session.group.as_deref() == Some("mcp");
+    let activity = if app_session {
         // Reuse held invocation authority, including service-Host calls whose
         // parent is not a durable task session. Registry data cannot restore it.
         let live = authority().resolve_session(
@@ -311,7 +316,11 @@ async fn mint_peer_session_grant(
     let principal =
         Principal::of_process(uid, session.pid).ok_or(AuthorityError::UnverifiablePrincipal)?;
     let (_handle, view) = authority().issue(Issuance {
-        issuer: Issuer::TrustedSession,
+        issuer: if app_session {
+            Issuer::AppSessionAuthority
+        } else {
+            Issuer::TrustedSession
+        },
         principal,
         binding: Binding::ProcessTree,
         subject: Subject::session(session_id)
@@ -369,16 +378,20 @@ pub async fn authorize(
         descriptor.audience,
         route_name,
     );
-    let requested_app = (!matches!(
-        route_name,
-        "system.app-call"
-            | "system.app-permissions"
-            | "system.desktop.control"
-            | "system.desktop.widget_call"
-    ))
+    // Only a process acting with its owner's own authority may name the App
+    // it speaks for. An App or MCP session is whoever the daemon registered.
+    let requested_app = (is_official_caller(client)
+        && !matches!(
+            route_name,
+            "system.app-call"
+                | "system.app-permissions"
+                | "system.desktop.control"
+                | "system.desktop.widget_call"
+        ))
     .then(|| string_field(params, "app_id"))
     .flatten();
 
+    let mut request_grant = None;
     let view = match descriptor.subject {
         SubjectSource::Peer => unreachable!("handled above"),
         SubjectSource::Session => {
@@ -409,6 +422,7 @@ pub async fn authorize(
                 string_field(params, "session").unwrap_or_else(|| format!("host-{pid}"));
             match mint_peer_session_grant(route_name, descriptor, client, uid, &session_id).await {
                 Ok(mut view) => {
+                    request_grant = Some(RequestGrant::new(view.id));
                     if view.subject.app_id.is_none() && requested_app.is_some() {
                         view.subject.app_id = requested_app;
                     }
@@ -461,7 +475,7 @@ pub async fn authorize(
     };
 
     presentation.session_id = view.subject.session_id.clone();
-    finish(
+    let decision = finish(
         route_name,
         descriptor,
         requirement,
@@ -471,7 +485,8 @@ pub async fn authorize(
         uid,
         client,
     )
-    .await
+    .await?;
+    Ok(decision.map(|decision| decision.holding(request_grant)))
 }
 
 /// The tail every authorization shares: read the session row under the
