@@ -631,6 +631,14 @@ impl VerifiedPackage {
         self.assert_tree_current()
     }
 
+    /// An update replaces the signed files and their envelope while `dir` stays the same.
+    fn envelope_current(&self) -> bool {
+        self.envelope_sha256.as_ref().is_none_or(|digest| {
+            std::fs::read(self.dir.join(ENVELOPE_FILE))
+                .is_ok_and(|raw| crate::crypto::sha256_hex(&raw) == *digest)
+        })
+    }
+
     pub fn assert_tree_current(&self) -> Result<(), ProvenanceError> {
         let meta = fsec::lstat(&self.dir).map_err(|e| ProvenanceError::Io {
             path: self.dir.clone(),
@@ -1633,7 +1641,8 @@ pub fn invalidate_cache() {
 
 /// Verify with a process-level cache keyed by path, kind and trust
 /// generation. A revoked key or package changes the generation and
-/// therefore misses every previously cached entry.
+/// therefore misses every previously cached entry; so does an update,
+/// which brings a new envelope.
 pub fn verify_package_cached(
     dir: &Path,
     options: &VerifyOptions,
@@ -1647,7 +1656,7 @@ pub fn verify_package_cached(
     );
     if let Ok(guard) = cache().lock() {
         if let Some(hit) = guard.get(&key) {
-            if hit.assert_current(trust).is_ok() {
+            if hit.assert_current(trust).is_ok() && hit.envelope_current() {
                 return Ok(Arc::clone(hit));
             }
         }
