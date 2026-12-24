@@ -62,12 +62,12 @@ permissions and source bytes at the broker boundary.
 The existing daemon watches configured personal directories and reconciles
 deleted, excluded and removed-root sources. A changed file is indexed 3 seconds
 after its last change. The first sweep and files with more than 64 new chunks
-run on a second thread, so they do not hold up the files being edited.
-Protected credentials/OS state cannot be enabled by removing user exclusion
-patterns. Effective file chunks are capped at 448 characters for the 2048-token
-local inference ceiling; status reports the requested and effective sizes.
-Missing models, runtime, unsupported sources and watcher errors are explicit;
-there is no cloud or fake-vector fallback.
+run on a second thread, so they do not hold up the files being edited. That
+thread pauses on battery. Protected credentials/OS state cannot be enabled by
+removing user exclusion patterns. Effective file chunks are capped at 448
+characters for the 2048-token local inference ceiling; status reports the
+requested and effective sizes. Missing models, runtime, unsupported sources and
+watcher errors are explicit; there is no cloud or fake-vector fallback.
 
 Desktop broker consumers depend on `yuosd-client`; the client contains no
 desktop UI or privileged broker implementation.

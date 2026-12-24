@@ -108,9 +108,10 @@ async fn main() -> Result<()> {
 }
 
 /// Indexes the files of the first sweep and large changed files, one by one.
+/// This can take hours, so it pauses on battery.
 #[tokio::main(flavor = "current_thread")]
 async fn index_backlog(config: &Config, store: &SemanticStore, queue: &mpsc::Receiver<PathBuf>) {
-    let embedder = LocalEmbedder::default();
+    let embedder = LocalEmbedder::on_mains_only();
     while let Ok(path) = queue.recv() {
         match indexer::index_file(&path, config, &embedder, store, usize::MAX).await {
             Ok(IndexOutcome::Indexed) => info!(path=%path.display(), "file indexed"),

@@ -704,7 +704,8 @@ placeholder hashes.
 UTF-8 text, Word (`.docx`) and PDF files with a text layer in configured personal
 directories are indexed; scanned PDFs have no text and are skipped. A saved
 change is searchable a few seconds later: only the changed passages are embedded
-again, and the vectors of the previous version are deleted in the same step.
+again, and the vectors of the previous version are deleted in the same step. The
+first index and large new files wait until the computer is plugged in.
 Documents, Desktop and Downloads remain the default roots; add another
 existing directory with `yuos-semantic add-root /absolute/personal/directory`.
 Inspect `yuos-semantic status`, run `yuos-semantic reindex`, or query

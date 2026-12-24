@@ -117,6 +117,7 @@ pub struct LocalEmbedder {
     process: Mutex<Option<Process>>,
     owner: Option<(u32, u32, std::path::PathBuf)>,
     configured: AtomicBool,
+    mains_only: bool,
 }
 
 impl Default for LocalEmbedder {
@@ -125,11 +126,20 @@ impl Default for LocalEmbedder {
             process: Mutex::new(None),
             owner: None,
             configured: AtomicBool::new(false),
+            mains_only: false,
         }
     }
 }
 
 impl LocalEmbedder {
+    /// Waits while the computer runs on battery.
+    pub fn on_mains_only() -> Self {
+        Self {
+            mains_only: true,
+            ..Self::default()
+        }
+    }
+
     pub fn for_owner(uid: u32, gid: u32, home: std::path::PathBuf) -> Self {
         Self {
             owner: Some((uid, gid, home)),
@@ -266,6 +276,12 @@ impl LocalEmbedder {
     }
 }
 
+fn on_mains() -> bool {
+    std::process::Command::new("systemd-ac-power")
+        .status()
+        .map_or(true, |status| status.success())
+}
+
 #[async_trait]
 impl Embedder for LocalEmbedder {
     fn name(&self) -> &str {
@@ -279,6 +295,9 @@ impl Embedder for LocalEmbedder {
     }
 
     async fn embed(&self, request: EmbedRequest) -> Result<EmbedResponse, EmbedError> {
+        while self.mains_only && !on_mains() {
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        }
         let count = request.inputs.len();
         match self
             .exchange(LocalRequest::Embed {
