@@ -725,13 +725,29 @@ namespace YuOs {
                 emitCanvasEvent(mark.place = std::move(place));
         }
 
+        // Scrolling changes everything in a window, so one mark per window and turn tells whether
+        // to look at the others too.
         void checkMarks() {
-            markCheck = false;
-            std::erase_if(marks, [](const auto& mark) {
+            static size_t turn = 0;
+            ++turn;
+            markCheck          = false;
+            const auto changed = [](const Mark& mark) {
                 if (mark.outline.empty() || mark.place.starts_with("hide"))
                     return false;
                 const auto now = contentUnder(mark);
-                if (now.empty() || sameContent(mark.outline, now))
+                return !now.empty() && !sameContent(mark.outline, now);
+            };
+            std::vector<PHLWINDOWREF> suspects;
+            for (size_t i = 0; i < marks.size(); ++i) {
+                const auto same   = [&](const Mark& mark) { return mark.window == marks[i].window; };
+                const auto before = std::count_if(marks.begin(), marks.begin() + i, same);
+                if (turn % std::ranges::count_if(marks, same) == static_cast<size_t>(before) && changed(marks[i]))
+                    suspects.push_back(marks[i].window);
+            }
+            if (suspects.empty())
+                return;
+            std::erase_if(marks, [&](const Mark& mark) {
+                if (!std::ranges::contains(suspects, mark.window) || !changed(mark))
                     return false;
                 emitCanvasEvent(std::format("gone,{}", mark.id));
                 return true;
