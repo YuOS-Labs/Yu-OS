@@ -125,6 +125,12 @@ hl.layer_rule({
 })
 
 hl.layer_rule({
+    name = "yuos-theme-reveal",
+    match = { namespace = "^caelestia-yuos-theme-reveal$" },
+    no_anim = true,
+})
+
+hl.layer_rule({
     name = "yuos-welcome",
     match = { namespace = "^yuos-welcome$" },
     no_anim = true,

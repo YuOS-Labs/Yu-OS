@@ -43,6 +43,7 @@ engine and private Qt runtime; they must not depend on a distribution
 | `native/caelestia/modules/drawers/{QuietPopup,NotificationPopup}.qml` | Popups that open where QuietMenu does; notification popups |
 | `native/caelestia/modules/drawers/LiveIsland.qml` | Volume, brightness, microphone, input method, next track, charging, file transfer and toast messages, in one piece of glass that drops out of the Dock |
 | `native/caelestia/modules/drawers/UpdatePrompt.qml`, `native/caelestia/services/UpdateRestart.qml` | Restart prompt for prepared or installed updates, with a scheduled restart and snooze |
+| `native/caelestia/modules/theme/ThemeReveal.qml` | Changes light and dark behind a picture of the desktop, which then opens in a circle from the pointer |
 | `native/caelestia/modules/background/WidgetCanvas.qml` | Per-display layout, editing and Unified Widget Gallery for Desktop widget cards |
 | `native/caelestia/modules/background/widgets/` | `WidgetCard` and one face per widget, shared by the desktop, the gallery and the clock editor |
 | `native/caelestia/services/WorldClock.qml`, `utils/scripts/world_zones.py` | Cities, UTC offsets, styles and colours of the clock widgets |
@@ -140,6 +141,12 @@ the input region follows only where the panel comes to rest. Closing a panel
 fades its last page out while immediately releasing keyboard focus and pointer input.
 Animate with `Spring` or a duration from `Motion.ms()`, so that Reduce motion
 in Settings applies.
+
+`Quiet.shownPreset` is the palette in view; `ThemeReveal` sets it once it holds a
+picture of the old one. Settings writes `theme-switch` in the Shell's data
+directory about 150 ms before it changes the Apps' theme, so that the picture
+shows them all in their old colours. A new wallpaper uses the transition chosen in
+Settings; switching to a desktop with another one only fades.
 
 What the system says in passing goes through `LiveIsland`: levels arrive through
 `ShellState.osdRequested`, messages through `Toaster`. It has one piece of glass,

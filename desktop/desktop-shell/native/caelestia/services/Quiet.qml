@@ -54,7 +54,9 @@ Singleton {
             accent: "#005cfe"
         }
     })
-    readonly property var activePalette: palettes[themePreset] ?? palettes.dark
+    // The palette in view. ThemeReveal changes it once it has a picture of the one before.
+    property string shownPreset: "dark"
+    readonly property var activePalette: palettes[shownPreset] ?? palettes.dark
     readonly property string themeLabel: activePalette.label
     readonly property bool light: activePalette.light
     readonly property color panel: activePalette.panel
@@ -176,7 +178,6 @@ Singleton {
         const v = Number(preferences.barOpacity);
         return isFinite(v) && v > 0 ? Math.max(0.5, Math.min(1.0, v)) : 0.94;
     }
-    readonly property string barAppearance: themePreset
     readonly property bool barShowAgent: preferences.barShowAgent !== false
     readonly property bool barShowMedia: preferences.barShowMedia !== false
     readonly property bool barShowBadges: preferences.barShowBadges !== false

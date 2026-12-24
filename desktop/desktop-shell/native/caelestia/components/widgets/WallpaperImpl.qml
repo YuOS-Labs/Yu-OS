@@ -10,8 +10,13 @@ import qs.services
 Item {
     id: root
 
+    // A new picture makes an entrance. Another desktop only fades to the picture it has.
+    property bool entrance: false
+    property int desktop: -1
     readonly property transitionShader shader: {
         CUtils.dependency(Config.background.wallpaperTransition);
+        if (!entrance)
+            return Shaders.crossfade;
         let transition = CUtils.enumToString(Config.background, "wallpaperTransition");
         if (!transition)
             return Shaders.crossfade;
@@ -40,14 +45,28 @@ Item {
         currentCapture.scheduleUpdate();
     }
 
-    Component.onCompleted: live.source = source
+    Component.onCompleted: {
+        live.source = source;
+        desktop = Wallpapers.activeWorkspaceId;
+    }
+
+    function changeFrom(capture: ShaderEffectSource): void {
+        capture.visible = false;
+        transition.from = capture;
+        entrance = Wallpapers.activeWorkspaceId === desktop;
+        desktop = Wallpapers.activeWorkspaceId;
+        transitionProgress = 0;
+        live.source = source;
+        if (live.ready)
+            transitionAnim.start();
+    }
 
     NumberAnimation on transitionProgress {
         id: transitionAnim
 
         running: false
-        duration: root.shader.duration * Tokens.anim.durations.scale
-        easing: root.shader.easing
+        duration: Motion.ms(root.entrance ? 900 : 480)
+        easing.type: Easing.InOutCubic
         to: 1
     }
 
@@ -58,14 +77,7 @@ Item {
         live: false
         visible: false
 
-        onScheduledUpdateCompleted: {
-            visible = false;
-            transition.from = this;
-            root.transitionProgress = 0;
-            live.source = root.source;
-            if (live.ready)
-                transitionAnim.start();
-        }
+        onScheduledUpdateCompleted: root.changeFrom(this)
     }
 
     ShaderEffectSource {
@@ -75,14 +87,7 @@ Item {
         live: false
         visible: false
 
-        onScheduledUpdateCompleted: {
-            visible = false;
-            transition.from = this;
-            root.transitionProgress = 0;
-            live.source = root.source;
-            if (live.ready)
-                transitionAnim.start();
-        }
+        onScheduledUpdateCompleted: root.changeFrom(this)
     }
 
     Item {

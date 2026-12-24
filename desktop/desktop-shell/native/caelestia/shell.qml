@@ -22,6 +22,7 @@ import qs.modules.polkit
 import qs.modules.review
 import qs.modules.switcher
 import qs.modules.textaction
+import qs.modules.theme
 import qs.daemons
 
 ShellRoot {
@@ -82,6 +83,7 @@ ShellRoot {
         paused: review.reviews.length > 0 || password.active
     }
     TextAction {}
+    ThemeReveal {}
 
     // Daemons
     Shortcuts {}
