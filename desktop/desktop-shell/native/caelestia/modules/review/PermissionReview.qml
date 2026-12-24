@@ -2,12 +2,9 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Basic
-import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
-import Quickshell.Wayland
-import Quickshell.Widgets
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
@@ -19,40 +16,46 @@ Scope {
 
     property var reviews: []
     readonly property var review: reviews.length > 0 ? reviews[0] : null
+    // The review on screen, which stays there while the prompt fades out.
+    property var asked: null
     property var choices: ({})
     property string reviewKey: ""
     property bool busy: false
     property string errorText: ""
     property string appStreamIcon: ""
+    // How long a single permission is given for.
+    property string term: ""
 
-    readonly property string appName: review?.subject?.name || ""
-    readonly property var permissions: review?.permissions ?? []
+    readonly property string appName: asked?.subject?.name || ""
+    readonly property var permissions: asked?.permissions ?? []
     readonly property var selectable: permissions.filter(p => (p.supported_choices ?? []).length > 0)
-    readonly property bool singleDirect: review?.kind === "capability" && permissions.length === 1 && selectable.length === 1
+    readonly property bool singleDirect: asked?.kind === "capability" && permissions.length === 1 && selectable.length === 1
     readonly property string rootCommand: singleDirect && selectable[0].verb === "sys.root-exec" ? selectable[0].scope.description : ""
-    readonly property var directAllowChoices: {
+    // An App keeps such a permission until Settings turns it off.
+    readonly property bool standing: {
+        const session = detail("Session");
+        return session.startsWith("app-coarse:") || session.startsWith("app-call:");
+    }
+    // Others end by the clock, but Yu Agent keeps one until the owner signs out, whichever
+    // longer term is chosen.
+    readonly property bool timed: (asked?.disclosures ?? []).some(d => d.label === "Reusable grant ceiling")
+    // The shortest first, which is also the one that is picked.
+    readonly property var terms: {
         if (!singleDirect)
             return [];
-        const supported = (selectable[0].supported_choices ?? []).filter(c => c !== "deny");
-        const sessionVal = ((review?.context ?? []).find(d => d.label === "Session")?.value) ?? "";
-        const isTcc = sessionVal.startsWith("app-coarse:") || sessionVal.startsWith("app-call:");
-        if (isTcc && supported.includes("allow_forever"))
+        const supported = selectable[0].supported_choices.filter(c => c !== "deny");
+        if (standing && supported.includes("allow_forever"))
             return ["allow_forever"];
-        if (supported.includes("allow_forever") && supported.includes("allow_once"))
-            return ["allow_once", "allow_forever"];
-        return supported;
+        return !timed && supported.includes("allow_session") ? supported.filter(c => c !== "allow_forever") : supported;
     }
+    // What exactly it covers, where the title does not already say it.
+    readonly property string target: singleDirect && !rootCommand && selectable[0].scope.description !== selectable[0].label
+        ? selectable[0].scope.description : ""
     readonly property bool ready: selectable.every(p => choices[p.id] !== undefined)
-    readonly property string primaryAction: (review?.actions ?? []).find(a => a !== "cancel") ?? ""
-    readonly property var targetScreen: {
-        for (const s of Screens.screens)
-            if (Hypr.monitorFor(s)?.focused)
-                return s;
-        return Screens.screens.find(s => s.name === Quiet.primaryDisplayName) ?? null;
-    }
+    readonly property string primaryAction: (asked?.actions ?? []).find(a => a !== "cancel") ?? ""
 
     readonly property string title: {
-        switch (review?.kind) {
+        switch (asked?.kind) {
         case "install":
             return Tr.tr("Install %1?").arg(appName || Tr.tr("this app"));
         case "update":
@@ -66,7 +69,7 @@ Scope {
                 const p = selectable[0];
                 if (rootCommand)
                     return Tr.tr("Allow %1 to run this command as administrator?").arg(appName);
-                if (appName && review?.subject?.app_id) {
+                if (appName && asked?.subject?.app_id) {
                     if (p.verb === "calendar-invitations" || p.verb === "calendar-write"
                             || p.verb === "data.calendar.invitation" || p.verb === "data.calendar.write")
                         return Tr.tr("Allow %1 to update Calendar?").arg(appName);
@@ -79,21 +82,19 @@ Scope {
         }
     }
     readonly property string message: {
-        if (review?.kind === "phone_approval")
-            return Tr.tr("Allow it only if your phone shows %1").arg((review?.context ?? []).find(d => d.label === "Code")?.value ?? "");
+        if (asked?.kind === "phone_approval")
+            return Tr.tr("Allow it only if your phone shows %1").arg(detail("Code"));
         if (rootCommand)
             return "";
-        if (review?.kind === "capability") {
-            const reason = (review?.context ?? []).find(d => d.label === "Requested action" || d.label === "Requester-supplied reason");
-            if (reason?.value)
-                return reason.value;
-            return singleDirect ? (selectable[0].blurb ?? "") : "";
-        }
+        if (asked?.kind === "capability")
+            return detail("Requested action") || detail("Requester-supplied reason") || (singleDirect ? selectable[0].blurb ?? "" : "");
         if (permissions.length === 0)
             return Tr.tr("This app doesn't need any special access.");
         return Tr.tr("Choose what this app can use. You can change this later in Settings.");
     }
     readonly property string primaryLabel: {
+        if (singleDirect)
+            return terms.length === 1 ? choiceLabel(terms[0]) : Tr.tr("Allow");
         switch (primaryAction) {
         case "confirm_install":
             return Tr.tr("Install");
@@ -105,22 +106,50 @@ Scope {
             return Tr.tr("Allow");
         }
     }
+    readonly property string picture: {
+        const appId = asked?.subject?.app_id ?? "";
+        if (!appId)
+            return "";
+        const known = `${Quiet.appIcon(appId, appName)}`;
+        if (known)
+            return known;
+        return !appStreamIcon || appStreamIcon.startsWith("file://") || appStreamIcon.startsWith("/")
+            ? appStreamIcon : Quickshell.iconPath(appStreamIcon, true);
+    }
+
+    function detail(label: string): string {
+        return (asked?.context ?? []).find(d => d.label === label)?.value ?? "";
+    }
 
     function choiceLabel(choice: string): string {
         switch (choice) {
         case "allow_always":
-        case "allow_forever":
             return Tr.tr("Allow");
         case "allow_once":
             return Tr.tr("Allow Once");
         case "allow_session":
             return Tr.tr("Allow for Session");
+        case "allow_forever":
+            return Tr.tr("Always Allow");
         case "restore":
             return Tr.tr("Restore");
         case "ask":
             return Tr.tr("Ask");
         default:
             return Tr.tr("Don't Allow");
+        }
+    }
+
+    function termLabel(choice: string): string {
+        switch (choice) {
+        case "allow_once":
+            return Tr.tr("Once");
+        case "allow_session":
+            return timed ? Tr.tr("This Session") : Tr.tr("Until I Sign Out");
+        case "allow_forever":
+            return Tr.tr("30 Days");
+        default:
+            return choiceLabel(choice);
         }
     }
 
@@ -135,7 +164,7 @@ Scope {
     }
 
     function submitDirect(choice: string): void {
-        if (!singleDirect || busy)
+        if (!review || !singleDirect || busy)
             return;
         const p = selectable[0];
         const decision = {
@@ -148,6 +177,8 @@ Scope {
     }
 
     function submit(): void {
+        if (!review || busy)
+            return;
         const selections = selectable.map(p => ({ permission_id: p.id, choice: choices[p.id] }));
         const confirmation = { id: review.id, revision: review.revision, action: primaryAction, choices: [] };
         const appDecision = ["confirm_install", "confirm_update", "confirm_activation"].includes(primaryAction);
@@ -156,6 +187,8 @@ Scope {
     }
 
     function cancel(): void {
+        if (!review || busy)
+            return;
         run(["cancel", review.id, String(review.revision)]);
     }
 
@@ -183,9 +216,12 @@ Scope {
 
     onReviewChanged: {
         const key = review ? `${review.id}:${review.revision}` : "";
+        if (review)
+            asked = review;
         if (key !== reviewKey) {
             reviewKey = key;
             choices = {};
+            term = terms[0] ?? "";
             errorText = "";
             lookupAppStreamIcon();
         }
@@ -225,404 +261,212 @@ Scope {
         }
     }
 
-    Variants {
+    Prompt {
+        id: prompt
+
+        name: "yuos-permission-review"
         // Hidden while busy so the system password prompt can take focus above it.
-        model: root.review && !root.busy && root.targetScreen ? [root.targetScreen] : []
+        shown: root.review !== null && !root.busy
+        dims: true
+        takesKeys: false
+        cardWidth: root.rootCommand ? 440 : root.singleDirect || root.permissions.length === 0 ? 330 : 420
+        picture: root.picture
+        title: root.title
+        message: root.message
+        onRejected: root.cancel()
 
-        StyledWindow {
-            id: overlay
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 10
 
-            required property ShellScreen modelData
-
-            readonly property color cardBg: Quiet.light ? "#fcfdff" : "#141925"
-            readonly property color rowBg: Quiet.light ? "#f2f5fa" : Qt.rgba(1, 1, 1, 0.045)
-            readonly property color segmentBg: Quiet.light ? "#e6ebf2" : Qt.rgba(1, 1, 1, 0.07)
-            readonly property color textPrimary: Quiet.light ? "#151c28" : "#eef2f8"
-            readonly property color textSecondary: Quiet.light ? "#5b667a" : "#97a3b8"
-            readonly property color outerBorder: Quiet.light ? Qt.alpha("#0f2042", 0.14) : Qt.rgba(1, 1, 1, 0.14)
-            readonly property real fontScale: GlobalConfig.appearance.font.scale
-            property real reveal: 0
-
-            screen: modelData
-            name: "yuos-permission-review"
-            anchors {
-                top: true
-                bottom: true
-                left: true
-                right: true
-            }
-            WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.exclusionMode: ExclusionMode.Ignore
-            exclusiveZone: 0
-            WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
-
-            Component.onCompleted: reveal = 1
-
-            Behavior on reveal {
-                NumberAnimation {
-                    duration: Motion.ms(160)
-                    easing.type: Easing.OutCubic
-                }
-            }
-
+            // The exact files, site or command, on its own so that it is not missed.
             Rectangle {
-                anchors.fill: parent
-                color: Quiet.light ? Qt.alpha("#0a1222", 0.24 * overlay.reveal) : Qt.rgba(0, 0, 0, 0.5 * overlay.reveal)
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredHeight: covered.implicitHeight + 20
+                visible: covered.text !== ""
+                radius: Quiet.tileRadius
+                color: Quiet.field
 
-                MouseArea {
+                Flickable {
+                    id: covers
+
                     anchors.fill: parent
+                    anchors.margins: 10
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: root.rootCommand ? 4 : 12
+                    contentHeight: covered.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    // Always visible while part of the command is out of view.
+                    ScrollBar.vertical: ScrollBar {
+                        policy: covers.contentHeight > covers.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                    }
+
+                    Text {
+                        id: covered
+
+                        width: parent.width - (root.rootCommand ? 10 : 0)
+                        text: root.rootCommand || root.target
+                        textFormat: Text.PlainText
+                        color: Quiet.ink
+                        font.family: root.rootCommand ? "monospace" : Qt.application.font.family
+                        font.pixelSize: Math.round(12.5 * GlobalConfig.appearance.font.scale)
+                        horizontalAlignment: root.rootCommand ? Text.AlignLeft : Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                    }
                 }
             }
 
-            Item {
-                width: 440
-                height: Math.min(content.implicitHeight + 58, overlay.height - 96)
-                anchors.centerIn: parent
-                opacity: overlay.reveal
-                scale: 0.96 + 0.04 * overlay.reveal
+            Segments {
+                visible: root.terms.length > 1
+                options: root.terms.map(term => ({ value: term, label: root.termLabel(term) }))
+                picked: root.term
+                onChosen: value => root.term = value
+            }
 
-                RectangularShadow {
-                    anchors.fill: frame
-                    radius: frame.radius
-                    blur: 40
-                    spread: -4
-                    offset.y: 14
-                    color: Quiet.light ? Qt.alpha("#0a1630", 0.22) : Qt.rgba(0, 0, 0, 0.6)
-                }
+            Flickable {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredHeight: list.implicitHeight
+                visible: root.permissions.length > 0 && !root.singleDirect
+                contentHeight: list.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
 
-                ClippingRectangle {
-                    id: frame
+                ColumnLayout {
+                    id: list
 
-                    anchors.fill: parent
-                    radius: 18
-                    color: overlay.cardBg
-                    border.width: 1
-                    border.color: overlay.outerBorder
+                    width: parent.width
+                    spacing: 8
 
-                    ColumnLayout {
-                        id: content
-
-                        anchors.fill: parent
-                        anchors.margins: 28
-                        spacing: 0
-
-                        Item {
-                            id: badge
-
-                            readonly property string iconSource: {
-                                const appId = root.review?.subject?.app_id ?? "";
-                                if (!appId)
-                                    return "";
-                                const desktopIcon = Quiet.appIcon(appId, root.appName);
-                                if (desktopIcon && `${desktopIcon}` !== "")
-                                    return `${desktopIcon}`;
-                                const icon = root.appStreamIcon;
-                                if (!icon)
-                                    return "";
-                                return icon.startsWith("file://") || icon.startsWith("/")
-                                    ? icon
-                                    : Quickshell.iconPath(icon, true);
-                            }
-
-                            visible: badge.iconSource !== ""
-                            Layout.alignment: Qt.AlignHCenter
-                            Layout.bottomMargin: 16
-                            implicitWidth: 60
-                            implicitHeight: 60
-
-                            Image {
-                                anchors.fill: parent
-                                source: badge.iconSource
-                                sourceSize: Qt.size(128, 128)
-                                fillMode: Image.PreserveAspectFit
-                            }
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: root.title
-                            color: overlay.textPrimary
-                            font.pixelSize: Math.round(18 * overlay.fontScale)
-                            font.weight: Font.DemiBold
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.Wrap
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.topMargin: 8
-                            visible: text !== ""
-                            text: root.message
-                            color: overlay.textSecondary
-                            font.pixelSize: Math.round(13 * overlay.fontScale)
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.Wrap
-                            lineHeight: 1.25
-                        }
+                    Repeater {
+                        model: root.permissions
 
                         Rectangle {
+                            id: row
+
+                            required property var modelData
+                            readonly property var options: modelData.supported_choices ?? []
+                            readonly property var uses: root.purposes(modelData)
+                            readonly property bool risky: modelData.risk === "high" || modelData.risk === "critical"
+
                             Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            Layout.topMargin: 16
-                            Layout.preferredHeight: command.implicitHeight + 28
-                            visible: root.rootCommand !== ""
-                            radius: 12
-                            color: overlay.rowBg
+                            implicitHeight: about.implicitHeight + 24
+                            radius: Quiet.tileRadius
+                            color: Quiet.field
 
-                            Flickable {
-                                id: commandView
+                            ColumnLayout {
+                                id: about
 
-                                anchors.fill: parent
-                                anchors.margins: 14
-                                anchors.rightMargin: 4
-                                contentHeight: command.implicitHeight
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: 12
+                                spacing: 4
 
-                                // Always visible while part of the command is out of view.
-                                ScrollBar.vertical: ScrollBar {
-                                    policy: commandView.contentHeight > commandView.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    Rectangle {
+                                        visible: row.risky
+                                        implicitWidth: 7
+                                        implicitHeight: 7
+                                        radius: 4
+                                        color: row.modelData.risk === "critical" ? "#ef4444" : "#f59e0b"
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: row.modelData.label
+                                        textFormat: Text.PlainText
+                                        color: Quiet.ink
+                                        font.pixelSize: Math.round(13.5 * GlobalConfig.appearance.font.scale)
+                                        font.weight: Font.Medium
+                                        wrapMode: Text.Wrap
+                                    }
                                 }
 
                                 Text {
-                                    id: command
-
-                                    width: parent.width - 10
-                                    text: root.rootCommand
-                                    textFormat: Text.PlainText
-                                    color: overlay.textPrimary
-                                    font.family: "monospace"
-                                    font.pixelSize: Math.round(12.5 * overlay.fontScale)
-                                    wrapMode: Text.Wrap
-                                }
-                            }
-                        }
-
-                        Flickable {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            Layout.topMargin: 20
-                            Layout.preferredHeight: list.implicitHeight
-                            visible: root.permissions.length > 0 && !root.singleDirect
-                            contentHeight: list.implicitHeight
-                            clip: true
-                            boundsBehavior: Flickable.StopAtBounds
-
-                            ColumnLayout {
-                                id: list
-
-                                width: parent.width
-                                spacing: 8
-
-                                Repeater {
-                                    model: root.permissions
-
-                                    Rectangle {
-                                        id: row
-
-                                        required property var modelData
-                                        readonly property var options: modelData.supported_choices ?? []
-                                        readonly property var uses: root.purposes(modelData)
-                                        readonly property bool risky: modelData.risk === "high" || modelData.risk === "critical"
-
-                                        Layout.fillWidth: true
-                                        implicitHeight: rowContent.implicitHeight + 28
-                                        radius: 12
-                                        color: overlay.rowBg
-
-                                        ColumnLayout {
-                                            id: rowContent
-
-                                            anchors.left: parent.left
-                                            anchors.right: parent.right
-                                            anchors.top: parent.top
-                                            anchors.margins: 14
-                                            spacing: 4
-
-                                            RowLayout {
-                                                Layout.fillWidth: true
-                                                spacing: 8
-
-                                                Rectangle {
-                                                    visible: row.risky
-                                                    implicitWidth: 7
-                                                    implicitHeight: 7
-                                                    radius: 4
-                                                    color: row.modelData.risk === "critical" ? "#ef4444" : "#f59e0b"
-                                                }
-
-                                                Text {
-                                                    Layout.fillWidth: true
-                                                    text: row.modelData.label
-                                                    color: overlay.textPrimary
-                                                    font.pixelSize: Math.round(14 * overlay.fontScale)
-                                                    font.weight: Font.Medium
-                                                    wrapMode: Text.Wrap
-                                                }
-                                            }
-
-                                            Text {
-                                                Layout.fillWidth: true
-                                                text: row.uses.length > 0 ? row.uses.join("\n") : row.modelData.blurb
-                                                color: overlay.textSecondary
-                                                font.pixelSize: Math.round(12.5 * overlay.fontScale)
-                                                wrapMode: Text.Wrap
-                                                lineHeight: 1.15
-                                            }
-
-                                            Text {
-                                                Layout.fillWidth: true
-                                                visible: row.options.length === 0
-                                                text: Tr.tr("Asked later, only when needed.")
-                                                color: overlay.textSecondary
-                                                opacity: 0.75
-                                                font.pixelSize: Math.round(12 * overlay.fontScale)
-                                                font.italic: true
-                                            }
-
-                                            Rectangle {
-                                                Layout.fillWidth: true
-                                                Layout.topMargin: 8
-                                                visible: row.options.length > 0
-                                                implicitHeight: 32
-                                                radius: 9
-                                                color: overlay.segmentBg
-
-                                                RowLayout {
-                                                    anchors.fill: parent
-                                                    anchors.margins: 3
-                                                    spacing: 3
-
-                                                    Repeater {
-                                                        model: row.options
-
-                                                        Rectangle {
-                                                            id: segment
-
-                                                            required property string modelData
-                                                            readonly property bool picked: root.choices[row.modelData.id] === modelData
-                                                            readonly property bool allow: modelData !== "deny"
-
-                                                            Layout.fillWidth: true
-                                                            Layout.fillHeight: true
-                                                            radius: 7
-                                                            color: picked ? (allow ? "#005cfe" : (Quiet.light ? "#ffffff" : Qt.rgba(1, 1, 1, 0.16))) : "transparent"
-
-                                                            Behavior on color {
-                                                                ColorAnimation {
-                                                                    duration: Motion.ms(120)
-                                                                }
-                                                            }
-
-                                                            Text {
-                                                                anchors.centerIn: parent
-                                                                text: root.choiceLabel(segment.modelData)
-                                                                color: segment.picked && segment.allow ? "white" : overlay.textPrimary
-                                                                font.pixelSize: Math.round(12.5 * overlay.fontScale)
-                                                                font.weight: segment.picked ? Font.DemiBold : Font.Normal
-                                                            }
-
-                                                            MouseArea {
-                                                                anchors.fill: parent
-                                                                cursorShape: Qt.PointingHandCursor
-                                                                onClicked: root.choose(row.modelData.id, segment.modelData)
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.topMargin: 14
-                            visible: root.errorText !== ""
-                            text: root.errorText
-                            color: "#ef4444"
-                            font.pixelSize: Math.round(12.5 * overlay.fontScale)
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.Wrap
-                        }
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Layout.topMargin: 22
-                            spacing: 10
-
-                            Repeater {
-                                model: root.singleDirect
-                                    ? [
-                                        { label: Tr.tr("Don't Allow"), primary: false, directChoice: "" },
-                                        ...root.directAllowChoices.map(c => ({
-                                            label: root.choiceLabel(c),
-                                            primary: true,
-                                            directChoice: c
-                                        }))
-                                    ]
-                                    : [
-                                        { label: Tr.tr("Cancel"), primary: false, directChoice: "" },
-                                        { label: root.primaryLabel, primary: true, directChoice: "" }
-                                    ]
-
-                                Rectangle {
-                                    id: button
-
-                                    required property var modelData
-                                    readonly property bool available: !root.busy && (root.singleDirect || !modelData.primary || root.ready)
-
                                     Layout.fillWidth: true
-                                    implicitHeight: 40
-                                    radius: 11
-                                    color: modelData.primary ? "#005cfe" : overlay.segmentBg
-                                    opacity: available ? (press.pressed ? 0.8 : 1) : 0.4
+                                    text: row.uses.length > 0 ? row.uses.join("\n") : row.modelData.blurb
+                                    textFormat: Text.PlainText
+                                    color: Quiet.dim
+                                    font.pixelSize: Math.round(12.5 * GlobalConfig.appearance.font.scale)
+                                    wrapMode: Text.Wrap
+                                    lineHeight: 1.15
+                                }
 
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: button.modelData.label
-                                        color: button.modelData.primary ? "white" : overlay.textPrimary
-                                        font.pixelSize: Math.round(14 * overlay.fontScale)
-                                        font.weight: Font.Medium
-                                    }
+                                Text {
+                                    Layout.fillWidth: true
+                                    visible: row.options.length === 0
+                                    text: Tr.tr("Asked later, only when needed.")
+                                    textFormat: Text.PlainText
+                                    color: Quiet.dim
+                                    opacity: 0.75
+                                    font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
+                                    font.italic: true
+                                }
 
-                                    MouseArea {
-                                        id: press
-
-                                        anchors.fill: parent
-                                        enabled: button.available
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            if (root.singleDirect) {
-                                                if (button.modelData.directChoice)
-                                                    root.submitDirect(button.modelData.directChoice);
-                                                else
-                                                    root.cancel();
-                                            } else {
-                                                if (button.modelData.primary)
-                                                    root.submit();
-                                                else
-                                                    root.cancel();
-                                            }
-                                        }
-                                    }
+                                Segments {
+                                    Layout.topMargin: 6
+                                    visible: row.options.length > 0
+                                    options: row.options.map(choice => ({ value: choice, label: root.choiceLabel(choice), strong: choice !== "deny" }))
+                                    picked: root.choices[row.modelData.id]
+                                    onChosen: value => root.choose(row.modelData.id, value)
                                 }
                             }
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.topMargin: 10
-                            visible: root.reviews.length > 1
-                            text: Tr.tr("%1 more waiting").arg(root.reviews.length - 1)
-                            color: overlay.textSecondary
-                            font.pixelSize: Math.round(11.5 * overlay.fontScale)
-                            horizontalAlignment: Text.AlignHCenter
                         }
                     }
                 }
+            }
+
+            Text {
+                Layout.fillWidth: true
+                visible: root.errorText !== ""
+                text: root.errorText
+                textFormat: Text.PlainText
+                color: Quiet.light ? "#d92d20" : "#ff6961"
+                font.pixelSize: Math.round(12.5 * GlobalConfig.appearance.font.scale)
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 6
+                spacing: 8
+
+                PromptButton {
+                    Layout.preferredWidth: 1
+                    label: root.singleDirect ? Tr.tr("Don't Allow") : Tr.tr("Cancel")
+                    onClicked: root.cancel()
+                }
+                PromptButton {
+                    Layout.preferredWidth: 1
+                    label: root.primaryLabel
+                    primary: true
+                    enabled: root.singleDirect || root.ready
+                    onClicked: {
+                        if (root.singleDirect)
+                            root.submitDirect(root.term);
+                        else
+                            root.submit();
+                    }
+                }
+            }
+
+            Text {
+                Layout.fillWidth: true
+                visible: root.reviews.length > 1
+                text: Tr.tr("%1 more waiting").arg(root.reviews.length - 1)
+                textFormat: Text.PlainText
+                color: Quiet.dim
+                font.pixelSize: Math.round(11.5 * GlobalConfig.appearance.font.scale)
+                horizontalAlignment: Text.AlignHCenter
             }
         }
     }

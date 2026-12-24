@@ -60,6 +60,7 @@ ShellRoot {
     // Modules
     Background {}
     Drawers {}
+    NearbyPrompt {}
     MissionControl {}
     WindowSwitcher {}
     Launchpad {}

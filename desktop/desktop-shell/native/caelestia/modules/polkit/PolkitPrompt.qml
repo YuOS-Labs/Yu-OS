@@ -1,14 +1,12 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
-import Quickshell.Wayland
-import Quickshell.Widgets
 import Caelestia.Config
 import Caelestia.I18n
+import qs.components
 import qs.components.containers
 import qs.services
 
@@ -18,7 +16,10 @@ Scope {
     property var state: ({ active: false })
     readonly property bool active: state?.active === true
     readonly property bool waiting: state?.waiting === true
+    property var asked: null
     property int lastFailedCount: 0
+    // Typing again after a mistake clears its message.
+    property bool retyped: false
     property string lastCookie: ""
 
     // The fixed strings polkit_agent.py sends; anything else is already for display.
@@ -62,13 +63,6 @@ Scope {
         "Password": Tr.tr("Password"),
         "Incorrect password.": Tr.tr("Incorrect password.")
     })
-
-    readonly property var targetScreen: {
-        for (const s of Screens.screens)
-            if (Hypr.monitorFor(s)?.focused)
-                return s;
-        return Screens.screens.find(s => s.name === Quiet.primaryDisplayName) ?? null;
-    }
 
     function translated(text: string, args = []): string {
         return (messages[text] ?? text).replace(/%([1-3])/g, (match, n) => n <= args.length ? translated(args[n - 1]) : match);
@@ -128,519 +122,170 @@ Scope {
         }
     }
 
-    Variants {
-        model: root.active && root.targetScreen ? [root.targetScreen] : []
+    // The request on screen, which stays there while the prompt fades out.
+    Binding on asked {
+        when: root.active
+        restoreMode: Binding.RestoreNone
+        value: root.state
+    }
 
-        StyledWindow {
-            id: overlay
+    onStateChanged: {
+        if (!active)
+            return;
+        const failed = state.failedCount ?? 0;
+        if (failed > lastFailedCount) {
+            lastFailedCount = failed;
+            retyped = false;
+            input.text = "";
+            prompt.shake();
+        }
+        if (!waiting)
+            input.forceActiveFocus();
+    }
 
-            required property ShellScreen modelData
+    Prompt {
+        id: prompt
 
-            readonly property bool isLight: Quiet.light
-            readonly property real fontScale: GlobalConfig.appearance.font.scale
-            readonly property string fontFamily: "Inter"
-            readonly property var users: root.state?.users ?? []
-            readonly property bool showUser: root.state?.showUser === true
-            readonly property int selectedUid: root.state?.selectedUid ?? -1
-            readonly property string selectedUserLabel: {
-                const found = users.find(u => u.uid === selectedUid);
-                return found ? found.display : "";
-            }
-            readonly property color ink: isLight ? "#1d1d1f" : "#f5f5f7"
-            readonly property color dim: isLight ? "#555861" : "#a8aab3"
-            readonly property color glassTop: isLight
-                ? Qt.rgba(0.980, 0.982, 0.990, 0.86)
-                : Qt.rgba(0.205, 0.208, 0.226, 0.86)
-            readonly property color glassBottom: isLight
-                ? Qt.rgba(0.942, 0.946, 0.958, 0.82)
-                : Qt.rgba(0.152, 0.155, 0.170, 0.82)
-            readonly property color outerBorder: isLight
-                ? Qt.rgba(0, 0, 0, 0.10)
-                : Qt.rgba(1, 1, 1, 0.16)
-            readonly property color innerRim: isLight
-                ? Qt.rgba(1, 1, 1, 0.72)
-                : Qt.rgba(1, 1, 1, 0.08)
-            readonly property color fieldFill: isLight
-                ? Qt.rgba(1, 1, 1, 0.95)
-                : Qt.rgba(1, 1, 1, 0.09)
-            readonly property color fieldBorder: isLight
-                ? Qt.rgba(0, 0, 0, 0.13)
-                : Qt.rgba(1, 1, 1, 0.16)
+        readonly property var users: root.asked?.users ?? []
+        readonly property int userAt: users.findIndex(u => u.uid === root.asked?.selectedUid)
+        readonly property string failure: !root.retyped && root.asked?.error ? root.translated(root.asked.error) : ""
 
-            property bool dirtyAfterError: false
-            readonly property string errorText: (!dirtyAfterError && (root.state?.error ?? "") !== "")
-                ? root.translated(root.state.error)
-                : ""
-            readonly property bool showError: errorText !== ""
-            property real reveal: 0
-
-            function submit(): void {
-                if (root.waiting)
-                    return;
-                if (input.text === "") {
-                    shake.restart();
-                    input.forceActiveFocus();
-                    return;
-                }
+        function submit(): void {
+            if (root.waiting)
+                return;
+            if (input.text === "")
+                shake();
+            else
                 root.send({ cmd: "submit", response: input.text });
-            }
+        }
 
-            function cancel(): void {
-                root.send({ cmd: "cancel" });
-            }
+        name: "yuos-polkit"
+        shown: root.active
+        cardWidth: 280
+        picture: root.iconSourceFor(root.asked?.iconKind ?? "", root.asked?.iconName ?? "")
+        badge: "M4.6 7.4 H11.4 V12.6 H4.6 Z M6 7.4 V5.6 A2 2 0 0 1 10 5.6 V7.4"
+        title: root.asked?.title ? root.translated(root.asked.title) : Tr.tr("Authentication")
+        message: root.translated(root.asked?.subtitle ?? "", root.asked?.subtitleArgs ?? [])
+        onShownChanged: {
+            input.text = "";
+            root.retyped = false;
+            input.forceActiveFocus();
+        }
 
-            function cycleUser(): void {
-                if (users.length <= 1 || root.waiting)
-                    return;
-                const idx = users.findIndex(u => u.uid === selectedUid);
-                const next = users[(idx + 1) % users.length];
-                input.text = "";
-                dirtyAfterError = false;
-                root.send({ cmd: "select_user", uid: next.uid });
-            }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 8
 
-            screen: modelData
-            name: "yuos-polkit"
-            anchors {
-                top: true
-                bottom: true
-                left: true
-                right: true
-            }
-            WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.exclusionMode: ExclusionMode.Ignore
-            exclusiveZone: 0
-            WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+            Rectangle {
+                Layout.fillWidth: true
+                visible: root.asked?.showUser ?? false
+                implicitHeight: 34
+                radius: 10
+                color: Quiet.field
 
-            BackgroundEffect.blurRegion: Region {
-                item: overlay.reveal > 0.05 ? frame : null
-                radius: frame.radius
-            }
-
-            mask: Region {
-                item: card
-                radius: frame.radius
-            }
-
-            Component.onCompleted: {
-                reveal = 1;
-                focusTimer.restart();
-            }
-
-            Behavior on reveal {
-                NumberAnimation {
-                    duration: Motion.ms(150)
-                    easing.type: Easing.OutCubic
+                Text {
+                    anchors.fill: parent
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 30
+                    text: prompt.users[prompt.userAt]?.display ?? ""
+                    textFormat: Text.PlainText
+                    color: Quiet.ink
+                    font.pixelSize: Math.round(13 * GlobalConfig.appearance.font.scale)
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
                 }
-            }
 
-            Timer {
-                id: focusTimer
+                ControlIcon {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 11
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: prompt.users.length > 1
+                    size: 12
+                    color: Quiet.dim
+                    drawing: "M4 6 L8 10 L12 6"
+                }
 
-                interval: 30
-                onTriggered: input.forceActiveFocus()
-            }
-
-            Connections {
-                target: root
-
-                function onStateChanged(): void {
-                    const failed = root.state?.failedCount ?? 0;
-                    if (failed > root.lastFailedCount) {
-                        root.lastFailedCount = failed;
-                        overlay.dirtyAfterError = false;
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: prompt.users.length > 1 && !root.waiting
+                    onClicked: {
                         input.text = "";
-                        shake.restart();
-                        input.forceActiveFocus();
-                    } else if (!root.waiting) {
-                        input.forceActiveFocus();
+                        root.retyped = false;
+                        root.send({ cmd: "select_user", uid: prompt.users[(prompt.userAt + 1) % prompt.users.length].uid });
                     }
                 }
             }
 
-            Item {
-                id: card
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 34
+                radius: 10
+                color: Quiet.field
+                border.width: 1.5
+                border.color: prompt.failure ? "#ff3b30" : input.activeFocus ? Quiet.accent : "transparent"
 
-                width: Math.round(272 * overlay.fontScale)
-                height: content.implicitHeight + 40
-                anchors.centerIn: parent
-                opacity: overlay.reveal
-                scale: 0.96 + 0.04 * overlay.reveal
-
-                SequentialAnimation {
-                    id: shake
-
-                    NumberAnimation { target: card; property: "anchors.horizontalCenterOffset"; to: -9; duration: Motion.ms(42); easing.type: Easing.OutQuad }
-                    NumberAnimation { target: card; property: "anchors.horizontalCenterOffset"; to: 9; duration: Motion.ms(76); easing.type: Easing.InOutQuad }
-                    NumberAnimation { target: card; property: "anchors.horizontalCenterOffset"; to: -6; duration: Motion.ms(68); easing.type: Easing.InOutQuad }
-                    NumberAnimation { target: card; property: "anchors.horizontalCenterOffset"; to: 6; duration: Motion.ms(60); easing.type: Easing.InOutQuad }
-                    NumberAnimation { target: card; property: "anchors.horizontalCenterOffset"; to: 0; duration: Motion.ms(42); easing.type: Easing.InQuad }
+                Behavior on border.color {
+                    ColorAnimation {
+                        duration: Motion.ms(110)
+                    }
                 }
 
-                RectangularShadow {
-                    anchors.fill: frame
-                    radius: frame.radius
-                    blur: 42
-                    spread: -2
-                    offset: Qt.vector2d(0, 16)
-                    color: Qt.rgba(0, 0, 0, overlay.isLight ? 0.18 : 0.52)
+                Text {
+                    anchors.fill: input
+                    visible: input.text === ""
+                    text: root.translated(root.asked?.prompt || "Password")
+                    textFormat: Text.PlainText
+                    color: Quiet.dim
+                    font: input.font
+                    verticalAlignment: Text.AlignVCenter
                 }
 
-                RectangularShadow {
-                    anchors.fill: frame
-                    radius: frame.radius
-                    blur: 8
-                    spread: 0
-                    offset: Qt.vector2d(0, 2)
-                    color: Qt.rgba(0, 0, 0, overlay.isLight ? 0.08 : 0.28)
-                }
-
-                ClippingRectangle {
-                    id: frame
+                TextInput {
+                    id: input
 
                     anchors.fill: parent
-                    radius: 20
-                    color: "transparent"
-                    border.width: 1
-                    border.color: overlay.outerBorder
-
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: frame.radius
-                        gradient: Gradient {
-                            GradientStop { position: 0; color: overlay.glassTop }
-                            GradientStop { position: 1; color: overlay.glassBottom }
-                        }
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 12
+                    verticalAlignment: TextInput.AlignVCenter
+                    readOnly: root.waiting
+                    echoMode: root.asked?.echo ? TextInput.Normal : TextInput.Password
+                    passwordCharacter: "•"
+                    color: Quiet.ink
+                    selectionColor: Quiet.accent
+                    selectedTextColor: "#ffffff"
+                    font.pixelSize: Math.round(13 * GlobalConfig.appearance.font.scale)
+                    clip: true
+                    onTextEdited: {
+                        if (text !== "")
+                            root.retyped = true;
                     }
-
-                    Rectangle {
-                        anchors.fill: parent
-                        anchors.margins: 1
-                        radius: frame.radius - 1
-                        color: "transparent"
-                        border.width: 1
-                        border.color: overlay.innerRim
-                    }
-
-                    ColumnLayout {
-                        id: content
-
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.leftMargin: 20
-                        anchors.rightMargin: 20
-                        anchors.topMargin: 22
-                        spacing: 0
-
-                        Item {
-                            Layout.alignment: Qt.AlignHCenter
-                            implicitWidth: 56
-                            implicitHeight: 56
-
-                            Image {
-                                id: appIcon
-
-                                anchors.centerIn: parent
-                                width: 52
-                                height: 52
-                                source: root.iconSourceFor(root.state?.iconKind ?? "", root.state?.iconName ?? "")
-                                sourceSize: Qt.size(128, 128)
-                                fillMode: Image.PreserveAspectFit
-                                smooth: true
-                                mipmap: true
-                            }
-
-                            Item {
-                                width: 21
-                                height: 21
-                                anchors.right: parent.right
-                                anchors.bottom: parent.bottom
-
-                                RectangularShadow {
-                                    anchors.fill: lockChip
-                                    radius: lockChip.radius
-                                    blur: 6
-                                    spread: 0
-                                    offset: Qt.vector2d(0, 1.5)
-                                    color: Qt.rgba(0, 0, 0, 0.28)
-                                }
-
-                                Rectangle {
-                                    id: lockChip
-
-                                    anchors.fill: parent
-                                    radius: 6
-                                    border.width: 1
-                                    border.color: Qt.rgba(1, 1, 1, 0.28)
-                                    gradient: Gradient {
-                                        GradientStop { position: 0; color: "#3898FF" }
-                                        GradientStop { position: 1; color: "#0062FF" }
-                                    }
-
-                                    Image {
-                                        anchors.centerIn: parent
-                                        width: 12
-                                        height: 12
-                                        sourceSize: Qt.size(36, 36)
-                                        smooth: true
-                                        source: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'><path d='M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-2a2 2 0 1 1 4 0v2h-4V7Z'/></svg>"
-                                    }
-                                }
-                            }
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.topMargin: 12
-                            text: root.state?.title ? root.translated(root.state.title) : Tr.tr("Authentication")
-                            color: overlay.ink
-                            font.family: overlay.fontFamily
-                            font.pixelSize: Math.round(14 * overlay.fontScale)
-                            font.weight: Font.DemiBold
-                            font.letterSpacing: -0.1
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.WordWrap
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.topMargin: 5
-                            Layout.leftMargin: 2
-                            Layout.rightMargin: 2
-                            visible: text !== ""
-                            text: root.translated(root.state?.subtitle ?? "", root.state?.subtitleArgs ?? [])
-                            color: overlay.dim
-                            font.family: overlay.fontFamily
-                            font.pixelSize: Math.round(12 * overlay.fontScale)
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.WordWrap
-                            maximumLineCount: 3
-                            elide: Text.ElideRight
-                            lineHeight: 1.24
-                        }
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.topMargin: 14
-                            visible: overlay.showUser
-                            implicitHeight: 30
-                            radius: 7.5
-                            color: overlay.fieldFill
-                            border.width: 1
-                            border.color: overlay.fieldBorder
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 10
-                                anchors.rightMargin: 8
-                                spacing: 6
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: overlay.selectedUserLabel
-                                    color: overlay.ink
-                                    font.pixelSize: Math.round(12.5 * overlay.fontScale)
-                                    elide: Text.ElideRight
-                                    verticalAlignment: Text.AlignVCenter
-                                }
-
-                                Text {
-                                    visible: overlay.users.length > 1
-                                    text: "⌄"
-                                    color: overlay.dim
-                                    font.pixelSize: Math.round(12 * overlay.fontScale)
-                                }
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: overlay.cycleUser()
-                            }
-                        }
-
-                        Item {
-                            Layout.fillWidth: true
-                            Layout.topMargin: overlay.showUser ? 7 : 15
-                            implicitHeight: 30
-
-                            Rectangle {
-                                anchors.fill: fieldBox
-                                anchors.margins: -3
-                                radius: fieldBox.radius + 3
-                                color: "transparent"
-                                border.width: 3
-                                border.color: overlay.showError
-                                    ? Qt.alpha("#ff3b30", overlay.isLight ? 0.24 : 0.36)
-                                    : (input.activeFocus
-                                        ? Qt.alpha("#0066ff", overlay.isLight ? 0.26 : 0.40)
-                                        : "transparent")
-
-                                Behavior on border.color {
-                                    ColorAnimation { duration: Motion.ms(110) }
-                                }
-                            }
-
-                            Rectangle {
-                                id: fieldBox
-
-                                anchors.fill: parent
-                                radius: 7.5
-                                color: overlay.fieldFill
-                                border.width: 1
-                                border.color: overlay.showError
-                                    ? "#ff3b30"
-                                    : (input.activeFocus ? Qt.alpha("#0066ff", 0.78) : overlay.fieldBorder)
-
-                                Behavior on border.color {
-                                    ColorAnimation { duration: Motion.ms(110) }
-                                }
-
-                                Text {
-                                    anchors.fill: input
-                                    verticalAlignment: Text.AlignVCenter
-                                    visible: input.text === ""
-                                    text: root.translated(root.state?.prompt || "Password")
-                                    color: overlay.isLight ? "#989ca6" : "#7c7f87"
-                                    font.family: overlay.fontFamily
-                                    font.pixelSize: Math.round(12.5 * overlay.fontScale)
-                                }
-
-                                TextInput {
-                                    id: input
-
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 10
-                                    anchors.rightMargin: 10
-                                    verticalAlignment: TextInput.AlignVCenter
-                                    focus: true
-                                    readOnly: root.waiting
-                                    echoMode: root.state?.echo ? TextInput.Normal : TextInput.Password
-                                    passwordCharacter: "•"
-                                    color: overlay.ink
-                                    selectionColor: "#0066ff"
-                                    selectedTextColor: "white"
-                                    font.family: overlay.fontFamily
-                                    font.pixelSize: Math.round(13 * overlay.fontScale)
-                                    clip: true
-
-                                    onTextEdited: {
-                                        if (text !== "")
-                                            overlay.dirtyAfterError = true;
-                                    }
-                                    Keys.onReturnPressed: overlay.submit()
-                                    Keys.onEnterPressed: overlay.submit()
-                                    Keys.onEscapePressed: overlay.cancel()
-                                }
-                            }
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.topMargin: 6
-                            visible: overlay.showError
-                            text: overlay.errorText
-                            color: overlay.isLight ? "#d92d20" : "#ff6961"
-                            font.family: overlay.fontFamily
-                            font.pixelSize: Math.round(11.5 * overlay.fontScale)
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.WordWrap
-                        }
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            Layout.topMargin: 13
-                            spacing: 6
-
-                            Rectangle {
-                                id: primaryBtn
-
-                                Layout.fillWidth: true
-                                implicitHeight: 30
-                                radius: 7.5
-                                opacity: root.waiting ? 0.65 : 1.0
-                                border.width: 1
-                                border.color: Qt.rgba(0, 0, 0, 0.08)
-                                gradient: Gradient {
-                                    GradientStop {
-                                        position: 0
-                                        color: primaryArea.pressed ? "#0055E0" : (primaryArea.containsMouse ? "#338FFF" : "#2482FF")
-                                    }
-                                    GradientStop {
-                                        position: 1
-                                        color: primaryArea.pressed ? "#0046BD" : (primaryArea.containsMouse ? "#0A6BFF" : "#0062FF")
-                                    }
-                                }
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    anchors.margins: 1
-                                    radius: parent.radius - 1
-                                    color: "transparent"
-                                    border.width: 1
-                                    border.color: Qt.rgba(1, 1, 1, 0.22)
-                                }
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: root.translated(root.state?.actionVerb || "Unlock")
-                                    color: "white"
-                                    font.family: overlay.fontFamily
-                                    font.pixelSize: Math.round(13 * overlay.fontScale)
-                                    font.weight: Font.Medium
-                                }
-
-                                MouseArea {
-                                    id: primaryArea
-
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    enabled: !root.waiting
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: overlay.submit()
-                                }
-                            }
-
-                            Rectangle {
-                                id: cancelBtn
-
-                                Layout.fillWidth: true
-                                implicitHeight: 30
-                                radius: 7.5
-                                color: overlay.isLight
-                                    ? Qt.rgba(0, 0, 0, cancelArea.pressed ? 0.11 : (cancelArea.containsMouse ? 0.075 : 0.055))
-                                    : Qt.rgba(1, 1, 1, cancelArea.pressed ? 0.22 : (cancelArea.containsMouse ? 0.17 : 0.13))
-                                border.width: 1
-                                border.color: overlay.isLight
-                                    ? Qt.rgba(0, 0, 0, 0.07)
-                                    : Qt.rgba(1, 1, 1, 0.08)
-
-                                Behavior on color {
-                                    ColorAnimation { duration: Motion.ms(90) }
-                                }
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: Tr.tr("Cancel")
-                                    color: overlay.ink
-                                    font.family: overlay.fontFamily
-                                    font.pixelSize: Math.round(13 * overlay.fontScale)
-                                    font.weight: Font.Normal
-                                }
-
-                                MouseArea {
-                                    id: cancelArea
-
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: overlay.cancel()
-                                }
-                            }
-                        }
-                    }
+                    Keys.onReturnPressed: prompt.submit()
+                    Keys.onEnterPressed: prompt.submit()
+                    Keys.onEscapePressed: root.send({ cmd: "cancel" })
                 }
+            }
+
+            Text {
+                Layout.fillWidth: true
+                visible: text !== ""
+                text: prompt.failure
+                textFormat: Text.PlainText
+                color: Quiet.light ? "#d92d20" : "#ff6961"
+                font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+            }
+
+            PromptButton {
+                Layout.topMargin: 6
+                label: root.translated(root.asked?.actionVerb || "Unlock")
+                primary: true
+                enabled: !root.waiting
+                onClicked: prompt.submit()
+            }
+            PromptButton {
+                label: Tr.tr("Cancel")
+                onClicked: root.send({ cmd: "cancel" })
             }
         }
     }

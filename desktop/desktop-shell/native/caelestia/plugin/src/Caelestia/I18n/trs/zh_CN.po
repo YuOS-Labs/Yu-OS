@@ -1252,6 +1252,26 @@ msgstr "稍后仅在需要时询问。"
 msgid "%1 more waiting"
 msgstr "还有 %1 个等待处理"
 
+#: modules/review/PermissionReview.qml
+msgid "Always Allow"
+msgstr "始终允许"
+
+#: modules/review/PermissionReview.qml
+msgid "Once"
+msgstr "仅此一次"
+
+#: modules/review/PermissionReview.qml
+msgid "This Session"
+msgstr "本次会话"
+
+#: modules/review/PermissionReview.qml
+msgid "Until I Sign Out"
+msgstr "直到退出登录"
+
+#: modules/review/PermissionReview.qml
+msgid "30 Days"
+msgstr "30 天"
+
 #: modules/switcher/WindowSwitcher.qml
 msgid "Window"
 msgstr "窗口"

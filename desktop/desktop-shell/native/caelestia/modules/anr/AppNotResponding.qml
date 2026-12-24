@@ -1,15 +1,13 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
-import Quickshell.Wayland
-import Quickshell.Widgets
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
+import qs.components
 import qs.components.containers
 import qs.services
 
@@ -19,13 +17,7 @@ Scope {
     property var queue: []
     readonly property var current: queue.length > 0 ? queue[0] : null
     readonly property bool active: current !== null
-
-    readonly property var targetScreen: {
-        for (const s of Screens.screens)
-            if (Hypr.monitorFor(s)?.focused)
-                return s;
-        return Screens.screens.find(s => s.name === Quiet.primaryDisplayName) ?? null;
-    }
+    property var asked: null
 
     function displayNameFor(appClass: string, appTitle: string): string {
         if (appClass) {
@@ -166,319 +158,44 @@ Scope {
         }
     }
 
-    Variants {
-        model: root.active && root.targetScreen ? [root.targetScreen] : []
+    // The App on screen, which stays there while the prompt fades out.
+    Binding on asked {
+        when: root.current !== null
+        restoreMode: Binding.RestoreNone
+        value: root.current
+    }
 
-        StyledWindow {
-            id: overlay
+    Prompt {
+        id: prompt
 
-            required property ShellScreen modelData
+        readonly property string stopped: root.asked?.stopped ?? ""
+        readonly property string mainChoice: !stopped ? "terminate" : Quiet.desktopEntry(root.asked?.dockId ?? "") ? "reopen" : "close"
+        readonly property string otherChoice: stopped ? "close" : "wait"
 
-            readonly property string stopped: root.current?.stopped ?? ""
-            readonly property bool canReopen: !!Quiet.desktopEntry(root.current?.dockId ?? "")
-            readonly property string mainChoice: !stopped ? "terminate" : canReopen ? "reopen" : "close"
-            readonly property string otherChoice: stopped ? "close" : "wait"
-            readonly property bool isLight: Quiet.light
-            readonly property real fontScale: GlobalConfig.appearance.font.scale
-            readonly property string fontFamily: "Inter"
-            readonly property color ink: isLight ? "#1d1d1f" : "#f5f5f7"
-            readonly property color glassTop: isLight
-                ? Qt.rgba(0.980, 0.982, 0.990, 0.88)
-                : Qt.rgba(0.205, 0.208, 0.226, 0.88)
-            readonly property color glassBottom: isLight
-                ? Qt.rgba(0.942, 0.946, 0.958, 0.84)
-                : Qt.rgba(0.152, 0.155, 0.170, 0.84)
-            readonly property color outerBorder: isLight
-                ? Qt.rgba(0, 0, 0, 0.10)
-                : Qt.rgba(1, 1, 1, 0.16)
-            readonly property color innerRim: isLight
-                ? Qt.rgba(1, 1, 1, 0.72)
-                : Qt.rgba(1, 1, 1, 0.08)
+        name: "yuos-anr"
+        shown: root.active
+        picture: root.asked ? Quiet.appIcon(root.asked.appClass, root.asked.appTitle) : ""
+        badge: "M8 3 V9 M8 12.6 V12.8"
+        badgeColor: "#ff3b30"
+        title: (stopped ? Tr.tr("“%1” was closed by the system") : Tr.tr("“%1” is not responding")).arg(root.asked?.label ?? "")
+        message: stopped ? Tr.tr("Memory ran out. It was using %1.").arg(stopped) : ""
+        onAccepted: root.respond(mainChoice)
+        onRejected: root.respond(otherChoice)
 
-            property real reveal: 0
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 6
 
-            screen: modelData
-            name: "yuos-anr"
-            anchors {
-                top: true
-                bottom: true
-                left: true
-                right: true
+            PromptButton {
+                label: prompt.mainChoice === "reopen" ? Tr.tr("Reopen") : prompt.mainChoice === "close" ? Tr.tr("OK") : Tr.tr("Force Quit")
+                primary: true
+                tint: prompt.stopped ? Quiet.accent : "#ff3b30"
+                onClicked: root.respond(prompt.mainChoice)
             }
-            WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.exclusionMode: ExclusionMode.Ignore
-            exclusiveZone: 0
-            WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
-
-            BackgroundEffect.blurRegion: Region {
-                item: overlay.reveal > 0.05 ? frame : null
-                radius: frame.radius
-            }
-
-            mask: Region {
-                item: card
-                radius: frame.radius
-            }
-
-            Component.onCompleted: {
-                reveal = 1;
-                keyFocusItem.forceActiveFocus();
-            }
-
-            Behavior on reveal {
-                NumberAnimation {
-                    duration: Motion.ms(140)
-                    easing.type: Easing.OutCubic
-                }
-            }
-
-            Item {
-                id: keyFocusItem
-
-                focus: true
-                Keys.onReturnPressed: root.respond(overlay.mainChoice)
-                Keys.onEnterPressed: root.respond(overlay.mainChoice)
-                Keys.onEscapePressed: root.respond(overlay.otherChoice)
-            }
-
-            Item {
-                id: card
-
-                width: Math.round(268 * overlay.fontScale)
-                height: content.implicitHeight + 38
-                anchors.centerIn: parent
-                opacity: overlay.reveal
-                scale: 0.96 + 0.04 * overlay.reveal
-
-                RectangularShadow {
-                    anchors.fill: frame
-                    radius: frame.radius
-                    blur: 42
-                    spread: -2
-                    offset: Qt.vector2d(0, 16)
-                    color: Qt.rgba(0, 0, 0, overlay.isLight ? 0.18 : 0.52)
-                }
-
-                RectangularShadow {
-                    anchors.fill: frame
-                    radius: frame.radius
-                    blur: 8
-                    spread: 0
-                    offset: Qt.vector2d(0, 2)
-                    color: Qt.rgba(0, 0, 0, overlay.isLight ? 0.08 : 0.28)
-                }
-
-                ClippingRectangle {
-                    id: frame
-
-                    anchors.fill: parent
-                    radius: 20
-                    color: "transparent"
-                    border.width: 1
-                    border.color: overlay.outerBorder
-
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: frame.radius
-                        gradient: Gradient {
-                            GradientStop { position: 0; color: overlay.glassTop }
-                            GradientStop { position: 1; color: overlay.glassBottom }
-                        }
-                    }
-
-                    Rectangle {
-                        anchors.fill: parent
-                        anchors.margins: 1
-                        radius: frame.radius - 1
-                        color: "transparent"
-                        border.width: 1
-                        border.color: overlay.innerRim
-                    }
-
-                    ColumnLayout {
-                        id: content
-
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.leftMargin: 20
-                        anchors.rightMargin: 20
-                        anchors.topMargin: 20
-                        spacing: 0
-
-                        Item {
-                            Layout.alignment: Qt.AlignHCenter
-                            implicitWidth: 56
-                            implicitHeight: 56
-
-                            Image {
-                                anchors.centerIn: parent
-                                width: 52
-                                height: 52
-                                source: Quiet.appIcon(root.current?.appClass ?? "", root.current?.appTitle ?? "")
-                                sourceSize: Qt.size(128, 128)
-                                fillMode: Image.PreserveAspectFit
-                                smooth: true
-                                mipmap: true
-                            }
-
-                            Rectangle {
-                                width: 20
-                                height: 20
-                                radius: 10
-                                anchors.right: parent.right
-                                anchors.bottom: parent.bottom
-                                color: "#FF3B30"
-                                border.width: 1.5
-                                border.color: overlay.isLight ? "#ffffff" : "#1c1c1e"
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "!"
-                                    color: "white"
-                                    font.family: overlay.fontFamily
-                                    font.pixelSize: 12
-                                    font.weight: Font.Bold
-                                }
-                            }
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.topMargin: 12
-                            text: {
-                                const label = root.current?.label ?? "";
-                                if (overlay.stopped)
-                                    return Tr.tr("“%1” was closed by the system").arg(label);
-                                return Tr.tr("“%1” is not responding").arg(label);
-                            }
-                            color: overlay.ink
-                            font.family: overlay.fontFamily
-                            font.pixelSize: Math.round(14 * overlay.fontScale)
-                            font.weight: Font.DemiBold
-                            font.letterSpacing: -0.1
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.WordWrap
-                            maximumLineCount: 2
-                            elide: Text.ElideRight
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.topMargin: 4
-                            visible: overlay.stopped !== ""
-                            text: Tr.tr("Memory ran out. It was using %1.").arg(overlay.stopped)
-                            color: Qt.alpha(overlay.ink, 0.62)
-                            font.family: overlay.fontFamily
-                            font.pixelSize: Math.round(12 * overlay.fontScale)
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.WordWrap
-                        }
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            Layout.topMargin: 16
-                            spacing: 6
-
-                            Rectangle {
-                                id: forceQuitBtn
-
-                                Layout.fillWidth: true
-                                implicitHeight: 30
-                                radius: 7.5
-                                border.width: 1
-                                border.color: Qt.rgba(0, 0, 0, 0.10)
-                                gradient: Gradient {
-                                    GradientStop {
-                                        position: 0
-                                        color: overlay.stopped
-                                            ? (forceQuitArea.pressed ? "#0062CC" : (forceQuitArea.containsMouse ? "#3395FF" : "#0A84FF"))
-                                            : (forceQuitArea.pressed ? "#D7261E" : (forceQuitArea.containsMouse ? "#FF5449" : "#FF3B30"))
-                                    }
-                                    GradientStop {
-                                        position: 1
-                                        color: overlay.stopped
-                                            ? (forceQuitArea.pressed ? "#0056B3" : (forceQuitArea.containsMouse ? "#1C86F5" : "#0074E8"))
-                                            : (forceQuitArea.pressed ? "#B81D15" : (forceQuitArea.containsMouse ? "#E8352B" : "#E0281E"))
-                                    }
-                                }
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    anchors.margins: 1
-                                    radius: parent.radius - 1
-                                    color: "transparent"
-                                    border.width: 1
-                                    border.color: Qt.rgba(1, 1, 1, 0.22)
-                                }
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: {
-                                        if (overlay.mainChoice === "reopen")
-                                            return Tr.tr("Reopen");
-                                        if (overlay.mainChoice === "close")
-                                            return Tr.tr("OK");
-                                        return Tr.tr("Force Quit");
-                                    }
-                                    color: "white"
-                                    font.family: overlay.fontFamily
-                                    font.pixelSize: Math.round(13 * overlay.fontScale)
-                                    font.weight: Font.Medium
-                                }
-
-                                MouseArea {
-                                    id: forceQuitArea
-
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.respond(overlay.mainChoice)
-                                }
-                            }
-
-                            Rectangle {
-                                id: waitBtn
-
-                                Layout.fillWidth: true
-                                visible: overlay.mainChoice !== overlay.otherChoice
-                                implicitHeight: 30
-                                radius: 7.5
-                                color: overlay.isLight
-                                    ? Qt.rgba(0, 0, 0, waitArea.pressed ? 0.11 : (waitArea.containsMouse ? 0.075 : 0.055))
-                                    : Qt.rgba(1, 1, 1, waitArea.pressed ? 0.22 : (waitArea.containsMouse ? 0.17 : 0.13))
-                                border.width: 1
-                                border.color: overlay.isLight
-                                    ? Qt.rgba(0, 0, 0, 0.07)
-                                    : Qt.rgba(1, 1, 1, 0.08)
-
-                                Behavior on color {
-                                    ColorAnimation { duration: Motion.ms(90) }
-                                }
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: overlay.stopped
-                                        ? Tr.tr("Quit")
-                                        : Tr.tr("Wait")
-                                    color: overlay.ink
-                                    font.family: overlay.fontFamily
-                                    font.pixelSize: Math.round(13 * overlay.fontScale)
-                                    font.weight: Font.Normal
-                                }
-
-                                MouseArea {
-                                    id: waitArea
-
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.respond(overlay.otherChoice)
-                                }
-                            }
-                        }
-                    }
-                }
+            PromptButton {
+                visible: prompt.mainChoice !== prompt.otherChoice
+                label: prompt.stopped ? Tr.tr("Quit") : Tr.tr("Wait")
+                onClicked: root.respond(prompt.otherChoice)
             }
         }
     }

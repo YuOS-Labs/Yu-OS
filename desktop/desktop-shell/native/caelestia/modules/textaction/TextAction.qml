@@ -1,13 +1,14 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
-import Quickshell.Widgets
+import Caelestia.Config
 import Caelestia.I18n
+import qs.components
+import qs.components.containers
 import qs.services
 
 // Long right press on selected text: translate or rewrite it next to the cursor.
@@ -19,16 +20,16 @@ Scope {
     property string resultText: ""
     property string errorText: ""
     property string action: "translate"
-    property ShellScreen screen: null
     property real pointX: 0
     property real pointY: 0
 
     function run(x: real, y: real): void {
         action = ["rewrite", "custom"].includes(Quiet.longRightPress) ? Quiet.longRightPress : "translate";
-        screen = Screens.screens.find(s => x >= s.x && x < s.x + s.width && y >= s.y && y < s.y + s.height)
-            ?? Screens.screens.find(s => s.name === Quiet.primaryDisplayName) ?? null;
+        const screen = Screens.screens.find(s => x >= s.x && x < s.x + s.width && y >= s.y && y < s.y + s.height)
+            ?? Screens.screens.find(s => s.name === Quiet.primaryDisplayName);
         if (!screen)
             return;
+        overlay.screen = screen;
         pointX = x - screen.x;
         pointY = y - screen.y;
         resultText = "";
@@ -78,93 +79,164 @@ Scope {
         }
     }
 
-    PanelWindow {
+    StyledWindow {
         id: overlay
 
-        readonly property color cardBg: Quiet.light ? "#fcfdff" : "#1a1f2b"
-        readonly property color textPrimary: Quiet.light ? "#151c28" : "#eef2f8"
-        readonly property color textSecondary: Quiet.light ? "#5b667a" : "#97a3b8"
-        readonly property color outerBorder: Quiet.light ? Qt.alpha("#0f2042", 0.14) : Qt.rgba(1, 1, 1, 0.14)
+        // It hangs from the pointer, or stands on it in the lower half of the screen, and
+        // grows away from it.
+        readonly property bool above: root.pointY > height * 0.6
+        readonly property real cardWidth: root.busy ? working.implicitWidth + 28 : Math.min(380, ruler.implicitWidth + 32)
+        readonly property real cardHeight: root.busy ? working.implicitHeight + 20 : Math.min(body.implicitHeight, 360) + 28
+        property real reveal: root.open ? 1 : 0
 
-        visible: root.open && root.screen !== null
-        screen: root.screen
-        color: "transparent"
+        name: "yuos-text-action"
+        visible: root.open || reveal > 0
         anchors {
             top: true
             bottom: true
             left: true
             right: true
         }
-        WlrLayershell.namespace: "yuos-text-action"
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.exclusionMode: ExclusionMode.Ignore
-        exclusiveZone: 0
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+        WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+
+        BackgroundEffect.blurRegion: Region {
+            x: Math.round(card.x)
+            y: Math.round(card.y)
+            width: overlay.reveal > 0.08 ? Math.round(card.width) : 0
+            height: overlay.reveal > 0.08 ? Math.round(card.height) : 0
+            radius: Math.round(card.radius)
+        }
+
+        mask: Region {
+            width: root.open ? overlay.width : 0
+            height: root.open ? overlay.height : 0
+        }
+
+        Behavior on reveal {
+            NumberAnimation {
+                duration: Motion.ms(120)
+                easing.type: Easing.OutCubic
+            }
+        }
+
+        Spring {
+            id: wide
+
+            target: overlay.cardWidth
+            stiffness: 340
+            damping: 32
+            animated: root.open && overlay.reveal > 0
+        }
+
+        Spring {
+            id: tall
+
+            target: overlay.cardHeight
+            stiffness: 340
+            damping: 32
+            animated: root.open && overlay.reveal > 0
+        }
 
         MouseArea {
             anchors.fill: parent
             onPressed: root.close()
         }
 
-        Item {
+        Glass {
             id: card
 
-            width: 380
-            height: Math.min(content.implicitHeight + 32, overlay.height - 32)
-            x: Math.max(8, Math.min(overlay.width - width - 8, root.pointX + 12))
-            y: root.pointY + 16 + height > overlay.height - 8
-                ? Math.max(8, root.pointY - height - 12)
-                : root.pointY + 16
+            x: Math.round(Math.max(8, Math.min(overlay.width - 388, root.pointX + 12)))
+            y: Math.round(overlay.above ? Math.max(8, root.pointY - 14 - height) : root.pointY + 16)
+            width: wide.value
+            height: tall.value
+            radius: Math.min(height / 2, 18)
+            lift: 0.7
+            opacity: overlay.reveal
             focus: true
             Keys.onEscapePressed: root.close()
 
-            RectangularShadow {
-                anchors.fill: frame
-                radius: frame.radius
-                blur: 32
-                spread: -4
-                offset.y: 10
-                color: Quiet.light ? Qt.alpha("#0a1630", 0.2) : Qt.rgba(0, 0, 0, 0.55)
+            MouseArea {
+                anchors.fill: parent
             }
 
-            ClippingRectangle {
-                id: frame
+            RowLayout {
+                id: working
 
-                anchors.fill: parent
-                radius: 14
-                color: overlay.cardBg
-                border.width: 1
-                border.color: overlay.outerBorder
+                x: 14
+                y: 10
+                spacing: 9
+                opacity: root.busy ? 1 : 0
+                visible: opacity > 0
 
-                MouseArea {
-                    anchors.fill: parent
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: Motion.ms(90)
+                    }
                 }
 
-                ColumnLayout {
-                    id: content
+                ProgressRing {
+                    implicitWidth: 15
+                    implicitHeight: 15
+                    thickness: 2
+                }
 
-                    anchors.fill: parent
-                    anchors.margins: 16
-                    spacing: 10
+                Text {
+                    text: Tr.tr("Working…")
+                    textFormat: Text.PlainText
+                    color: Quiet.dim
+                    font.pixelSize: Math.round(13 * GlobalConfig.appearance.font.scale)
+                }
+            }
 
-                    Flickable {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: Math.min(body.implicitHeight, 360)
-                        contentHeight: body.implicitHeight
-                        clip: true
-                        boundsBehavior: Flickable.StopAtBounds
+            // How wide the answer is in one line.
+            Text {
+                id: ruler
 
-                        TextEdit {
-                            id: body
+                visible: false
+                text: body.text
+                font: body.font
+            }
 
-                            width: parent.width
-                            readOnly: true
-                            selectByMouse: true
-                            wrapMode: TextEdit.Wrap
-                            text: root.busy ? Tr.tr("Working…") : (root.errorText || root.resultText)
-                            color: root.busy || root.errorText ? overlay.textSecondary : overlay.textPrimary
-                            font.pixelSize: 14
+            Item {
+                anchors.fill: parent
+                clip: wide.running || tall.running
+                opacity: root.busy ? 0 : 1
+
+                Behavior on opacity {
+                    SequentialAnimation {
+                        PauseAnimation {
+                            duration: Motion.ms(root.busy ? 0 : 70)
                         }
+                        NumberAnimation {
+                            duration: Motion.ms(170)
+                        }
+                    }
+                }
+
+                Flickable {
+                    x: 16
+                    y: 14
+                    width: overlay.cardWidth - 32
+                    height: overlay.cardHeight - 28
+                    contentHeight: body.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    TextEdit {
+                        id: body
+
+                        width: 348
+                        readOnly: true
+                        selectByMouse: true
+                        wrapMode: TextEdit.Wrap
+                        text: root.errorText || root.resultText
+                        textFormat: TextEdit.PlainText
+                        color: root.errorText ? Quiet.dim : Quiet.ink
+                        selectionColor: Quiet.accent
+                        selectedTextColor: "#ffffff"
+                        font.pixelSize: Math.round(14 * GlobalConfig.appearance.font.scale)
                     }
                 }
             }

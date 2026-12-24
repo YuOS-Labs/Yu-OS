@@ -115,10 +115,10 @@ hl.animation({ leaf = "fadePopupsOut", enabled = true, speed = 0.4, bezier = "yu
 hl.animation({ leaf = "workspacesIn",  enabled = true, speed = 4.6, bezier = "yuos-space", style = "slide" })
 hl.animation({ leaf = "workspacesOut", enabled = true, speed = 4.6, bezier = "yuos-space", style = "slide" })
 
--- QuietMenu.qml already fades and slides the menu on open and close.
+-- The Shell animates its own glass, and blurs what lies behind it.
 hl.layer_rule({
-    name = "yuos-top-bar",
-    match = { namespace = "^caelestia-yuos-top-bar$" },
+    name = "yuos-glass",
+    match = { namespace = "^caelestia-(drawers|yuos-(top-bar|top-menu|permission-review|polkit|anr|nearby-prompt|text-action))$" },
     no_anim = true,
     ignore_alpha = 0.05,
     xray = false,
@@ -135,38 +135,6 @@ hl.layer_rule({
     match = { namespace = "^caelestia-yuos-genie$" },
     no_anim = true,
     no_screen_share = true,
-})
-
-hl.layer_rule({
-    name = "yuos-top-menu",
-    match = { namespace = "^caelestia-yuos-top-menu$" },
-    no_anim = true,
-    ignore_alpha = 0.05,
-    xray = false,
-})
-
-hl.layer_rule({
-    name = "yuos-drawers",
-    match = { namespace = "^caelestia-drawers$" },
-    no_anim = true,
-    ignore_alpha = 0.05,
-    xray = false,
-})
-
-hl.layer_rule({
-    name = "yuos-polkit",
-    match = { namespace = "^caelestia-yuos-polkit$" },
-    no_anim = true,
-    ignore_alpha = 0.05,
-    xray = false,
-})
-
-hl.layer_rule({
-    name = "yuos-anr",
-    match = { namespace = "^caelestia-yuos-anr$" },
-    no_anim = true,
-    ignore_alpha = 0.05,
-    xray = false,
 })
 
 hl.layer_rule({
