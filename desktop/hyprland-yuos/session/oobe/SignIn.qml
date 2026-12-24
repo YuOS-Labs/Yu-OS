@@ -36,8 +36,8 @@ Scope {
     property var profile: ({})
     property int profileUid: -1
     readonly property bool ready: listed && profileUid === shownUid
-    readonly property string language: (typeof profile.language === "string" ? profile.language
-        : Qt.locale().name).startsWith("zh") ? "zh_CN" : "en_US"
+    // The lock screen runs without the desktop's environment.
+    readonly property string language: /^LANG="?zh/m.test(systemLocale.text()) ? "zh_CN" : "en_US"
     readonly property bool twentyFourHour: typeof profile.twentyFourHour === "boolean" ? profile.twentyFourHour
         : !/a/i.test(Qt.locale(language).timeFormat(Locale.ShortFormat))
     readonly property string date: Qt.locale(language).toString(now, language === "zh_CN" ? "M月d日 dddd" : "dddd, MMMM d")
@@ -209,6 +209,14 @@ Scope {
     SystemClock {
         id: clock
         precision: SystemClock.Minutes
+    }
+
+    FileView {
+        id: systemLocale
+
+        path: "/etc/locale.conf"
+        blockLoading: true
+        printErrors: false
     }
 
     FileView {

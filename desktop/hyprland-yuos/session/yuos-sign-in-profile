@@ -40,7 +40,6 @@ def publish(name, write):
 
 publish("profile.json", lambda draft: draft.write_text(json.dumps({
     "hint": preference("com.yuos.LockScreen/v1/password_hint"),
-    "language": os.environ.get("LANG"),
     "twentyFourHour": preference("com.yuos.AppletTime/v1/military_time"),
 })))
 

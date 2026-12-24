@@ -179,9 +179,9 @@ the light Yu OS wallpaper with dark captions. The login screen runs before anyon
 can open a home folder, so [`yuos-sign-in-profile`](session/yuos-sign-in-profile)
 publishes what it shows to `/var/lib/yuos/sign-in/<uid>/`, which each account owns:
 the picture chosen in Settings (`~/.config/cosmic/com.yuos.LockScreen/v1/wallpaper`)
-or else the desktop wallpaper, and `profile.json` with the language, clock format
-and the password hint shown after three wrong passwords. A user path unit runs it when a choice changes. Both screens read only
-that folder. [`zh_CN.js`](session/oobe/zh_CN.js) translates these screens, setup and
+or else the desktop wallpaper, and `profile.json` with the clock format and the
+password hint shown after three wrong passwords. A user path unit runs it when a choice changes. Both screens read only
+that folder and the system language in `/etc/locale.conf`. [`zh_CN.js`](session/oobe/zh_CN.js) translates these screens, setup and
 the installer, keyed by the English text. The top right shows the battery, the network and, on a lock
 screen with several keyboard layouts, the one in use.
 Hyprland starts [`welcome.qml`](session/oobe/welcome.qml) first: it keeps the same
@@ -212,7 +212,13 @@ matching drivers, then checks the signed OS channel. Quickshell reads only
 the stage result, not package names or the private update state. See
 [first-run updates](../../docs/updating.md#first-run-system-update) for
 completion, restart, and failure handling.
-The system languages are English and Simplified Chinese.
+The system languages are English and Simplified Chinese. Settings saves the choice
+as `LANG` in `/etc/locale.conf`.
+[`yuos-app-launch`](session/yuos-app-launch), behind every way to open an App here,
+passes it in `LANGUAGE`, or the language chosen for that App in Settings
+(`~/.config/yuos/app-languages.json`), so an App changes when it is opened again.
+The rest of the desktop changes at the next sign-in, which also hands the language
+to the user's service manager and session bus: they outlive a sign-in.
 `yuos-desktop-locales` generates the locale data of the twelve regions whose date
 and number formats Settings offers. The regional
 controls preview installed XKB layouts, offer bundled Fcitx5 methods when present,

@@ -18,6 +18,27 @@ if [ "${YUOS_APP_ID:-}" = "desktop-shell" ] || [ "${YUOS_SESSION:-}" = "host-des
 fi
 unset APPIMAGE APPDIR ARGV0 OWNING_APPIMAGE
 
+# Like `yu app`: the language chosen for this App in Settings, otherwise the
+# system language as it is now, not as it was at sign-in.
+app_id=""
+for argument in "$@"; do
+    case "$argument" in
+        /usr/lib/yuos/apps/*/*)
+            app_id="${argument#/usr/lib/yuos/apps/}"
+            app_id="${app_id%%/*}"
+            break
+            ;;
+        /opt/helium/helium|/usr/bin/helium)
+            app_id=yuos-browser
+            break
+            ;;
+    esac
+done
+LANGUAGE="$(sed -n "s/.*\"$app_id\": *\"\([^\"]*\)\".*/\1/p" \
+    "$HOME/.config/yuos/app-languages.json" 2>/dev/null | tr - _)"
+[ -n "$LANGUAGE" ] || LANGUAGE="$(sed -n 's/^LANG=//p' /etc/locale.conf | tr -d \"\')"
+export LANGUAGE
+
 if [ "${YUOS_IN_APP_LAUNCH:-}" = "1" ]; then
     unset YUOS_IN_APP_LAUNCH
     if [ -x /usr/bin/choom ]; then

@@ -100,6 +100,8 @@ fn desktop_session(subscription: &Subscription) -> Result<(), Error> {
             "XDG_SESSION_TYPE",
             "BROWSER",
         ])
+        // These services outlive a sign-in and would keep an earlier language.
+        .args(yuos_display_control::locale::KEYS)
         .status()?
         .success()
     {
