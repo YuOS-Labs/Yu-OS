@@ -863,9 +863,9 @@ pub struct TaskId {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TaskHold {
+pub struct TaskSay {
     pub id: Token,
-    pub held: bool,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

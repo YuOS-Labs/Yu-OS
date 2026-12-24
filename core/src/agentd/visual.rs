@@ -3,32 +3,6 @@
 
 use crate::agent::service::{Job, Store};
 use crate::agent::tools::desktop_vision::{Operation, Reply};
-use std::collections::HashMap;
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
-
-/// Longest pause for one spoken interruption, in case the voice window never lets go.
-const HOLD_LIMIT: Duration = Duration::from_secs(30);
-
-/// Tasks the user is talking over, and when each pause ends by itself.
-static HELD: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
-
-pub(crate) fn hold(task: &str, held: bool) {
-    let mut tasks = HELD.lock().unwrap_or_else(|error| error.into_inner());
-    let tasks = tasks.get_or_insert_default();
-    tasks.retain(|id, until| id != task && *until > Instant::now());
-    if held {
-        tasks.insert(task.to_owned(), Instant::now() + HOLD_LIMIT);
-    }
-}
-
-fn is_held(task: &str) -> bool {
-    let tasks = HELD.lock().unwrap_or_else(|error| error.into_inner());
-    tasks
-        .as_ref()
-        .and_then(|tasks| tasks.get(task))
-        .is_some_and(|until| *until > Instant::now())
-}
 
 pub(super) struct State {
     #[cfg(target_os = "linux")]
@@ -133,7 +107,7 @@ mod linux {
     use serde_json::{json, Value};
     use std::time::{Duration, Instant};
 
-    use super::{canvas, is_held, Job, Operation, Reply, Store};
+    use super::{canvas, Job, Operation, Reply, Store};
     use crate::agent::tools::desktop_vision::{
         Button, Drawing, Image, MAX_DRAWINGS, REQUEST_LIMIT,
     };
@@ -224,12 +198,6 @@ mod linux {
         ) -> Result<Reply, String> {
             if !matches!(operation, Operation::Active | Operation::Reveal { .. }) {
                 self.request_count += 1;
-            }
-            if !operation.only_looks() {
-                while is_held(&job.id) {
-                    live(store, job)?;
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                }
             }
             live(store, job)?;
             if self.taken_over {

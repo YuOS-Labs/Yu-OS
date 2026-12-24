@@ -1040,6 +1040,15 @@ impl SessionState {
         }
     }
 
+    /// Shows what the user said during a reply; the reply stays last.
+    pub(crate) fn add_said(&mut self, index: usize, text: String) {
+        if let Some(session) = self.sessions.get_mut(index) {
+            let reply = session.messages.len().saturating_sub(1);
+            session.messages.insert(reply, ChatMessage::user(text));
+            session.message_count = session.messages.len() as i64;
+        }
+    }
+
     pub(crate) fn mark_spoken(&mut self, task_id: &str, spoken: String) {
         if let Some(message) = self
             .sessions

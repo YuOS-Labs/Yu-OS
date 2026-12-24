@@ -711,20 +711,24 @@ pub fn cancel(params: Value, client: &ClientIdentity) -> Result<Value, String> {
     }))
 }
 
-/// Stops the task's mouse and keyboard while the user talks over it.
-pub fn hold(params: Value, client: &ClientIdentity) -> Result<Value, String> {
+/// Hands something the user said to a task that is still working; it goes on with it from its
+/// next step. `accepted` is false when the task can no longer hear it.
+pub fn say(params: Value, client: &ClientIdentity) -> Result<Value, String> {
     let id = required_string(&params, "id")?;
-    let held = params["held"].as_bool().ok_or("held is required")?;
+    let text = required_string(&params, "text")?;
+    crate::agent::tools::agents::validate_message(&text)?;
     let store = Store::open_default().map_err(|err| err.to_string())?;
-    if store
+    let accepted = store
         .locate_for_owner(&id, owner_filter(client)?)
         .map_err(|err| err.to_string())?
-        .is_none()
-    {
-        return Err(format!("task not found: {id}"));
-    }
-    crate::agentd::visual::hold(&id, held);
-    Ok(json!({ "id": id, "held": held }))
+        .is_some_and(|(_, job)| {
+            matches!(
+                job.status,
+                JobStatus::Pending | JobStatus::Running | JobStatus::WaitingApproval
+            ) && job.can_use_agents()
+                && super::agents::say(&id, text)
+        });
+    Ok(json!({ "id": id, "accepted": accepted }))
 }
 
 pub fn retry(params: Value, client: &ClientIdentity) -> Result<Value, String> {

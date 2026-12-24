@@ -1080,15 +1080,15 @@ routes! {
         audit: &[("id", FieldRule::Token)],
         run: |c| tasks::cancel(c.params, c.client).map_err(BrokerError::from),
     }
-    TaskHold {
-        name: "task.hold",
+    TaskSay {
+        name: "task.say",
         access: Access::User,
         kind: Kind::Mutation,
         budget: Budget::mutation(),
         authority: peer(Audience::Task),
-        body: body::TaskHold,
-        audit: &[("id", FieldRule::Token), ("held", FieldRule::Flag)],
-        run: |c| tasks::hold(c.params, c.client).map_err(BrokerError::from),
+        body: body::TaskSay,
+        audit: &[("id", FieldRule::Token), ("text", FieldRule::Size)],
+        run: |c| tasks::say(c.params, c.client).map_err(BrokerError::from),
     }
     TaskRetry {
         name: "task.retry",

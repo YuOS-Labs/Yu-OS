@@ -199,6 +199,11 @@ pub enum AgentRequest {
     Peek,
     /// Consume the caller's pending mail.
     Take,
+    /// What the user said since the last step. With `closing` the task is about to end, so
+    /// when nothing is left it hears no more.
+    Heard {
+        closing: bool,
+    },
     /// Acknowledge mail only after the runtime has persisted it to history.
     Ack {
         ids: Vec<String>,
@@ -244,6 +249,7 @@ pub enum AgentReply {
     Listed { agents: Vec<AgentEntry> },
     Pending { senders: Vec<String> },
     Mail { items: Vec<AgentMail> },
+    Heard { texts: Vec<String> },
     External { value: Value },
     Refused { message: String },
 }

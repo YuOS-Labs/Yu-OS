@@ -324,6 +324,41 @@ impl Caller {
     }
 }
 
+/// What the user said to each running task and it has not heard yet; `None` once it ends.
+static SAID: std::sync::Mutex<Vec<(String, Option<Vec<String>>)>> = std::sync::Mutex::new(Vec::new());
+const SAID_TASKS: usize = 64;
+
+pub(crate) fn say(task: &str, text: String) -> bool {
+    let mut said = SAID.lock().unwrap_or_else(|error| error.into_inner());
+    if let Some((_, texts)) = said.iter_mut().find(|(id, _)| id == task) {
+        return texts.as_mut().map(|texts| texts.push(text)).is_some();
+    }
+    remember(&mut said, task, Some(vec![text]));
+    true
+}
+
+fn heard(task: &str, closing: bool) -> Vec<String> {
+    let mut said = SAID.lock().unwrap_or_else(|error| error.into_inner());
+    let texts = said
+        .iter_mut()
+        .find(|(id, _)| id == task)
+        .and_then(|(_, texts)| texts.as_mut())
+        .map(std::mem::take)
+        .unwrap_or_default();
+    if closing && texts.is_empty() {
+        said.retain(|(id, _)| id != task);
+        remember(&mut said, task, None);
+    }
+    texts
+}
+
+fn remember(said: &mut Vec<(String, Option<Vec<String>>)>, task: &str, texts: Option<Vec<String>>) {
+    if said.len() >= SAID_TASKS {
+        said.remove(0);
+    }
+    said.push((task.to_owned(), texts));
+}
+
 /// Serve one collaboration request from a running task.
 pub(crate) fn handle(store: &Store, job: &Job, caps: &CapSet, request: AgentRequest) -> AgentReply {
     dispatch(store, job, caps, request).unwrap_or_else(|message| AgentReply::Refused { message })
@@ -368,6 +403,9 @@ fn dispatch(
                     .map_err(|error| format!("lease pending agent mail: {error}"))?,
             })
         }
+        AgentRequest::Heard { closing } => Ok(AgentReply::Heard {
+            texts: heard(&job.id, closing),
+        }),
         AgentRequest::Ack { ids } => {
             let _guard = AGENTS.lock().map_err(|_| "agent registry is unavailable")?;
             registry

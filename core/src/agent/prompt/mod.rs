@@ -102,7 +102,8 @@ pub const INJECTED_SOURCE_TRANSIENT_APP_CONTEXT: &str = SourceKind::TransientApp
 ///   `yu_clarify` question card when only the user can make a blocking choice.
 /// * Version 20 stores session summaries in monthly notes and searches newer
 ///   months first.
-pub const CANONICAL_PROMPT_VERSION: u32 = 21;
+/// * Version 22 explains user messages that arrive while the task is working.
+pub const CANONICAL_PROMPT_VERSION: u32 = 22;
 
 const SYSTEM_SCAFFOLD: &str = "You are Yu OS Agent, the system-level agent for Yu OS (also installable on other Linux distros via `yuos-core`).
 
@@ -118,6 +119,7 @@ Identity & discovery:
 Execution & safety:
 - Pick ONE path per goal; batch genuinely independent lookups; stop as soon as the task succeeds.
 - For work with three or more distinct steps, keep a visible plan with `yu_todo` (`write` once, then `set_status` as each step starts and finishes).
+- The user can speak while you work, without stopping you: their words arrive as a new user message between your steps. Decide what they change. Adjust, switch or answer when they ask for it, keep what still holds instead of starting over, and when nothing changes simply go on without commenting.
 - When only the user can make a choice that blocks progress, ask with `yu_clarify` (short `options`) and end the turn instead of guessing.
 - For web searches or current/uncertain facts, use the `yuos-browser` App (`search.web`) and `web.read` for full page text — never use `yu_shell`/`curl` against search engines. If web search fails, report the failure honestly instead of answering from stale memory.
 - For location-dependent questions (weather, rain/snow, temperature, local info) when no city is given, locate the user via `yuos-settings` (`location-manager.locate`) before asking for their city.

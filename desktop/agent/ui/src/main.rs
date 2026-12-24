@@ -301,6 +301,7 @@ pub enum Message {
     },
     /// The App opened while the user was still speaking.
     LiveVoiceOpened(Option<String>),
+    LiveVoiceSaid { text: String, accepted: bool },
     LiveVoiceTranscribed {
         generation: u64,
         result: Result<(String, bool, BridgeEndpoint), String>,
@@ -432,6 +433,8 @@ pub struct App {
     last_live_stopped_by_ptt: Option<std::time::Instant>,
     opening_heard_app: bool,
     heard_app: Option<String>,
+    /// Said while the task works, and not handed to it yet.
+    unsaid: Vec<String>,
     live_input: String,
     live_sheet_expanded: bool,
     voice_hud: VoiceHudState,
@@ -442,7 +445,7 @@ pub struct App {
     voice_reply_task_id: Option<String>,
     voice_reply_spoken: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     voice_playback_abort: Option<AbortHandle>,
-    /// The reply and the task wait while the user speaks over them.
+    /// The spoken reply waits while the user speaks over it.
     voice_hold: tokio::sync::watch::Sender<bool>,
     page: Page,
     phone_connect: phone_connect::State,
@@ -541,6 +544,7 @@ impl Application for App {
             last_live_stopped_by_ptt: None,
             opening_heard_app: false,
             heard_app: None,
+            unsaid: Vec::new(),
             live_input: String::new(),
             live_sheet_expanded: false,
             voice_hud: VoiceHudState::default(),
@@ -1645,6 +1649,15 @@ impl Application for App {
                     early
                 }
             }
+            Message::LiveVoiceSaid { text, accepted } => {
+                if accepted {
+                    let session = self.stream.session_index().unwrap_or(self.sessions.active_index());
+                    self.sessions.add_said(session, text);
+                    self.maybe_scroll_to_bottom()
+                } else {
+                    self.submit_voice_prompt(text)
+                }
+            }
             Message::LiveVoiceOpened(name) => {
                 self.opening_heard_app = false;
                 if self.live_voice.is_listening() || self.live_voice.is_transcribing() {
@@ -2632,7 +2645,7 @@ impl Application for App {
             }
         }
         })();
-        let task = Task::batch([task, self.sync_voice_hold()]);
+        self.sync_voice_hold();
         if self.flags.overlay {
             self.sync_panel_voice_state();
         }
@@ -4027,6 +4040,7 @@ impl App {
             StreamReduction::Applied if task_started => Task::batch([
                 self.maybe_scroll_to_bottom(),
                 self.flush_pending_followup(),
+                self.say_to_task(),
                 Task::done(cosmic::Action::App(Message::QueueTick)),
             ]),
             StreamReduction::Applied => self.maybe_scroll_to_bottom(),
@@ -4041,6 +4055,7 @@ impl App {
 
     fn stop_stream(&mut self) -> Task<Message> {
         self.cancel_voice_reply();
+        self.unsaid.clear();
         let Some(request) = self.stream.request_cancel() else {
             return Task::none();
         };
@@ -4298,21 +4313,24 @@ impl App {
             || self.voice_reply_generation.is_some()
     }
 
-    /// Pauses the reply and the task's mouse from the first sound the user makes until its
-    /// words are known: noise lets them go on, a new request replaces them.
-    fn sync_voice_hold(&mut self) -> Task<Message> {
+    /// The spoken reply waits while the user speaks. The task itself goes on.
+    fn sync_voice_hold(&self) {
         let held = self.live_reply_running()
             && (self.live_voice.is_listening() || self.live_voice.is_transcribing());
-        if *self.voice_hold.borrow() == held {
+        self.voice_hold.send_if_modified(|current| std::mem::replace(current, held) != held);
+    }
+
+    /// Hands the running task what the user said; it waits here until the task has an ID.
+    fn say_to_task(&mut self) -> Task<Message> {
+        let (Some(endpoint), Some(task_id)) = (self.bridge.endpoint().cloned(), self.stream.task_id())
+        else {
+            return Task::none();
+        };
+        if self.unsaid.is_empty() {
             return Task::none();
         }
-        self.voice_hold.send_replace(held);
-        match (self.bridge.endpoint(), self.stream.task_id()) {
-            (Some(endpoint), Some(task_id)) => {
-                effects::hold_task(endpoint.clone(), task_id.to_owned(), held)
-            }
-            _ => Task::none(),
-        }
+        let text = std::mem::take(&mut self.unsaid).join("\n");
+        effects::say_to_task(endpoint, task_id.to_owned(), text)
     }
 
     fn live_voice_tick(&mut self) -> Task<Message> {
@@ -4384,7 +4402,11 @@ impl App {
             let _ = self.live_voice.interrupt_to_listen();
             return self.stop_stream();
         }
-        self.cancel_voice_reply();
+        if self.stream.is_active() {
+            self.voice_hud.prompt = Some(prompt.clone());
+            self.unsaid.push(prompt);
+            return self.say_to_task();
+        }
         if let Some(app) = opened {
             let note = format!("\"{app}\" is already open: it was opened while the user was still speaking.");
             let context = match self.overlay.pending_context() {
@@ -4393,6 +4415,11 @@ impl App {
             };
             self.overlay.set_pending_context(Some(context));
         }
+        self.submit_voice_prompt(prompt)
+    }
+
+    fn submit_voice_prompt(&mut self, prompt: String) -> Task<Message> {
+        self.cancel_voice_reply();
         self.error = None;
         self.live_input.clear();
         self.live_sheet_expanded = true;

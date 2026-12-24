@@ -107,14 +107,18 @@ pub(crate) fn open_heard_app(speech: String) -> Task<Message> {
     )
 }
 
-pub(crate) fn hold_task(endpoint: BridgeEndpoint, task_id: String, held: bool) -> Task<Message> {
+pub(crate) fn say_to_task(endpoint: BridgeEndpoint, task_id: String, text: String) -> Task<Message> {
     Task::perform(
         async move {
-            if let Err(error) = crate::bridge::hold_task(endpoint, &task_id, held).await {
-                tracing::warn!("could not pause the task for speech: {error:#}");
-            }
+            let accepted = crate::bridge::say_to_task(endpoint, &task_id, &text)
+                .await
+                .unwrap_or_else(|error| {
+                    tracing::warn!("could not hand speech to the task: {error:#}");
+                    false
+                });
+            (text, accepted)
         },
-        |()| cosmic::Action::None,
+        |(text, accepted)| cosmic::Action::App(Message::LiveVoiceSaid { text, accepted }),
     )
 }
 

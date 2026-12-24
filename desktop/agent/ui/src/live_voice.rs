@@ -1,8 +1,8 @@
 //! Persistent hands-free voice conversation controller.
 //!
 //! Coordinates continuous capture with Pipecat turn detection, live partial
-//! previews, barge-in (speech pauses the AI until its words are known, so a
-//! cough or "mm-hm" does not end the work), and idle auto-pause.
+//! previews, barge-in (the reply waits while the user speaks, the task goes on
+//! and hears their words at its next step), and idle auto-pause.
 
 use std::time::{Duration, Instant};
 

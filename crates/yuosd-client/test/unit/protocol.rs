@@ -258,7 +258,7 @@ fn main_routes_survive_activity_inventory_merge() {
         (Command::TaskSubmit, "task.submit"),
         (Command::TaskStream, "task.stream"),
         (Command::TaskCancel, "task.cancel"),
-        (Command::TaskHold, "task.hold"),
+        (Command::TaskSay, "task.say"),
         (Command::MemorySessions, "memory.sessions"),
         (Command::MemoryHistory, "memory.history"),
         (Command::MemoryReset, "memory.reset"),

@@ -508,8 +508,8 @@ pub async fn cancel_task(endpoint: BridgeEndpoint, task_id: &str) -> Result<()> 
     Ok(())
 }
 
-pub async fn hold_task(endpoint: BridgeEndpoint, task_id: &str, held: bool) -> Result<()> {
-    let url = bridge_url(&endpoint, &format!("/api/chat/{task_id}/hold"));
+pub async fn say_to_task(endpoint: BridgeEndpoint, task_id: &str, text: &str) -> Result<bool> {
+    let url = bridge_url(&endpoint, &format!("/api/chat/{task_id}/say"));
     let selected = selected_protocol_version(&endpoint)?;
     let response = reqwest::Client::builder()
         .timeout(Duration::from_secs(5))
@@ -518,14 +518,14 @@ pub async fn hold_task(endpoint: BridgeEndpoint, task_id: &str, held: bool) -> R
         .post(&url)
         .header(PROTOCOL_VERSION_HEADER, selected.0)
         .bearer_auth(&endpoint.token)
-        .json(&held)
+        .json(&text)
         .send()
         .await
         .with_context(|| format!("POST {url}"))?;
     if !response.status().is_success() {
         return Err(response_error(response, &url).await);
     }
-    Ok(())
+    response.json().await.with_context(|| fl!("bridge-decode-failed"))
 }
 
 pub async fn fetch_followups(

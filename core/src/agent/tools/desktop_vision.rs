@@ -221,24 +221,20 @@ pub enum Operation {
 }
 
 impl Operation {
-    /// Reads the desktop without touching it.
-    pub(crate) fn only_looks(&self) -> bool {
-        matches!(
-            self,
-            Self::List
-                | Self::Observe { .. }
-                | Self::Snapshot { .. }
-                | Self::Get { .. }
-                | Self::Draw { .. }
-                | Self::Erase { .. }
-                | Self::Active
-                | Self::Reveal { .. }
-        )
-    }
-
     /// Leaves something new to see in the same place.
     pub(crate) fn changes_screen(&self) -> bool {
-        !self.only_looks() && !matches!(self, Self::Close { .. } | Self::Move { .. })
+        matches!(
+            self,
+            Self::Click { .. }
+                | Self::Hover { .. }
+                | Self::Drag { .. }
+                | Self::Scroll { .. }
+                | Self::Act { .. }
+                | Self::Press { .. }
+                | Self::Type { .. }
+                | Self::Focus { .. }
+                | Self::Workspace { .. }
+        )
     }
 }
 

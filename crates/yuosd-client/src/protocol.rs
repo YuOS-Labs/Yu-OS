@@ -116,8 +116,8 @@ pub enum Command {
     TaskStream,
     #[serde(rename = "task.cancel")]
     TaskCancel,
-    #[serde(rename = "task.hold")]
-    TaskHold,
+    #[serde(rename = "task.say")]
+    TaskSay,
     #[serde(rename = "memory.sessions")]
     MemorySessions,
     #[serde(rename = "memory.history")]
@@ -254,7 +254,7 @@ impl Command {
         Self::TaskRetry,
         Self::TaskStream,
         Self::TaskCancel,
-        Self::TaskHold,
+        Self::TaskSay,
         Self::MemorySessions,
         Self::MemoryHistory,
         Self::MemoryReset,
@@ -342,7 +342,7 @@ impl Command {
             Self::TaskRetry => "task.retry",
             Self::TaskStream => "task.stream",
             Self::TaskCancel => "task.cancel",
-            Self::TaskHold => "task.hold",
+            Self::TaskSay => "task.say",
             Self::MemorySessions => "memory.sessions",
             Self::MemoryHistory => "memory.history",
             Self::MemoryReset => "memory.reset",

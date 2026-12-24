@@ -1313,6 +1313,20 @@ async fn inject_agent_mail(deps: &RuntimeDeps, messages: &mut Vec<Message>) -> V
     ids
 }
 
+/// What the user said while this task was working. It joins the conversation as their next
+/// message, so the model decides what it changes.
+async fn take_heard(deps: &RuntimeDeps, closing: bool) -> Vec<String> {
+    use crate::agent::tools::agents::{AgentReply, AgentRequest};
+
+    let Some(link) = deps.agents() else {
+        return Vec::new();
+    };
+    match link.call(AgentRequest::Heard { closing }).await {
+        Ok(AgentReply::Heard { texts }) => texts,
+        _ => Vec::new(),
+    }
+}
+
 fn message_provenance(message: &Message) -> trust::LabeledSegment {
     use crate::agent::llm::{ContentBlock, Role};
 
@@ -2490,6 +2504,7 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
     let turn_limit = cfg.max_turns.max(1);
     let mut ran_tools = false;
     let mut retried_empty = false;
+    let mut heard = Vec::new();
     for turn in 1..=turn_limit {
         let force_finalize = turn == turn_limit;
         let finalization_prompt = if activity_work.is_some() {
@@ -2596,13 +2611,16 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
         }
 
         let injected_mail = inject_agent_mail(deps, &mut messages).await;
+        heard.extend(take_heard(deps, false).await);
+        let heard_count = heard.len();
+        messages.extend(heard.drain(..).map(Message::user_text));
         budget.check(
             "model request after context selection/compression",
             turn_system,
             &messages,
             if force_finalize && activity_work.is_none() { &[] } else { turn_tools },
         )?;
-        let len_before = messages.len() - injected_mail.len();
+        let len_before = messages.len() - injected_mail.len() - heard_count;
         let outcome_result = match (&output, force_finalize && activity_work.is_none()) {
             (LifecycleOutput::Buffered, true) => {
                 super::turn::run_final_turn_interruptible_with_reasoning(
@@ -2786,6 +2804,15 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
                 let answer = append_turn_limit_fallback(&mut messages);
                 output.emit_fallback(&answer);
                 super::turn::TurnOutcome::Final(answer)
+            }
+            super::turn::TurnOutcome::Final(answer) if !force_finalize => {
+                heard = take_heard(deps, true).await;
+                if heard.is_empty() {
+                    super::turn::TurnOutcome::Final(answer)
+                } else {
+                    output.emit_fallback("\n\n");
+                    super::turn::TurnOutcome::ContinueWithTools
+                }
             }
             other => other,
         };

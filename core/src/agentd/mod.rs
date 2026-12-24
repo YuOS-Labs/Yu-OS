@@ -91,7 +91,7 @@ mod context;
 #[cfg(unix)]
 mod receipts;
 #[cfg(unix)]
-pub(crate) mod visual;
+mod visual;
 #[cfg(unix)]
 pub mod spawn;
 #[cfg(unix)]
