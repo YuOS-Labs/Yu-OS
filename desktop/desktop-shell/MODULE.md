@@ -91,8 +91,9 @@ Weather and Now Playing, plus App widgets from the verified Root catalog. Their 
 presence are persisted per display in the Shell's private preferences; edit
 mode supports moving, resizing declared sizes, and removing them. App
 providers/actions run only through the Root-controlled App Host route and
-return bounded declarative text/list data; the Shell never loads App QML,
-HTML, or executable content. System and third-party Apps use the same
+return bounded declarative data (text, rows, gauges, switches and calendar
+days), which `AppWidget.qml` draws; the Shell never loads App QML, HTML, or
+executable content. System and third-party Apps use the same
 [SDK widget declaration](../../yuos-sdk/wire/v1/README.md#desktop-widget-declarations).
 
 Cards share one grid: small is 172×172, medium 360×172 and large 360×360, with

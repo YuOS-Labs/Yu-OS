@@ -189,9 +189,25 @@ Omission and an empty map both mean no declarations.
 The desktop broker resolves provider/action IDs from the verified App
 manifest, then invokes only those tools through the existing App Host and
 capability checks. Provider output uses
-[`widget_snapshot.schema.json`](widget_snapshot.schema.json): plain bounded
-text and list data, never QML, HTML, or executable content. Widget metadata
+[`widget_snapshot.schema.json`](widget_snapshot.schema.json): bounded
+data, never QML, HTML, or executable content. Widget metadata
 does not grant capabilities or create an App desktop entry.
+
+A snapshot says what the widget shows, and the desktop decides how to draw it:
+
+| Field | Drawn as |
+| --- | --- |
+| `title`, `detail` | The headline. A `title` equal to the widget's label is left out, so `detail` becomes the headline |
+| `symbol`, `tint` | The picture, by [Material Symbols](https://fonts.google.com/icons) name, and the main colour. Without `symbol` the App's icon is shown |
+| `percent` | A ring around the picture |
+| `days` | A month calendar with a dot on each of these days |
+| `items` | Rows. `symbol` leads the row, `percent` adds a bar and `link` opens the row in the App |
+| `items[].time`, `items[].until` | The time or day, in the user's language and clock format. Local midnight means the whole day |
+| `items[].toggle` | A switch, or a tick with `check`, that calls the declared action `id` with `arguments`. `on` is its current state |
+| `actions` | Round buttons for the declared actions |
+
+After an action the desktop reads a new snapshot, so an action's own result
+can have any shape.
 
 ## Error codes
 

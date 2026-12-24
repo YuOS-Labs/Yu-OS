@@ -2514,18 +2514,6 @@ msgid "Speakers"
 msgstr "扬声器"
 
 #: services/WidgetHub.qml
-msgid "Output · 75%"
-msgstr "输出 · 75%"
-
-#: services/WidgetHub.qml
-msgid "Microphone"
-msgstr "麦克风"
-
-#: services/WidgetHub.qml
-msgid "Input · 60%"
-msgstr "输入 · 60%"
-
-#: services/WidgetHub.qml
 msgid "Wireless Headphones"
 msgstr "无线耳机"
 
@@ -2586,14 +2574,6 @@ msgid "Recent files"
 msgstr "最近文件"
 
 #: services/WidgetHub.qml
-msgid "Recently modified"
-msgstr "最近修改"
-
-#: services/WidgetHub.qml
-msgid "Today · Documents"
-msgstr "今天 · 文档"
-
-#: services/WidgetHub.qml
 msgid "System status"
 msgstr "系统状态"
 
@@ -2602,24 +2582,8 @@ msgid "Memory 42% · Disk 57%"
 msgstr "内存 42% · 磁盘 57%"
 
 #: services/WidgetHub.qml
-msgid "CPU load"
-msgstr "CPU 负载"
-
-#: services/WidgetHub.qml
-msgid "Connected · Wi-Fi"
-msgstr "已连接 · Wi-Fi"
-
-#: services/WidgetHub.qml
-msgid "Battery"
-msgstr "电池"
-
-#: services/WidgetHub.qml
 msgid "Storage"
 msgstr "存储"
-
-#: services/WidgetHub.qml
-msgid "1 mounted volume"
-msgstr "1 个已挂载宗卷"
 
 #: services/WidgetHub.qml
 msgid "80 GiB free"
@@ -2632,10 +2596,6 @@ msgstr "2 个活跃项目"
 #: services/WidgetHub.qml
 msgid "Desktop widgets spec"
 msgstr "桌面小组件规范"
-
-#: services/WidgetHub.qml
-msgid "Yu OS · note"
-msgstr "Yu OS · 笔记"
 
 #: services/WidgetHub.qml
 msgid "Widget limit reached"
@@ -3085,3 +3045,96 @@ msgstr "dddd"
 msgctxt "date format"
 msgid "MMMM d"
 msgstr "M月d日"
+
+#: services/WidgetHub.qml
+msgctxt "date format"
+msgid "MMM d"
+msgstr "M月d日"
+
+#: services/WidgetHub.qml
+msgid "2 recordings"
+msgstr "2 个录音"
+
+#: services/WidgetHub.qml
+msgid "3 notes"
+msgstr "3 个备忘录"
+
+#: services/WidgetHub.qml
+msgid "A clock that shows the sky"
+msgstr "一个能看到天空的时钟"
+
+#: services/WidgetHub.qml
+msgid "Activity"
+msgstr "活动"
+
+#: services/WidgetHub.qml
+msgid "Bedtime"
+msgstr "睡觉"
+
+#: services/WidgetHub.qml
+msgid "Browser"
+msgstr "浏览器"
+
+#: services/WidgetHub.qml
+msgid "Coffee, oranges, bread"
+msgstr "咖啡、橙子、面包"
+
+#: services/WidgetHub.qml
+msgid "Disk"
+msgstr "磁盘"
+
+#: services/WidgetHub.qml
+msgid "Ideas"
+msgstr "灵感"
+
+#: services/WidgetHub.qml
+msgid "Interview"
+msgstr "采访"
+
+#: services/WidgetHub.qml
+msgid "Launch plan"
+msgstr "发布计划"
+
+#: services/WidgetHub.qml
+msgid "Leave for work"
+msgstr "出门上班"
+
+#: services/WidgetHub.qml
+msgid "Melody idea"
+msgstr "旋律灵感"
+
+#: services/WidgetHub.qml
+msgid "Notes"
+msgstr "备忘录"
+
+#: services/WidgetHub.qml
+msgid "Recently used"
+msgstr "最近使用"
+
+#: services/WidgetHub.qml
+msgid "Shopping list"
+msgstr "购物清单"
+
+#: services/WidgetHub.qml
+msgid "Team lunch"
+msgstr "团队午餐"
+
+#: services/WidgetHub.qml
+msgid "Trains, tea houses and the river walk"
+msgstr "火车、茶屋和河边散步"
+
+#: services/WidgetHub.qml
+msgid "Trip to Kyoto"
+msgstr "京都之行"
+
+#: services/WidgetHub.qml
+msgid "Voice memos"
+msgstr "语音备忘录"
+
+#: services/WidgetHub.qml
+msgid "Wake up"
+msgstr "起床"
+
+#: services/WidgetHub.qml
+msgid "Water the plants"
+msgstr "给植物浇水"

@@ -692,7 +692,8 @@ The SDK source accepts a top-level `widgets` map, keyed by widget ID:
 `provider` and action `tool` values must reference MCP tools declared by the
 same App. The provider returns a bounded
 [`WidgetSnapshot`](../yuos-sdk/wire/v1/widget_snapshot.schema.json) through
-the SDK's structured MCP result; the Shell renders only its text/list fields.
+the SDK's structured MCP result; besides text and rows it can carry a symbol,
+a colour, gauges, switches and calendar days, which the Shell draws.
 Calls run through the Root-controlled App Host and normal capability review.
 See [the wire contract](../yuos-sdk/wire/v1/README.md#desktop-widget-declarations).
 

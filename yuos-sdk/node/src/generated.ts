@@ -620,11 +620,15 @@ export interface WireCatalogEntry {
 /**
  * Desktop widget snapshot.
  * Bounded declarative data returned by an App widget provider. It contains no
- * executable markup or renderer instructions.
+ * executable markup; the desktop decides how to draw it.
  */
 export interface WidgetSnapshot {
   title: string;
   detail?: string;
+  symbol?: string;
+  tint?: string;
+  percent?: number;
+  days?: number[];
   items?: WidgetSnapshotItems[];
   actions?: WidgetSnapshotActions[];
   refresh_seconds?: number;
@@ -637,6 +641,22 @@ export interface WidgetSnapshotItems {
   title: string;
   detail?: string;
   link?: string;
+  symbol?: string;
+  percent?: number;
+  time?: number;
+  until?: number;
+  toggle?: WidgetSnapshotItemsToggle;
+}
+
+/**
+ * widget_snapshot_items_toggle.
+ * A switch that calls one of the widget's declared actions.
+ */
+export interface WidgetSnapshotItemsToggle {
+  id: string;
+  arguments: Record<string, unknown>;
+  on: boolean;
+  check?: boolean;
 }
 
 /**
@@ -1102,7 +1122,7 @@ export function normalizeToolIntegers(value: unknown): void {
   normalizeWireIntegers(_WIRE_SCHEMA_TOOL, _WIRE_SCHEMA_TOOL, value);
 }
 
-const _WIRE_SCHEMA_WIDGET_SNAPSHOT: WireRule = decodeWireJson("{\"$id\":\"https://yuos.dev/wire/v1/widget_snapshot.schema.json\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"description\":\"Bounded declarative data returned by an App widget provider. It contains no executable markup or renderer instructions.\",\"properties\":{\"actions\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"arguments\":{\"additionalProperties\":true,\"maxProperties\":32,\"type\":\"object\"},\"id\":{\"maxLength\":64,\"pattern\":\"^[a-z][a-z0-9_-]*$\",\"type\":\"string\"}},\"required\":[\"id\",\"arguments\"],\"type\":\"object\"},\"maxItems\":16,\"type\":\"array\"},\"detail\":{\"maxLength\":240,\"type\":\"string\"},\"items\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"detail\":{\"maxLength\":240,\"type\":\"string\"},\"link\":{\"maxLength\":4096,\"type\":\"string\"},\"title\":{\"maxLength\":120,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"title\"],\"type\":\"object\"},\"maxItems\":12,\"type\":\"array\"},\"refresh_seconds\":{\"maximum\":3600,\"minimum\":30,\"type\":\"integer\"},\"title\":{\"maxLength\":120,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"title\"],\"title\":\"Desktop widget snapshot\",\"type\":\"object\"}") as WireRule;
+const _WIRE_SCHEMA_WIDGET_SNAPSHOT: WireRule = decodeWireJson("{\"$id\":\"https://yuos.dev/wire/v1/widget_snapshot.schema.json\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"description\":\"Bounded declarative data returned by an App widget provider. It contains no executable markup; the desktop decides how to draw it.\",\"properties\":{\"actions\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"arguments\":{\"additionalProperties\":true,\"maxProperties\":32,\"type\":\"object\"},\"id\":{\"maxLength\":64,\"pattern\":\"^[a-z][a-z0-9_-]*$\",\"type\":\"string\"}},\"required\":[\"id\",\"arguments\"],\"type\":\"object\"},\"maxItems\":16,\"type\":\"array\"},\"days\":{\"description\":\"Days of this month with something on them. The desktop draws them in a month calendar.\",\"items\":{\"maximum\":31,\"minimum\":1,\"type\":\"integer\"},\"maxItems\":31,\"type\":\"array\"},\"detail\":{\"maxLength\":240,\"type\":\"string\"},\"items\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"detail\":{\"maxLength\":240,\"type\":\"string\"},\"link\":{\"maxLength\":4096,\"type\":\"string\"},\"percent\":{\"maximum\":100,\"minimum\":0,\"type\":\"integer\"},\"symbol\":{\"maxLength\":64,\"pattern\":\"^[a-z0-9][a-z0-9_]*$\",\"type\":\"string\"},\"time\":{\"description\":\"When it happened, starts or is due, in Unix seconds. The desktop writes it in the user's language and clock format; local midnight stands for the whole day.\",\"minimum\":0,\"type\":\"integer\"},\"title\":{\"maxLength\":120,\"minLength\":1,\"type\":\"string\"},\"toggle\":{\"additionalProperties\":false,\"description\":\"A switch that calls one of the widget's declared actions.\",\"properties\":{\"arguments\":{\"additionalProperties\":true,\"maxProperties\":32,\"type\":\"object\"},\"check\":{\"description\":\"Shows a tick to check off instead of a switch.\",\"type\":\"boolean\"},\"id\":{\"maxLength\":64,\"pattern\":\"^[a-z][a-z0-9_-]*$\",\"type\":\"string\"},\"on\":{\"type\":\"boolean\"}},\"required\":[\"id\",\"arguments\",\"on\"],\"type\":\"object\"},\"until\":{\"description\":\"When it ends, in Unix seconds.\",\"minimum\":0,\"type\":\"integer\"}},\"required\":[\"title\"],\"type\":\"object\"},\"maxItems\":12,\"type\":\"array\"},\"percent\":{\"description\":\"What the widget measures, drawn as a gauge.\",\"maximum\":100,\"minimum\":0,\"type\":\"integer\"},\"refresh_seconds\":{\"maximum\":3600,\"minimum\":30,\"type\":\"integer\"},\"symbol\":{\"description\":\"Material Symbols name of the widget's picture. Without it the desktop shows the App's icon.\",\"maxLength\":64,\"pattern\":\"^[a-z0-9][a-z0-9_]*$\",\"type\":\"string\"},\"tint\":{\"description\":\"The widget's main colour.\",\"pattern\":\"^#[0-9a-f]{6}$\",\"type\":\"string\"},\"title\":{\"maxLength\":120,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"title\"],\"title\":\"Desktop widget snapshot\",\"type\":\"object\"}") as WireRule;
 
 export function validateWidgetSnapshot(value: unknown): asserts value is WidgetSnapshot & Record<string, unknown> {
   validateWireSchema(_WIRE_SCHEMA_WIDGET_SNAPSHOT, _WIRE_SCHEMA_WIDGET_SNAPSHOT, value, "WidgetSnapshot", "$");

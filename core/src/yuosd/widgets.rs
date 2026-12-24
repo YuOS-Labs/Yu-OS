@@ -122,6 +122,10 @@ pub async fn call(
     if result.is_error == Some(true) {
         return Err(BrokerError::execution("Widget provider returned an error"));
     }
+    // An action returns whatever its tool returns; the desktop then asks for a new snapshot.
+    if action_id.is_some() {
+        return Ok(json!({}));
+    }
     let snapshot = result
         .structured_content
         .ok_or_else(|| BrokerError::execution("Widget provider omitted structured content"))?;

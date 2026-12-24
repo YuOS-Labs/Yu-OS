@@ -419,7 +419,7 @@ Singleton {
                                 ? reply.error : Tr.tr("Widget could not be refreshed.");
                             root.snapshotErrors = nextErr;
                         }
-                    } else if (req.mode === "action" && reply?.ok) {
+                    } else if (req.mode === "action") {
                         Qt.callLater(root.enqueueSnapshot, req.key, true);
                     }
                 }
@@ -600,25 +600,102 @@ Singleton {
         workerProc.running = true;
     }
 
+    // What the gallery shows until an App answers.
     function sampleSnapshot(key: string): var {
+        const now = new Date(WorldClock.minute);
+        const at = (days, hours, minutes = 0) =>
+            new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, hours, minutes).getTime() / 1000;
+        const mail = {
+            symbol: "mail", tint: "#0a84ff", title: Tr.tr("Unread mail"), detail: Tr.tr("2 unread"), items: [
+                { title: Tr.tr("Weekly engineering digest"), detail: "team@yuos.dev" },
+                { title: Tr.tr("Build pipeline succeeded"), detail: "ci@yuos.dev" }
+            ]
+        };
         const samples = {
-            "yuos-settings:sound": { title: Tr.tr("Sound"), detail: "75%", items: [{ title: Tr.tr("Speakers"), detail: Tr.tr("Output · 75%") }, { title: Tr.tr("Microphone"), detail: Tr.tr("Input · 60%") }] },
-            "audio-manager:sound": { title: Tr.tr("Sound"), detail: "75%", items: [{ title: Tr.tr("Speakers"), detail: Tr.tr("Output · 75%") }, { title: Tr.tr("Microphone"), detail: Tr.tr("Input · 60%") }] },
-            "yuos-settings:devices": { title: Tr.tr("Bluetooth"), detail: Tr.tr("On"), items: [{ title: Tr.tr("Wireless Headphones"), detail: Tr.tr("Connected") }, { title: "Magic Trackpad", detail: Tr.tr("Connected") }] },
-            "bluetooth-manager:devices": { title: Tr.tr("Bluetooth"), detail: Tr.tr("On"), items: [{ title: Tr.tr("Wireless Headphones"), detail: Tr.tr("Connected") }, { title: "Magic Trackpad", detail: Tr.tr("Connected") }] },
-            "calendar:today": { title: Tr.tr("Today's agenda"), detail: Tr.tr("2 events today"), items: [{ title: Tr.tr("Design review"), detail: "10:00 – 11:00" }, { title: Tr.tr("Product sync"), detail: "14:30 – 15:15" }] },
-            "calendar:tasks": { title: Tr.tr("Today's tasks"), detail: Tr.tr("3 open tasks"), items: [{ title: Tr.tr("Finalize desktop polish"), detail: Tr.tr("Today") }, { title: Tr.tr("Review PR notes"), detail: "15:00" }] },
-            "yuos-mail:unread": { title: Tr.tr("Unread mail"), detail: Tr.tr("2 unread"), items: [{ title: Tr.tr("Weekly engineering digest"), detail: "team@yuos.dev" }, { title: Tr.tr("Build pipeline succeeded"), detail: "ci@yuos.dev" }] },
-            "email:unread": { title: Tr.tr("Unread mail"), detail: Tr.tr("2 unread"), items: [{ title: Tr.tr("Weekly engineering digest"), detail: "team@yuos.dev" }, { title: Tr.tr("Build pipeline succeeded"), detail: "ci@yuos.dev" }] },
-            "yuos-files:recent": { title: Tr.tr("Recent files"), detail: Tr.tr("Recently modified"), items: [{ title: "Notes.md", detail: Tr.tr("Today · Documents") }, { title: "Architecture.pdf", detail: Tr.tr("Downloads") }] },
-            "fs:recent": { title: Tr.tr("Recent files"), detail: Tr.tr("Recently modified"), items: [{ title: "Notes.md", detail: Tr.tr("Today · Documents") }, { title: "Architecture.pdf", detail: Tr.tr("Downloads") }] },
-            "hardware-center:status": { title: Tr.tr("System status"), detail: Tr.tr("Memory 42% · Disk 57%"), items: [{ title: Tr.tr("CPU load"), detail: "0.84 / 0.71" }, { title: Tr.tr("Memory"), detail: "13.4 / 32.0 GiB" }] },
-            "yuos-settings:status": { title: Tr.tr("Network"), detail: Tr.tr("Connected · Wi-Fi"), items: [{ title: "Wi-Fi", detail: "wlan0 · 94%" }] },
-            "network-manager:status": { title: Tr.tr("Network"), detail: Tr.tr("Connected · Wi-Fi"), items: [{ title: "Wi-Fi", detail: "wlan0 · 94%" }] },
-            "yuos-settings:battery": { title: Tr.tr("Battery"), detail: "98%", items: [{ title: "BAT0 98%", detail: Tr.tr("Charging") }] },
-            "power-manager:battery": { title: Tr.tr("Battery"), detail: "98%", items: [{ title: "BAT0 98%", detail: Tr.tr("Charging") }] },
-            "storage-manager:volumes": { title: Tr.tr("Storage"), detail: Tr.tr("1 mounted volume"), items: [{ title: "/", detail: Tr.tr("80 GiB free") }] },
-            "workspace:recent": { title: Tr.tr("Workspace"), detail: Tr.tr("2 active items"), items: [{ title: Tr.tr("Desktop widgets spec"), detail: Tr.tr("Yu OS · note") }] }
+            "calendar:today": {
+                symbol: "calendar_today", tint: "#ff453a", title: Tr.tr("Today's agenda"), detail: Tr.tr("2 events today"),
+                days: [3, 8, 14, 15, 21, 26], items: [
+                    { title: Tr.tr("Design review"), time: at(0, 10), until: at(0, 11) },
+                    { title: Tr.tr("Product sync"), time: at(0, 14, 30), until: at(0, 15, 15) },
+                    { title: Tr.tr("Team lunch"), time: at(1, 12), until: at(1, 13) }
+                ]
+            },
+            "calendar:tasks": {
+                symbol: "check_circle", tint: "#ff9f0a", title: Tr.tr("Today's tasks"), detail: Tr.tr("3 open tasks"), items: [
+                    { title: Tr.tr("Finalize desktop polish"), time: at(0, 0), toggle: { on: false, check: true } },
+                    { title: Tr.tr("Review PR notes"), time: at(0, 15), toggle: { on: false, check: true } },
+                    { title: Tr.tr("Water the plants"), toggle: { on: false, check: true } }
+                ]
+            },
+            "email:unread": mail,
+            "yuos-mail:unread": mail,
+            "yuos-clock:alarms": {
+                symbol: "alarm", tint: "#ff9f0a", title: "07:00", detail: Tr.tr("Wake up"), items: [
+                    { title: "07:00", detail: Tr.tr("Wake up"), toggle: { on: true } },
+                    { title: "08:30", detail: Tr.tr("Leave for work"), toggle: { on: true } },
+                    { title: "22:45", detail: Tr.tr("Bedtime"), toggle: { on: false } }
+                ]
+            },
+            "yuos-notes:recent": {
+                symbol: "sticky_note_2", tint: "#f5a800", title: Tr.tr("Notes"), detail: Tr.tr("3 notes"), items: [
+                    { title: Tr.tr("Trip to Kyoto"), detail: Tr.tr("Trains, tea houses and the river walk"), symbol: "keep" },
+                    { title: Tr.tr("Shopping list"), detail: Tr.tr("Coffee, oranges, bread"), symbol: "notes" },
+                    { title: Tr.tr("Ideas"), detail: Tr.tr("A clock that shows the sky"), symbol: "notes" }
+                ]
+            },
+            "yuos-voice-memos:recent": {
+                symbol: "graphic_eq", tint: "#ff3b5c", title: Tr.tr("Voice memos"), detail: Tr.tr("2 recordings"), items: [
+                    { title: Tr.tr("Interview"), detail: "12:40", time: at(0, 9, 20), symbol: "play_arrow" },
+                    { title: Tr.tr("Melody idea"), detail: "0:32", time: at(-1, 21), symbol: "play_arrow" }
+                ]
+            },
+            "yuos-monitor:processes": {
+                symbol: "speed", tint: "#12b76a", title: Tr.tr("Activity"), detail: "24%", percent: 24, items: [
+                    { title: Tr.tr("Browser"), detail: "12%", percent: 12 },
+                    { title: Tr.tr("Media Player"), detail: "7%", percent: 7 },
+                    { title: Tr.tr("Files"), detail: "2%", percent: 2 }
+                ]
+            },
+            "yuos-files:recent": {
+                symbol: "folder", tint: "#2e90fa", title: Tr.tr("Recent files"), detail: Tr.tr("Recently used"), items: [
+                    { title: "Notes.md", time: at(0, 11, 5), detail: Tr.tr("Documents"), symbol: "description" },
+                    { title: "Kyoto.jpg", time: at(-1, 18), detail: Tr.tr("Pictures"), symbol: "image" },
+                    { title: "Architecture.pdf", time: at(-2, 9), detail: Tr.tr("Downloads"), symbol: "picture_as_pdf" }
+                ]
+            },
+            "workspace:recent": {
+                symbol: "workspaces", tint: "#7a5cff", title: Tr.tr("Workspace"), detail: Tr.tr("2 active items"), items: [
+                    { title: Tr.tr("Desktop widgets spec"), time: at(0, 10), detail: "Yu OS", symbol: "article" },
+                    { title: Tr.tr("Launch plan"), time: at(-1, 16), detail: "Yu OS", symbol: "co_present" }
+                ]
+            },
+            "hardware-center:status": {
+                symbol: "monitor_heart", tint: "#ff5a4f", title: Tr.tr("System status"), detail: Tr.tr("Memory 42% · Disk 57%"), items: [
+                    { title: "CPU", detail: "21%", percent: 21 },
+                    { title: Tr.tr("Memory"), detail: "13.4 / 32 GiB", percent: 42 },
+                    { title: Tr.tr("Disk"), detail: "290 / 512 GiB", percent: 57 }
+                ]
+            },
+            "storage-manager:volumes": {
+                symbol: "hard_drive_2", tint: "#8b7bff", title: Tr.tr("Storage"), detail: Tr.tr("80 GiB free"), items: [
+                    { title: "Yu OS", detail: "432 / 512 GiB", percent: 84 }
+                ]
+            },
+            "yuos-settings:sound": {
+                symbol: "volume_up", tint: "#ff5fa2", title: "75%", detail: Tr.tr("Speakers"), percent: 75
+            },
+            "yuos-settings:devices": {
+                symbol: "bluetooth", tint: "#0a84ff", title: Tr.tr("Bluetooth"), detail: Tr.tr("On"), items: [
+                    { title: Tr.tr("Wireless Headphones"), detail: "80%", toggle: { on: true } },
+                    { title: "Magic Trackpad", toggle: { on: false } }
+                ]
+            },
+            "yuos-settings:status": {
+                symbol: "wifi", tint: "#0a84ff", title: "Wi-Fi", detail: Tr.tr("Connected")
+            },
+            "yuos-settings:battery": {
+                symbol: "battery_full", tint: "#2fbf71", title: "98%", detail: Tr.tr("Charging"), percent: 98
+            }
         };
         const info = itemByKey(key);
         return samples[key] ?? {
@@ -626,6 +703,23 @@ Singleton {
             detail: info?.appName ?? "",
             items: []
         };
+    }
+
+    // When a row happened or starts; local midnight stands for the whole day.
+    function timeText(item: var): string {
+        if (!item?.time)
+            return "";
+        const midnight = date => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+        const start = new Date(item.time * 1000);
+        const away = Math.round((midnight(start) - midnight(new Date(WorldClock.minute))) / 86400000);
+        const day = away === 0 ? Tr.tr("Today")
+            : away === 1 ? Tr.tr("Tomorrow")
+            : away === -1 ? Tr.tr("Yesterday")
+            : Tr.formatDateTime(start, Math.abs(away) < 7 ? "ddd" : Tr.trCtx("MMM d", "date format"));
+        if (start.getTime() === midnight(start) || away < 0 || away >= 7)
+            return day;
+        const hours = [start, ...(item.until ? [new Date(item.until * 1000)] : [])].map(date => Time.time(date)).join(" – ");
+        return away === 0 ? hours : `${day} ${hours}`;
     }
 
     function headlineFor(label: string, snap: var, fallback: string): string {
@@ -654,7 +748,7 @@ Singleton {
         if (firstItem?.title) {
             return {
                 primary: `${firstItem.title}`.trim(),
-                secondary: `${firstItem.detail ?? snap?.detail ?? ""}`.trim()
+                secondary: [timeText(firstItem), firstItem.detail].filter(Boolean).join(" · ") || `${snap.detail ?? ""}`.trim()
             };
         }
         if (snap) {

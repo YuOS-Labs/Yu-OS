@@ -2,13 +2,36 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://yuos.dev/wire/v1/widget_snapshot.schema.json",
   "title": "Desktop widget snapshot",
-  "description": "Bounded declarative data returned by an App widget provider. It contains no executable markup or renderer instructions.",
+  "description": "Bounded declarative data returned by an App widget provider. It contains no executable markup; the desktop decides how to draw it.",
   "type": "object",
   "required": ["title"],
   "additionalProperties": false,
   "properties": {
     "title": { "type": "string", "minLength": 1, "maxLength": 120 },
     "detail": { "type": "string", "maxLength": 240 },
+    "symbol": {
+      "type": "string",
+      "description": "Material Symbols name of the widget's picture. Without it the desktop shows the App's icon.",
+      "pattern": "^[a-z0-9][a-z0-9_]*$",
+      "maxLength": 64
+    },
+    "tint": {
+      "type": "string",
+      "description": "The widget's main colour.",
+      "pattern": "^#[0-9a-f]{6}$"
+    },
+    "percent": {
+      "type": "integer",
+      "description": "What the widget measures, drawn as a gauge.",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "days": {
+      "type": "array",
+      "description": "Days of this month with something on them. The desktop draws them in a month calendar.",
+      "maxItems": 31,
+      "items": { "type": "integer", "minimum": 1, "maximum": 31 }
+    },
     "items": {
       "type": "array",
       "maxItems": 12,
@@ -19,7 +42,42 @@
         "properties": {
           "title": { "type": "string", "minLength": 1, "maxLength": 120 },
           "detail": { "type": "string", "maxLength": 240 },
-          "link": { "type": "string", "maxLength": 4096 }
+          "link": { "type": "string", "maxLength": 4096 },
+          "symbol": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_]*$",
+            "maxLength": 64
+          },
+          "percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "time": {
+            "type": "integer",
+            "description": "When it happened, starts or is due, in Unix seconds. The desktop writes it in the user's language and clock format; local midnight stands for the whole day.",
+            "minimum": 0
+          },
+          "until": {
+            "type": "integer",
+            "description": "When it ends, in Unix seconds.",
+            "minimum": 0
+          },
+          "toggle": {
+            "type": "object",
+            "description": "A switch that calls one of the widget's declared actions.",
+            "required": ["id", "arguments", "on"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$", "maxLength": 64 },
+              "arguments": {
+                "type": "object",
+                "maxProperties": 32,
+                "additionalProperties": true
+              },
+              "on": { "type": "boolean" },
+              "check": {
+                "type": "boolean",
+                "description": "Shows a tick to check off instead of a switch."
+              }
+            }
+          }
         }
       }
     },
