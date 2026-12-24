@@ -295,7 +295,8 @@ It is not a lock or display authorization. A fingerprint reader works beside the
 password field through `yuos-desktop-lock-fingerprint`; a typed password never
 waits for it. Signing in takes the password, which also opens the keyring. The engine rejects empty passwords and
 expired accounts, and passwords never reach the desktop Shell or the input method.
-Authentication feedback and Caps Lock status stay on the lock surface.
+Authentication feedback, such as the field that shakes at a wrong password, and
+Caps Lock status stay on the lock surface.
 While the desktop is locked, the Shell's [`LockFeed.qml`](../desktop-shell/native/caelestia/daemons/LockFeed.qml)
 writes new notifications and the current player to the runtime directory, in
 memory, and [`SignInFeed.qml`](session/oobe/SignInFeed.qml) shows them on

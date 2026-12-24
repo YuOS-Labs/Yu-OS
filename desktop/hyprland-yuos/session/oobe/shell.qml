@@ -131,7 +131,10 @@ ShellRoot {
             visitedDrivers = true;
             returnToUpdates = false;
         }
+        const forward = steps.indexOf(next) >= index;
         current = next;
+        if (index > 0 || !forward)
+            arrival.play(forward ? 1 : -1);
         scroll.contentY = 0;
         scroll.pinnedTop = -1;
         if (next === "network")
@@ -414,6 +417,10 @@ ShellRoot {
                             height: 4
                             radius: 2
                             color: index === setup.index ? "#005cfe" : index < setup.index ? "#0f1520" : "#d5dbe2"
+                            Behavior on width {
+                                NumberAnimation { duration: setup.reduced ? 0 : 280; easing.type: Easing.OutCubic }
+                            }
+                            Behavior on color { ColorAnimation { duration: setup.reduced ? 0 : 280 } }
                         }
                     }
                 }
@@ -427,6 +434,22 @@ ShellRoot {
                 anchors.topMargin: Math.min(60, window.height * 0.075)
                 anchors.bottomMargin: anchors.topMargin
                 readonly property real gap: Math.min(80, width / 14)
+
+                // Each step comes in from the side it lies on, the work from further out than the title.
+                ParallelAnimation {
+                    id: arrival
+                    property int side: 1
+                    function play(to: int): void {
+                        if (setup.reduced)
+                            return;
+                        side = to;
+                        restart();
+                    }
+                    NumberAnimation { target: title; property: "opacity"; from: 0; to: 1; duration: 240 }
+                    NumberAnimation { target: titleSlide; property: "x"; from: 28 * arrival.side; to: 0; duration: 360; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: work; property: "opacity"; from: 0; to: 1; duration: 300 }
+                    NumberAnimation { target: workSlide; property: "x"; from: 56 * arrival.side; to: 0; duration: 420; easing.type: Easing.OutCubic }
+                }
 
                 Text {
                     id: title
@@ -443,6 +466,7 @@ ShellRoot {
                     font.letterSpacing: window.compact ? -0.72 : -0.96
                     font.hintingPreference: Font.PreferNoHinting
                     text: setup.titles[setup.current] ?? I18n.tr("Set up Yu OS")
+                    transform: Translate { id: titleSlide }
                 }
                 Flickable {
                     id: scroll
@@ -472,6 +496,7 @@ ShellRoot {
                         y: scroll.pinnedTop < 0 ? Math.round(spare / 2) : Math.min(scroll.pinnedTop, spare)
                         width: scroll.width
                         spacing: 8
+                        transform: Translate { id: workSlide }
                         // Layout can measure intermediate sizes while replacing an expanded form.
                         onSpareChanged: Qt.callLater(scroll.settleTop)
                         Loader {

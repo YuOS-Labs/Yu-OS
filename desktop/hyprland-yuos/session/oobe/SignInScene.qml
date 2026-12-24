@@ -250,10 +250,31 @@ FocusScope {
                 wrapMode: Text.Wrap
             }
             Item {
+                id: entry
+                property real refusal: 1
                 Layout.fillWidth: true
                 implicitHeight: root.dp(44)
                 opacity: root.signIn.asksPassword ? 1 : 0
+                // The glass moves as it is, without painting again.
+                transform: Translate {
+                    x: root.dp(11) * Math.sin(entry.refusal * 6 * Math.PI) * (1 - entry.refusal)
+                }
 
+                Connections {
+                    target: root.signIn
+                    function onRejectedChanged() {
+                        if (root.signIn.rejected)
+                            shake.restart();
+                    }
+                }
+                NumberAnimation {
+                    id: shake
+                    target: entry
+                    property: "refusal"
+                    from: 0
+                    to: 1
+                    duration: 420
+                }
                 SignInField {
                     id: password
                     readonly property bool shown: root.signIn.responding && root.signIn.echo
