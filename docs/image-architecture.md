@@ -144,8 +144,8 @@ On Surface Laptop 7, the USB starts the bundled touchpad daemon offline and wait
 
 If matching Debian packages or indexed OEM firmware are missing, the target
 leaves a pending driver job. NetworkManager retries it on reconnect.
-[System update](updating.md#first-run-system-update) shows the driver result
-before checking for new Yu OS software. Debian packages come from signed APT
+[First-run setup](updating.md#drivers-during-first-run-setup) shows the result
+of a driver the desktop needs. Debian packages come from signed APT
 repositories, locally built drivers come from the installer cache, and OEM
 firmware comes from the verified archives described below.
 

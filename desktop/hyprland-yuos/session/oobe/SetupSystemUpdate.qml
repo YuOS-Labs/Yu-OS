@@ -3,7 +3,6 @@ import QtQuick
 Column {
     id: updates
     required property string driverPhase
-    required property string softwarePhase
     required property bool unavailable
     property bool timedOut: false
     required property bool canConnect

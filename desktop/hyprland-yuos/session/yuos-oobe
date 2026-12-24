@@ -1,21 +1,19 @@
 #!/usr/bin/python3
 """Yu OS first-run setup and local sign-in account list."""
 
-import grp
 import json
 import os
 from pathlib import Path
 import pwd
 import re
 import signal
-import subprocess
 import sys
 import tempfile
 import time
 
 from yuos_oobe_models import Models
 from yuos_oobe_regions import regional_choices, zone_clock
-from yuos_oobe_updates import COMPLETED, RESUME, Updates
+from yuos_oobe_updates import Updates
 
 
 SHELL = "/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell"
@@ -52,9 +50,6 @@ def outside_networkmanager(state):
         except OSError:
             continue
     return state
-
-def manages_updates(local):
-    return local or (not COMPLETED.is_file() and grp.getgrnam("sudo").gr_gid in os.getgroups())
 
 
 def backend(completed, staging, local):
@@ -151,14 +146,14 @@ def backend(completed, staging, local):
                 self.updates.enter()
             elif action in ("retryUpdates", "retryDrivers"):
                 self.updates.start()
-            elif action in ("finish", "restartToUpdate"):
-                self.finish(message, False)
+            elif action == "finish":
+                self.finish(message)
 
-        def finish(self, message, restart):
+        def finish(self, message):
             if self.child is not None:
                 send(finishError="busy")
                 return
-            if not self.updates.allows(False):
+            if not self.updates.allows():
                 send(finishError="updatesPending")
                 return
             if not local:
@@ -173,7 +168,6 @@ def backend(completed, staging, local):
 
             try:
                 message["agent"] = self.models.selection()
-                message["restart"] = False
                 flags = Gio.SubprocessFlags
                 launcher = Gio.SubprocessLauncher.new(flags.STDIN_PIPE | flags.STDOUT_PIPE)
                 # The greeter is a service account, not an interactive shell.
@@ -207,7 +201,7 @@ def backend(completed, staging, local):
                     response = {}
                 login = response.get("login", "")
                 if response.get("finished") is True and re.fullmatch(r"[a-z][a-z0-9_-]{0,30}", login):
-                    send(finished=True, login=login, restarting=False, restartFailed=False)
+                    send(finished=True, login=login)
                 else:
                     send(finishError=response.get("error", "setupFailed"))
 

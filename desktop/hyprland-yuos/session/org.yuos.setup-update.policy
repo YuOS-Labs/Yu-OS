@@ -3,10 +3,10 @@
   "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig>
   <action id="org.yuos.setup-update">
-    <description>Prepare system updates during setup</description>
-    <description xml:lang="zh_CN">在设置过程中准备系统更新</description>
-    <message>Authorization is required to update Yu OS during setup</message>
-    <message xml:lang="zh_CN">在设置过程中更新 Yu OS 需要授权</message>
+    <description>Install required drivers during setup</description>
+    <description xml:lang="zh_CN">在设置过程中安装所需的驱动程序</description>
+    <message>Authorization is required to install drivers during setup</message>
+    <message xml:lang="zh_CN">在设置过程中安装驱动程序需要授权</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>

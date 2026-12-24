@@ -44,7 +44,6 @@ const HELPER_MESSAGES: &[LocalizedStr] = &[
         .zh("请先检查已签名的 Yu OS 频道，再准备更新"),
     LocalizedStr::new("See the Yu OS update service journal for details")
         .zh("请查看 Yu OS 更新服务的日志了解详情"),
-    LocalizedStr::new("See the Yu OS first-run update service journal").zh("请查看 Yu OS 首次运行更新服务的日志"),
     LocalizedStr::new("The signed Yu OS APT channel is not configured").zh("尚未配置已签名的 Yu OS APT 频道"),
     LocalizedStr::new("No checked updates are available").zh("没有已检查的可用更新"),
     LocalizedStr::new("Some software has not finished installing. Try again later, or uninstall it.")

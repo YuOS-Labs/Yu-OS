@@ -1141,28 +1141,14 @@ package from the signed Yu OS channel; see
 Check `sudo dpkg --audit` again before rebooting normally. This procedure
 does not reset the system, erase `/home`, or relax the release security floor.
 
-### First-run system update
+### Drivers during first-run setup
 
-The last setup page shows one status, first for drivers and then for updates
-from the same signed Yu OS APT channel as Settings. Drivers satisfied by the
-installer do not need another download. **Finish setup** is unavailable while
-either step is active.
-Without internet, or if only optional updates fail, you can finish on the
-working system and update later. If a driver is known to be required to start
-the desktop, setup requires it before continuing; it does not treat every
-pending download as required. The supported installers carry their startup
-drivers on the media; their online driver packs are optional. The page can
-reopen Network and retry. Once machine setup is complete, updates use the
-normal Settings permissions.
+Setup does not update Yu OS; use System Updates in Settings afterwards. The
+supported installers carry the drivers the desktop needs to start. Their online
+driver packs are optional and install in the background after setup.
 
-New Yu OS packages download during setup but install only on **Restart and
-update**, before the next sign-in. Your settings are saved before restarting.
-After signing in, setup returns to the update page and reports the verified
-result. It does not repeat an interrupted installation. If the package
-transaction was interrupted after installation started, follow
-[the recovery steps](#recovering-without-the-desktop), then run
-`sudo /usr/libexec/yuos-updates check` before retrying setup.
-Independent App updates are not part of this step.
+If the driver job reported a driver the desktop cannot start without, setup would
+add a last page and wait for it. No current driver pack does.
 
 ### Native notification presentation
 

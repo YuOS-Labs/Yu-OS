@@ -201,17 +201,16 @@ its normal graphics backend.
 Before greetd starts, the OS hides the text cursor on its configured graphics
 VT only. Mode changes can still briefly blank the display; the login PAM path
 and the ordinary text consoles keep their normal behavior.
-The local flow is Language, Keyboard, Network, Models, Account, Time zone,
-Appearance, and System update. It omits Network if already connected on
-entry; System update can still open it. Continuing from Keyboard with another
+The local flow is Language, Keyboard, Network, Models, Account, Time zone and
+Appearance, then Required drivers if the desktop cannot start without one. It
+omits Network if already connected on entry; Required drivers can still open it.
+Continuing from Keyboard with another
 layout restarts Cage once through `yuos-greeter`, because Cage reads the layout
 only at start; the wizard then resumes after that step. The same layout is saved
-for sign-in and the new desktop. A fixed setup-only Polkit helper
-starts the Root-owned `yuos-update-setup.service`. That service waits for
-matching drivers, then checks the signed OS channel. Quickshell reads only
-the stage result, not package names or the private update state. See
-[first-run updates](../../docs/updating.md#first-run-system-update) for
-completion, restart, and failure handling.
+for sign-in and the new desktop. A fixed setup-only Polkit helper,
+`yuos-setup-update`, starts the Root-owned `yuos-driver-online.service`;
+Quickshell reads only its stage result. See
+[drivers during setup](../../docs/updating.md#drivers-during-first-run-setup).
 The system languages are English and Simplified Chinese. Settings saves the choice
 as `LANG` in `/etc/locale.conf`.
 [`yuos-app-launch`](session/yuos-app-launch), behind every way to open an App here,

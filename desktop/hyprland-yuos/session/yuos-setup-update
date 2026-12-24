@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Authorize only the installed first-run update operations."""
+"""Install the drivers that first-run setup needs, and nothing else."""
 
 import grp
 import os
@@ -10,8 +10,7 @@ import subprocess
 import sys
 
 
-UPDATES = "/usr/libexec/yuos-updates"
-ROOT = Path("/var/lib/yuos-updates")
+COMPLETED = Path("/var/lib/yuos-updates/setup-complete")
 ENV = {"PATH": "/usr/sbin:/usr/bin", "LANG": "C"}
 
 
@@ -30,20 +29,18 @@ def active_desktop(uid):
                  "-p", "Service", "-p", "LockedHint", capture=True).splitlines()
     if set(fields) != {f"User={uid}", "Active=yes", "Remote=no", "Service=yuos-desktop", "LockedHint=no"}:
         raise PermissionError("An authenticated local desktop session is required")
-    return session
 
 
 def main(action):
-    if os.getuid() != 0 or action not in {"start", "finish", "restart"}:
+    if os.getuid() != 0 or action != "start":
         raise PermissionError("Invalid first-run update action")
     uid = int(os.environ["PKEXEC_UID"])
-    if (ROOT / "setup-complete").is_file() and action != "finish":
+    if COMPLETED.is_file():
         raise PermissionError("System setup is already complete")
     user = pwd.getpwuid(uid)
     if user.pw_name == "_greetd":
-        if action != "start" or not Path("/etc/yuos/local-desktop-setup").is_file():
+        if not Path("/etc/yuos/local-desktop-setup").is_file():
             raise PermissionError("The local account setup is not active")
-        session = None
     else:
         try:
             marker = Path("/etc/yuos/first-run").read_text().strip()
@@ -51,16 +48,11 @@ def main(action):
             marker = None
         if (not 1000 <= uid < 60000
                 or grp.getgrnam("sudo").gr_gid not in os.getgrouplist(user.pw_name, user.pw_gid)
-                or not (marker in {"", f"owner={uid}"} or (ROOT / f"resume-{uid}").is_file())):
+                or marker not in {"", f"owner={uid}"}):
             raise PermissionError("First-run updates require the local setup owner")
-        session = active_desktop(uid)
-    if action == "start":
-        systemctl = "/usr/bin/systemctl"
-        os.execve(systemctl, [systemctl, "start", "--no-block", "yuos-driver-online.service"], ENV)
-    elif action == "finish":
-        run(UPDATES, "setup-complete")
-    else:
-        run(UPDATES, "setup-restart", f"{uid}:{session}")
+        active_desktop(uid)
+    systemctl = "/usr/bin/systemctl"
+    os.execve(systemctl, [systemctl, "start", "--no-block", "yuos-driver-online.service"], ENV)
 
 
 if __name__ == "__main__":

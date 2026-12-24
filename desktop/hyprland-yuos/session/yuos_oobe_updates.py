@@ -1,15 +1,10 @@
 """Check required desktop drivers from /var/lib/yuos/driver-setup/status.json."""
 
 import json
-import os
 from pathlib import Path
 import subprocess
 
 
-ROOT = Path("/var/lib/yuos-updates")
-STATUS = ROOT / "setup.json"
-COMPLETED = ROOT / "setup-complete"
-RESUME = ROOT / f"resume-{os.getuid()}"
 DRIVER_DIR = Path("/var/lib/yuos/driver-setup")
 DRIVER_STATUS = DRIVER_DIR / "status.json"
 DRIVER_RUNNING = Path("/run/yuos-driver-online")
@@ -77,7 +72,7 @@ class Updates:
         snapshot = (drivers, required)
         if self.snapshot != snapshot:
             self.snapshot = snapshot
-            self.send(driverPhase=drivers, driverRequired=required, softwarePhase="current", updateError="")
+            self.send(driverPhase=drivers, driverRequired=required, updateError="")
         return self.GLib.SOURCE_CONTINUE if self.selected or required else self.GLib.SOURCE_REMOVE
 
     def enter(self):
@@ -118,9 +113,7 @@ class Updates:
 
         self.request("start", started)
 
-    def allows(self, restart=False):
-        if restart:
-            return False
+    def allows(self):
         return not self.driver_required()
 
     def request(self, action, settled):

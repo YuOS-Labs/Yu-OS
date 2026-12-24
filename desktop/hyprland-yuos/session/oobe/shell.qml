@@ -33,7 +33,7 @@ ShellRoot {
     property bool light: true
     property var state: ({
         networkState: "checking", wifiState: "idle", wifiName: "", hasWifi: false, networks: [],
-        driverPhase: "ready", driverRequired: false, softwarePhase: "current", updateRequest: false, updateError: "",
+        driverPhase: "ready", driverRequired: false, updateRequest: false, updateError: "",
         catalogue: {}, agentState: "idle", savedModels: {}, modelError: "", modelErrorModality: "",
         oauthState: "idle", userCode: "", signedIn: false, copilotModels: [],
         languages: [], keyboards: {}, inputMethods: [], zones: [], zoneClock: {},
@@ -53,16 +53,13 @@ ShellRoot {
     readonly property int index: steps.indexOf(current)
     readonly property bool last: index === steps.length - 1
     readonly property bool handingOff: ["working", "authenticating", "launching", "welcomed"].includes(phase)
-    readonly property bool busy: handingOff || ["requestingRestart", "rebooting"].includes(phase)
-        || state.agentState === "saving"
+    readonly property bool busy: handingOff || state.agentState === "saving"
     readonly property bool nameRejected: rejectedName !== "" && username.trim().toLowerCase() === rejectedName
     readonly property bool validAccount: username.trim() !== "" && !nameRejected && password !== "" && password === confirmation
     readonly property bool accountFieldError: ["invalidUsername", "usernameTaken", "invalidPassword",
         "passwordRejected", "invalidAvatar"].includes(state.finishError)
     readonly property bool finishHere: last || (current === "account" && retryAccount)
     readonly property bool canFinish: !needsRequiredDrivers && state.driverPhase === "ready"
-    readonly property bool canRestart: false
-    readonly property bool restartStep: false
     readonly property bool networkIssue: ["offline", "required-offline"].includes(state.driverPhase)
     readonly property bool retryUpdate: !!state.updateError
         || ["failed", "offline", "required-failed", "required-offline"].includes(state.driverPhase)
@@ -161,7 +158,7 @@ ShellRoot {
         if (current === "network" && returnToUpdates && showsDrivers)
             change("drivers");
         else if (finishHere)
-            finish(false);
+            finish();
         else
             change(steps[index + 1]);
     }
@@ -223,17 +220,10 @@ ShellRoot {
                     rejectedName = username.trim().toLowerCase();
                 change("account");
             }
-        } else if (message.restarting && phase === "requestingRestart") {
-            password = "";
-            confirmation = "";
-            phase = "rebooting";
-        } else if (message.finished && ["working", "requestingRestart"].includes(phase)) {
+        } else if (message.finished && phase === "working") {
             confirmation = "";
             if (!local) {
                 Qt.quit();
-            } else if (message.restartFailed) {
-                phase = "signIn";
-                password = "";
             } else if (Greetd.available && message.login) {
                 phase = "authenticating";
                 authWindow.restart();
@@ -243,7 +233,7 @@ ShellRoot {
             }
         }
     }
-    function finish(restart) {
+    function finish() {
         if (busy || (local && !validAccount) || !canFinish)
             return;
         state = Object.assign({}, state, {finishError: ""});
@@ -360,7 +350,7 @@ ShellRoot {
         command: ["/usr/bin/env", "-u", "GREETD_SOCK", "/usr/libexec/yuos-oobe", "--backend"]
         stdout: SplitParser { onRead: line => setup.receive(JSON.parse(line)) }
         onExited: () => {
-            if (["setup", "working", "requestingRestart"].includes(setup.phase)) {
+            if (["setup", "working"].includes(setup.phase)) {
                 setup.password = "";
                 setup.confirmation = "";
                 setup.phase = "setup";
@@ -497,9 +487,7 @@ ShellRoot {
                             color: "#c0321f"
                             text: {
                                                 if (setup.phase === "signIn")
-                                                    return setup.state.restartFailed
-                                                        ? I18n.tr("Couldn't restart. Sign in to continue setup.")
-                                                        : I18n.tr("Your account is ready, but automatic sign-in didn't finish. Sign in with your password.");
+                                                    return I18n.tr("Your account is ready, but automatic sign-in didn't finish. Sign in with your password.");
                                 if (setup.state.backendUnavailable)
                                     return I18n.tr("Setup is unavailable. Restart this computer to try again.");
                                 return "";
@@ -681,7 +669,6 @@ ShellRoot {
         id: updatePage
         SetupSystemUpdate {
             driverPhase: setup.state.driverPhase
-            softwarePhase: setup.state.softwarePhase
             unavailable: !!setup.state.updateError
             canConnect: setup.networkIssue && setup.state.networkState !== "online" && !setup.state.updateRequest
             canRetry: setup.retryUpdate && !setup.state.updateRequest && setup.phase === "setup"

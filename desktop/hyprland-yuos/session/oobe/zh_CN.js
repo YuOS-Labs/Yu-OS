@@ -58,7 +58,6 @@ const messages = {
     "Go to sign-in": "前往登录",
     "Saving…": "正在保存…",
     "Try again": "重试",
-    "Couldn't restart. Sign in to continue setup.": "无法重启，请登录以继续设置。",
     "Your account is ready, but automatic sign-in didn't finish. Sign in with your password.": "你的账户已就绪，但自动登录未完成，请使用密码登录。",
     "Setup is unavailable. Restart this computer to try again.": "设置程序不可用，请重启电脑后重试。",
     "Install required drivers before continuing.": "请先安装启动桌面所需的驱动。",

@@ -19,7 +19,6 @@ from zoneinfo import available_timezones
 
 MARKER = Path("/etc/yuos/local-desktop-setup")
 FIRST_RUN = MARKER.with_name("first-run")
-UPDATES = "/usr/libexec/yuos-updates"
 AVATARS = Path("/usr/share/yuos/avatars")
 MAX_REQUEST = 256 * 1024
 ENV = {"PATH": "/usr/sbin:/usr/bin", "LANG": "C.UTF-8"}
@@ -62,7 +61,7 @@ def request():
         raise ValueError("invalidInput")
     data = json.loads(raw)
     if not isinstance(data, dict) or set(data) != {
-        "username", "password", "avatar", "locale", "keyboard", "inputMethod", "zone", "light", "agent", "restart",
+        "username", "password", "avatar", "locale", "keyboard", "inputMethod", "zone", "light", "agent",
     }:
         raise ValueError("invalidInput")
     for key in ("username", "password", "locale", "keyboard", "inputMethod", "zone"):
@@ -77,7 +76,7 @@ def request():
         not re.fullmatch(r"[a-z]{1,24}", avatar) or not (AVATARS / f"{avatar}.png").is_file()
     ):
         raise ValueError("invalidAvatar")
-    if type(data["light"]) is not bool or type(data["restart"]) is not bool:
+    if type(data["light"]) is not bool:
         raise ValueError("invalidInput")
     layouts = {"us", "gb", "de", "fr", "es", "it", "br", "jp", "ru"}
     locales = system("locale", "-a").stdout.decode().splitlines()
