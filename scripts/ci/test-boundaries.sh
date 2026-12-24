@@ -278,6 +278,12 @@ extensions() {
         "$root/yu_lib_tests" \
         yuosd::memory::tests::root_legacy_reads_never_create_or_transfer_owner_state \
         --exact --ignored --test-threads=1
+    private_extension_case 120 env \
+        HOME=/root \
+        SUDO_UID="$(id -u)" \
+        "$root/yu_lib_tests" \
+        yuosd::ai::tests yuosd::app_sessions::tests yuosd::client_identity::tests \
+        --ignored --test-threads=1
 }
 
 display() {

@@ -4,11 +4,8 @@ use crate::test_env::TestEnvVarGuard;
 use serde_json::json;
 
 #[tokio::test]
+#[ignore = "requires root"]
 async fn broker_created_ai_ledger_is_private_and_accessible_to_its_owner() {
-    if unsafe { libc::geteuid() } != 0 {
-        eprintln!("requires root for owner filesystem credentials");
-        return;
-    }
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let _lock = crate::test_env::lock_env();
     let root = tempfile::tempdir().unwrap();

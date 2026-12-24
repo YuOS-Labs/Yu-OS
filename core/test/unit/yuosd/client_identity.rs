@@ -127,11 +127,8 @@ fn filesystem_owner_groups_are_account_derived_and_unknown_owners_fail_closed() 
 
 #[cfg(target_os = "linux")]
 #[test]
+#[ignore = "requires root"]
 fn filesystem_distinct_primary_and_supplementary_groups_restore_on_success_and_error() {
-    if unsafe { libc::geteuid() } != 0 {
-        eprintln!("requires root with CAP_SETUID/CAP_SETGID for synthetic credential fixture");
-        return;
-    }
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let root = tempfile::tempdir().unwrap();

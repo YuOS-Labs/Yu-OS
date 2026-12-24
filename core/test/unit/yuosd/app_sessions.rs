@@ -980,21 +980,9 @@ fn argument_arrays_must_be_strings() {
 // `/run/yuos/caps/<uid>/proc`, real grants in the authority store, and a
 // real child process for the App. Preparing that partition is a
 // root-only operation by design (`storage::ensure_routed_caps_dir`
-// refuses otherwise), so each test reports and skips when it is not run
-// as root rather than pretending to cover the path.
+// refuses otherwise), so CI runs these in its root step.
 
 const E2E_UID: u32 = 0;
-
-fn e2e_is_root() -> bool {
-    #[cfg(unix)]
-    {
-        unsafe { libc::geteuid() == 0 }
-    }
-    #[cfg(not(unix))]
-    {
-        false
-    }
-}
 
 fn e2e_routed_registry() -> std::path::PathBuf {
     std::path::PathBuf::from("/run/yuos/caps")
@@ -1255,11 +1243,8 @@ fn e2e_gateway_parent(session_id: &str, caps: CapSet) -> SessionInfo {
 }
 
 #[test]
+#[ignore = "requires root"]
 fn an_operation_session_cannot_accept_tool_call_authority() {
-    if !e2e_is_root() {
-        eprintln!("skipped: the routed capability partition can only be prepared as root");
-        return;
-    }
     let mut harness = transient_harness();
     let child = e2e_spawn_child(&mut harness);
     let session_id = "app-operation-no-transient";
@@ -1288,11 +1273,8 @@ async fn app_service_dispatch_rejects_a_main_socket_identity() {
 }
 
 #[test]
+#[ignore = "requires root"]
 fn clearing_a_call_scope_updates_registry_and_authority_together() {
-    if !e2e_is_root() {
-        eprintln!("skipped: the routed capability partition can only be prepared as root");
-        return;
-    }
     let mut harness = transient_harness();
     let child = e2e_spawn_child(&mut harness);
     let session_id = "app-e2e-clear";
@@ -1332,11 +1314,8 @@ fn clearing_a_call_scope_updates_registry_and_authority_together() {
 }
 
 #[test]
+#[ignore = "requires root"]
 fn a_failed_reissue_restores_the_previous_call_scope() {
-    if !e2e_is_root() {
-        eprintln!("skipped: the routed capability partition can only be prepared as root");
-        return;
-    }
     let _harness = transient_harness();
     let session_id = "app-e2e-rollback";
     // A pid nothing can be identified from: the registry write lands,
@@ -1362,11 +1341,8 @@ fn a_failed_reissue_restores_the_previous_call_scope() {
 }
 
 #[test]
+#[ignore = "requires root"]
 fn a_session_that_disappeared_is_refused_before_anything_is_written() {
-    if !e2e_is_root() {
-        eprintln!("skipped: the routed capability partition can only be prepared as root");
-        return;
-    }
     let mut harness = transient_harness();
     let child = e2e_spawn_child(&mut harness);
     let session_id = "app-e2e-gone";
@@ -1390,11 +1366,8 @@ fn a_session_that_disappeared_is_refused_before_anything_is_written() {
 }
 
 #[test]
+#[ignore = "requires root"]
 fn an_unbound_session_cannot_be_re_scoped() {
-    if !e2e_is_root() {
-        eprintln!("skipped: the routed capability partition can only be prepared as root");
-        return;
-    }
     let _harness = transient_harness();
     let session_id = "app-e2e-unbound";
     let mut pending = e2e_mcp_row(session_id, 0, Some(e2e_call_caps()));
@@ -1415,11 +1388,8 @@ fn an_unbound_session_cannot_be_re_scoped() {
 }
 
 #[test]
+#[ignore = "requires root"]
 fn a_handle_for_another_session_cannot_re_scope_this_one() {
-    if !e2e_is_root() {
-        eprintln!("skipped: the routed capability partition can only be prepared as root");
-        return;
-    }
     let mut harness = transient_harness();
     let child = e2e_spawn_child(&mut harness);
     e2e_install_row(e2e_mcp_row("app-e2e-a", child, Some(e2e_call_caps())));
@@ -1439,11 +1409,8 @@ fn a_handle_for_another_session_cannot_re_scope_this_one() {
 }
 
 #[test]
+#[ignore = "requires root"]
 fn concurrent_calls_leave_the_registry_and_the_authority_agreeing() {
-    if !e2e_is_root() {
-        eprintln!("skipped: the routed capability partition can only be prepared as root");
-        return;
-    }
     let mut harness = transient_harness();
     let child = e2e_spawn_child(&mut harness);
     let session_id = "app-e2e-race";
@@ -1473,6 +1440,7 @@ fn concurrent_calls_leave_the_registry_and_the_authority_agreeing() {
 }
 
 #[test]
+#[ignore = "requires root"]
 fn a_re_scope_racing_a_teardown_never_strands_a_grant() {
     // The reachable interleaving with only route entry points: one
     // caller re-scopes while another tears the session down. Without a
@@ -1486,10 +1454,6 @@ fn a_re_scope_racing_a_teardown_never_strands_a_grant() {
     // asserts each route blocks on it, then releases and asserts both
     // complete and agree. A route that skipped the lock would finish
     // while the guard is still held and fail the first assertion.
-    if !e2e_is_root() {
-        eprintln!("skipped: the routed capability partition can only be prepared as root");
-        return;
-    }
     let mut harness = transient_harness();
     let child = e2e_spawn_child(&mut harness);
     let session_id = "app-e2e-teardown-race";
@@ -1769,11 +1733,8 @@ fn root_peer_and_handle_routes_are_never_relayable() {
 }
 
 #[test]
+#[ignore = "requires root"]
 fn a_relay_grant_is_bound_to_the_launcher_and_carries_no_capabilities() {
-    if !e2e_is_root() {
-        eprintln!("skipping: relay grant issuance needs the routed registry");
-        return;
-    }
     let mut harness = transient_harness();
     let session_id = "app-relay-issue";
     let child_pid = e2e_spawn_child(&mut harness);
@@ -1834,11 +1795,8 @@ fn a_relay_grant_is_bound_to_the_launcher_and_carries_no_capabilities() {
 }
 
 #[test]
+#[ignore = "requires root"]
 fn a_relayed_decision_carries_the_exact_live_session_authority() {
-    if !e2e_is_root() {
-        eprintln!("skipping: relayed authorization needs the routed registry");
-        return;
-    }
     let mut harness = transient_harness();
     let session_id = "app-relay-live";
     let child_pid = e2e_spawn_child(&mut harness);
@@ -1929,11 +1887,8 @@ fn a_relayed_decision_carries_the_exact_live_session_authority() {
 }
 
 #[test]
+#[ignore = "requires root"]
 fn a_relay_is_refused_without_the_exact_handle_and_session() {
-    if !e2e_is_root() {
-        eprintln!("skipping: relayed authorization needs the routed registry");
-        return;
-    }
     let mut harness = transient_harness();
     let session_id = "app-relay-refuse";
     let other_id = "app-relay-other";
@@ -1980,11 +1935,8 @@ fn a_relay_is_refused_without_the_exact_handle_and_session() {
     );
 }
 #[test]
+#[ignore = "requires root"]
 fn a_relay_proof_skips_only_the_cgroup_comparison() {
-    if !e2e_is_root() {
-        eprintln!("skipping: relay presentation needs the routed registry");
-        return;
-    }
     let mut harness = transient_harness();
     let session_id = "app-relay-audience";
     let child_pid = e2e_spawn_child(&mut harness);
@@ -2502,11 +2454,8 @@ fn e2e_installed_package(app_id: &str) -> crate::provenance::runtime::PackageRef
 
 #[cfg(unix)]
 #[test]
+#[ignore = "requires root"]
 fn a_dev_trusted_app_keeps_its_ceiling_and_cannot_bypass_root_bind_custody() {
-    if !e2e_is_root() {
-        eprintln!("skipped: the routed capability partition can only be prepared as root");
-        return;
-    }
     let mut harness = transient_harness();
     let _caps =
         crate::test_env::TestEnvVarGuard::set("YUOS_CAPS_DATA_DIR", harness._data.path());
@@ -2643,11 +2592,8 @@ fn a_dev_trusted_app_keeps_its_ceiling_and_cannot_bypass_root_bind_custody() {
 
 #[cfg(unix)]
 #[test]
+#[ignore = "requires root"]
 fn a_dev_trusted_app_cannot_attach_mcp_directly_from_the_cli() {
-    if !e2e_is_root() {
-        eprintln!("skipped: the routed capability partition can only be prepared as root");
-        return;
-    }
     let _harness = transient_harness();
     let previous_apps = std::env::var_os("YUOS_APPS_DIR");
     // Same package with a declared MCP entry.
