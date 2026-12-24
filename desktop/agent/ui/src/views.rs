@@ -69,6 +69,14 @@ pub(crate) fn colored<'a>(label: impl Into<std::borrow::Cow<'a, str>> + 'a, size
     text(label).size(size).class(theme::Text::Color(color))
 }
 
+/// Moves the window when dragged and maximizes it on a double click, like the title bar of other Apps.
+fn title_bar<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    widget::mouse_area(content)
+        .on_drag(Message::DragWindow)
+        .on_double_press(Message::ToggleMaximizeWindow)
+        .into()
+}
+
 pub(crate) fn icon_button(
     icon: &'static [u8],
     icon_size: u16,
@@ -539,14 +547,12 @@ impl App {
             .push(icon_button(icons::WINDOW_CLOSE, 16, 32.0, Btn::Ghost, Some(Message::CloseWindow)))
             .spacing(8)
             .align_y(Alignment::Center);
-        widget::mouse_area(
+        title_bar(
             container(row)
                 .height(Length::Fixed(48.0))
                 .width(Length::Fill)
                 .padding([0, 8, 0, 12]),
         )
-        .on_press(Message::DragWindow)
-        .into()
     }
 
     fn chat_page(&self) -> Element<'_, Message> {
@@ -3781,7 +3787,7 @@ impl App {
             .spacing(8)
             .align_y(Alignment::Center);
         let header = Column::new()
-            .push(widget::mouse_area(container(brand).padding([6, 8])).on_press(Message::DragWindow))
+            .push(title_bar(container(brand).padding([6, 8])))
             .push(container(self.new_chat_button()).padding([0, 8]))
             .spacing(8)
             .padding(8);
