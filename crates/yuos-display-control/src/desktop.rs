@@ -97,6 +97,27 @@ pub enum Command {
         identifier: u64,
         keys: String,
     },
+    /// Keeps something the Desktop Shell draws for the user on what it is about.
+    VisualMark {
+        identifier: u64,
+        /// The output for `MarkPlace::Output`; empty is the focused one.
+        output: String,
+        place: MarkPlace,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MarkPlace {
+    /// Anywhere on the output; the Shell chooses.
+    Output,
+    /// A part of the observed picture.
+    Picture {
+        observation: String,
+        area: PixelRegion,
+    },
+    /// A part of the window in window coordinates.
+    Window(PixelRegion),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -136,16 +157,20 @@ pub enum MouseAct {
 pub const MAX_CLICKS: u32 = 3;
 pub const MAX_NOTCHES: i32 = 40;
 
+fn valid_area(area: PixelRegion) -> bool {
+    (1..=MAX_WINDOW_EDGE).contains(&area.width)
+        && (1..=MAX_WINDOW_EDGE).contains(&area.height)
+        && area.x < MAX_WINDOW_EDGE
+        && area.y < MAX_WINDOW_EDGE
+}
+
 impl PointerTarget {
     fn valid(self) -> bool {
         match self {
             Self::Caret | Self::Title | Self::Close => true,
             Self::Pixel { x, y } => x < MAX_VISUAL_EDGE && y < MAX_VISUAL_EDGE,
             Self::Box { area, point } => {
-                (1..=MAX_WINDOW_EDGE).contains(&area.width)
-                    && (1..=MAX_WINDOW_EDGE).contains(&area.height)
-                    && area.x < MAX_WINDOW_EDGE
-                    && area.y < MAX_WINDOW_EDGE
+                valid_area(area)
                     && point.is_none_or(|(x, y)| x < MAX_WINDOW_EDGE && y < MAX_WINDOW_EDGE)
             }
         }
@@ -234,7 +259,23 @@ impl Command {
                 return Ok(());
             }
             Self::VisualKey { keys, .. } if valid_keys(keys) => return Ok(()),
-            Self::VisualCapture { .. }
+            Self::VisualMark {
+                identifier,
+                output,
+                place,
+            } if valid_output(output)
+                && match place {
+                    MarkPlace::Output => *identifier == 0,
+                    MarkPlace::Picture { observation, area } => {
+                        valid_observation(observation) && area.valid()
+                    }
+                    MarkPlace::Window(area) => *identifier != 0 && valid_area(*area),
+                } =>
+            {
+                return Ok(());
+            }
+            Self::VisualMark { .. }
+            | Self::VisualCapture { .. }
             | Self::VisualPoint { .. }
             | Self::VisualMouse { .. }
             | Self::VisualKey { .. } => {

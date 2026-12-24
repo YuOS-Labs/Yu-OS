@@ -90,7 +90,8 @@ namespace YuOs {
         std::vector<SWorkspace>  workspaces;
         std::vector<SOutput>     outputs;
         std::optional<SKeyboard> keyboard;
-        bool                     agent_mouse = true;
+        bool                     agent_mouse  = true;
+        bool                     agent_canvas = true;
     };
 
     static std::string selector(const PHLWORKSPACE& workspace) {
@@ -224,7 +225,7 @@ namespace YuOs {
         } else {
             const auto selected = std::ranges::find_if(windows, [&](const auto& window) { return managed(window) && window->metadata().stableID() == request.identifier; });
             if (request.kind == YUOS_DESKTOP_VISUAL_CAPTURE || request.kind == YUOS_DESKTOP_VISUAL_MOUSE || request.kind == YUOS_DESKTOP_VISUAL_KEY ||
-                request.kind == YUOS_DESKTOP_VISUAL_POINT)
+                request.kind == YUOS_DESKTOP_VISUAL_POINT || request.kind == YUOS_DESKTOP_VISUAL_MARK)
                 return desktopVisual(request, selected == windows.end() ? nullptr : *selected);
             if (selected == windows.end()) {
                 result.ok    = false;

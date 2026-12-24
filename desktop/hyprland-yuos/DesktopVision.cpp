@@ -83,6 +83,9 @@ namespace YuOs {
         constexpr uint64_t MOUSE_SETTLE_MS      = 150;
         constexpr uint64_t MOUSE_IDLE_MS        = 12'000;
         constexpr double   WHEEL_NOTCH          = 15.0;
+        constexpr uint64_t MARK_CHECK_MS        = 300;
+        constexpr size_t   MAX_MARKS            = 32;
+        constexpr double   MARK_PICTURE         = 640.0;
 
         struct Region {
             uint32_t x, y, width, height;
@@ -130,6 +133,30 @@ namespace YuOs {
             uint32_t    origin_x      = 0;
             uint32_t    origin_y      = 0;
             uint32_t    duration_ms   = 0;
+            // The user's own mouse in this picture, or -1 when it is elsewhere.
+            int32_t     user_x = -1;
+            int32_t     user_y = -1;
+        };
+
+        // Logical coordinates on the output; no window means the desktop itself.
+        struct MarkReply {
+            bool                  ok = true;
+            uint64_t              mark;
+            bool                  shown = true; // not while another window covers it
+            std::string           output;
+            std::array<double, 4> area{};
+            std::array<double, 4> window{};
+        };
+
+        // Something the Desktop Shell draws for the user. This keeps it on the content it is about:
+        // it moves with its window, hides with it, and goes away when that content does.
+        struct Mark {
+            uint64_t          id = 0;
+            PHLWINDOWREF      window;
+            bool              attached = false; // to a window
+            CBox              area;             // in the window, else on the desktop; empty when it is about nothing on screen
+            std::vector<bool> outline;
+            std::string       place; // the last event about it
         };
 
         // Activity and takeover are per window; `desktop` stands for everything that is not a window.
@@ -179,7 +206,11 @@ namespace YuOs {
         std::vector<Frame>    frames;
         std::vector<Activity> activities;
         std::vector<Mouse>    mice;
+        std::vector<Mark>     marks;
         SP<CEventLoopTimer>   mouseTimer;
+        SP<CEventLoopTimer>   markTimer;
+        bool                  markCheck = false;
+        uint64_t              lastMark  = 0;
         uint32_t              lastMouse = 0;
         uint64_t              lastEscMs = 0;
         uint64_t              lastKeyMs = 0;
@@ -208,14 +239,27 @@ namespace YuOs {
                 s2->postEvent({.event = "yuos-agent-cursor", .data = data});
         }
 
-        std::string reply(Reply value) {
+        void emitCanvasEvent(const std::string& data) {
+            if (auto& s2 = IPC::Socket2::sock())
+                s2->postEvent({.event = "yuos-agent-canvas", .data = data});
+        }
+
+        void clearMarks() {
+            if (marks.empty())
+                return;
+            marks.clear();
+            emitCanvasEvent("clear");
+        }
+
+        template <typename T>
+        std::string reply(T value) {
             if (auto json = glz::write_json(value))
                 return *json;
             return R"({"ok":false,"error":"Desktop visual response could not be encoded"})";
         }
 
         std::string refuse(std::string error) {
-            return reply({.error = std::move(error)});
+            return reply(Reply{.error = std::move(error)});
         }
 
         Activity& activityOf(const PHLWINDOW& window) {
@@ -537,6 +581,8 @@ namespace YuOs {
                 const auto now = nowMs();
                 lastKeyMs      = now;
                 lastUserMs     = now;
+                if (ev.keycode == KEY_ESC)
+                    clearMarks();
                 if (ev.keycode != KEY_ESC || now - std::exchange(lastEscMs, now) > DOUBLE_ESC_MS)
                     return;
                 for (auto& entry : activities) {
@@ -612,6 +658,110 @@ namespace YuOs {
                 }
             }
             return other * 4 <= static_cast<size_t>(x1 - x0) * (y1 - y0);
+        }
+
+        // Where text and shapes have their edges. Hovering or selecting keeps them; other content does not.
+        std::vector<bool> outlineOf(const std::vector<uint8_t>& rgba, uint32_t width, const Region& area) {
+            const auto        light = [&](size_t at) { return rgba[4 * at] * 2 + rgba[4 * at + 1] * 5 + rgba[4 * at + 2]; };
+            std::vector<bool> outline;
+            outline.reserve(static_cast<size_t>(area.width) * area.height);
+            for (uint32_t row = area.y; row < area.y + area.height; ++row) {
+                for (uint32_t column = area.x; column < area.x + area.width; ++column) {
+                    const size_t at = static_cast<size_t>(row) * width + column;
+                    outline.push_back(column > 0 && std::abs(light(at) - light(at - 1)) > 320);
+                }
+            }
+            return outline;
+        }
+
+        bool sameContent(const std::vector<bool>& before, const std::vector<bool>& now) {
+            size_t edges = 0, kept = 0;
+            for (size_t i = 0; i < before.size() && i < now.size(); ++i) {
+                edges += before[i];
+                kept += before[i] && now[i];
+            }
+            return before.size() == now.size() && kept * 2 >= edges;
+        }
+
+        CBox boxOf(const Mark& mark, const PHLWINDOW& window) {
+            return window ? mark.area.copy().translate(window->getWindowMainSurfaceBox().pos()) : mark.area;
+        }
+
+        // The content under a mark now; none while its window moves or cannot be drawn.
+        std::vector<bool> contentUnder(const Mark& mark) {
+            const auto window = mark.window.lock();
+            const auto scene  = sceneOf(window, window ? window->m_monitor.lock() : State::monitorState()->query().vec(mark.area.middle()).run());
+            if (!scene)
+                return {};
+            const auto scale = scene->monitor->m_scale;
+            const auto area  = boxOf(mark, window).translate(-scene->geometry.pos()).scale(scale).round().intersection(CBox{{}, scene->pixels});
+            if (area.w < 1 || area.h < 1)
+                return {};
+            const Region   region{static_cast<uint32_t>(area.x), static_cast<uint32_t>(area.y), static_cast<uint32_t>(area.w), static_cast<uint32_t>(area.h)};
+            const auto     factor = std::min(1.0, MARK_PICTURE / std::max(area.w, area.h));
+            const Vector2D size{std::max(1.0, std::round(area.w * factor)), std::max(1.0, std::round(area.h * factor))};
+            const auto     pixels = readPixels(*scene, region, size);
+            if (pixels.empty())
+                return {};
+            return outlineOf(pixels, size.x, {0, 0, static_cast<uint32_t>(size.x), static_cast<uint32_t>(size.y)});
+        }
+
+        // Tells the shell when a mark moved with its window, or something covers what it is about.
+        void placeMark(Mark& mark) {
+            if (mark.area.empty())
+                return;
+            const auto window = mark.window.lock();
+            auto       place  = std::format("hide,{}", mark.id);
+            if (!mark.attached || available(window)) {
+                const auto box     = boxOf(mark, window);
+                const auto monitor = State::monitorState()->query().vec(box.middle()).run();
+                if (monitor && (!mark.attached || g_pInputManager->visualHitAt(box.middle()).window == window))
+                    place = std::format("at,{},{},{:.1f},{:.1f}", mark.id, monitor->m_name, box.x - monitor->m_position.x, box.y - monitor->m_position.y);
+            }
+            if (place != mark.place)
+                emitCanvasEvent(mark.place = std::move(place));
+        }
+
+        void checkMarks() {
+            markCheck = false;
+            std::erase_if(marks, [](const auto& mark) {
+                if (mark.outline.empty() || mark.place.starts_with("hide"))
+                    return false;
+                const auto now = contentUnder(mark);
+                if (now.empty() || sameContent(mark.outline, now))
+                    return false;
+                emitCanvasEvent(std::format("gone,{}", mark.id));
+                return true;
+            });
+        }
+
+        void watchMarks() {
+            auto&                              events = Event::bus()->m_events;
+            [[maybe_unused]] static const auto frameListener = events.render.pre.listen([](PHLMONITOR) {
+                if (marks.empty())
+                    return;
+                std::ranges::for_each(marks, placeMark);
+                if (std::exchange(markCheck, true))
+                    return;
+                if (!markTimer) {
+                    markTimer = makeShared<CEventLoopTimer>(std::nullopt, [](SP<CEventLoopTimer>, void*) { checkMarks(); }, nullptr);
+                    g_pEventLoopManager->addTimer(markTimer);
+                }
+                markTimer->updateTimeout(std::chrono::milliseconds(MARK_CHECK_MS));
+            });
+            [[maybe_unused]] static const auto windowListener = events.window.close.listen([](PHLWINDOW window) {
+                std::erase_if(marks, [&](const auto& mark) {
+                    if (mark.window != window)
+                        return false;
+                    emitCanvasEvent(std::format("gone,{}", mark.id));
+                    return true;
+                });
+            });
+            // The shell closes its layer once it has nothing left to show.
+            [[maybe_unused]] static const auto layerListener = events.layer.closed.listen([](PHLLS layer) {
+                if (layer->m_namespace.contains("yuos-agent-canvas"))
+                    clearMarks();
+            });
         }
 
         std::string base64(const std::string& data) {
@@ -853,6 +1003,65 @@ namespace YuOs {
             return fly(mouse, point);
         }
 
+        std::expected<MarkReply, std::string> addMark(const YuOsDesktopRequest& request, const PHLWINDOW& selected, PHLMONITOR monitor, const std::string& observation) {
+            watchMarks();
+            Mark mark{.id = ++lastMark};
+            if (request.width && request.count) {
+                mark.window = selected;
+                mark.area   = CBox{static_cast<double>(request.x), static_cast<double>(request.y), static_cast<double>(request.width), static_cast<double>(request.height)}.intersection(
+                    CBox{{}, selected->getWindowMainSurfaceBox().size()});
+            } else if (request.width) {
+                const auto frame = std::ranges::find_if(frames, [&](const auto& entry) { return entry.window == selected && entry.observation == observation; });
+                if (frame == frames.end() || nowMs() >= frame->expires)
+                    return std::unexpected("The observation was replaced or already used; observe again");
+                const auto& monitors = State::monitorState()->monitors();
+                const auto  output   = std::ranges::find_if(monitors, [&](const auto& entry) { return entry->m_id == frame->monitor; });
+                const auto  scene    = sceneOf(selected, output == monitors.end() ? nullptr : *output);
+                if (!scene)
+                    return std::unexpected(scene.error());
+                const auto width = static_cast<uint32_t>(frame->size.x), height = static_cast<uint32_t>(frame->size.y);
+                if (request.x >= width || request.y >= height)
+                    return std::unexpected("The mark lies outside of the picture");
+                const Region area{request.x, request.y, std::min(request.width, width - request.x), std::min(request.height, height - request.y)};
+                const auto   live = frame->shows(*scene) ? readPixels(*scene, frame->region, frame->size) : std::vector<uint8_t>{};
+                if (live.size() != frame->rgba.size() || !sameContent(outlineOf(frame->rgba, width, area), outlineOf(live, width, area)))
+                    return std::unexpected("The picture changed; observe again");
+                const Vector2D zoom = Vector2D{frame->region.width / frame->size.x, frame->region.height / frame->size.y} / frame->scale;
+                const CBox     box{frame->geometry.pos() + Vector2D{static_cast<double>(frame->region.x), static_cast<double>(frame->region.y)} / frame->scale +
+                                   Vector2D{static_cast<double>(area.x), static_cast<double>(area.y)} * zoom,
+                               Vector2D{static_cast<double>(area.width), static_cast<double>(area.height)} * zoom};
+                mark.window = selected ? selected : g_pInputManager->visualHitAt(box.middle()).window;
+                mark.area   = box;
+                if (const auto window = mark.window.lock())
+                    mark.area.translate(-window->getWindowMainSurfaceBox().pos());
+            }
+            const auto window = mark.window.lock();
+            mark.attached     = !!window;
+            if (window && shielded(window))
+                return std::unexpected("This window is for the user only");
+            const auto box = boxOf(mark, window);
+            if (!mark.area.empty()) {
+                monitor      = State::monitorState()->query().vec(box.middle()).run();
+                mark.outline = contentUnder(mark);
+            }
+            if (!monitor || (request.width && mark.area.empty()))
+                return std::unexpected("There is nothing on a display to mark");
+
+            MarkReply result{.mark = mark.id, .output = monitor->m_name};
+            const auto local = [&](const CBox& from) { return std::array{from.x - monitor->m_position.x, from.y - monitor->m_position.y, from.w, from.h}; };
+            if (!mark.area.empty())
+                result.area = local(box);
+            if (window)
+                result.window = local(window->getWindowMainSurfaceBox());
+            if (marks.size() >= MAX_MARKS) {
+                emitCanvasEvent(std::format("gone,{}", marks.front().id));
+                marks.erase(marks.begin());
+            }
+            placeMark(marks.emplace_back(std::move(mark)));
+            result.shown = !marks.back().place.starts_with("hide");
+            return result;
+        }
+
         // Uses the mouse where `pointAt` brought it, and returns how long the action takes.
         std::expected<uint32_t, std::string> act(const YuOsDesktopRequest& request, const std::string& step) {
             const auto found = std::ranges::find_if(mice, [&](const auto& mouse) { return mouse.step == step; });
@@ -931,14 +1140,14 @@ namespace YuOs {
 
         if (request.kind == YUOS_DESKTOP_VISUAL_POINT || request.kind == YUOS_DESKTOP_VISUAL_MOUSE) {
             const auto duration = request.kind == YUOS_DESKTOP_VISUAL_POINT ? pointAt(request, window, observation) : act(request, observation);
-            return duration ? reply({.ok = true, .duration_ms = *duration}) : refuse(duration.error());
+            return duration ? reply(Reply{.ok = true, .duration_ms = *duration}) : refuse(duration.error());
         }
         if (request.kind == YUOS_DESKTOP_VISUAL_KEY) {
             const std::string keys(reinterpret_cast<const char*>(request.keys), strnlen(reinterpret_cast<const char*>(request.keys), sizeof(request.keys)));
             markActive(window ? window : lastPress.window.lock());
             emitCursorEvent("key," + keys);
             const auto no = pressKeys(window, keys);
-            return no ? refuse(*no) : reply({.ok = true});
+            return no ? refuse(*no) : reply(Reply{.ok = true});
         }
 
         PHLMONITOR monitor = window ? window->m_monitor.lock() : Desktop::focusState()->monitor();
@@ -946,6 +1155,10 @@ namespace YuOs {
             const auto& monitors = State::monitorState()->monitors();
             const auto  named    = std::ranges::find_if(monitors, [&](const auto& entry) { return entry->m_name == name; });
             monitor              = named == monitors.end() ? nullptr : *named;
+        }
+        if (request.kind == YUOS_DESKTOP_VISUAL_MARK) {
+            const auto mark = addMark(request, window, monitor, observation);
+            return mark ? reply(*mark) : refuse(mark.error());
         }
         const auto scene = sceneOf(window, monitor);
         if (!scene)
@@ -979,13 +1192,18 @@ namespace YuOs {
             return refuse("The picture did not fit the capture budget");
         frames.emplace_back(Frame{window, scene->monitor->m_id, scene->monitor->m_transform, scene->monitor->m_scale, scene->geometry, scene->pixels, region, size, observation,
                                   nowMs() + FRAME_TTL, std::move(pixels)});
-        return reply({.ok            = true,
-                      .image         = std::move(image),
-                      .width         = static_cast<uint32_t>(size.x),
-                      .height        = static_cast<uint32_t>(size.y),
-                      .window_width  = width,
-                      .window_height = height,
-                      .origin_x      = region.x,
-                      .origin_y      = region.y});
+        const auto user = ((g_pInputManager->getMouseCoordsInternal() - scene->geometry.pos()) * scene->monitor->m_scale - Vector2D{static_cast<double>(region.x), static_cast<double>(region.y)}) *
+            Vector2D{size.x / region.width, size.y / region.height};
+        const bool seen = CBox{{}, size}.containsPoint(user);
+        return reply(Reply{.ok            = true,
+                           .image         = std::move(image),
+                           .width         = static_cast<uint32_t>(size.x),
+                           .height        = static_cast<uint32_t>(size.y),
+                           .window_width  = width,
+                           .window_height = height,
+                           .origin_x      = region.x,
+                           .origin_y      = region.y,
+                           .user_x        = seen ? static_cast<int32_t>(user.x) : -1,
+                           .user_y        = seen ? static_cast<int32_t>(user.y) : -1});
     }
 }

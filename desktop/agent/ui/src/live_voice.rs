@@ -534,6 +534,11 @@ const STOPS: &[&str] = &[
     "等一等", "stop", "stopit", "cancel", "wait", "holdon",
 ];
 
+const CLEARS: &[&str] = &[
+    "全部", "都", "把", "屏幕", "清掉", "清除", "清空", "擦掉", "擦除", "吧", "clear", "erase", "it", "that",
+    "all", "everything", "thescreen",
+];
+
 /// What is left of a sentence without these words, however often they are said.
 fn without(text: &str, words: &[&[&str]]) -> String {
     let mut rest: String = text
@@ -560,6 +565,12 @@ fn is_meaningful_transcript(text: &str, reply: Reply) -> bool {
         Reply::Done => &[HESITATIONS],
     };
     !without(text, ignored).is_empty()
+}
+
+/// The user wants what the AI drew on the desktop gone.
+pub(crate) fn is_clear(text: &str) -> bool {
+    ["清", "擦", "clear", "erase"].iter().any(|word| text.to_lowercase().contains(word))
+        && without(text, &[HESITATIONS, CLEARS]).is_empty()
 }
 
 /// The user only wants the AI to stop; there is nothing new to do.

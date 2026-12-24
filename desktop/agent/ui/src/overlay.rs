@@ -669,6 +669,17 @@ pub(crate) fn send_open_in_app(session_id: Option<&str>) -> bool {
     send_app_command(&payload)
 }
 
+/// Clears what the Agent drew on the desktop; false when there was nothing.
+pub(crate) fn clear_canvas() -> bool {
+    std::process::Command::new("/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell")
+        .args(["ipc", "-p"])
+        .arg("/usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml")
+        .args(["call", "--", "agentCanvas", "clear"])
+        .stderr(std::process::Stdio::null())
+        .output()
+        .is_ok_and(|output| output.stdout.trim_ascii() == b"cleared")
+}
+
 pub(crate) fn send_app_command(payload: &str) -> bool {
     let Some(path) = app_control_socket_path() else {
         return false;

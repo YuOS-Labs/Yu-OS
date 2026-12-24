@@ -123,6 +123,8 @@ struct Snapshot {
     /// Absent from a compositor that started before an update.
     #[serde(default)]
     agent_mouse: bool,
+    #[serde(default)]
+    agent_canvas: bool,
 }
 
 pub(crate) fn target(owner: u32, pid: u32) -> Result<GuiControl, String> {
@@ -248,6 +250,7 @@ pub(crate) async fn list(control: &GuiControl, observe: bool) -> Result<Value, S
         "outputs": state.outputs,
         "keyboard": state.keyboard,
         "agent_mouse": state.agent_mouse,
+        "agent_canvas": state.agent_canvas,
     }))
 }
 

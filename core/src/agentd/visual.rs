@@ -78,10 +78,54 @@ impl State {
 }
 
 #[cfg(target_os = "linux")]
+mod canvas {
+    use std::time::Duration;
+
+    const SHELL: &str = "/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell";
+    const SHELL_CONFIG: &str =
+        "/usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml";
+
+    /// Calls the owner's running Desktop Shell, which draws the canvas, as that user. The
+    /// argument is an object: the Shell's command line splits one that starts with `[`.
+    pub(super) async fn call(
+        display: &yuos_display_registry::registry::GuiControl,
+        function: &str,
+        argument: &serde_json::Value,
+    ) -> Result<(), String> {
+        let uid = display.owner_uid;
+        let (gid, home) = crate::yuosd::a11y_tree::passwd(uid)?;
+        let output = tokio::process::Command::new(SHELL)
+            .args(["ipc", "-p", SHELL_CONFIG, "call", "--"])
+            .args(["agentCanvas", function, &argument.to_string()])
+            .env_clear()
+            .env("HOME", home)
+            .env("XDG_RUNTIME_DIR", format!("/run/user/{uid}"))
+            .env("WAYLAND_DISPLAY", &display.wayland_display)
+            .env("LANG", "C.UTF-8")
+            .stdin(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .uid(uid)
+            .gid(gid)
+            .output();
+        let output = tokio::time::timeout(Duration::from_secs(5), output)
+            .await
+            .map_err(|_| "The Desktop Shell did not answer")?
+            .map_err(|error| error.to_string())?;
+        // It also exits with success when the Shell has no such function yet.
+        if output.stdout.trim_ascii() == b"ok" {
+            Ok(())
+        } else {
+            Err("The Desktop Shell cannot draw right now".into())
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
 mod linux {
     use base64::{engine::general_purpose::STANDARD, Engine};
     use yuos_display_control::desktop::{
-        valid_keys, valid_observation, Command, MouseAct, MouseButton, PixelRegion, PointerTarget,
+        valid_keys, valid_observation, Command, MarkPlace, MouseAct, MouseButton, PixelRegion,
+        PointerTarget,
         MAX_CLICKS, MAX_NOTCHES, MAX_RESPONSE_BYTES, MAX_VISUAL_EDGE, MAX_WINDOW_EDGE,
         VISUAL_FRAME_TTL_MS,
     };
@@ -89,8 +133,10 @@ mod linux {
     use serde_json::{json, Value};
     use std::time::{Duration, Instant};
 
-    use super::{is_held, Job, Operation, Reply, Store};
-    use crate::agent::tools::desktop_vision::{Button, Image, REQUEST_LIMIT};
+    use super::{canvas, is_held, Job, Operation, Reply, Store};
+    use crate::agent::tools::desktop_vision::{
+        Button, Drawing, Image, MAX_DRAWINGS, REQUEST_LIMIT,
+    };
     use crate::caps::{Cap, Scope, Verb};
     use crate::yuosd::a11y_tree::{self, Element, Node};
     use crate::yuosd::desktop::{
@@ -140,6 +186,10 @@ mod linux {
         window_height: u32,
         origin_x: u32,
         origin_y: u32,
+        #[serde(default)]
+        user_x: Option<i32>,
+        #[serde(default)]
+        user_y: Option<i32>,
     }
 
     impl WindowSession {
@@ -345,6 +395,13 @@ mod linux {
                     exchange(&self.display, Command::FocusWorkspace { workspace }).await?;
                     self.reveal(None).await?
                 }
+                Operation::Draw { drawings } => self.draw(store, job, drawings).await?,
+                Operation::Erase { name } => {
+                    canvas::call(&self.display, "erase", &json!({"name": name})).await?;
+                    Reply::Data {
+                        value: json!({"erased": true}),
+                    }
+                }
                 Operation::Active => Reply::Data {
                     value: json!({"window": self.active_window().await?}),
                 },
@@ -451,6 +508,7 @@ mod linux {
                 "width": frame.width, "height": frame.height,
                 "window_width": frame.window_width, "window_height": frame.window_height,
                 "origin_x": frame.origin_x, "origin_y": frame.origin_y,
+                "user_pointer": frame.user_x.zip(frame.user_y).filter(|(x, _)| *x >= 0),
             });
             record(
                 store,
@@ -871,6 +929,70 @@ mod linux {
             )?;
             Ok(Reply::Data {
                 value: json!({"done": true, "verified_effect": false, "next": "observe"}),
+            })
+        }
+
+        /// Ties each drawing to what it is about, then hands them to the Desktop Shell. The
+        /// picture stays good for the next action.
+        async fn draw(
+            &mut self,
+            store: &Store,
+            job: &Job,
+            drawings: Vec<Drawing>,
+        ) -> Result<Reply, String> {
+            if drawings.is_empty() || drawings.len() > MAX_DRAWINGS {
+                return Err(format!("Draw 1 to {MAX_DRAWINGS} things at once"));
+            }
+            if window_snapshot(&self.display, false).await?["agent_canvas"] != true {
+                return Err("Drawing needs a new sign-in to finish the last update; tell the user".into());
+            }
+            let mut shown = Vec::new();
+            let mut covered = 0;
+            for drawing in drawings {
+                drawing.validate()?;
+                let (identifier, place) = if let Some(reference) = &drawing.element {
+                    let (window, pid, element) = self.element(job, reference)?;
+                    let (area, _) = self
+                        .place(window, pid, &element)
+                        .await
+                        .ok_or("This element has no place on screen; use a picture and `area`")?;
+                    (window, MarkPlace::Window(area))
+                } else if let Some(area) = drawing.area {
+                    let observed = self
+                        .observed
+                        .as_ref()
+                        .filter(|frame| frame.expires > Instant::now())
+                        .ok_or("No active picture for `area`; call observe first")?;
+                    self.authorized(job, observed.window)?;
+                    let area = PixelRegion {
+                        x: area.x,
+                        y: area.y,
+                        width: area.width,
+                        height: area.height,
+                    };
+                    let observation = observed.id.clone();
+                    (observed.window, MarkPlace::Picture { observation, area })
+                } else {
+                    (SCREEN, MarkPlace::Output)
+                };
+                live(store, job)?;
+                let output = drawing.screen.clone().filter(|name| name != "active");
+                let mark = exchange(
+                    &self.display,
+                    Command::VisualMark {
+                        identifier,
+                        output: output.unwrap_or_default(),
+                        place,
+                    },
+                )
+                .await?;
+                covered += usize::from(mark["shown"] == false);
+                shown.push(json!({"drawing": drawing, "mark": mark}));
+            }
+            record(store, job, json!({"action": "draw", "count": shown.len()}))?;
+            canvas::call(&self.display, "draw", &json!({"drawings": shown})).await?;
+            Ok(Reply::Data {
+                value: json!({"drawn": shown.len(), "hidden_behind_another_window": covered}),
             })
         }
 

@@ -21,6 +21,8 @@ Scope {
     property string hyprSock2Path: ""
     readonly property bool active: working || takeoverFlash || mice.count > 0
 
+    signal canvasEvent(string data)
+
     function indexOf(id: string): int {
         for (let i = 0; i < mice.count; ++i) {
             if (mice.get(i).mouse === id)
@@ -31,6 +33,11 @@ Scope {
 
     // The compositor moves the Agent's mice for real; this only draws them where they are.
     function handleEvent(line: string): void {
+        const canvas = "yuos-agent-canvas>>";
+        if (line.startsWith(canvas)) {
+            canvasEvent(line.slice(canvas.length).trim());
+            return;
+        }
         const prefix = "yuos-agent-cursor>>";
         if (!line.startsWith(prefix))
             return;

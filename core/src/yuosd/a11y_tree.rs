@@ -465,7 +465,7 @@ fn clip(value: &str, limit: usize) -> String {
         .collect()
 }
 
-fn passwd(uid: u32) -> Result<(u32, PathBuf), String> {
+pub(crate) fn passwd(uid: u32) -> Result<(u32, PathBuf), String> {
     use std::ffi::CStr;
     let mut buffer = vec![0 as libc::c_char; 16 * 1024];
     let mut entry: libc::passwd = unsafe { std::mem::zeroed() };

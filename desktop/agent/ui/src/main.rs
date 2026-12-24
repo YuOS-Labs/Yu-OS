@@ -4348,6 +4348,9 @@ impl App {
             }
             return Task::none();
         };
+        if live_voice::is_clear(&prompt) && overlay::clear_canvas() {
+            return Task::none();
+        }
         if self.live_reply_running() && live_voice::is_stop(&prompt) {
             let _ = self.live_voice.interrupt_to_listen();
             return self.stop_stream();

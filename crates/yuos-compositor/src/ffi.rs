@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::thread::ThreadId;
 
 use yuos_display_control::desktop::{
-    self, Command as DesktopCommand, MouseAct, MouseButton, PixelRegion, PointerTarget,
+    self, Command as DesktopCommand, MarkPlace, MouseAct, MouseButton, PixelRegion, PointerTarget,
 };
 use yuos_display_control::selection::Payload;
 use yuos_display_control::Error;
@@ -312,6 +312,22 @@ unsafe extern "C" fn yuos_compositor_take_desktop(
                     output.kind = 13;
                     output.identifier = identifier;
                     output.keys[..keys.len()].copy_from_slice(keys.as_bytes());
+                }
+                DesktopCommand::VisualMark { identifier, output: name, place } => {
+                    output.kind = 15;
+                    output.identifier = identifier;
+                    output.workspace[..name.len()].copy_from_slice(name.as_bytes());
+                    match place {
+                        MarkPlace::Output => {}
+                        MarkPlace::Picture { observation, area } => {
+                            output.observation[..32].copy_from_slice(observation.as_bytes());
+                            output.place(area);
+                        }
+                        MarkPlace::Window(area) => {
+                            output.count = 1;
+                            output.place(area);
+                        }
+                    }
                 }
                 DesktopCommand::VisualPoint { identifier, step, target } => {
                     output.kind = 14;

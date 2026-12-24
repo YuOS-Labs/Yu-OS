@@ -65,10 +65,21 @@ ShellRoot {
     Launchpad {}
     AreaPicker {}
     FilePicker {}
-    PermissionReview {}
-    PolkitPrompt {}
+    PermissionReview {
+        id: review
+    }
+    PolkitPrompt {
+        id: password
+    }
     AppNotResponding {}
-    AgentCursor {}
+    AgentCursor {
+        onCanvasEvent: data => canvas.handleEvent(data)
+    }
+    AgentCanvas {
+        id: canvas
+
+        paused: review.reviews.length > 0 || password.active
+    }
     TextAction {}
 
     // Daemons

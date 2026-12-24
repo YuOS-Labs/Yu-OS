@@ -54,6 +54,7 @@ enum YuOsDesktopKind {
     YUOS_DESKTOP_VISUAL_MOUSE    = 12,
     YUOS_DESKTOP_VISUAL_KEY      = 13,
     YUOS_DESKTOP_VISUAL_POINT    = 14,
+    YUOS_DESKTOP_VISUAL_MARK     = 15,
 };
 
 /*
@@ -61,6 +62,8 @@ enum YuOsDesktopKind {
  * `workspace` or else the focused one. `x` of a VISUAL_POINT request that has no
  * box (`width` is zero) is one of these; a box may name the exact point in
  * `to_x` and `to_y`, then `count` is one.
+ * The box of a VISUAL_MARK request is in the picture of `observation`, or in window
+ * coordinates when `count` is one; without a box the mark is only on the output.
  */
 enum YuOsPointerTarget {
     YUOS_POINTER_CARET = 1,

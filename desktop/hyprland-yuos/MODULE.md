@@ -103,7 +103,13 @@ cursor keeps its shape. Without a named window, keys go where the Agent clicked
 last or to the window that click brought up. Frames, activity and user
 takeover are per window. `yuos-agent-cursor` events on the Hyprland event socket
 (`at`, `press`, `gone` with a mouse ID, and `key`, `active`, `takeover`)
-let the Desktop Shell's `modules/agentcursor/AgentCursor.qml` draw it where it is. A key chord is sent
+let the Desktop Shell's `modules/agentcursor/AgentCursor.qml` draw it where it is. What the
+Agent draws for the user (text cards, circles, arrows, pictures) is laid out by
+`AgentCanvas.qml` beside it, in a click-through layer that is left out of the
+Agent's pictures. `YUOS_DESKTOP_VISUAL_MARK` ties a drawing to a part of a window:
+`yuos-agent-canvas` events move it with that window (`at`), hide it while
+something covers it (`hide`) and remove it when the content under it changes
+(`gone`); Esc removes everything (`clear`). A key chord is sent
 only when the approved window already holds keyboard focus, no physical key
 or seat grab is active and the session is unlocked; the previous modifier
 state is restored afterwards. No temporary
