@@ -253,9 +253,9 @@ pub(crate) async fn half_installed_packages() -> Result<Vec<String>, String> {
 pub(crate) async fn finish_packages() -> Result<Vec<String>, String> {
     let unfinished = half_installed_packages().await?;
     // dpkg leaves its unsaved changes here when it is cut off.
-    let mut unsaved =
-        std::fs::read_dir("/var/lib/dpkg/updates").map_err(|error| error.to_string())?;
-    if unfinished.is_empty() && unsaved.next().is_none() {
+    let cut_off = std::fs::read_dir("/var/lib/dpkg/updates")
+        .is_ok_and(|mut unsaved| unsaved.next().is_some());
+    if unfinished.is_empty() && !cut_off {
         return Ok(unfinished);
     }
     let mut command = ["/usr/bin/dpkg", "--configure", "-a"].map(String::from).to_vec();
