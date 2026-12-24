@@ -1,9 +1,11 @@
 import QtQuick
+import Quickshell.Widgets
 import Caelestia.Config
 import qs.components
 import qs.services
 
-// A switch in the control center. Turned on, its colour grows out of the icon.
+// A switch in the control center. Its colour spreads from where it was pressed and shrinks
+// back to there; changed from elsewhere, from the icon.
 Item {
     id: root
 
@@ -12,7 +14,14 @@ Item {
     property bool toggled
     property bool hasMore
     readonly property real iconCenter: 22
-    readonly property color ink: Qt.tint(Quiet.ink, Qt.rgba(1, 1, 1, Math.max(0, Math.min(1, fill.value))))
+    property point origin: Qt.point(iconCenter, height / 2)
+    readonly property real reach: Math.hypot(Math.max(origin.x, width - origin.x), Math.max(origin.y, height - origin.y)) + 2
+
+    // Turns white as the colour passes.
+    function inkAt(x: real): color {
+        const covered = reach * fill.value - Math.abs(x - origin.x);
+        return Qt.tint(Quiet.ink, Qt.rgba(1, 1, 1, Math.max(0, Math.min(1, 0.5 + covered / 36))));
+    }
 
     signal clicked
     signal moreClicked
@@ -52,24 +61,27 @@ Item {
         }
     }
 
-    Rectangle {
-        readonly property real grown: Math.min(1, fill.value)
+    ClippingRectangle {
+        anchors.fill: parent
+        visible: fill.value > 0.002
+        radius: Quiet.tileRadius
+        color: "transparent"
 
-        visible: grown > 0.002
-        x: root.iconCenter * (1 - grown)
-        y: parent.height / 2 * (1 - grown)
-        width: parent.width * grown
-        height: parent.height * grown
-        radius: Math.min(height / 2, Quiet.tileRadius)
-        color: main.containsMouse ? Qt.lighter(Quiet.accent, 1.08) : Quiet.accent
-        opacity: Math.min(1, grown * 4)
+        Rectangle {
+            x: root.origin.x - radius
+            y: root.origin.y - radius
+            width: 2 * radius
+            height: width
+            radius: root.reach * Math.max(0, fill.value)
+            color: main.containsMouse ? Qt.lighter(Quiet.accent, 1.08) : Quiet.accent
+        }
     }
 
     ControlIcon {
         x: root.iconCenter - width / 2
         anchors.verticalCenter: parent.verticalCenter
         drawing: root.drawing
-        color: root.ink
+        color: root.inkAt(root.iconCenter)
     }
 
     Text {
@@ -80,10 +92,18 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         text: root.title
         textFormat: Text.PlainText
-        color: root.ink
+        color: root.inkAt(x + Math.min(width, implicitWidth) / 2)
         font.pixelSize: Math.round(13 * GlobalConfig.appearance.font.scale)
         font.weight: Font.Medium
         elide: Text.ElideRight
+    }
+
+    // Long enough for a switch such as Wi-Fi to answer.
+    Timer {
+        id: forget
+
+        interval: 4000
+        onTriggered: root.origin = Qt.point(root.iconCenter, root.height / 2)
     }
 
     MouseArea {
@@ -91,6 +111,10 @@ Item {
 
         anchors.fill: parent
         hoverEnabled: true
+        onPressed: mouse => {
+            root.origin = Qt.point(mouse.x, mouse.y);
+            forget.restart();
+        }
         onClicked: root.clicked()
     }
 
@@ -111,7 +135,7 @@ Item {
             width: 24
             height: 24
             radius: 12
-            color: Qt.alpha(root.ink, more.containsMouse ? 0.14 : 0)
+            color: Qt.alpha(root.inkAt(root.width - 17), more.containsMouse ? 0.14 : 0)
 
             Behavior on color {
                 ColorAnimation {
@@ -123,7 +147,7 @@ Item {
                 anchors.centerIn: parent
                 size: 13
                 weight: 1.8
-                color: root.ink
+                color: root.inkAt(root.width - 17)
                 opacity: 0.8
                 drawing: "M6 3.5 L10.5 8 L6 12.5"
             }

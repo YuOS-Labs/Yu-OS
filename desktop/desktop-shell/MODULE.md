@@ -38,7 +38,8 @@ engine and private Qt runtime; they must not depend on a distribution
 | `native/caelestia/services/WidgetHub.qml` | Unified catalog, live sensor/timer streams and App widget snapshot cache shared by Desktop cards and Dock pills |
 | `native/caelestia/components/{Glass,Spring,Glide}.qml`, `services/Motion.qml` | The glass of everything that floats, the spring that moves it, the highlight that glides through a list, and the Reduce motion setting |
 | `native/caelestia/modules/drawers/{TopBar,DockTip,DockWidgets,QuietMenu}.qml` | Per-output reserved edge, floating Dock, unified live Dock widget pills and locally anchored Quiet panels |
-| `native/caelestia/components/containers/Prompt.qml`, `components/{PromptButton,Segments}.qml` | The question in the middle of the screen, shared by permissions, administrator passwords, Apps that stop responding and AirDrop |
+| `native/caelestia/components/containers/{Sheet,Prompt}.qml`, `components/{PromptButton,Segments}.qml` | Glass in the middle of the screen, for the widget gallery and clock editor; `Prompt` is its question, shared by permissions, administrator passwords, Apps that stop responding and AirDrop |
+| `native/caelestia/components/containers/PointerMenu.qml`, `components/{MenuRow,MenuLine}.qml` | The menu that opens at the pointer, for the desktop and its widgets; its rows are those of QuietMenu |
 | `native/caelestia/modules/drawers/{QuietPopup,NotificationPopup}.qml` | Popups that open where QuietMenu does; notification popups |
 | `native/caelestia/modules/drawers/LiveIsland.qml` | Volume, brightness, microphone, input method, next track, charging, file transfer and toast messages, in one piece of glass that drops out of the Dock |
 | `native/caelestia/modules/drawers/UpdatePrompt.qml`, `native/caelestia/services/UpdateRestart.qml` | Restart prompt for prepared or installed updates, with a scheduled restart and snooze |
@@ -131,7 +132,7 @@ same way through `Glide`. A hollow mark
 indicates that a focus or launch request is still in progress. It clears when
 the request settles, not when a window is assumed to have opened.
 The bar and Quiet panels share light/dark surfaces and rounded controls.
-Menus, panels, prompts, notifications, labels and the window switcher are all `Glass`, which draws the glass
+Menus, panels, prompts, notifications, labels, the widget gallery and the window switcher are all `Glass`, which draws the glass
 and its shadow; the window blurs what lies behind it by giving the same
 rectangle to its blur region. QuietMenu's window covers the free area of the
 screen and never moves: the panel inside it changes place, size and page, and

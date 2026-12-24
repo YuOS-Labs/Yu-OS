@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Controls.Basic
 import Quickshell
 import Caelestia.I18n
@@ -66,31 +65,6 @@ Item {
 
     width: 752
     height: 456
-
-    RectangularShadow {
-        anchors.fill: frame
-        radius: frame.radius
-        blur: 40
-        spread: -6
-        offset.y: 14
-        color: Quiet.light ? Qt.alpha("#0a1630", 0.22) : Qt.rgba(0, 0, 0, 0.58)
-    }
-
-    Rectangle {
-        id: frame
-
-        anchors.fill: parent
-        radius: 26
-        color: Quiet.panel
-        border.width: 1
-        border.color: Quiet.floatingLine
-
-        MouseArea {
-            anchors.fill: parent
-            acceptedButtons: Qt.AllButtons
-            onWheel: wheel => wheel.accepted = true
-        }
-    }
 
     Rectangle {
         id: stage

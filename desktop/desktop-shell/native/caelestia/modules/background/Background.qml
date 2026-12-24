@@ -59,7 +59,6 @@ Scope {
                         widgetCanvas.editing = true;
                     } else {
                         widgetCanvas.galleryVisible = true;
-                        widgetCanvas.forceActiveFocus();
                     }
                 }
 
@@ -69,19 +68,14 @@ Scope {
             StyledWindow {
                 id: win
 
-                property bool contextMenuOpen: false
                 // The login screen's picture stays behind until the wallpaper is ready.
                 property bool shown: false
-                property real menuX: 0
-                property real menuY: 0
 
                 screen: screenScope.modelData
                 name: "background"
                 WlrLayershell.exclusionMode: ExclusionMode.Ignore
                 WlrLayershell.layer: contentItem.Config.background.wallpaperEnabled ? WlrLayer.Background : WlrLayer.Bottom
-                WlrLayershell.keyboardFocus: contextMenuOpen
-                    ? WlrKeyboardFocus.OnDemand
-                    : WlrKeyboardFocus.None
+                WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
                 color: contentItem.Config.background.wallpaperEnabled && wallpaper.opacity === 1 ? "black" : "transparent"
                 surfaceFormat.opaque: false
 
@@ -233,7 +227,7 @@ Scope {
 
                 Connections {
                     function onActiveWorkspaceIdChanged(): void {
-                        win.contextMenuOpen = false;
+                        desktopMenu.close();
                     }
 
                     target: Wallpapers
@@ -241,140 +235,38 @@ Scope {
 
                 MouseArea {
                     anchors.fill: parent
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    onPressed: mouse => {
-                        if (mouse.button === Qt.RightButton) {
-                            win.menuX = Math.max(8, Math.min(parent.width - contextMenu.width - 8, mouse.x));
-                            win.menuY = Math.max(8, Math.min(parent.height - contextMenu.height - 8, mouse.y));
-                            win.contextMenuOpen = true;
-                            contextMenu.forceActiveFocus();
-                        } else if (win.contextMenuOpen) {
-                            win.contextMenuOpen = false;
-                        }
+                    acceptedButtons: Qt.RightButton
+                    onPressed: mouse => desktopMenu.open(mouse.x, mouse.y)
+                }
+            }
+
+            PointerMenu {
+                id: desktopMenu
+
+                screen: screenScope.modelData
+
+                MenuRow {
+                    label: Tr.tr("Add Widgets...")
+                    highlight: desktopMenu.highlight
+                    onClicked: {
+                        desktopMenu.close();
+                        widgetCanvas.galleryVisible = true;
                     }
                 }
-
-                Rectangle {
-                    id: contextMenu
-
-                    visible: win.contextMenuOpen
-                    x: win.menuX
-                    y: win.menuY
-                    width: 208
-                    height: menuActions.implicitHeight + 10
-                    radius: 10
-                    color: Quiet.panel
-                    border.width: 1
-                    border.color: Quiet.floatingLine
-                    focus: visible
-                    Keys.onEscapePressed: win.contextMenuOpen = false
-
-                    Column {
-                        id: menuActions
-
-                        anchors.fill: parent
-                        anchors.margins: 5
-                        spacing: 2
-
-                        Rectangle {
-                            width: parent.width
-                            implicitHeight: 32
-                            radius: 6
-                            color: addWidgetsMouse.containsMouse ? Quiet.selected : "transparent"
-
-                            Text {
-                                anchors.fill: parent
-                                anchors.leftMargin: 10
-                                anchors.rightMargin: 10
-                                text: Tr.tr("Add Widgets...")
-                                color: Quiet.ink
-                                font.pixelSize: 13
-                                elide: Text.ElideRight
-                                verticalAlignment: Text.AlignVCenter
-                                textFormat: Text.PlainText
-                            }
-
-                            MouseArea {
-                                id: addWidgetsMouse
-
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    win.contextMenuOpen = false;
-                                    widgetCanvas.galleryVisible = true;
-                                    widgetCanvas.forceActiveFocus();
-                                }
-                            }
-                        }
-
-                        Rectangle {
-                            width: parent.width
-                            implicitHeight: 32
-                            radius: 6
-                            color: editWidgetsMouse.containsMouse ? Quiet.selected : "transparent"
-
-                            Text {
-                                anchors.fill: parent
-                                anchors.leftMargin: 10
-                                anchors.rightMargin: 10
-                                text: widgetCanvas.editing ? Tr.tr("Done Editing") : Tr.tr("Edit Widgets")
-                                color: Quiet.ink
-                                font.pixelSize: 13
-                                elide: Text.ElideRight
-                                verticalAlignment: Text.AlignVCenter
-                                textFormat: Text.PlainText
-                            }
-
-                            MouseArea {
-                                id: editWidgetsMouse
-
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    widgetCanvas.editing = !widgetCanvas.editing;
-                                    win.contextMenuOpen = false;
-                                }
-                            }
-                        }
-
-                        Rectangle {
-                            width: parent.width
-                            implicitHeight: 32
-                            radius: 6
-                            color: changeWallMouse.containsMouse ? Quiet.selected : "transparent"
-
-                            Text {
-                                anchors.fill: parent
-                                anchors.leftMargin: 10
-                                anchors.rightMargin: 10
-                                text: Tr.tr("Change Wallpaper...")
-                                color: Quiet.ink
-                                font.pixelSize: 13
-                                elide: Text.ElideRight
-                                verticalAlignment: Text.AlignVCenter
-                                textFormat: Text.PlainText
-                            }
-
-                            MouseArea {
-                                id: changeWallMouse
-
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    win.contextMenuOpen = false;
-                                    Quickshell.execDetached([
-                                        "/usr/libexec/yuos-app-launch",
-                                        "--",
-                                        "/usr/lib/yuos/apps/yuos-settings/bin/yuos-settings",
-                                        "--gui",
-                                        "wallpaper"
-                                    ]);
-                                }
-                            }
-                        }
+                MenuRow {
+                    label: widgetCanvas.editing ? Tr.tr("Done Editing") : Tr.tr("Edit Widgets")
+                    highlight: desktopMenu.highlight
+                    onClicked: {
+                        desktopMenu.close();
+                        widgetCanvas.editing = !widgetCanvas.editing;
+                    }
+                }
+                MenuRow {
+                    label: Tr.tr("Change Wallpaper...")
+                    highlight: desktopMenu.highlight
+                    onClicked: {
+                        desktopMenu.close();
+                        Quiet.openSettings("wallpaper");
                     }
                 }
             }
@@ -384,8 +276,7 @@ Scope {
 
                 property bool restacking: false
                 property string hyprSock2Path: ""
-                readonly property bool overlayActive: widgetCanvas.galleryVisible || widgetCanvas.menuOpen || widgetCanvas.customizing
-                readonly property bool modal: overlayActive || widgetCanvas.editing || widgetCanvas.dragging
+                readonly property bool modal: widgetCanvas.editing || widgetCanvas.dragging
 
                 function scheduleRestack(): void {
                     restackStartTimer.restart();
@@ -402,12 +293,8 @@ Scope {
                 screen: screenScope.modelData
                 name: "yuos-widgets"
                 WlrLayershell.exclusionMode: ExclusionMode.Ignore
-                WlrLayershell.layer: overlayActive
-                    ? WlrLayer.Overlay
-                    : (restacking ? WlrLayer.Top : WlrLayer.Bottom)
-                WlrLayershell.keyboardFocus: (overlayActive || widgetCanvas.editing)
-                    ? WlrKeyboardFocus.OnDemand
-                    : WlrKeyboardFocus.None
+                WlrLayershell.layer: restacking ? WlrLayer.Top : WlrLayer.Bottom
+                WlrLayershell.keyboardFocus: widgetCanvas.editing ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
                 surfaceFormat.opaque: false
 
                 anchors.top: true
@@ -426,10 +313,8 @@ Scope {
 
                     interval: 120
                     onTriggered: {
-                        if (!widgetsWin.overlayActive) {
-                            widgetsWin.restacking = true;
-                            restackEndTimer.restart();
-                        }
+                        widgetsWin.restacking = true;
+                        restackEndTimer.restart();
                     }
                 }
 
@@ -472,16 +357,7 @@ Scope {
                     anchors.fill: parent
                     enabled: widgetsWin.modal && !widgetCanvas.dragging
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    onPressed: {
-                        if (widgetCanvas.menuOpen)
-                            widgetCanvas.closeContextMenu();
-                        else if (widgetCanvas.customizing)
-                            widgetCanvas.customizeId = "";
-                        else if (widgetCanvas.galleryVisible)
-                            widgetCanvas.galleryVisible = false;
-                        else
-                            widgetCanvas.editing = false;
-                    }
+                    onPressed: widgetCanvas.editing = false
                 }
 
                 WidgetCanvas {

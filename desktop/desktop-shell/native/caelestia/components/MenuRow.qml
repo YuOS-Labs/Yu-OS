@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
-import qs.components
 import qs.services
 
 // One line of a menu.
@@ -13,6 +12,7 @@ MouseArea {
     property string drawing
     property string shortcut
     property bool checked
+    property color ink: Quiet.ink
     // The menu's highlight, which glides to the row under the pointer.
     property Glide highlight
 
@@ -51,6 +51,7 @@ MouseArea {
         ControlIcon {
             visible: root.drawing !== ""
             drawing: root.drawing
+            color: root.ink
             weight: 1.4
         }
 
@@ -58,7 +59,7 @@ MouseArea {
             Layout.fillWidth: true
             text: root.label
             textFormat: Text.PlainText
-            color: root.enabled ? Quiet.ink : Quiet.dim
+            color: root.enabled ? root.ink : Quiet.dim
             font.pixelSize: Math.round(12.5 * GlobalConfig.appearance.font.scale)
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight

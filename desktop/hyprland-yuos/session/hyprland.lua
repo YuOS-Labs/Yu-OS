@@ -118,7 +118,7 @@ hl.animation({ leaf = "workspacesOut", enabled = true, speed = 4.6, bezier = "yu
 -- The Shell animates its own glass, and blurs what lies behind it.
 hl.layer_rule({
     name = "yuos-glass",
-    match = { namespace = "^caelestia-(drawers|yuos-(top-bar|top-menu|switcher|permission-review|polkit|anr|nearby-prompt|text-action))$" },
+    match = { namespace = "^caelestia-(drawers|yuos-(top-bar|top-menu|pointer-menu|widget-gallery|switcher|permission-review|polkit|anr|nearby-prompt|text-action))$" },
     no_anim = true,
     ignore_alpha = 0.05,
     xray = false,

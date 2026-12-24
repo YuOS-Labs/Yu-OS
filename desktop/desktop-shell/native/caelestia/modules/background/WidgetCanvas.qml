@@ -1,11 +1,13 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import Quickshell
+import Caelestia.Config
 import Caelestia.I18n
+import qs.components
+import qs.components.containers
 import qs.services
 import qs.modules.background.widgets
 
@@ -22,16 +24,17 @@ Item {
     property string menuWidgetId: ""
     // The clock widget open in the editor.
     property string customizeId: ""
-    property real menuX: 0
-    property real menuY: 0
+    // The cards on screen by id. A card that was removed stays while it falls to dust.
+    property var cards: []
+    property bool settled: false
 
     readonly property bool dragging: activeDragCount > 0
     readonly property var customizeEntry: widgets.find(widget => widget.id === customizeId) ?? null
     readonly property bool customizing: customizeEntry !== null
-    readonly property var menuWidget: widgets.find(w => w.id === menuWidgetId) ?? null
+    // The widget the menu is about, which outlasts it while the menu fades out.
+    property var menuWidget: null
     readonly property string menuWidgetKey: menuWidget ? WidgetHub.keyForDesktopEntry(menuWidget) : ""
     readonly property var menuWidgetMeta: menuWidgetKey ? WidgetHub.itemByKey(menuWidgetKey) : null
-    readonly property bool menuOpen: menuWidgetId.length > 0 && menuWidget !== null
     readonly property var menuWidgetSizes: menuWidgetMeta?.sizes ?? ["small"]
     readonly property string screenName: screen?.name ?? ""
     readonly property var savedWidgets: {
@@ -86,16 +89,6 @@ Item {
         }
         const chosen = filteredSources.find(src => src.id === effectiveSource);
         return chosen ? chosen.widgets : [];
-    }
-
-    function openContextMenu(widgetId: string, px: real, py: real): void {
-        menuWidgetId = widgetId;
-        menuX = Math.max(12, Math.min(width - 216, px));
-        menuY = Math.max(12, Math.min(height - 260, py));
-    }
-
-    function closeContextMenu(): void {
-        menuWidgetId = "";
     }
 
     function selectedPreviewSize(item: var): string {
@@ -169,35 +162,32 @@ Item {
         });
     }
 
-    focus: galleryVisible || menuOpen || customizing
-    Keys.onEscapePressed: {
-        if (menuOpen) {
-            closeContextMenu();
-        } else if (customizing) {
-            customizeId = "";
-        } else if (galleryVisible && searchQuery.length > 0) {
-            searchInput.text = "";
-            searchQuery = "";
-        } else if (galleryVisible) {
-            galleryVisible = false;
-        } else {
-            editing = false;
-        }
-    }
+    focus: true
+    Keys.onEscapePressed: editing = false
     onGalleryVisibleChanged: {
         WidgetHub.previewActive = galleryVisible;
         if (galleryVisible) {
-            closeContextMenu();
             WidgetHub.reloadCatalog();
             Qt.callLater(queuePreviewSnapshots);
         }
     }
+    onWidgetsChanged: {
+        const now = widgets.map(widget => widget.id);
+        cards = [...now, ...(Motion.reduced ? [] : cards.filter(id => !now.includes(id)))];
+    }
     onPreviewItemsChanged: Qt.callLater(queuePreviewSnapshots)
+
+    // Cards that are already there at login do not grow in.
+    Timer {
+        interval: 1500
+        running: true
+        onTriggered: root.settled = true
+    }
 
     Repeater {
         // Keyed by id, so editing one card never rebuilds the others.
         model: ScriptModel {
-            values: root.widgets.map(widget => widget.id)
+            values: root.cards
         }
 
         delegate: Item {
@@ -205,14 +195,14 @@ Item {
 
             required property string modelData
             property var entry: null
-            property bool dragActive: false
+            property bool held: false
+            property point grabbed
             readonly property var liveEntry: root.widgets.find(widget => widget.id === modelData) ?? null
+            readonly property bool leaving: liveEntry === null
             readonly property string wkey: WidgetHub.keyForDesktopEntry(entry)
             readonly property var appInfo: WidgetHub.itemByKey(wkey)
             readonly property string size: WidgetHub.sizeOf(entry)
             readonly property var rect: root.cardRect(entry)
-            readonly property real savedX: rect.x
-            readonly property real savedY: rect.y
 
             function openTarget(uri: string): void {
                 if (entry.kind === "app")
@@ -226,55 +216,101 @@ Item {
                     entry = liveEntry;
             }
 
-            x: savedX
-            y: savedY
-            width: rect.width
-            height: rect.height
+            x: left.value
+            y: top.value
+            width: wide.value
+            height: tall.value
             z: drag.active ? 10 : 1
-            scale: drag.active ? 1.02 : 1.0
+            scale: (drag.active ? 1.03 : 1) * enter.value
+            enabled: !leaving
             Component.onDestruction: {
-                if (dragActive)
+                if (held)
                     root.activeDragCount = Math.max(0, root.activeDragCount - 1);
             }
 
             Behavior on scale {
+                enabled: !enter.running
                 NumberAnimation {
-                    duration: Motion.ms(120)
+                    duration: Motion.ms(140)
                     easing.type: Easing.OutCubic
                 }
+            }
+
+            // Dropped, it carries on the way it was thrown and settles where it belongs.
+            Spring {
+                id: left
+
+                target: widgetCard.rect.x
+                stiffness: 300
+                damping: 25
+                animated: root.settled
+            }
+
+            Spring {
+                id: top
+
+                target: widgetCard.rect.y
+                stiffness: 300
+                damping: 25
+                animated: root.settled
+            }
+
+            Spring {
+                id: wide
+
+                target: widgetCard.rect.width
+                stiffness: 300
+                damping: 25
+                animated: root.settled
+            }
+
+            Spring {
+                id: tall
+
+                target: widgetCard.rect.height
+                stiffness: 300
+                damping: 25
+                animated: root.settled
+            }
+
+            Spring {
+                id: enter
+
+                value: root.settled && !Motion.reduced ? 0.7 : 1
+                target: 1
+                stiffness: 360
+                damping: 24
+                precision: 0.002
             }
 
             DragHandler {
                 id: drag
 
-                target: widgetCard
-                enabled: !root.galleryVisible && !root.menuOpen && !root.customizing
+                target: null
+                enabled: !root.customizing
                 acceptedButtons: Qt.LeftButton
                 onActiveChanged: {
-                    if (active && !widgetCard.dragActive) {
-                        widgetCard.dragActive = true;
+                    if (active) {
+                        left.running = top.running = false;
+                        widgetCard.grabbed = Qt.point(left.value, top.value);
+                        widgetCard.held = true;
                         root.activeDragCount += 1;
-                        root.closeContextMenu();
-                    } else if (!active && widgetCard.dragActive) {
-                        widgetCard.dragActive = false;
+                    } else if (widgetCard.held) {
+                        widgetCard.held = false;
                         root.activeDragCount = Math.max(0, root.activeDragCount - 1);
-                        root.moveWidget(widgetCard.modelData, widgetCard.x, widgetCard.y, widgetCard.width, widgetCard.height);
+                        root.moveWidget(widgetCard.modelData, left.value, top.value, widgetCard.width, widgetCard.height);
+                        for (const [edge, speed] of [[left, centroid.velocity.x], [top, centroid.velocity.y]]) {
+                            edge.velocity = Math.max(-1600, Math.min(1600, speed));
+                            edge.running = !Motion.reduced;
+                        }
                     }
                 }
-            }
-
-            Binding {
-                target: widgetCard
-                property: "x"
-                value: widgetCard.savedX
-                when: !drag.active
-            }
-
-            Binding {
-                target: widgetCard
-                property: "y"
-                value: widgetCard.savedY
-                when: !drag.active
+                onTranslationChanged: {
+                    if (!widgetCard.held)
+                        return;
+                    left.value = widgetCard.grabbed.x + activeTranslation.x;
+                    top.value = widgetCard.grabbed.y + activeTranslation.y;
+                }
             }
 
             MouseArea {
@@ -284,10 +320,9 @@ Item {
                 cursorShape: drag.active ? Qt.ClosedHandCursor : Qt.ArrowCursor
                 onPressed: mouse => {
                     if (mouse.button === Qt.RightButton) {
-                        root.openContextMenu(widgetCard.modelData, widgetCard.x + mouse.x, widgetCard.y + mouse.y);
-                    } else if (root.menuOpen) {
-                        root.closeContextMenu();
-                        mouse.accepted = false;
+                        root.menuWidgetId = widgetCard.modelData;
+                        root.menuWidget = widgetCard.entry;
+                        widgetMenu.open(widgetCard.x + mouse.x, widgetCard.y + mouse.y);
                     }
                 }
                 onClicked: mouse => {
@@ -301,6 +336,8 @@ Item {
             }
 
             WidgetCard {
+                id: face
+
                 anchors.fill: parent
                 wkey: widgetCard.wkey
                 size: widgetCard.size
@@ -308,350 +345,194 @@ Item {
                 snapshot: WidgetHub.snapshots[widgetCard.wkey] ?? null
                 error: WidgetHub.snapshotErrors[widgetCard.wkey] ?? ""
                 lifted: drag.active
-                outlined: root.editing || drag.active || root.menuWidgetId === widgetCard.modelData
+                outlined: root.editing || drag.active || (widgetMenu.shown && root.menuWidgetId === widgetCard.modelData)
                 enabled: !root.editing && !drag.active
                 onOpened: uri => widgetCard.openTarget(uri)
                 onInvoked: action => WidgetHub.invokeAppAction(widgetCard.entry.appId, widgetCard.entry.widgetId, action)
             }
 
+            Loader {
+                active: widgetCard.leaving
+
+                sourceComponent: ShaderEffect {
+                    readonly property real uProgress: dust.progress
+                    readonly property real uPad: 64
+                    readonly property vector2d uSize: Qt.vector2d(width, height)
+                    readonly property var source: ShaderEffectSource {
+                        sourceItem: face
+                        hideSource: true
+                        live: false
+                    }
+
+                    x: -uPad
+                    y: -uPad
+                    width: widgetCard.width + 2 * uPad
+                    height: widgetCard.height + 2 * uPad
+                    fragmentShader: Qt.resolvedUrl("../../assets/shaders/dust.frag.qsb")
+                }
+            }
+
+            NumberAnimation {
+                id: dust
+
+                property real progress: 0
+
+                running: widgetCard.leaving
+                target: dust
+                property: "progress"
+                from: 0
+                to: 1
+                duration: Motion.ms(700)
+                onFinished: root.cards = root.cards.filter(id => id !== widgetCard.modelData)
+            }
+
             Badge {
-                visible: root.editing
+                shown: root.editing && !widgetCard.leaving
                 x: -8
                 y: -8
-                icon: "remove"
+                drawing: "M4 8 H12"
                 onTriggered: root.removeWidget(widgetCard.modelData)
             }
 
             Badge {
-                visible: root.editing && WidgetHub.isClock(widgetCard.wkey)
+                shown: root.editing && !widgetCard.leaving && WidgetHub.isClock(widgetCard.wkey)
                 anchors.right: parent.right
                 y: -8
                 anchors.rightMargin: -8
-                icon: "palette"
+                drawing: "M10.6 3.4 L12.6 5.4 L6 12 L3.4 12.6 L4 10 Z"
                 onTriggered: root.customizeId = widgetCard.modelData
             }
 
             Badge {
-                visible: root.editing && (widgetCard.appInfo?.sizes?.length ?? 0) > 1
+                shown: root.editing && !widgetCard.leaving && (widgetCard.appInfo?.sizes?.length ?? 0) > 1
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 anchors.margins: -8
-                icon: "open_in_full"
+                drawing: "M9 3.5 H12.5 V7 M12.5 3.5 L8.8 7.2 M7 12.5 H3.5 V9 M3.5 12.5 L7.2 8.8"
                 onTriggered: root.resizeWidget(widgetCard.modelData)
             }
         }
     }
 
-    Item {
-        id: widgetContextMenu
+    PointerMenu {
+        id: widgetMenu
 
-        visible: root.menuOpen
-        z: 30
-        x: root.menuX
-        y: root.menuY
-        width: 196
-        height: widgetMenuColumn.implicitHeight + 10
+        screen: root.screen
+        menuWidth: 200
 
-        RectangularShadow {
-            anchors.fill: widgetMenuBg
-            radius: widgetMenuBg.radius
-            blur: 24
-            spread: -4
-            offset.y: 8
-            color: Quiet.light ? Qt.alpha("#0a1630", 0.2) : Qt.rgba(0, 0, 0, 0.55)
-        }
-
-        Rectangle {
-            id: widgetMenuBg
-
-            anchors.fill: parent
-            radius: 11
-            color: Quiet.panel
-            border.width: 1
-            border.color: Quiet.floatingLine
-
-            MouseArea {
-                anchors.fill: parent
+        MenuRow {
+            label: root.editing ? Tr.tr("Done Editing") : Tr.tr("Edit Widgets")
+            highlight: widgetMenu.highlight
+            onClicked: {
+                widgetMenu.close();
+                root.editing = !root.editing;
             }
+        }
+        MenuRow {
+            visible: WidgetHub.isClock(root.menuWidgetKey)
+            label: Tr.tr("Customize Clock...")
+            highlight: widgetMenu.highlight
+            onClicked: {
+                widgetMenu.close();
+                root.customizeId = root.menuWidgetId;
+            }
+        }
+        MenuRow {
+            label: Tr.tr("Add Widgets...")
+            highlight: widgetMenu.highlight
+            onClicked: {
+                widgetMenu.close();
+                root.galleryVisible = true;
+            }
+        }
+        MenuLine {
+            visible: root.menuWidgetSizes.length > 1
+        }
+        Repeater {
+            model: root.menuWidgetSizes.length > 1 ? root.menuWidgetSizes : []
 
-            Column {
-                id: widgetMenuColumn
+            MenuRow {
+                required property string modelData
 
-                anchors.fill: parent
-                anchors.margins: 5
-                spacing: 2
-
-                Rectangle {
-                    width: parent.width
-                    height: 30
-                    radius: 6
-                    color: editMenuMouse.containsMouse ? Quiet.selected : "transparent"
-
-                    Text {
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        verticalAlignment: Text.AlignVCenter
-                        text: root.editing ? Tr.tr("Done Editing") : Tr.tr("Edit Widgets")
-                        color: Quiet.ink
-                        font.pixelSize: 13
-                        elide: Text.ElideRight
-                        textFormat: Text.PlainText
-                    }
-
-                    MouseArea {
-                        id: editMenuMouse
-
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            root.editing = !root.editing;
-                            root.closeContextMenu();
-                        }
-                    }
+                label: modelData === "large" ? Tr.tr("Large") : modelData === "medium" ? Tr.tr("Medium") : Tr.tr("Small")
+                checked: WidgetHub.sizeOf(root.menuWidget) === modelData
+                highlight: widgetMenu.highlight
+                onClicked: {
+                    widgetMenu.close();
+                    root.updateWidget(root.menuWidgetId, { size: modelData });
                 }
-
-                Rectangle {
-                    visible: WidgetHub.isClock(root.menuWidgetKey)
-                    width: parent.width
-                    height: 30
-                    radius: 6
-                    color: customizeMenuMouse.containsMouse ? Quiet.selected : "transparent"
-
-                    Text {
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        verticalAlignment: Text.AlignVCenter
-                        text: Tr.tr("Customize Clock...")
-                        color: Quiet.ink
-                        font.pixelSize: 13
-                        elide: Text.ElideRight
-                        textFormat: Text.PlainText
-                    }
-
-                    MouseArea {
-                        id: customizeMenuMouse
-
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            root.customizeId = root.menuWidgetId;
-                            root.closeContextMenu();
-                            root.forceActiveFocus();
-                        }
-                    }
-                }
-
-                Rectangle {
-                    width: parent.width
-                    height: 30
-                    radius: 6
-                    color: addMenuMouse.containsMouse ? Quiet.selected : "transparent"
-
-                    Text {
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        verticalAlignment: Text.AlignVCenter
-                        text: Tr.tr("Add Widgets...")
-                        color: Quiet.ink
-                        font.pixelSize: 13
-                        elide: Text.ElideRight
-                        textFormat: Text.PlainText
-                    }
-
-                    MouseArea {
-                        id: addMenuMouse
-
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            root.closeContextMenu();
-                            root.galleryVisible = true;
-                            root.forceActiveFocus();
-                        }
-                    }
-                }
-
-                Rectangle {
-                    visible: root.menuWidgetSizes.length > 1
-                    width: parent.width - 12
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    height: 1
-                    color: Quiet.line
-                }
-
-                Repeater {
-                    model: root.menuWidgetSizes.length > 1 ? root.menuWidgetSizes : []
-
-                    delegate: Rectangle {
-                        id: menuSizeRow
-
-                        required property string modelData
-                        readonly property bool isCurrent: WidgetHub.sizeOf(root.menuWidget) === modelData
-                        readonly property string sizeTitle: modelData === "large"
-                            ? Tr.tr("Large")
-                            : (modelData === "medium" ? Tr.tr("Medium") : Tr.tr("Small"))
-
-                        width: widgetMenuColumn.width
-                        height: 30
-                        radius: 6
-                        color: menuSizeMouse.containsMouse ? Quiet.selected : "transparent"
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
-                            spacing: 6
-
-                            Text {
-                                Layout.fillWidth: true
-                                text: menuSizeRow.sizeTitle
-                                color: Quiet.ink
-                                font.pixelSize: 13
-                                elide: Text.ElideRight
-                                textFormat: Text.PlainText
-                            }
-
-                            Text {
-                                visible: menuSizeRow.isCurrent
-                                text: "✓"
-                                color: Quiet.accent
-                                font.pixelSize: 13
-                                font.weight: Font.DemiBold
-                            }
-                        }
-
-                        MouseArea {
-                            id: menuSizeMouse
-
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                if (root.menuWidget)
-                                    root.updateWidget(root.menuWidget.id, { size: menuSizeRow.modelData });
-                                root.closeContextMenu();
-                            }
-                        }
-                    }
-                }
-
-                Rectangle {
-                    width: parent.width - 12
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    height: 1
-                    color: Quiet.line
-                }
-
-                Rectangle {
-                    visible: root.menuWidgetKey.length > 0 && !root.menuWidgetMeta?.desktopOnly
-                    width: parent.width
-                    height: 30
-                    radius: 6
-                    color: dockPinMenuMouse.containsMouse ? Quiet.selected : "transparent"
-
-                    Text {
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        verticalAlignment: Text.AlignVCenter
-                        text: WidgetHub.isInDock(root.menuWidgetKey)
-                            ? Tr.tr("Remove from Dock")
-                            : Tr.tr("Pin to Dock")
-                        color: Quiet.ink
-                        font.pixelSize: 13
-                        elide: Text.ElideRight
-                        textFormat: Text.PlainText
-                    }
-
-                    MouseArea {
-                        id: dockPinMenuMouse
-
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            const k = root.menuWidgetKey;
-                            root.closeContextMenu();
-                            if (k)
-                                WidgetHub.toggleInDock(k);
-                        }
-                    }
-                }
-
-                Rectangle {
-                    width: parent.width
-                    height: 30
-                    radius: 6
-                    color: removeMenuMouse.containsMouse ? Quiet.selected : "transparent"
-
-                    Text {
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        verticalAlignment: Text.AlignVCenter
-                        text: Tr.tr("Remove Widget")
-                        color: "#e5484d"
-                        font.pixelSize: 13
-                        elide: Text.ElideRight
-                        textFormat: Text.PlainText
-                    }
-
-                    MouseArea {
-                        id: removeMenuMouse
-
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            const id = root.menuWidgetId;
-                            root.closeContextMenu();
-                            if (id)
-                                root.removeWidget(id);
-                        }
-                    }
-                }
+            }
+        }
+        MenuLine {}
+        MenuRow {
+            visible: root.menuWidgetKey !== "" && !root.menuWidgetMeta?.desktopOnly
+            label: WidgetHub.isInDock(root.menuWidgetKey) ? Tr.tr("Remove from Dock") : Tr.tr("Pin to Dock")
+            highlight: widgetMenu.highlight
+            onClicked: {
+                widgetMenu.close();
+                WidgetHub.toggleInDock(root.menuWidgetKey);
+            }
+        }
+        MenuRow {
+            label: Tr.tr("Remove Widget")
+            ink: Quiet.light ? "#d92d20" : "#ff6961"
+            highlight: widgetMenu.highlight
+            onClicked: {
+                widgetMenu.close();
+                root.removeWidget(root.menuWidgetId);
             }
         }
     }
 
-    Item {
-        id: gallery
+    // The gallery and the clock editor on one piece of glass, which changes shape between them.
+    Sheet {
+        id: sheet
 
-        visible: root.galleryVisible
-        z: 20
-        width: Math.max(360, Math.min(884, root.width - 48))
-        height: Math.max(320, Math.min(620, root.height - 96))
-        anchors.centerIn: parent
+        // What it shows, which stays there while it fades out.
+        property string page: "gallery"
+        property var clock: null
 
-        RectangularShadow {
-            anchors.fill: galleryFrame
-            radius: galleryFrame.radius
-            blur: 40
-            spread: -6
-            offset.y: 14
-            color: Quiet.light ? Qt.alpha("#0a1630", 0.22) : Qt.rgba(0, 0, 0, 0.58)
+        name: "yuos-widget-gallery"
+        screen: root.screen
+        shown: root.galleryVisible || root.customizing
+        modal: true
+        panelWidth: page === "clock" ? 752 : gallery.width
+        panelHeight: page === "clock" ? 456 : gallery.height
+        onShownChanged: {
+            if (shown && root.galleryVisible)
+                searchInput.forceActiveFocus();
+        }
+        onPressedOutside: rejected()
+        onRejected: {
+            root.galleryVisible = false;
+            root.customizeId = "";
         }
 
-        Rectangle {
-            id: galleryFrame
+        Binding on page {
+            when: sheet.shown
+            restoreMode: Binding.RestoreNone
+            value: root.customizing ? "clock" : "gallery"
+        }
 
-            anchors.fill: parent
-            radius: 22
-            color: Quiet.panel
-            border.width: 1
-            border.color: Quiet.floatingLine
-            clip: true
+        Binding on clock {
+            when: root.customizing
+            restoreMode: Binding.RestoreNone
+            value: root.customizeEntry
+        }
 
-            MouseArea {
-                anchors.fill: parent
-                hoverEnabled: true
-                onWheel: wheel => wheel.accepted = true
+        Item {
+            id: gallery
+
+            anchors.centerIn: parent
+            width: Math.max(360, Math.min(884, root.width - 48))
+            height: Math.max(320, Math.min(620, root.height - 96))
+            opacity: sheet.page === "gallery" ? 1 : 0
+            visible: opacity > 0
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Motion.ms(120)
+                }
             }
 
             RowLayout {
@@ -681,21 +562,10 @@ Item {
                                 anchors.rightMargin: 8
                                 spacing: 6
 
-                                Canvas {
-                                    Layout.preferredWidth: 13
-                                    Layout.preferredHeight: 13
-                                    onPaint: {
-                                        const ctx = getContext("2d");
-                                        ctx.reset();
-                                        ctx.strokeStyle = `${Quiet.dim}`;
-                                        ctx.lineWidth = 1.6;
-                                        ctx.lineCap = "round";
-                                        ctx.beginPath();
-                                        ctx.arc(5.5, 5.5, 4.2, 0, Math.PI * 2);
-                                        ctx.moveTo(8.8, 8.8);
-                                        ctx.lineTo(12.0, 12.0);
-                                        ctx.stroke();
-                                    }
+                                ControlIcon {
+                                    size: 14
+                                    color: Quiet.dim
+                                    drawing: "M7 2.5 A4.5 4.5 0 1 1 6.99 2.5 M10.4 10.4 L13.6 13.6"
                                 }
 
                                 Item {
@@ -724,6 +594,12 @@ Item {
                                         font.pixelSize: 12
                                         clip: true
                                         onTextChanged: root.searchQuery = text
+                                        Keys.onEscapePressed: {
+                                            if (text === "")
+                                                sheet.rejected();
+                                            else
+                                                text = "";
+                                        }
                                     }
                                 }
 
@@ -734,20 +610,18 @@ Item {
                                     radius: 8
                                     color: Quiet.selected
 
-                                    Text {
+                                    ControlIcon {
                                         anchors.centerIn: parent
-                                        text: "×"
+                                        size: 9
+                                        weight: 2.2
                                         color: Quiet.dim
-                                        font.pixelSize: 12
+                                        drawing: "M4 4 L12 12 M12 4 L4 12"
                                     }
 
                                     MouseArea {
                                         anchors.fill: parent
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            searchInput.text = "";
-                                            root.searchQuery = "";
-                                        }
+                                        onClicked: searchInput.text = ""
                                     }
                                 }
                             }
@@ -762,12 +636,27 @@ Item {
                             clip: true
                             boundsBehavior: Flickable.StopAtBounds
                             model: root.sidebarEntries
+                            currentIndex: root.sidebarEntries.findIndex(entry => entry.id === root.effectiveSource)
                             ScrollBar.vertical: ScrollBar {
                                 policy: ScrollBar.AsNeeded
                                 width: 5
                             }
 
-                            delegate: Rectangle {
+                            Glide {
+                                id: pointed
+
+                                z: -1
+                                radius: 8
+                            }
+
+                            Glide {
+                                z: -1
+                                row: sidebarList.currentItem
+                                radius: 8
+                                color: Quiet.accent
+                            }
+
+                            delegate: Item {
                                 id: sidebarRow
 
                                 required property var modelData
@@ -775,8 +664,6 @@ Item {
 
                                 width: ListView.view.width
                                 height: 34
-                                radius: 8
-                                color: selected ? Quiet.accent : (rowMouse.containsMouse ? Quiet.selected : "transparent")
 
                                 RowLayout {
                                     anchors.fill: parent
@@ -834,7 +721,7 @@ Item {
 
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
+                                    onContainsMouseChanged: pointed.hover(sidebarRow, containsMouse)
                                     onClicked: {
                                         root.selectedSource = sidebarRow.modelData.id;
                                         previewFlick.contentY = 0;
@@ -894,7 +781,7 @@ Item {
                                 spacing: 20
 
                                 Repeater {
-                                    model: root.galleryVisible ? root.previewItems : []
+                                    model: sheet.visible && sheet.page === "gallery" ? root.previewItems : []
 
                                     delegate: Column {
                                         id: previewTile
@@ -919,6 +806,14 @@ Item {
                                             anchors.horizontalCenter: parent.horizontalCenter
                                             width: previewCard.implicitWidth
                                             height: previewCard.implicitHeight
+                                            scale: cardMouse.pressed ? 0.98 : cardMouse.containsMouse || plusMouse.containsMouse ? 1.025 : 1
+
+                                            Behavior on scale {
+                                                NumberAnimation {
+                                                    duration: Motion.ms(160)
+                                                    easing.type: Easing.OutCubic
+                                                }
+                                            }
 
                                             WidgetCard {
                                                 id: previewCard
@@ -941,23 +836,29 @@ Item {
                                             }
 
                                             Rectangle {
-                                                visible: cardMouse.containsMouse || plusMouse.containsMouse
                                                 x: -7
                                                 y: -7
                                                 width: 26
                                                 height: 26
                                                 radius: 13
                                                 color: "#28c840"
-                                                border.width: 2
-                                                border.color: Quiet.panel
+                                                scale: plus.value
+                                                visible: scale > 0.01
 
-                                                Text {
+                                                Spring {
+                                                    id: plus
+
+                                                    target: cardMouse.containsMouse || plusMouse.containsMouse ? 1 : 0
+                                                    damping: 26
+                                                    precision: 0.004
+                                                }
+
+                                                ControlIcon {
                                                     anchors.centerIn: parent
-                                                    anchors.verticalCenterOffset: -1
-                                                    text: "+"
+                                                    size: 14
+                                                    weight: 2.2
                                                     color: "#ffffff"
-                                                    font.pixelSize: 17
-                                                    font.weight: Font.Bold
+                                                    drawing: "M8 3 V13 M3 8 H13"
                                                 }
 
                                                 MouseArea {
@@ -1085,15 +986,13 @@ Item {
                         height: 26
                         radius: 13
                         color: closeMouse.containsMouse ? Quiet.selected : Quiet.field
-                        border.width: 1
-                        border.color: Quiet.line
 
-                        Text {
+                        ControlIcon {
                             anchors.centerIn: parent
-                            anchors.verticalCenterOffset: -1
-                            text: "×"
+                            size: 11
+                            weight: 1.9
                             color: Quiet.dim
-                            font.pixelSize: 16
+                            drawing: "M4 4 L12 12 M12 4 L4 12"
                         }
 
                         MouseArea {
@@ -1108,45 +1007,56 @@ Item {
                 }
             }
         }
-    }
 
-    Loader {
-        z: 25
-        active: root.customizing
-        anchors.centerIn: parent
+        Loader {
+            active: sheet.page === "clock" && sheet.clock !== null
+            anchors.centerIn: parent
 
-        sourceComponent: ClockEditor {
-            entry: root.customizeEntry
-            onChanged: patch => root.updateWidget(root.customizeId, patch)
-            onClosed: root.customizeId = ""
+            sourceComponent: ClockEditor {
+                entry: sheet.clock
+                onChanged: patch => root.updateWidget(root.customizeId, patch)
+                onClosed: root.customizeId = ""
+            }
         }
     }
 
-    component Badge: Rectangle {
+    component Badge: MouseArea {
         id: badge
 
-        property string icon
+        required property string drawing
+        property bool shown
 
         signal triggered
 
         width: 26
         height: 26
-        radius: 13
-        color: Quiet.light ? "#ffffff" : "#2b303d"
-        border.width: 1
-        border.color: Quiet.floatingLine
+        scale: pop.value * (pressed ? 0.9 : 1)
+        visible: pop.value > 0.01
+        enabled: shown
+        hoverEnabled: true
+        onClicked: triggered()
 
-        Symbol {
-            anchors.centerIn: parent
-            text: badge.icon
-            size: 16
-            color: Quiet.ink
+        Spring {
+            id: pop
+
+            target: badge.shown ? 1 : 0
+            damping: 26
+            precision: 0.004
         }
 
-        MouseArea {
+        Rectangle {
             anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
-            onClicked: badge.triggered()
+            radius: 13
+            color: Quiet.light ? "#ffffff" : badge.containsMouse ? "#3a404f" : "#2b303d"
+            border.width: 1
+            border.color: Quiet.floatingLine
+
+            ControlIcon {
+                anchors.centerIn: parent
+                size: 14
+                weight: 1.8
+                drawing: badge.drawing
+            }
         }
     }
 }
