@@ -204,7 +204,8 @@ Singleton {
     readonly property color barSelected: barPalette.selected
     readonly property color barPressed: barPalette.pressed
     readonly property color barAccent: barPalette.accent
-    readonly property var widgetLayouts: preferences.widgetLayouts ?? ({})
+    // Lists read back from the preferences file are Qt sequences, which Array.isArray rejects.
+    readonly property var widgetLayouts: JSON.parse(JSON.stringify(preferences.widgetLayouts ?? {}))
 
     property bool reordering: false
     readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || ""
