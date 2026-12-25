@@ -90,6 +90,8 @@ as its default wallpaper, shared with the boot and login screens. The common
 Host exposes it read-only under `/usr`. The Shell migrates only the exact
 saved path to its retired bundled default; custom selections still take
 precedence. The wallpaper fills each display with an aspect-preserving crop.
+Mission Control and Launchpad draw a video wallpaper as the frame it starts on,
+which `first_frame.py` saves in `~/.cache/yuos/first-frames` when it is chosen.
 
 The desktop background can host Shell-owned widgets such as Clock, World Clock,
 Weather and Now Playing, plus App widgets from the verified Root catalog. Their position and

@@ -38,11 +38,16 @@ Searcher {
         return actualCurrent || systemWallpaper;
     }
 
+    function isVideo(path: string): bool {
+        return /\.(mp4|webm|mkv|mov|avi)$/i.test(path);
+    }
+
+    // The picture Mission Control and Launchpad draw a desktop with. A video's is the frame it starts on.
     function urlForWorkspace(wsId: int): string {
         const raw = `${forWorkspace(wsId) || ""}`.trim();
-        if (!raw || /\.(mp4|webm|mkv|mov|avi)$/i.test(raw))
-            return "";
-        return raw.startsWith("file://") ? raw : `file://${raw}`;
+        if (isVideo(raw))
+            return firstFrames.instances.find(frame => frame.modelData.video === raw)?.url ?? "";
+        return !raw || raw.startsWith("file://") ? raw : `file://${raw}`;
     }
 
     function setWallpaperForWorkspace(wsId: int, path: string): void {
@@ -197,6 +202,28 @@ Searcher {
                 root.videoSound = parsed.sound === true;
                 root.videoClips = parsed.clips ?? {};
             } catch (error) {}
+        }
+    }
+
+    // Each video's starting frame, saved once when the video is chosen.
+    Variants {
+        id: firstFrames
+
+        model: [...new Set([root.actualCurrent, ...Object.values(root.spaceWallpapers)])]
+            .filter(path => root.isVideo(path))
+            .map(video => ({ video, start: root.videoClips[video]?.[0] ?? 0 }))
+
+        Process {
+            required property var modelData
+            readonly property string picture: `${root.cacheDir}/first-frames/${Qt.md5(JSON.stringify(modelData))}.jpg`
+            property string url
+
+            running: true
+            command: ["/usr/bin/python3", Quickshell.shellPath("utils/scripts/first_frame.py"), modelData.video, modelData.start, picture]
+            onExited: exitCode => {
+                if (exitCode === 0)
+                    url = `file://${picture}`;
+            }
         }
     }
 

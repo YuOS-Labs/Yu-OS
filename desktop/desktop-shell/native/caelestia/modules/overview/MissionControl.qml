@@ -1559,6 +1559,7 @@ Scope {
                                         anchors.fill: parent
                                         source: Wallpapers.urlForWorkspace(spaceSlot.wsId)
                                         fillMode: Image.PreserveAspectCrop
+                                        sourceSize: Qt.size(overlay.thumbW * 2, overlay.thumbH * 2)
                                         asynchronous: true
                                         smooth: true
                                     }

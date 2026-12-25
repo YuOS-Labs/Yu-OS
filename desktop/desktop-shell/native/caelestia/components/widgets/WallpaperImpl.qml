@@ -94,7 +94,7 @@ Item {
         id: live
 
         property string source
-        readonly property bool isVideo: /\.(mp4|webm|mkv|mov|avi)$/i.test(source)
+        readonly property bool isVideo: Wallpapers.isVideo(source)
         readonly property bool ready: isVideo ? (videoLoader.item?.ready ?? false) : visual.ready
         readonly property var clip: isVideo ? (Wallpapers.videoClips[source] ?? null) : null
 

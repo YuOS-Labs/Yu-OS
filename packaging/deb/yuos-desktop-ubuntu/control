@@ -14,7 +14,7 @@ Depends: yuos-core (>= __MIN_CORE__), yuos-abi-__ABI__, adduser, libpam0g, debco
  pipewire-pulse, pulseaudio-utils, rtkit, pipewire-alsa, wireplumber, libspa-0.2-libcamera, libspa-0.2-bluetooth,
  libcamera-ipa, alsa-utils, alsa-ucm-conf, alsa-topology-conf, brightnessctl,
  playerctl, network-manager, wpasupplicant, bluez, bluez-tools, rfkill, udev,
- python3-gi, gir1.2-nm-1.0, gir1.2-polkit-1.0, qt6-wayland, passwd, sudo, tzdata, upower,
+ python3-gi, gir1.2-gstreamer-1.0, gir1.2-nm-1.0, gir1.2-polkit-1.0, qt6-wayland, passwd, sudo, tzdata, upower,
  power-profiles-daemon, accountsservice, xdg-user-dirs, libwayland-client0,
  libwayland-server0, libwayland-cursor0, libwayland-egl1, libxkbcommon0,
  libxkbcommon-x11-0, libinput10, libdrm2, libgbm1, libegl1, libgles2, libgl1,
