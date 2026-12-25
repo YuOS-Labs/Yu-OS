@@ -10,7 +10,7 @@
 <p align="center"><strong>The world’s first agent-native operating system from the future.</strong></p>
 
 <p align="center">
-  <a href="https://yuos-labs.github.io/Yu-OS"><img alt="Website" src="https://img.shields.io/badge/website-xiaoyu--work.github.io%2FYu--OS-2563eb?style=flat-square"></a>
+  <a href="https://yuos.io"><img alt="Website" src="https://img.shields.io/badge/website-yuos.io-2563eb?style=flat-square"></a>
   <a href="https://github.com/YuOS-Labs/Yu-OS/actions/workflows/release.yml"><img alt="Release pipeline" src="https://img.shields.io/github/actions/workflow/status/YuOS-Labs/Yu-OS/release.yml?branch=main&style=flat-square"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-D22128?style=flat-square"></a>
   <a href="https://github.com/YuOS-Labs/Yu-OS/releases"><img alt="Release" src="https://img.shields.io/github/v/release/YuOS-Labs/Yu-OS?include_prereleases&style=flat-square"></a>
