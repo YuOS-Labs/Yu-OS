@@ -55,17 +55,13 @@ assert_no_human_login_users "$WSL_ROOTFS" "WSL package"
 
 echo ":: packaging $OUTPUT"
 mkdir -p "$(dirname "$OUTPUT")"
-tar_compress=(-z)
-if command -v pigz >/dev/null 2>&1; then
-    tar_compress=(-I pigz)
-fi
 tar -C "$WSL_ROOTFS" \
     --exclude='./proc/*' \
     --exclude='./sys/*' \
     --exclude='./dev/*' \
     --exclude='./run/*' \
     --exclude='./tmp/*' \
-    "${tar_compress[@]}" -cf "$OUTPUT" .
+    -I "xz -T0 -6" -cf "$OUTPUT" .
 
 SIZE=$(du -h "$OUTPUT" | cut -f1)
 echo ":: done — $OUTPUT ($SIZE)"
