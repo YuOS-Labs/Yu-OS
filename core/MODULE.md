@@ -62,6 +62,7 @@ persistence, and structured primitive dispatch.
 | `src/apps/debian.rs` | Bounded final App Debian-byte/control/resource inspection and common-Host export checks; never package execution authority |
 | `src/yuosd/app_store/apt.rs`, `src/bin/yuos-app-apt-hook.rs` | Official APT plan preparation, separately confirmed bundle reviews, tracked pre-dpkg gate and installed-outcome checks |
 | `src/yuosd/app_install.rs` | Root-peer-only signed directory publisher; shared checked retirement, fenced review consumption and durable pending admission |
+| `../tools/yuos-openai-account` | On-demand Codex account metadata for the invoking user. Offline tests in `tests/test_openai_account.py`. |
 | `../tools/app_apt_metadata.py` | OS-owned read-only exact-hash APT index/source classification through python3-apt, never App-supplied resolver code |
 | `src/apps/lint.rs` | Shared static provider-import and MCP-entry checks for installation and CLI lint; never executes App code |
 | `src/bridge/local.rs` | Protected in-process Root App registration; held package review and owner/App deny checks before session creation |

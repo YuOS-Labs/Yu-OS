@@ -307,6 +307,19 @@ yu agent ask "why did my last app crash?"
 yu agent chat  # interactive REPL with cross-app memory
 ```
 
+### Check a local ChatGPT account
+
+Run `yuos-openai-account` as your desktop user. It asks the ChatGPT desktop
+app's bundled Codex or a Codex CLI on PATH for the current account. Use
+`--show-email` to include the email when available. The default JSON response
+only reports `signed_in`, `signed_out`, `other_auth`, `not_installed` or
+`unavailable`. The last two return exit code 1.
+
+If you only signed in on the ChatGPT website, run `yuos-openai-account --login`
+to authorize Codex in your browser, then check again. Browser sessions stay in
+the browser. This check does not configure Yu Agent, verify model access or
+replace the OpenAI API key in Settings.
+
 ## License
 
 Apache-2.0 for original Yu OS components. See the [`NOTICE`](NOTICE) for

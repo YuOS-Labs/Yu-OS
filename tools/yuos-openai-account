@@ -1,0 +1,101 @@
+#!/usr/bin/python3 -I
+"""Query the current user's Codex account independently of Yu Agent credentials."""
+
+import argparse
+import asyncio
+import json
+import os
+import shutil
+import sys
+
+DESKTOP_CODEX = "/usr/lib/chatgpt/resources/codex"
+
+
+async def exchange(process):
+    async def send(message):
+        process.stdin.write(json.dumps(message).encode() + b"\n")
+        await process.stdin.drain()
+
+    async def request(number, method, params):
+        await send({"id": number, "method": method, "params": params})
+        while line := await process.stdout.readline():
+            reply = json.loads(line)
+            if not isinstance(reply, dict):
+                raise ValueError
+            if reply.get("id") != number or "method" in reply:
+                continue
+            if "error" in reply or not isinstance(reply.get("result"), dict):
+                raise ValueError
+            return reply["result"]
+        raise ValueError
+
+    await request(1, "initialize", {
+        "clientInfo": {"name": "yuos_account", "title": "Yu OS", "version": "1"},
+    })
+    await send({"method": "initialized"})
+    result = await request(2, "account/read", {"refreshToken": False})
+    if "account" not in result:
+        raise ValueError
+    return result["account"]
+
+
+async def query(binary):
+    # Avoid loading project configuration from the caller's working directory.
+    process = await asyncio.create_subprocess_exec(
+        binary, "app-server", cwd="/", stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+    )
+    try:
+        return await asyncio.wait_for(exchange(process), timeout=5)
+    finally:
+        process.stdin.close()
+        try:
+            await asyncio.wait_for(process.wait(), timeout=0.5)
+        except TimeoutError:
+            if process.returncode is None:
+                process.kill()
+            await process.wait()
+
+
+def describe(account, show_email):
+    if account is None:
+        return {"status": "signed_out"}
+    if not isinstance(account, dict) or not isinstance(account.get("type"), str):
+        raise ValueError
+    if account["type"] != "chatgpt":
+        return {"status": "other_auth"}
+    result = {"status": "signed_in"}
+    if show_email and isinstance(account.get("email"), str):
+        result["email"] = account["email"]
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--show-email", action="store_true",
+                        help="include the account email if available")
+    parser.add_argument("--login", action="store_true",
+                        help="start Codex's interactive browser sign-in")
+    args = parser.parse_args()
+    if os.geteuid() == 0:
+        print("Run as the desktop user.", file=sys.stderr)
+        return 1
+    binary = DESKTOP_CODEX if os.access(DESKTOP_CODEX, os.X_OK) else shutil.which("codex")
+    if not binary:
+        print(json.dumps({"status": "not_installed"}))
+        return 1
+    binary = os.path.abspath(binary)
+    try:
+        if args.login:
+            os.chdir("/")
+            os.execl(binary, binary, "login")
+        result = describe(asyncio.run(query(binary)), args.show_email)
+    except (OSError, ValueError, TimeoutError, RecursionError):
+        print(json.dumps({"status": "unavailable"}))
+        return 1
+    print(json.dumps(result))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -65,6 +65,7 @@ case "$component" in
             usr/local/bin/yuos-agent-bridge
             usr/local/bin/yuos-ask-launcher
             usr/lib/yuos/browser-chat-native-host
+            usr/local/bin/yuos-openai-account
             usr/lib/systemd/user/yuos-agent-bridge.service
             usr/share/applications/com.yuos.Agent.desktop
             etc/xdg/autostart/com.yuos.AgentBridge.desktop

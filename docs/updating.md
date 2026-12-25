@@ -179,6 +179,10 @@ release schedules:
 | `yuos-base` | Yu OS recovery, managed agent home, distribution boot/service policy, and device-specific udev/libinput rules |
 | `yuos-desktop` | Desktop shell, Hyprland, Root PAM/display activation, `yuos-file-manager` and lockscreen, when installed |
 
+`yuos-core` installs the optional [account check](../README.md#check-a-local-chatgpt-account)
+at `/usr/local/bin/yuos-openai-account`. It does not install Codex or run a login
+during upgrades.
+
 Base and Desktop build on `yuos-core`; the graphical Agent is decoupled from
 `yuos-desktop` via standard XDG autostart and stays inert without a display.
 System Updates installs `yuos-core` and removes the retired `yuos-framework`,
