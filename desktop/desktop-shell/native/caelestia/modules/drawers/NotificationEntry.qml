@@ -65,7 +65,7 @@ Item {
                 visible: hover.hovered && root.notif.appName !== ""
                 drawing: "M2.7 8 a0.5 0.5 0 1 0 1 0 a0.5 0.5 0 1 0 -1 0 M7.5 8 a0.5 0.5 0 1 0 1 0 a0.5 0.5 0 1 0 -1 0 M12.3 8 a0.5 0.5 0 1 0 1 0 a0.5 0.5 0 1 0 -1 0"
                 Accessible.name: Tr.tr("Options")
-                onClicked: root.optionsRequested(mapToItem(null, width, height))
+                onClicked: root.optionsRequested(mapToItem(null, 0, height))
             }
             Tool {
                 visible: hover.hovered
