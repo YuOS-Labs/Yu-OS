@@ -39,8 +39,8 @@ engine and private Qt runtime; they must not depend on a distribution
 | `native/caelestia/components/{Glass,Spring,Glide}.qml`, `services/Motion.qml` | The glass of everything that floats, the spring that moves it, the highlight that glides through a list, and the Reduce motion setting |
 | `native/caelestia/modules/drawers/{TopBar,DockTip,DockWidgets,QuietMenu}.qml` | Per-output reserved edge, floating Dock, unified live Dock widget pills and locally anchored Quiet panels |
 | `native/caelestia/components/containers/{Sheet,Prompt}.qml`, `components/{PromptButton,Segments}.qml` | Glass in the middle of the screen, for the widget gallery and clock editor; `Prompt` is its question, shared by permissions, administrator passwords, Apps that stop responding and AirDrop |
-| `native/caelestia/components/containers/PointerMenu.qml`, `components/{MenuRow,MenuLine}.qml` | The menu that opens at the pointer, for the desktop and its widgets; its rows are those of QuietMenu |
-| `native/caelestia/modules/drawers/{QuietPopup,NotificationPopup}.qml` | Popups that open where QuietMenu does; notification popups |
+| `native/caelestia/components/containers/PointerMenu.qml`, `components/{MenuRow,MenuLine}.qml` | The menu that opens at the pointer, for the desktop, its widgets and notifications; its rows are those of QuietMenu |
+| `native/caelestia/modules/drawers/{QuietPopup,NotificationPopup,NotificationMenu}.qml` | Popups that open where QuietMenu does; notification popups, and the menu that mutes the app of one |
 | `native/caelestia/modules/drawers/{LiveIsland,IslandWindow}.qml` | Volume, brightness, microphone, input method, next track, charging, file transfer, the Agent at work and toast messages, in one piece of glass that drops out of the Dock |
 | `native/caelestia/modules/drawers/UpdatePrompt.qml`, `native/caelestia/services/UpdateRestart.qml` | Restart prompt for prepared or installed updates, with a scheduled restart and snooze |
 | `native/caelestia/modules/theme/ThemeReveal.qml` | Changes light and dark behind a picture of the desktop, which then opens in a circle from the pointer. While the appearance in Settings is automatic, it is light from sunrise to sunset (07:00 to 19:00 without weather) |
@@ -208,7 +208,11 @@ window is focused; reminders, automations and system notifications never are.
 Every app that notifies is remembered in `quiet-desktop.json`
 (`notificationApps`); Settings lists them under Notifications and turning one
 off adds it to `mutedNotificationApps`, whose notifications are dismissed
-without appearing.
+without appearing. The menu of a notification (right-click, or its `…`) does the
+same, or mutes the app for an hour or until midnight. Until then, kept as
+`mutedUntil` in the app's entry (milliseconds since 1970), its notifications only
+go to the drawer: no popup, no sound and not on the lock screen. Critical ones
+still pop up.
 Dismiss and default acknowledgement are separate broker effects; hiding a
 popup does not acknowledge the OS notification. Popup mute is a presentation
 preference separate from the OS delivery policy.

@@ -24,6 +24,7 @@ StyledWindow {
     id: root
 
     required property StyledWindow bar
+    required property NotificationMenu notificationMenu
     property string page
     // The page on show. It stays while the panel fades out.
     property string displayedPage
@@ -330,8 +331,9 @@ StyledWindow {
         }
     }
 
+    // Only one window can hold it, and a second one taking it would close this.
     HyprlandFocusGrab {
-        active: root.opened
+        active: root.opened && !root.notificationMenu.shown
         windows: [root, root.bar]
         onCleared: root.page = ""
     }
@@ -2762,6 +2764,7 @@ StyledWindow {
                                 showTime: true
                                 onOpened: root.page = ""
                                 onDismissed: notification.leave()
+                                onOptionsRequested: at => root.notificationMenu.openFor(notif.appName, at.x, at.y)
                             }
                         }
                     }

@@ -14,6 +14,8 @@ Item {
 
     signal opened
     signal dismissed
+    // At a point of the window.
+    signal optionsRequested(point at)
 
     implicitHeight: content.implicitHeight
 
@@ -26,6 +28,12 @@ Item {
             root.opened();
             root.notif.open();
         }
+    }
+
+    TapHandler {
+        enabled: root.notif.appName !== ""
+        acceptedButtons: Qt.RightButton
+        onTapped: tap => root.optionsRequested(root.mapToItem(null, tap.position))
     }
 
     ColumnLayout {
@@ -52,6 +60,12 @@ Item {
                     root.opened();
                     Notifs.reportIssue(root.notif.summary, root.notif.body);
                 }
+            }
+            Tool {
+                visible: hover.hovered && root.notif.appName !== ""
+                drawing: "M2.7 8 a0.5 0.5 0 1 0 1 0 a0.5 0.5 0 1 0 -1 0 M7.5 8 a0.5 0.5 0 1 0 1 0 a0.5 0.5 0 1 0 -1 0 M12.3 8 a0.5 0.5 0 1 0 1 0 a0.5 0.5 0 1 0 -1 0"
+                Accessible.name: Tr.tr("Options")
+                onClicked: root.optionsRequested(mapToItem(null, width, height))
             }
             Tool {
                 visible: hover.hovered

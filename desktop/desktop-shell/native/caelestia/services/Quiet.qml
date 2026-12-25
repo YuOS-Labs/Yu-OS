@@ -104,6 +104,22 @@ Singleton {
         preferences.notificationApps = [...notificationApps, { name, icon: entry?.icon || icon || "" }];
     }
 
+    // 0 while the app may notify, Infinity if it is turned off.
+    function notificationsMutedUntil(name: string): real {
+        if (mutedNotificationApps.includes(name))
+            return Infinity;
+        const until = notificationApps.find(app => app.name === name)?.mutedUntil ?? 0;
+        return until > Date.now() ? until : 0;
+    }
+
+    function muteNotifications(name: string, until: real): void {
+        const off = until === Infinity;
+        const others = mutedNotificationApps.filter(app => app !== name);
+        preferences.mutedNotificationApps = off ? [...others, name] : others;
+        preferences.notificationApps = notificationApps.map(app =>
+            app.name === name ? Object.assign({}, app, { mutedUntil: off ? 0 : until }) : app);
+    }
+
     readonly property bool barLiveIsland: preferences.barLiveIsland !== false
     readonly property bool barLiquidGlass: preferences.barLiquidGlass !== false
     readonly property bool barGenie: preferences.barGenie !== false && !Motion.reduced

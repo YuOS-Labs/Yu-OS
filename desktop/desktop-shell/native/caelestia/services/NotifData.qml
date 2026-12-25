@@ -83,7 +83,7 @@ QtObject {
     }
 
     function updated(): void {
-        popup = Notifs.mayPopup(remote?.urgency === NotificationUrgency.Critical);
+        popup = Notifs.mayPopup(appName, remote?.urgency === NotificationUrgency.Critical);
         if (timer.running)
             timer.restart();
     }

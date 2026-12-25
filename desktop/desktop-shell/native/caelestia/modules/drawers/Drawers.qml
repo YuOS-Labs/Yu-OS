@@ -34,6 +34,14 @@ Variants {
 
             screen: scope.modelData
             bar: top
+            notificationMenu: notificationMenu
+        }
+
+        NotificationMenu {
+            id: notificationMenu
+
+            screen: scope.modelData
+            onSettingsRequested: menu.settings(`notifications/${appName}`)
         }
 
         UpdatePrompt {

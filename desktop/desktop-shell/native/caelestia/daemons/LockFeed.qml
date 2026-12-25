@@ -15,7 +15,8 @@ Scope {
     readonly property bool quiet: visibility === NotifsLockScreen.Off || PersistentState.doNotDisturb
     readonly property var alarms: Notifs.notClosed.filter(n => n.alarm)
     readonly property var notifications: [
-        ...alarms, ...(quiet ? [] : Notifs.notClosed.filter(n => !n.alarm && n.time >= ScreenLock.since))
+        ...alarms, ...(quiet ? [] : Notifs.notClosed.filter(n => !n.alarm && n.time >= ScreenLock.since
+            && Quiet.notificationsMutedUntil(n.appName) === 0))
     ].slice(0, 50).map(n => {
         const shown = visibility === NotifsLockScreen.Full || n.alarm;
         return {

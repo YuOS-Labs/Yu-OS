@@ -30,9 +30,13 @@ StyledWindow {
     readonly property int room: 40
     readonly property real edge: ["left", "right"].includes(Quiet.barPosition)
         ? menu.barOffset + menu.gap : menu.capsuleRightMargin
+    // Where this window starts in the free area of the screen, which the menus cover.
+    readonly property real originX: Quiet.barPosition === "left" ? 0
+        : screen.width - (Quiet.barVertical ? bar.exclusiveZone : 0) - width
     readonly property int cardWidth: 360
     readonly property int spacing: 10
     readonly property int peek: 9
+    readonly property bool attended: hover.hovered || menu.notificationMenu.shown
     property bool fanned: false
 
     // Where every card goes, from the one closest to the bar.
@@ -75,6 +79,14 @@ StyledWindow {
         if (!opened)
             entries = latest;
     }
+    onAttendedChanged: {
+        if (attended) {
+            gather.stop();
+            fanned = true;
+        } else {
+            gather.restart();
+        }
+    }
 
     name: "yuos-top-menu"
     visible: opened && entries.length > 0
@@ -115,7 +127,7 @@ StyledWindow {
     }
 
     Binding {
-        when: hover.hovered && root.visible
+        when: root.attended && root.visible
         target: Notifs
         property: "held"
         value: true
@@ -140,15 +152,6 @@ StyledWindow {
 
         HoverHandler {
             id: hover
-
-            onHoveredChanged: {
-                if (hovered) {
-                    gather.stop();
-                    root.fanned = true;
-                } else {
-                    gather.restart();
-                }
-            }
         }
 
         Repeater {
@@ -303,6 +306,7 @@ StyledWindow {
                             width: parent.width - 28
                             notif: card.modelData
                             onDismissed: card.leave()
+                            onOptionsRequested: at => root.menu.notificationMenu.openFor(notif.appName, root.originX + at.x, at.y)
                         }
                     }
                 }

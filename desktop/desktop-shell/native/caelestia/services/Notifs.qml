@@ -37,9 +37,16 @@ Singleton {
     }
 
     // A critical one, such as a ringing alarm, waits for an answer and always shows.
-    function mayPopup(critical = false): bool {
-        return critical || !PersistentState.doNotDisturb
+    function mayPopup(appName: string, critical = false): bool {
+        return critical || !PersistentState.doNotDisturb && Quiet.notificationsMutedUntil(appName) === 0
             && (GlobalConfig.notifs.fullscreen !== NotifsFullscreen.Off || !hasFullscreen());
+    }
+
+    // See Quiet.notificationsMutedUntil. What the app has on screen goes to the drawer.
+    function mute(appName: string, until: real): void {
+        Quiet.muteNotifications(appName, until);
+        popups.filter(n => n.appName === appName && n.urgency !== NotificationUrgency.Critical)
+            .forEach(n => n.popup = false);
     }
 
     function enqueue(event: var, next = false): void {
@@ -119,14 +126,14 @@ Singleton {
         } else if (command.kind === "present") {
             Quiet.rememberNotificationApp(command.app_name,
                 command.source.startsWith("app:") ? command.source.slice(4) : command.icon ?? "", command.icon ?? "");
-            if (root.isMuted(command.app_name) || (!root.isError(command) && root.isSourceAppFocused(command))) {
+            if (root.isOff(command.app_name) || (!root.isError(command) && root.isSourceAppFocused(command))) {
                 enqueue({
                     kind: "closed", handle: command.handle, token: command.token,
                     reason: "dismissed"
                 }, true);
                 return;
             }
-            const popup = mayPopup();
+            const popup = mayPopup(command.app_name);
             const entry = notification.createObject(root, {
                 handle: command.handle,
                 token: command.token,
@@ -195,10 +202,10 @@ Singleton {
             const appName = n.appName || Quiet.title(n.desktopEntry);
             const critical = n.urgency === NotificationUrgency.Critical;
             Quiet.rememberNotificationApp(appName, n.desktopEntry || n.appName, n.appIcon);
-            if (root.isMuted(appName)
+            if (root.isOff(appName)
                 || (!critical && !n.lastGeneration && root.isFocused([appName, n.desktopEntry, n.appIcon])))
                 return;
-            const popup = !n.lastGeneration && root.mayPopup(critical);
+            const popup = !n.lastGeneration && root.mayPopup(appName, critical);
             if (n.transient && !popup)
                 return;
             n.tracked = true;
@@ -310,8 +317,8 @@ Singleton {
             .replace(/\.desktop$/, "");
     }
 
-    function isMuted(appName: string): bool {
-        return Quiet.mutedNotificationApps.includes(appName);
+    function isOff(appName: string): bool {
+        return Quiet.notificationsMutedUntil(appName) === Infinity;
     }
 
     // An app's notification does not pop up over its own focused window.
