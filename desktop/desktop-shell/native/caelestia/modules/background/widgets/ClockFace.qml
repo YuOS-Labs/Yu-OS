@@ -33,10 +33,10 @@ Item {
         Rectangle {
             id: dial
 
-            readonly property color hands: root.moment.night ? "#f4f6fa" : "#191d26"
+            readonly property color hands: root.moment.night ? "#f6f6f7" : "#1d1d1f"
 
             radius: width / 2
-            color: root.moment.night ? "#1c202a" : "#ffffff"
+            color: root.moment.night ? "#202022" : "#ffffff"
             border.width: 1
             border.color: root.moment.night ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(0, 0, 0, 0.1)
             antialiasing: true
@@ -474,7 +474,7 @@ Item {
                 height: width
                 radius: width / 2
                 antialiasing: true
-                color: root.moment.night ? "#eef1ff" : "#fff3c4"
+                color: root.moment.night ? "#f2f2f3" : "#fff3c4"
 
                 Rectangle {
                     z: -1

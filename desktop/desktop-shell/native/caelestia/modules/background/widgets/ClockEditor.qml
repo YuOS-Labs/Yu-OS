@@ -257,8 +257,8 @@ Item {
                     width: 28
                     height: 36
                     radius: 9
-                    from: modelData.from ?? (Quiet.light ? "#ffffff" : "#262b38")
-                    to: modelData.to ?? (Quiet.light ? "#dfe4ec" : "#171a23")
+                    from: modelData.from ?? (Quiet.light ? "#ffffff" : "#2b2b2d")
+                    to: modelData.to ?? (Quiet.light ? "#e3e3e4" : "#1a1a1c")
                     chosen: root.tuning !== "background" && root.background === modelData.id
                     onPicked: {
                         root.tuning = "";

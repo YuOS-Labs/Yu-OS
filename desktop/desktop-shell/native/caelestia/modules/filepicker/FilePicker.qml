@@ -460,16 +460,16 @@ Scope {
 
             required property ShellScreen modelData
 
-            readonly property color cardBg: Quiet.light ? "#fcfdff" : "#141925"
-            readonly property color sidebarBg: Quiet.light ? "#f2f5fb" : "#0e121c"
-            readonly property color subtleBg: Quiet.light ? "#eef3fa" : Qt.rgba(1, 1, 1, 0.06)
+            readonly property color cardBg: Quiet.light ? "#fdfdfd" : "#19191b"
+            readonly property color sidebarBg: Quiet.light ? "#f5f5f6" : "#121214"
+            readonly property color subtleBg: Quiet.light ? "#f2f2f3" : Qt.rgba(1, 1, 1, 0.06)
             readonly property color hoverBg: Quiet.light ? Qt.alpha("#005cfe", 0.06) : Qt.rgba(1, 1, 1, 0.07)
             readonly property color selectedBg: Quiet.light ? Qt.alpha("#005cfe", 0.11) : Qt.alpha("#005cfe", 0.26)
             readonly property color selectedStroke: Quiet.light ? "#005cfe" : "#4b8eff"
             readonly property color dividerColor: Quiet.light ? Qt.alpha("#0f2042", 0.09) : Qt.rgba(1, 1, 1, 0.08)
             readonly property color outerBorder: Quiet.light ? Qt.alpha("#0f2042", 0.14) : Qt.rgba(1, 1, 1, 0.14)
-            readonly property color textPrimary: Quiet.light ? "#151c28" : "#eef2f8"
-            readonly property color textSecondary: Quiet.light ? "#5b667a" : "#97a3b8"
+            readonly property color textPrimary: Quiet.light ? "#1b1b1d" : "#f1f1f2"
+            readonly property color textSecondary: Quiet.light ? "#656569" : "#a2a2a6"
             readonly property color accentText: Quiet.light ? "#005cfe" : "#6ea8ff"
             readonly property real fontScale: GlobalConfig.appearance.font.scale
 
@@ -515,7 +515,7 @@ Scope {
             // Dimmed backdrop scrim
             Rectangle {
                 anchors.fill: parent
-                color: Quiet.light ? Qt.alpha("#0a1222", 0.22 * overlay.reveal) : Qt.rgba(0, 0, 0, 0.48 * overlay.reveal)
+                color: Quiet.light ? Qt.alpha("#111113", 0.22 * overlay.reveal) : Qt.rgba(0, 0, 0, 0.48 * overlay.reveal)
 
                 MouseArea {
                     anchors.fill: parent
@@ -633,7 +633,7 @@ Scope {
                         blur: 36
                         spread: -4
                         offset.y: 12
-                        color: Quiet.light ? Qt.alpha("#0a1630", 0.20) : Qt.rgba(0, 0, 0, 0.58)
+                        color: Quiet.light ? Qt.alpha("#151517", 0.20) : Qt.rgba(0, 0, 0, 0.58)
                     }
 
                     ClippingRectangle {
@@ -1442,7 +1442,7 @@ Scope {
                                                             border.width: gridTile.modelData.isImage ? 1 : 0
                                                             border.color: overlay.dividerColor
                                                             color: gridTile.modelData.isImage
-                                                                ? (Quiet.light ? "#e8eef7" : "#1c2333")
+                                                                ? (Quiet.light ? "#ededee" : "#232325")
                                                                 : "transparent"
 
                                                             Image {
@@ -1602,7 +1602,7 @@ Scope {
                                                             visible: listRow.modelData.isImage
                                                             anchors.fill: parent
                                                             radius: 5
-                                                            color: Quiet.light ? "#e8eef7" : "#1c2333"
+                                                            color: Quiet.light ? "#ededee" : "#232325"
 
                                                             Image {
                                                                 anchors.fill: parent
@@ -1723,7 +1723,7 @@ Scope {
                                                 Layout.fillWidth: true
                                                 Layout.preferredHeight: 156
                                                 radius: 10
-                                                color: Quiet.light ? "#eef3fa" : "#1c2333"
+                                                color: Quiet.light ? "#f2f2f3" : "#232325"
 
                                                 Image {
                                                     id: previewImg

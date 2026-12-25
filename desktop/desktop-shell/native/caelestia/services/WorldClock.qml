@@ -213,7 +213,7 @@ Singleton {
     }
 
     function inkOn(fill: color): color {
-        return 0.299 * fill.r + 0.587 * fill.g + 0.114 * fill.b > 0.66 ? "#19202b" : "#ffffff";
+        return 0.299 * fill.r + 0.587 * fill.g + 0.114 * fill.b > 0.66 ? "#17181c" : "#ffffff";
     }
 
     Process {

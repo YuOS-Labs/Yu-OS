@@ -1316,7 +1316,7 @@ Scope {
                     y: 0
                     width: parent.width
                     height: parent.height
-                    color: "#151923"
+                    color: "#19191b"
                     opacity: backdrop.opacity
 
                     Image {
@@ -1330,7 +1330,7 @@ Scope {
 
                     Rectangle {
                         anchors.fill: parent
-                        color: "#0b0f18"
+                        color: "#0f0f11"
                         opacity: 0.22 * overlay.progress
                     }
                 }
@@ -1344,7 +1344,7 @@ Scope {
                     y: 0
                     width: parent.width
                     height: parent.height
-                    color: "#151923"
+                    color: "#19191b"
                     opacity: overlay.stageReady
                         ? (root.closingForSpaceSwitch ? overlay.progress : Math.min(1, overlay.progress * 5.0))
                         : 0
@@ -1360,7 +1360,7 @@ Scope {
 
                     Rectangle {
                         anchors.fill: parent
-                        color: "#0b0f18"
+                        color: "#0f0f11"
                         opacity: 0.22 * overlay.progress
                     }
 
@@ -1405,14 +1405,14 @@ Scope {
 
                         Rectangle {
                             anchors.fill: parent
-                            color: "#0b0f18"
+                            color: "#0f0f11"
                             opacity: 0.22 * overlay.progress
                         }
                     }
 
                     Rectangle {
                         anchors.fill: parent
-                        color: "#8c11151f"
+                        color: "#8c151517"
                     }
 
                     Rectangle {
@@ -1545,7 +1545,7 @@ Scope {
                                     height: overlay.thumbH
                                     radius: 7
                                     antialiasing: true
-                                    color: "#151923"
+                                    color: "#19191b"
                                     scale: spaceSlot.isSpaceDragged ? 1.08 : (spaceSlot.isDropTarget ? 1.09 : (spaceSlot.hovered ? 1.03 : 1.0))
 
                                     Behavior on scale {
@@ -1579,7 +1579,7 @@ Scope {
                                             radius: 3
                                             antialiasing: true
                                             contentUnderBorder: true
-                                            color: miniLive.hasContent ? "transparent" : "#f01b202b"
+                                            color: miniLive.hasContent ? "transparent" : "#f0202022"
                                             border.width: 1
                                             border.color: miniCard.modelData.active ? "#c8ffffff" : "#55000000"
 
@@ -1637,7 +1637,7 @@ Scope {
                                     anchors.topMargin: 6
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: Tr.tr("Desktop %1").arg(spaceSlot.displayWsId)
-                                    color: (spaceSlot.isActive || spaceSlot.isSpaceDragged) ? "#f5f7fa" : "#a8b2c2"
+                                    color: (spaceSlot.isActive || spaceSlot.isSpaceDragged) ? "#f7f7f8" : "#b1b1b5"
                                     font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
                                     font.weight: (spaceSlot.isActive || spaceSlot.isSpaceDragged) ? Font.DemiBold : Font.Normal
                                     textFormat: Text.PlainText
@@ -1719,7 +1719,7 @@ Scope {
                                 width: 20
                                 height: 20
                                 radius: 10
-                                color: removeSpaceMouse.containsMouse ? "#e5484d" : "#e62a303d"
+                                color: removeSpaceMouse.containsMouse ? "#e5484d" : "#e6303032"
                                 border.width: 1
                                 border.color: "#66ffffff"
                                 z: 5
@@ -1789,7 +1789,7 @@ Scope {
                             width: 14
                             height: 1.5
                             radius: 0.75
-                            color: "#f2f5fa"
+                            color: "#f5f5f6"
                         }
 
                         Rectangle {
@@ -1797,7 +1797,7 @@ Scope {
                             width: 1.5
                             height: 14
                             radius: 0.75
-                            color: "#f2f5fa"
+                            color: "#f5f5f6"
                         }
 
                         MouseArea {
@@ -1928,7 +1928,7 @@ Scope {
                             antialiasing: true
                             color: livePreview.hasContent
                                 ? "transparent"
-                                : (cardSlot.waylandObj && !overlay.captureTimedOut ? "transparent" : "#12151c")
+                                : (cardSlot.waylandObj && !overlay.captureTimedOut ? "transparent" : "#151517")
 
                             ScreencopyView {
                                 id: livePreview
@@ -2046,7 +2046,7 @@ Scope {
                             width: 24
                             height: 24
                             radius: 12
-                            color: closeMouse.containsMouse ? "#e5484d" : "#cc181c24"
+                            color: closeMouse.containsMouse ? "#e5484d" : "#cc1c1c1e"
                             border.width: 1
                             border.color: "#44ffffff"
                             z: 4
@@ -2075,7 +2075,7 @@ Scope {
                             width: Math.min(titleText.width + 39, Math.max(48, cardSlot.width - 8))
                             height: 24
                             radius: 8
-                            color: "#8c121620"
+                            color: "#8c161618"
                             opacity: cardSlot.isDragged ? 0 : overlay.labelOpacity
 
                             Row {
@@ -2095,7 +2095,7 @@ Scope {
                                     id: titleText
 
                                     text: cardSlot.title
-                                    color: "#f2f5fa"
+                                    color: "#f5f5f6"
                                     font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
                                     font.weight: Font.Medium
                                     elide: Text.ElideRight

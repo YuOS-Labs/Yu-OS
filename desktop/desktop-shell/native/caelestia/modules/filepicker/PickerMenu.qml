@@ -17,7 +17,7 @@ Menu {
     delegate: MenuItem {
         id: item
 
-        readonly property color labelColor: highlighted && enabled ? "#ffffff" : (Quiet.light ? "#151c28" : "#eef2f8")
+        readonly property color labelColor: highlighted && enabled ? "#ffffff" : (Quiet.light ? "#1b1b1d" : "#f1f1f2")
 
         implicitWidth: 226
         implicitHeight: 24
@@ -74,9 +74,9 @@ Menu {
         Rectangle {
             anchors.fill: parent
             radius: 10
-            color: Quiet.light ? "#fcfdff" : "#141925"
+            color: Quiet.light ? "#fdfdfd" : "#19191b"
             border.width: 1
-            border.color: Quiet.light ? Qt.alpha("#0f2042", 0.14) : Qt.rgba(1, 1, 1, 0.14)
+            border.color: Quiet.light ? Qt.alpha("#000000", 0.14) : Qt.rgba(1, 1, 1, 0.14)
         }
     }
 }

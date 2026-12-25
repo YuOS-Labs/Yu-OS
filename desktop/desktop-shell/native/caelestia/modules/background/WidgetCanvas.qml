@@ -907,7 +907,7 @@ Item {
                                                     Text {
                                                         anchors.centerIn: parent
                                                         text: sizePill.modelData === "large" ? "L" : (sizePill.modelData === "medium" ? "M" : "S")
-                                                        color: sizePill.active ? (Quiet.light ? "#ffffff" : "#11141c") : Quiet.dim
+                                                        color: sizePill.active ? (Quiet.light ? "#ffffff" : "#141416") : Quiet.dim
                                                         font.pixelSize: 11
                                                         font.weight: Font.DemiBold
                                                         textFormat: Text.PlainText
@@ -1047,7 +1047,7 @@ Item {
         Rectangle {
             anchors.fill: parent
             radius: 13
-            color: Quiet.light ? "#ffffff" : badge.containsMouse ? "#3a404f" : "#2b303d"
+            color: Quiet.light ? "#ffffff" : badge.containsMouse ? "#404044" : "#303032"
             border.width: 1
             border.color: Quiet.floatingLine
 

@@ -441,7 +441,7 @@ Scope {
                     text: drawing.body
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
-                    color: drawing.stroke.hslLightness > 0.65 ? "#151c28" : "#ffffff"
+                    color: drawing.stroke.hslLightness > 0.65 ? "#1b1b1d" : "#ffffff"
                     font.family: "Inter"
                     font.pixelSize: drawing.textSize
                     font.weight: Font.DemiBold
@@ -462,7 +462,7 @@ Scope {
                     blur: 32
                     spread: -4
                     offset.y: 10
-                    color: Quiet.light ? Qt.alpha("#0a1630", 0.2) : Qt.rgba(0, 0, 0, 0.55)
+                    color: Quiet.light ? Qt.alpha("#151517", 0.2) : Qt.rgba(0, 0, 0, 0.55)
                 }
 
                 Rectangle {
@@ -470,7 +470,7 @@ Scope {
 
                     anchors.fill: parent
                     radius: 14
-                    color: drawing.paper || (Quiet.light ? "#fcfdff" : "#1a1f2b")
+                    color: drawing.paper || (Quiet.light ? "#fdfdfd" : "#1f1f21")
                     border.width: 1
                     border.color: Quiet.light ? Qt.alpha("#0f2042", 0.14) : Qt.rgba(1, 1, 1, 0.14)
                 }
@@ -500,7 +500,7 @@ Scope {
                         textFormat: Text.MarkdownText
                         wrapMode: Text.Wrap
                         lineHeight: 1.3
-                        color: drawing.ink || (Quiet.light ? "#151c28" : "#eef2f8")
+                        color: drawing.ink || (Quiet.light ? "#1b1b1d" : "#f1f1f2")
                         linkColor: color
                         font.family: "Inter"
                         font.pixelSize: drawing.textSize

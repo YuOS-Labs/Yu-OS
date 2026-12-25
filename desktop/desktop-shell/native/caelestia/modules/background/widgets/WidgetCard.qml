@@ -33,7 +33,7 @@ Item {
         blur: root.lifted ? 34 : 22
         spread: -4
         offset.y: root.lifted ? 12 : 6
-        color: Quiet.light ? Qt.alpha("#0a1630", root.lifted ? 0.26 : 0.16) : Qt.rgba(0, 0, 0, root.lifted ? 0.55 : 0.4)
+        color: Quiet.light ? Qt.alpha("#151517", root.lifted ? 0.26 : 0.16) : Qt.rgba(0, 0, 0, root.lifted ? 0.55 : 0.4)
     }
 
     Rectangle {
@@ -45,11 +45,11 @@ Item {
         gradient: Gradient {
             GradientStop {
                 position: 0
-                color: Quiet.light ? "#ffffff" : "#262b38"
+                color: Quiet.light ? "#ffffff" : "#2b2b2d"
             }
             GradientStop {
                 position: 1
-                color: Quiet.light ? "#f4f6fa" : "#171a23"
+                color: Quiet.light ? "#f6f6f7" : "#1a1a1c"
             }
         }
     }

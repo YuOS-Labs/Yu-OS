@@ -2580,7 +2580,7 @@ StyledWindow {
                                                         : (playing ? "M5.5 3.6 V12.4 M10.5 3.6 V12.4" : "")
                                                 readonly property real strokeWidth: primary ? 2.5 : 1.7
                                                 readonly property color glyphColor: primary
-                                                    ? (Quiet.light ? "#ffffff" : "#11141c")
+                                                    ? (Quiet.light ? "#ffffff" : "#141416")
                                                     : Quiet.ink
 
                                                 anchors.verticalCenter: parent.verticalCenter
@@ -3043,7 +3043,7 @@ StyledWindow {
                                     implicitWidth: 30
                                     implicitHeight: 30
                                     radius: width / 2
-                                    color: "#e7edf4"
+                                    color: "#ececed"
                                     Image {
                                         anchors.centerIn: parent
                                         width: person.modelData.avatar ? parent.width : 18
