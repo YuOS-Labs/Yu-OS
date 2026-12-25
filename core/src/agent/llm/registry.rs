@@ -45,6 +45,7 @@ pub const REGISTERED: &[&str] = &[
     "bedrock",
     "gemini",
     "copilot",
+    "chatgpt",
 ];
 
 /// Construct a provider by name.
@@ -77,6 +78,55 @@ pub fn build_with_context(
     }
     if crate::model::host_memory::is_local_llm(name, agent_cfg.base_url.as_deref()) {
         crate::model::host_memory::local_llm_allowed().map_err(LlmError::NotConfigured)?;
+    }
+    if name == "chatgpt" {
+        use providers::chatgpt::{ChatGpt, CREDENTIAL};
+        if agent_cfg.base_url.is_some()
+            || !agent_cfg.extra_headers.is_empty()
+            || !agent_cfg.api_key_credentials.is_empty()
+            || !agent_cfg.api_key_envs.is_empty()
+            || agent_cfg.api_key_env.is_some()
+            || agent_cfg.api_key_credential.as_deref() != Some(CREDENTIAL)
+        {
+            return Err(LlmError::NotConfigured(
+                "ChatGPT requires its own OAuth registration and fixed endpoint".into(),
+            ));
+        }
+        let source = context.clone();
+        let current = move || -> Result<Option<providers::chatgpt::Session>> {
+            super::construction::try_resolve_single_api_key(
+                Some(CREDENTIAL),
+                None,
+                source.typed_credentials(),
+            )?
+            .map(|v| serde_json::from_str(&v).map_err(|_| LlmError::Auth))
+            .transpose()
+        };
+        let configured = current()?.is_some_and(|s| s.valid());
+        return Ok(Arc::new(ChatGpt {
+            configured,
+            access: Arc::new(move || {
+                current()?
+                    .filter(|s| s.valid())
+                    .map(|s| s.access)
+                    .ok_or(LlmError::Auth)
+            }),
+            model: model.to_owned(),
+            timeout: request_timeout(agent_cfg),
+            transport: context.transport(),
+            #[cfg(test)]
+            test_endpoint: None,
+        }));
+    }
+    if agent_cfg.api_key_credential.as_deref() == Some(providers::chatgpt::CREDENTIAL)
+        || agent_cfg
+            .api_key_credentials
+            .iter()
+            .any(|k| k == providers::chatgpt::CREDENTIAL)
+    {
+        return Err(LlmError::NotConfigured(
+            "ChatGPT credentials are restricted to the ChatGPT provider".into(),
+        ));
     }
     if providers::openai_compat::is_alias(name) {
         let config = openai_config(name, model, agent_cfg, context.typed_credentials())?;

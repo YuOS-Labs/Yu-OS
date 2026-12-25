@@ -291,7 +291,7 @@ fn ensure_oauth_provider(provider: &str) -> Result<(), String> {
     }
 }
 
-fn block_on<F, T>(fut: F) -> Result<T, String>
+pub(super) fn block_on<F, T>(fut: F) -> Result<T, String>
 where
     F: std::future::Future<Output = T>,
 {

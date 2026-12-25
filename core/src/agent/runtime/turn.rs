@@ -373,6 +373,7 @@ async fn run_turn_inner(request: TurnRequest<'_>) -> Result<TurnReport, super::l
             .map_err(super::loop_::AgentError::Internal)?;
         if let Some(reservation) = &reservation {
             request.max_tokens = Some(reservation.max_output_tokens);
+            request.extra["__yuos_reserved_output"] = serde_json::json!(true);
         }
         reservation
     } else {

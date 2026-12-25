@@ -33,11 +33,22 @@ use crate::agent::llm;
 use crate::model::host_memory;
 use crate::model::tasks::stt::azure as azure_stt;
 
+mod chatgpt;
 mod copilot;
 mod decision;
 mod media;
 
 pub fn run(args: &[String]) -> Result<Value, String> {
+    if let [modality, action] = args {
+        if modality == "text"
+            && matches!(
+                action.as_str(),
+                "chatgpt-login" | "chatgpt-models" | "chatgpt-logout"
+            )
+        {
+            return copilot::block_on(chatgpt::command(action))?;
+        }
+    }
     // Parse: optional --no-verify / --verify-only / --status / --reset /
     // --providers / --help, plus a required leading positional modality:
     //   text | tts | stt | imagegen | embed | decision | all
@@ -1462,7 +1473,7 @@ fn providers_cmd(modality: Modality) -> Result<Value, String> {
 fn user_facing_providers() -> Vec<&'static str> {
     llm::available_providers()
         .into_iter()
-        .filter(|name| !matches!(*name, "mock" | "llama_local"))
+        .filter(|name| !matches!(*name, "mock" | "llama_local" | "chatgpt"))
         .collect()
 }
 
@@ -1514,6 +1525,9 @@ fn providers_llm() -> Value {
                 "default_model": default_model,
                 "extra_fields": extra_fields_for(name, Modality::Llm),
             });
+            if *name == "openai" {
+                entry["chatgpt_plan"] = json!(true);
+            }
             if let Some(kind) = copilot::auth_kind_for(name) {
                 entry
                     .as_object_mut()
@@ -1688,19 +1702,45 @@ fn apply_llm(args: ApplyArgs) -> Result<Value, String> {
 
     let needs_cred = provider_needs_credential(&provider);
     let credential_hint = format!("{provider}_api_key");
-    let (credential_name, credential_env) =
-        if copilot::auth_kind_for(&provider) == Some("oauth_device") {
-            resolve_oauth_credential(&args, &provider)?
-        } else {
-            resolve_key_args(
-                &args,
-                &provider,
-                &credential_hint,
-                needs_cred,
-                agent,
-                resolved_base_url.as_deref(),
-            )?
-        };
+    let (credential_name, credential_env) = if provider == "chatgpt" {
+        if args.api_key.is_some()
+            || args.api_key_stdin
+            || args.api_key_env.is_some()
+            || args.base_url.is_some()
+            || args.api_version.is_some()
+        {
+            return Err("ChatGPT uses browser sign-in and a fixed endpoint".into());
+        }
+        if !chatgpt::load()?.is_some_and(|s| s.valid()) {
+            return Err("Sign in with ChatGPT in Settings first".into());
+        }
+        if ["api_key_credentials", "api_key_envs"].iter().any(|k| {
+            agent
+                .get(*k)
+                .and_then(Value::as_array)
+                .is_some_and(|v| !v.is_empty())
+        }) || agent
+            .get("extra_headers")
+            .and_then(Value::as_object)
+            .is_some_and(|v| !v.is_empty())
+        {
+            return Err(
+                "Remove custom API key pools and extra headers before using ChatGPT".into(),
+            );
+        }
+        (Some(llm::providers::chatgpt::CREDENTIAL.to_string()), None)
+    } else if copilot::auth_kind_for(&provider) == Some("oauth_device") {
+        resolve_oauth_credential(&args, &provider)?
+    } else {
+        resolve_key_args(
+            &args,
+            &provider,
+            &credential_hint,
+            needs_cred,
+            agent,
+            resolved_base_url.as_deref(),
+        )?
+    };
 
     agent.insert("provider".into(), json!(provider));
     agent.insert("model".into(), json!(model));
@@ -2112,7 +2152,10 @@ pub fn config_path() -> PathBuf {
 /// Model-facing `yu_agent_setup`: read and switch configured models.
 /// Secrets and device sign-in stay with the user in Settings.
 pub fn model_tool(command: &str, args: &[String]) -> Result<Value, String> {
-    if !matches!(command, "status" | "providers" | "models" | "apply" | "test") {
+    if !matches!(
+        command,
+        "status" | "providers" | "models" | "apply" | "test"
+    ) {
         return Err(format!(
             "unknown command `{command}`. try: status | providers | models | apply | test"
         ));

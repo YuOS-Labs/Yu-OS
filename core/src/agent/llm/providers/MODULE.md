@@ -26,6 +26,7 @@ provider-neutral agent types and provider-specific HTTP/event protocols.
 | `openai_compat.rs` | OpenAI-compatible Chat Completions provider; Kimi, MiniMax and Zhipu (`-cn` for their China platforms) also get their thinking replayed |
 | `../../../../test/unit/agent/llm/providers/openai_compat.rs` | Auth, routing, wire, streaming, pool regressions |
 | `openai_chat.rs` | Chat Completions request/response/SSE adapter |
+| `chatgpt.rs` | ChatGPT plan Responses streaming and buffered probes using OS OAuth, fixed endpoint and no API key pool |
 | `openai_responses.rs` | OpenAI Responses request/response/SSE adapter |
 | `copilot_auth.rs` | GitHub OAuth, Copilot token exchange/model routing |
 | `llama_local.rs` | Local llama runtime |

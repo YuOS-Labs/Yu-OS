@@ -307,6 +307,23 @@ yu agent ask "why did my last app crash?"
 yu agent chat  # interactive REPL with cross-app memory
 ```
 
+### Use a ChatGPT plan for language models
+
+In **Settings → AI → Models → Language model**, choose **OpenAI → ChatGPT**,
+approve Yu OS in the system browser, select an available model and save.
+Use **Test connection** to probe the saved model. This sends a real request
+against the authorized plan. Model availability depends on the account and
+[OpenAI preview](https://developers.openai.com/siwc/token-sharing-open-source/sign-in).
+
+The desktop CLI equivalents are `yu agent setup text chatgpt-login`,
+`yu agent setup text chatgpt-models`, `yu agent setup text apply --provider chatgpt --model <slug>`
+and `yu agent setup text chatgpt-logout`. Refresh the list to renew expired
+access when a refresh token is available. The OS keeps one registration per
+desktop user in the encrypted credential store. Signing out clears local tokens
+and attempts remote refresh-token revocation. Registration identity is retained
+for reauthorization. Activities requiring an enforced output cap cannot use this
+plan. Stored keys and environment variables remain separate OpenAI modes.
+
 ### Check a local ChatGPT account
 
 Run `yuos-openai-account` as your desktop user. It asks the ChatGPT desktop
