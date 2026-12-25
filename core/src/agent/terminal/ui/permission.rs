@@ -127,7 +127,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, app: &App, block: Block<
         Paragraph::new(lines).scroll((offset.min(usize::from(u16::MAX)) as u16, 0)),
         content,
     );
-    let buttons = actions(app, inner.width)
+    let buttons = actions(app)
         .into_iter()
         .map(|(decision, text, color)| {
             let style = if app.approval_choice == decision {
