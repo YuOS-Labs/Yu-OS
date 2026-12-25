@@ -43,7 +43,7 @@ engine and private Qt runtime; they must not depend on a distribution
 | `native/caelestia/modules/drawers/{QuietPopup,NotificationPopup}.qml` | Popups that open where QuietMenu does; notification popups |
 | `native/caelestia/modules/drawers/{LiveIsland,IslandWindow}.qml` | Volume, brightness, microphone, input method, next track, charging, file transfer, the Agent at work and toast messages, in one piece of glass that drops out of the Dock |
 | `native/caelestia/modules/drawers/UpdatePrompt.qml`, `native/caelestia/services/UpdateRestart.qml` | Restart prompt for prepared or installed updates, with a scheduled restart and snooze |
-| `native/caelestia/modules/theme/ThemeReveal.qml` | Changes light and dark behind a picture of the desktop, which then opens in a circle from the pointer |
+| `native/caelestia/modules/theme/ThemeReveal.qml` | Changes light and dark behind a picture of the desktop, which then opens in a circle from the pointer. While the appearance in Settings is automatic, it is light from sunrise to sunset (07:00 to 19:00 without weather) |
 | `native/caelestia/modules/background/WidgetCanvas.qml` | Per-display layout, editing and Unified Widget Gallery for Desktop widget cards |
 | `native/caelestia/modules/background/widgets/` | `WidgetCard` and one face per widget, shared by the desktop, the gallery and the clock editor |
 | `native/caelestia/services/WorldClock.qml`, `utils/scripts/world_zones.py` | Cities, UTC offsets, styles and colours of the clock widgets |

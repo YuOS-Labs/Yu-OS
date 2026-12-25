@@ -46,6 +46,21 @@ Scope {
         ready.restart();
     }
 
+    // Light by day and dark by night, while the appearance in Settings is automatic.
+    function follow(): void {
+        if (automatic.text().trim() !== "true")
+            return;
+        const minutes = date => date.getHours() * 60 + date.getMinutes();
+        const now = minutes(new Date());
+        const sunrise = Weather.cc ? minutes(new Date(Weather.cc.sunrise)) : 7 * 60;
+        const sunset = Weather.cc ? minutes(new Date(Weather.cc.sunset)) : 19 * 60;
+        turn.night = now < sunrise || now >= sunset;
+        if (dark.text().trim() === String(turn.night))
+            return;
+        hold();
+        turn.restart();
+    }
+
     onChangedChanged: proceed()
     onPicturesChanged: proceed()
     Component.onCompleted: Quiet.shownPreset = Quiet.themePreset
@@ -62,6 +77,23 @@ Scope {
         interval: 3000
         running: true
         onTriggered: root.settled = true
+    }
+
+    Timer {
+        interval: 60000
+        running: true
+        repeat: true
+        onTriggered: root.follow()
+    }
+
+    // The picture is taken first.
+    Timer {
+        id: turn
+
+        property bool night
+
+        interval: 150
+        onTriggered: dark.setText(String(night))
     }
 
     // Apps repaint in a few frames.
@@ -94,10 +126,29 @@ Scope {
     }
 
     FileView {
+        id: dark
+
         path: `${Quickshell.env("HOME")}/.config/cosmic/com.yuos.Theme.Mode/v1/is_dark`
         watchChanges: true
+        blockLoading: true
         printErrors: false
-        onFileChanged: root.changed = root.holding
+        onFileChanged: {
+            reload();
+            root.changed = root.holding;
+        }
+    }
+
+    FileView {
+        id: automatic
+
+        path: `${Quickshell.env("HOME")}/.config/cosmic/com.yuos.Theme.Mode/v1/auto_switch`
+        watchChanges: true
+        blockLoading: true
+        printErrors: false
+        onFileChanged: {
+            reload();
+            root.follow();
+        }
     }
 
     Socket {
