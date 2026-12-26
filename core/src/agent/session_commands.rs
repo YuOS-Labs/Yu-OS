@@ -62,7 +62,7 @@ pub(super) fn sessions_cmd(args: &[String]) -> Result<Value, String> {
         return sessions_list(args);
     }
     match first {
-        "list" | "" => sessions_list(&args[1..]),
+        "list" | "" => sessions_list(args.get(1..).unwrap_or_default()),
         "title" => sessions_title(&args[1..]),
         "set-title" => sessions_set_title(&args[1..]),
         "count" => sessions_count(&args[1..]),

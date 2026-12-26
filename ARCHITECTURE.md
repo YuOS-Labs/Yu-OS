@@ -1980,7 +1980,8 @@ ownership inside an existing matching owner partition. The repair uses pinned,
 non-symlink directory/file descriptors and accepts only single-link root-owned
 regular files; it never opens SQLite, copies data, changes another owner's
 files or recursively chowns the partition. History readers remain read-only
-under the owner's filesystem identity.
+under the owner's filesystem identity. The owner's own `yu agent` commands for
+this state, such as `sessions`, `recall` and `notes`, open the same partition.
 The residual boundary is honest and documented
 in `core/src/agentd/MODULE.md`: a compromised worker holds the authority of the
 account that submitted the task, and nothing beyond it. A task owned by root is

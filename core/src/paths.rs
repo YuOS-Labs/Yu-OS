@@ -478,10 +478,28 @@ pub fn agent_state_dir() -> PathBuf {
     data_dir().join("agent")
 }
 
+/// The Agent's state of the user this process runs as. `yuosd` runs their tasks and keeps it in
+/// a folder for each user, so the user's own `yu` commands have to look there too. A process
+/// whose data is elsewhere, such as an App or a test, stays with that.
+fn own_agent_state_dir() -> PathBuf {
+    #[cfg(all(unix, not(test)))]
+    {
+        let uid = unsafe { libc::geteuid() };
+        let kept = PathBuf::from(format!("/var/lib/yuos/users/{uid}/agent"));
+        if kept.is_dir()
+            && verified_home_for_uid(uid)
+                .is_ok_and(|home| data_dir() == home.join(".local/share/yuos"))
+        {
+            return kept;
+        }
+    }
+    agent_state_dir()
+}
+
 fn routed_agent_state_dir() -> PathBuf {
     current_owner_uid_override()
         .map(yuosd_user_agent_state_dir)
-        .unwrap_or_else(agent_state_dir)
+        .unwrap_or_else(own_agent_state_dir)
 }
 
 /// Directory for agent's persistent notes (MEMORY.md, USER.md, custom notes).
@@ -492,9 +510,9 @@ pub fn agent_notes_dir() -> PathBuf {
 
 /// Path to the agent's SQLite FTS5 conversation history database.
 /// A yuosd-routed user job uses an owner-owned, UID-partitioned database under
-/// `data_dir/users/<uid>/agent/`; a non-daemon home-only override uses the
-/// user's XDG data directory. Otherwise it remains under `data_dir/agent/`.
-/// Created on first write.
+/// `data_dir/users/<uid>/agent/`, and so do that user's own `yu` commands; a
+/// non-daemon home-only override uses the user's XDG data directory. Otherwise
+/// it remains under `data_dir/agent/`. Created on first write.
 pub fn agent_memory_db_path() -> PathBuf {
     if let Some(uid) = current_owner_uid_override() {
         return yuosd_user_memory_db_path(uid);
@@ -502,7 +520,7 @@ pub fn agent_memory_db_path() -> PathBuf {
     if let Some(home) = current_home_override() {
         return agent_memory_db_path_for_home(&home);
     }
-    agent_state_dir().join("memory.db")
+    own_agent_state_dir().join("memory.db")
 }
 
 pub fn agent_memory_db_path_for_home(home: &Path) -> PathBuf {
