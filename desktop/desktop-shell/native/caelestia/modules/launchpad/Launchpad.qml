@@ -34,6 +34,8 @@ Scope {
         "gnome-system-monitor-kde": true,
         "org.gnome.systemmonitor": true,
         "org.gnome.evince": true,
+        "org.gnome.dejadup": true,
+        "recoll-searchgui": true,
         "org.fcitx.fcitx5": true,
         "fcitx5-configtool": true,
         "org.fcitx.fcitx5-migrator": true,

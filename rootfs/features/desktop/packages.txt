@@ -413,8 +413,6 @@ gnome-disk-utility
 sound-theme-freedesktop
 
 # --- Consumer utility baseline ---
-# deja-dup: simple backup/restore GUI.
-deja-dup
 # gnome-logs: journal viewer for users who should not have to learn
 # journalctl before reporting a crash.
 gnome-logs
@@ -549,7 +547,7 @@ iw
 
 # --- Local document full-text search (apps/docs) ---
 # Recoll provides the Xapian-backed full-text index and the recollq /
-# recollindex / recoll CLIs. apps/docs wraps recollq + recollindex to
+# recollindex CLIs. apps/docs wraps recollq + recollindex to
 # expose docs.search / docs.index / docs.status / docs.configure to the
 # AI agent. Defaults to indexing ~/Documents ~/Desktop ~/Downloads
 # (see overlay/etc/skel/.recoll/recoll.conf for the seeded user config).
@@ -559,4 +557,4 @@ iw
 # create / modify / delete.
 # Pulls in poppler-utils, antiword, unrtf, etc. as recommends for the
 # PDF / Office / RTF format filters.
-recoll
+recollcmd

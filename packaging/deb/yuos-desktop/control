@@ -37,7 +37,7 @@ Depends: yuos-core (>= __MIN_CORE__), yuos-base (>= __MIN_BASE__), yuos-abi-__AB
  __THERMALD_DEP__unattended-upgrades, geoclue-2.0, gir1.2-geoclue-2.0, libkf6i18nlocaledata6, fprintd, libpam-fprintd,
  helium-bin (>= 0.22.1.1-1), eog, file-roller, gnome-calculator,
  gnome-disk-utility, sound-theme-freedesktop,
- deja-dup, gnome-logs, baobab, seahorse, gnome-font-viewer,
+ gnome-logs, baobab, seahorse, gnome-font-viewer,
  gnome-characters, cheese, copyq, wl-clipboard, orca, brltty,
  xdg-desktop-portal, xdg-desktop-portal-gtk, xdg-desktop-portal-hyprland,
  qt5-xdgdesktopportal-platformtheme, qt6-xdgdesktopportal-platformtheme, grim, slurp, xdg-utils, systemd-zram-generator,
@@ -46,7 +46,7 @@ Depends: yuos-core (>= __MIN_CORE__), yuos-base (>= __MIN_BASE__), yuos-abi-__AB
  network-manager-l2tp, network-manager-l2tp-gnome, wireguard-tools,
  va-driver-all, __VAAPI_INTEL_NONFREE_DEP__gstreamer1.0-vaapi, v4l-utils,
  libcamera-tools, modemmanager, network-manager-config-connectivity-debian,
- gnome-bluetooth-sendto, recoll
+ gnome-bluetooth-sendto, recollcmd
 Recommends: __APP_RECOMMENDS__
 Conflicts: yuos-apps-desktop, yuos-app-desktop-shell
 Description: Yu OS — graphical desktop environment

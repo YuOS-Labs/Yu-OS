@@ -35,7 +35,7 @@ Depends: yuos-core (>= __MIN_CORE__), yuos-abi-__ABI__, adduser, libpam0g, debco
  cups-pk-helper, simple-scan, sane-airscan, ipp-usb, sane-utils,
  __THERMALD_DEP__geoclue-2.0, gir1.2-geoclue-2.0, libkf6i18nlocaledata6, fprintd, libpam-fprintd,
  helium-bin (>= 0.22.1.1-1), eog, papers, file-roller, gnome-calculator,
- gnome-disk-utility, sound-theme-freedesktop, deja-dup,
+ gnome-disk-utility, sound-theme-freedesktop,
  gnome-logs, baobab, seahorse, gnome-font-viewer, gnome-characters, copyq,
  wl-clipboard, orca, brltty, xdg-desktop-portal, xdg-desktop-portal-gtk,
  xdg-desktop-portal-hyprland, qt5-xdgdesktopportal-platformtheme,
@@ -44,7 +44,7 @@ Depends: yuos-core (>= __MIN_CORE__), yuos-abi-__ABI__, adduser, libpam0g, debco
  network-manager-l2tp, network-manager-l2tp-gnome, wireguard-tools,
  va-driver-all, __VAAPI_INTEL_NONFREE_DEP__gstreamer1.0-vaapi, v4l-utils,
  libcamera-tools, modemmanager, network-manager-config-connectivity-ubuntu,
- gnome-bluetooth-sendto, recoll
+ gnome-bluetooth-sendto, recollcmd
 Recommends: __APP_RECOMMENDS__, v4l2loopback-dkms
 Description: Yu OS — graphical desktop for Ubuntu
  Adds the Yu OS Hyprland desktop and its greetd login to an existing Ubuntu
