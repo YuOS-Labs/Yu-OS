@@ -48,6 +48,8 @@ Scope {
             return;
         const item = current;
         queue = queue.slice(1);
+        if (item.damaged)
+            return;
         if (item.stopped) {
             // What is left of the app can't draw its window any more.
             const relaunch = choice === "reopen" ? item.dockId : "";
@@ -102,6 +104,19 @@ Scope {
             const title = Tr.tr("Force-quit %1").arg(procName);
             const body = Tr.tr("Exceeded memory safety limit · freed %1").arg(sizeLabel);
             Toaster.toast(title, body, "memory", Toast.Warning);
+            return;
+        }
+
+        if (msg.event === "app_damaged") {
+            const item = {
+                conn: null,
+                appClass: `${msg.app}`,
+                appTitle: `${msg.name}`,
+                label: displayNameFor(`${msg.app}`, `${msg.name}`),
+                damaged: true,
+                inStore: msg.in_store === true
+            };
+            queue = queue.filter(other => !(other.damaged && other.appClass === item.appClass)).concat([item]);
             return;
         }
 
@@ -169,16 +184,17 @@ Scope {
         id: prompt
 
         readonly property string stopped: root.asked?.stopped ?? ""
-        readonly property string mainChoice: !stopped ? "terminate" : Quiet.desktopEntry(root.asked?.dockId ?? "") ? "reopen" : "close"
-        readonly property string otherChoice: stopped ? "close" : "wait"
+        readonly property bool damaged: root.asked?.damaged ?? false
+        readonly property string mainChoice: damaged ? "close" : !stopped ? "terminate" : Quiet.desktopEntry(root.asked?.dockId ?? "") ? "reopen" : "close"
+        readonly property string otherChoice: stopped || damaged ? "close" : "wait"
 
         name: "yuos-anr"
         shown: root.active
         picture: root.asked ? Quiet.appIcon(root.asked.appClass, root.asked.appTitle) : ""
         badge: "M8 3 V9 M8 12.6 V12.8"
         badgeColor: "#ff3b30"
-        title: (stopped ? Tr.tr("“%1” was closed by the system") : Tr.tr("“%1” is not responding")).arg(root.asked?.label ?? "")
-        message: stopped ? Tr.tr("Memory ran out. It was using %1.").arg(stopped) : ""
+        title: (damaged ? Tr.tr("“%1” is damaged and can't be opened") : stopped ? Tr.tr("“%1” was closed by the system") : Tr.tr("“%1” is not responding")).arg(root.asked?.label ?? "")
+        message: stopped ? Tr.tr("Memory ran out. It was using %1.").arg(stopped) : root.asked?.inStore ? Tr.tr("Reinstall it from the App Store.") : ""
         onAccepted: root.respond(mainChoice)
         onRejected: root.respond(otherChoice)
 
@@ -189,7 +205,7 @@ Scope {
             PromptButton {
                 label: prompt.mainChoice === "reopen" ? Tr.tr("Reopen") : prompt.mainChoice === "close" ? Tr.tr("OK") : Tr.tr("Force Quit")
                 primary: true
-                tint: prompt.stopped ? Quiet.accent : "#ff3b30"
+                tint: prompt.stopped || prompt.damaged ? Quiet.accent : "#ff3b30"
                 onClicked: root.respond(prompt.mainChoice)
             }
             PromptButton {

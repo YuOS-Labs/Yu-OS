@@ -832,6 +832,13 @@ fn dispatch_with_stdin_impl(
         return Ok(Some(value.to_string()));
     }
 
+    // The Dock and Launchpad start Yu OS Apps directly, after asking this.
+    if name == "__app-damaged" {
+        let app = args.get(1).and_then(|id| apps::find(&apps_dir(), id));
+        let damaged = app.is_some_and(|app| app_commands::tell_if_damaged(&app));
+        return Ok(Some(json!({ "damaged": damaged }).to_string()));
+    }
+
     if name == "__error-notify" {
         let title = args
             .get(1)

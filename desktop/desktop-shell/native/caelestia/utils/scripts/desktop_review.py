@@ -267,6 +267,18 @@ def signed_by_yu_os(app_dir: Path) -> bool:
         return False
 
 
+def damaged(app_dir: Path) -> bool:
+    """Whether an App no longer matches its signature. `yu` then tells the owner."""
+    proc = subprocess.run(
+        ["/usr/local/bin/yu", "__app-damaged", app_dir.name],
+        stdout=subprocess.PIPE,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    return proc.returncode == 0 and json.loads(proc.stdout)["damaged"]
+
+
 def open_in_sandbox(kind: str, selection: str) -> bool:
     """Apps that Yu OS did not sign start in their sandbox, which the desktop sets up."""
     action = "activate" if kind == "activate" else "run"
@@ -406,7 +418,7 @@ def main(args: list[str]) -> int:
         ):
             emit(submitted=True)
             return 0
-        if launch_browser(home, new_window=(kind == "launch")):
+        if damaged(APPS_ROOT / "yuos-browser") or launch_browser(home, new_window=(kind == "launch")):
             emit(submitted=True)
             return 0
 
@@ -415,6 +427,9 @@ def main(args: list[str]) -> int:
         submitted = open_in_sandbox(kind, selection)
         emit(submitted=submitted)
         return 0 if submitted else 1
+    if app_dir is not None and damaged(app_dir):
+        emit(submitted=True)
+        return 0
     if app_dir is not None and launch_yuos_app(app_dir, kind, selection, home):
         emit(submitted=True)
         return 0

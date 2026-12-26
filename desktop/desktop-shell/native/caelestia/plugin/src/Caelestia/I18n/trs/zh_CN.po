@@ -144,6 +144,15 @@ msgstr "内存占用过高，已释放 %1"
 
 #: modules/anr/AppNotResponding.qml
 #, qt-format
+msgid "“%1” is damaged and can't be opened"
+msgstr "“%1”已损坏，无法打开"
+
+#: modules/anr/AppNotResponding.qml
+msgid "Reinstall it from the App Store."
+msgstr "请从应用商店重新安装。"
+
+#: modules/anr/AppNotResponding.qml
+#, qt-format
 msgid "“%1” was closed by the system"
 msgstr "“%1”已被系统关闭"
 

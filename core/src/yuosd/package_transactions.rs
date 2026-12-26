@@ -956,6 +956,7 @@ async fn execute(
     .await?;
     *record = read(&record.request_id)?;
     completed_children(record)?;
+    backend::remove_leftovers(record.plan.as_ref().unwrap())?;
     let completion = backend::verify(&record.operation, record.plan.as_ref().unwrap()).await?;
     record.completion = Some(completion);
     record.phase = Phase::Applied;

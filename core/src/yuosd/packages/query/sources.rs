@@ -97,6 +97,12 @@ pub(super) async fn store(owner: u32) -> Result<Value, String> {
     };
 
     let architecture = crate::apps::store::architecture();
+    let dpkg_version = |package: &str| {
+        dpkg_versions
+            .get(package)
+            .or_else(|| dpkg_versions.get(&format!("{package}:{architecture}")))
+            .cloned()
+    };
     let mut apps = Vec::new();
     for record in catalog
         .apps
@@ -117,12 +123,7 @@ pub(super) async fn store(owner: u32) -> Result<Value, String> {
                     .filter(|receipt| receipt.content_digest == digest);
                 let current = receipt
                     .map(|receipt| receipt.release_version.clone())
-                    .or_else(|| {
-                        dpkg_versions
-                            .get(&package.package)
-                            .or_else(|| dpkg_versions.get(&format!("{}:{architecture}", package.package)))
-                            .cloned()
-                    })
+                    .or_else(|| dpkg_version(&package.package))
                     .unwrap_or_else(|| installed_pkg.version().to_string());
                 let needs_update = if digest == record.provenance.content_digest {
                     false
@@ -131,7 +132,19 @@ pub(super) async fn store(owner: u32) -> Result<Value, String> {
                 };
                 (Some(current), needs_update)
             }
-            None => (None, false),
+            // A damaged App is replaced by its update.
+            None => discovered
+                .quarantined
+                .get(&record.app_id)
+                .map(|app| {
+                    receipts
+                        .get(&record.app_id)
+                        .map(|receipt| receipt.release_version.clone())
+                        .or_else(|| dpkg_version(&package.package))
+                        .unwrap_or_else(|| app.manifest.version.clone())
+                })
+                .filter(|current| Version::parse(current).ok().is_none_or(|ver| ver < release))
+                .map_or((None, false), |current| (Some(current), true)),
         };
         apps.push(json!({
             "id": record.app_id,

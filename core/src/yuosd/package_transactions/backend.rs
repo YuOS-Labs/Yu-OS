@@ -861,6 +861,24 @@ async fn verify_action(action: &Action) -> Result<(), String> {
     Ok(())
 }
 
+/// An App is its whole directory. dpkg leaves the files it did not install, such as
+/// those of an update from the App Store.
+pub(super) fn remove_leftovers(plan: &Plan) -> Result<(), String> {
+    for removed in &plan.removed_apps {
+        // With its manifest the App is still installed, and `verify` says so.
+        if removed.directory.join("app.json").exists() {
+            continue;
+        }
+        match std::fs::remove_dir_all(&removed.directory) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("remove {}: {error}", removed.directory.display()))
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 pub(super) async fn verify(operation: &Operation, plan: &Plan) -> Result<Value, String> {
     if !plan.actions.is_empty() && !plan.delivery.hook_consumed {
         return Err("No protected Root dispatch receipt exists; recovery cannot replay APT".into());

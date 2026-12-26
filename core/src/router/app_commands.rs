@@ -134,6 +134,9 @@ pub(super) fn dispatch_app(
 
     // GUI selection consumes exactly one token; all following argv is literal.
     if let Some(selected) = app.manifest.gui_entry_for_cli(&args[1])? {
+        if tell_if_damaged(app) {
+            return Err(app.quarantine_reason().unwrap_or_default().to_string());
+        }
         require_runnable(app)?;
         return launch_app_gui(app_name, selected.name, selected.exec, &args[2..], app);
     }
@@ -274,6 +277,37 @@ pub(super) fn require_runnable(app: &apps::App) -> Result<(), String> {
         })?;
     crate::provenance::audit("provenance.app_launch", verified.audit_facts());
     Ok(())
+}
+
+/// Whether a signed App no longer matches its signature. The desktop tells the owner.
+pub(super) fn tell_if_damaged(app: &apps::App) -> bool {
+    use crate::provenance::envelope::ENVELOPE_FILE;
+
+    if app.is_verified() || !app.dir.join(ENVELOPE_FILE).is_file() {
+        return false;
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") {
+        use crate::i18n::{system_language, Locale};
+        use std::io::Write;
+
+        let id = app.manifest.id.as_str();
+        let language = system_language()
+            .and_then(|language| Locale::parse(&language))
+            .unwrap_or(Locale::En);
+        let message = json!({
+            "event": "app_damaged",
+            "app": id,
+            "name": app.manifest.name.get(language),
+            "in_store": !apps::store::SYSTEM_APPS.contains(&id),
+        });
+        // Without a desktop there is only the error on the command line.
+        let _ = std::os::unix::net::UnixStream::connect(
+            Path::new(&runtime).join("yuos-anr-dialog.sock"),
+        )
+        .and_then(|mut shell| writeln!(shell, "{message}"));
+    }
+    true
 }
 
 pub(super) fn schema_requested(args: &[String]) -> bool {

@@ -991,6 +991,8 @@ Flatpak removals or repository changes remain outside the Store. Use **Check
 OS status** to inspect a retained operation and reconcile an uncertain outcome
 without retrying the mutation.
 Removing a catalog listing does not uninstall it or discard historic releases.
+Uninstalling an App removes its whole directory, including files that APT did
+not install, such as those of an App Store update.
 
 ## App AI Budget in Settings
 

@@ -599,6 +599,9 @@ rather than dropped:
   refuse it.
 - Skills and MCP packages appear in the loader/discovery diagnostics
   with the same reason.
+- Opening a signed App whose files no longer match shows the owner that it is
+  damaged. The App Store offers its update, which replaces the whole directory;
+  without a newer version it offers to install it again.
 
 ## Workflows
 
