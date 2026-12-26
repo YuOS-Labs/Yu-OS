@@ -1,7 +1,6 @@
 [Unit]
 Description=Yu OS clipboard history
 PartOf=yuos-desktop-session.target
-ConditionFileIsExecutable=/usr/lib/yuos/apps/yuos-clipboard-history/bin/yuos-clipboard-history
 
 [Service]
 ExecStart=/usr/lib/yuos/apps/yuos-clipboard-history/bin/yuos-clipboard-history --watch

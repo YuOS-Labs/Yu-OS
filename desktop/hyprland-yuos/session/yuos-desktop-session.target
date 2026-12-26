@@ -2,7 +2,7 @@
 Description=Yu OS desktop session
 BindsTo=graphical-session.target
 After=graphical-session-pre.target
-Wants=graphical-session-pre.target yuos-agent-bridge.service yuos-screen-reader.service yuos-input-method.service yuos-clipboard.service ydotool.service yuos-memory-guard.service
+Wants=graphical-session-pre.target yuos-agent-bridge.service yuos-screen-reader.service yuos-input-method.service yuos-clipboard.path ydotool.service yuos-memory-guard.service
 Wants=yuos-files-desktop.service
 Wants=yuos-user-dirs.service
 Wants=yuos-sign-in-profile.service yuos-sign-in-profile.path

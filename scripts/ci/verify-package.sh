@@ -165,6 +165,7 @@ case "$component" in
             usr/lib/systemd/user/mpris-proxy.service.d/10-yuos-shutdown.conf
             usr/lib/systemd/user/yuos-input-method.service
             usr/lib/systemd/user/yuos-clipboard.service
+            usr/lib/systemd/user/yuos-clipboard.path
             usr/lib/NetworkManager/dispatcher.d/70-yuos-driver-setup
             usr/lib/NetworkManager/dispatcher.d/no-wait.d/70-yuos-automatic-timezone
             usr/lib/systemd/system/yuos-automatic-timezone.service

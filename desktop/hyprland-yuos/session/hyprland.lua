@@ -256,7 +256,7 @@ hl.bind("SUPER + T", hl.dsp.exec_cmd("/usr/libexec/yuos-app-launch -- /usr/lib/y
 hl.bind("SUPER + Return", hl.dsp.exec_cmd("/usr/libexec/yuos-app-launch -- /usr/lib/yuos/apps/yuos-term/bin/yuos-term"))
 hl.bind("SUPER + I", hl.dsp.exec_cmd("/usr/libexec/yuos-app-launch -- /usr/lib/yuos/apps/yuos-settings/bin/yuos-settings --gui"))
 hl.bind("SUPER + Space", hl.dsp.exec_cmd("/usr/libexec/yuos-app-launch -- /usr/bin/yuos-launcher"))
-hl.bind("SUPER + V", hl.dsp.exec_cmd("/usr/libexec/yuos-app-launch -- /usr/bin/yuos-clipboard-history"))
+hl.bind("SUPER + V", hl.dsp.exec_cmd("/usr/libexec/yuos-app-launch -- /usr/local/bin/yu app yuos-clipboard-history --gui"))
 local agent_ui = "/usr/local/bin/yuos-agent-ui"
 local function yuos_mono_ms()
     local f = io.open("/proc/uptime", "r")
@@ -619,7 +619,7 @@ hl.bind("XF86KbdBrightnessDown", hl.dsp.exec_cmd(yuos_system.KeyboardBrightnessD
 hl.bind("XF86KbdLightOnOff",     hl.dsp.exec_cmd("brightnessctl -d '*kbd_backlight*' set 25%+ || true"), { locked = true })
 hl.bind("XF86RFKill",            hl.dsp.exec_cmd("if [ \"$(nmcli radio wifi)\" = \"enabled\" ]; then nmcli radio wifi off; else nmcli radio wifi on; fi"), { locked = true })
 hl.bind("XF86WLAN",              hl.dsp.exec_cmd("if [ \"$(nmcli radio wifi)\" = \"enabled\" ]; then nmcli radio wifi off; else nmcli radio wifi on; fi"), { locked = true })
-hl.bind("XF86Calculator",        hl.dsp.exec_cmd("/usr/libexec/yuos-app-launch -- /usr/bin/yuos-calculator"))
+hl.bind("XF86Calculator",        hl.dsp.exec_cmd("/usr/libexec/yuos-app-launch -- /usr/local/bin/yu app yuos-calculator --gui"))
 hl.bind("SUPER + Z", hl.dsp.layout("snap menu"))
 hl.bind("SUPER + SHIFT + left",  hl.dsp.layout("snap left"))
 hl.bind("SUPER + SHIFT + right", hl.dsp.layout("snap right"))
