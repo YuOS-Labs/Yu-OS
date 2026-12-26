@@ -17,7 +17,7 @@ Singleton {
     readonly property string label: {
         if (!rawIcon || rawIcon.includes("latin") || rawIcon.includes("keyboard"))
             return "EN";
-        if (rawIcon.includes("rime") || rawIcon.includes("pinyin") || rawIcon.includes("wubi") || rawIcon.includes("cangjie"))
+        if (/rime|pinyin|shuangpin|ziranma|wubi|cangjie|erbi|wanfeng|bingchan|dianbaoma/.test(rawIcon))
             return "中";
         if (rawIcon.includes("mozc") || rawIcon.includes("anthy") || rawIcon.includes("kkc") || rawIcon.includes("skk"))
             return "あ";
