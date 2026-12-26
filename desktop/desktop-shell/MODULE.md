@@ -46,7 +46,7 @@ engine and private Qt runtime; they must not depend on a distribution
 | `native/caelestia/modules/theme/ThemeReveal.qml` | Changes light and dark behind a picture of the desktop, which then opens in a circle from the pointer. While the appearance in Settings is automatic, it is light from sunrise to sunset (07:00 to 19:00 without weather) |
 | `native/caelestia/modules/background/WidgetCanvas.qml` | Per-display layout, editing and Unified Widget Gallery for Desktop widget cards |
 | `native/caelestia/modules/background/widgets/` | `WidgetCard` and one face per widget, shared by the desktop, the gallery and the clock editor |
-| `native/caelestia/services/AppLock.qml` | Apps that open only with the sign-in password: which ones, when they lock again, and asking. An App asks for it with `X-YuOS-Locked` in its desktop entry's `Categories`; the owner's choices are in `~/.config/yuos/app-locks.json`. The compositor config keeps their windows hidden |
+| `native/caelestia/services/AppLock.qml` | Apps that open only with the sign-in password: which ones, when they lock again, and asking. Previews, notifications and widgets ask it what to hide. An App asks for a lock with `X-YuOS-Locked` in its desktop entry's `Categories`; the owner's choices are in `~/.config/yuos/app-locks.json`. The compositor config keeps their windows hidden |
 | `native/caelestia/services/WorldClock.qml`, `utils/scripts/world_zones.py` | Cities, UTC offsets, styles and colours of the clock widgets |
 | `native/caelestia/plugin/` | Original native C++ QML extensions |
 | `native/caelestia/plugin/src/Caelestia/I18n/` | `Tr` translation service; UI text is English source strings in `Tr.*` calls, with Simplified Chinese in `trs/zh_CN.po` |

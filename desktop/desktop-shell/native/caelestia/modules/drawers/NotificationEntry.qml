@@ -47,9 +47,9 @@ Item {
             Layout.fillWidth: true
             appName: root.notif.appName
             icon: Quiet.appIcon(root.notif.appId, root.notif.appName)
-            picture: root.notif.picture
-            summary: root.notif.summary
-            body: root.notif.body
+            picture: root.notif.hidden ? "" : root.notif.picture
+            summary: root.notif.hidden ? root.notif.appName : root.notif.summary
+            body: root.notif.hidden ? Tr.tr("New notification") : root.notif.body
             time: root.showTime && !hover.hovered ? Time.time(new Date(root.notif.time)) : ""
 
             Tool {
@@ -76,7 +76,7 @@ Item {
         }
 
         RowLayout {
-            visible: root.notif.actions.length > 0
+            visible: root.notif.actions.length > 0 && !root.notif.hidden
             Layout.fillWidth: true
             spacing: 8
 

@@ -2842,3 +2842,11 @@ msgstr "请输入登录密码来打开。"
 #: services/AppLock.qml
 msgid "Your password could not be checked."
 msgstr "无法验证你的密码。"
+
+#: services/WidgetHub.qml
+msgid "Locked"
+msgstr "已锁定"
+
+#: modules/drawers/NotificationEntry.qml
+msgid "New notification"
+msgstr "新通知"

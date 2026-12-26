@@ -15,7 +15,17 @@ Singleton {
 
     property var appCatalog: null
     property string catalogError: ""
-    property var snapshots: ({})
+    property var fetched: ({})
+    // What widgets show, which is nothing of an App that is locked.
+    readonly property var snapshots: {
+        const shown = Object.assign({}, fetched);
+        for (const key of Object.keys(shown)) {
+            const info = itemByKey(key);
+            if (AppLock.hides(info.desktopId || info.appId, info.appName))
+                shown[key] = { symbol: "lock", tint: "#8e8e93", title: info.appName, detail: Tr.tr("Locked") };
+        }
+        return shown;
+    }
     property var snapshotErrors: ({})
     property var snapshotFetchedAt: ({})
     property var requestQueue: []
@@ -402,9 +412,9 @@ Singleton {
                     } catch (e) {}
                     if (req.mode === "snapshot") {
                         if (reply?.ok && reply.result) {
-                            const nextSnap = Object.assign({}, root.snapshots);
+                            const nextSnap = Object.assign({}, root.fetched);
                             nextSnap[req.key] = reply.result;
-                            root.snapshots = nextSnap;
+                            root.fetched = nextSnap;
 
                             const nextErr = Object.assign({}, root.snapshotErrors);
                             delete nextErr[req.key];
@@ -518,7 +528,7 @@ Singleton {
             return;
         if (!force) {
             const lastAt = Number(snapshotFetchedAt[key]) || 0;
-            const ttlSec = Math.max(30, Number(snapshots[key]?.refresh_seconds) || 180);
+            const ttlSec = Math.max(30, Number(fetched[key]?.refresh_seconds) || 180);
             if (lastAt > 0 && (Date.now() - lastAt) < ttlSec * 1000)
                 return;
         }

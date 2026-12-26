@@ -44,9 +44,12 @@ Singleton {
         return lockedApp(name) !== "";
     }
 
-    // For a notification or widget, which knows its App by an id or only by its name.
+    // For a notification or widget, which knows its App by the id in app.json or only by its name.
     function hides(appId: string, appName: string): bool {
-        return isLocked(appId) || (locked?.some(id => Quiet.title(id) === appName) ?? false);
+        // "yuos-voice-memos" opens as com.yuos.VoiceMemos.
+        const plain = name => name.toLowerCase().split(".").pop().replace(/^yuos-|-/g, "");
+        return isLocked(appId)
+            || (locked?.some(id => Quiet.title(id) === appName || [appId, appName].map(plain).includes(plain(id))) ?? false);
     }
 
     function windowsOf(id: string): var {
@@ -165,7 +168,13 @@ Singleton {
         watchChanges: true
         printErrors: false
         onFileChanged: reload()
-        onLoaded: root.chosen = JSON.parse(text())
+        onLoaded: {
+            const next = JSON.parse(text());
+            // An App in use while it is chosen stays open until it is closed or left alone.
+            const inUse = next.filter(id => root.chosen && !root.chosen.includes(id) && root.windowsOf(id).length > 0);
+            root.unlocked = [...root.unlocked, ...inUse.map(id => Quiet.dockId(id))];
+            root.chosen = next;
+        }
         onLoadFailed: root.chosen = []
     }
 }
