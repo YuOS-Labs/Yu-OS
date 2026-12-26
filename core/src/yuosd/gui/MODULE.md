@@ -234,6 +234,16 @@ descriptor or a sibling path. Every snapshot read checks the live instance
 cgroup and the exact Root-held file lease. The snapshot does not change the
 window's rights.
 
+### Owner confirmation
+
+`gui.owner.confirm` asks whoever is at the computer for their sign-in password,
+on behalf of any App, and answers whether they gave it. It needs no permission,
+grants nothing, and an App that wants it needs no change to the OS. Root names
+the App from its package: the instance's own on a private endpoint, or the
+installed App whose program the caller descends from. The reason comes from the
+App, as text. polkit and PAM check the password, which the App never receives;
+an answer is never kept for the next question.
+
 ### Display lease
 
 The Root [display registry](../../../../crates/yuos-display-registry/MODULE.md) supplies the
@@ -264,6 +274,7 @@ identity, the App grant and the owner's App permissions.
 | `manager.rs` | Reservation, exact launcher ownership, results and checked retirement barriers |
 | `supervision.rs` | Sandbox/cgroup preparation, binding, creator installation and cleanup |
 | `file_picker.rs`, `file_picker_open.rs` | The OS file chooser and the read-only snapshot of a selected file |
+| `owner.rs` | The owner's answer to an App that asks whether it is them |
 | `desktop_review.rs`, `desktop_events.rs`, `system_settings.rs` | One-shot desktop effects, the window/workspace event stream and closed machine settings |
 | `broker.rs` | Instance-local authenticated provider relay into ordinary broker authorization |
 | `../capture/gui.rs`, `../capture/portal/interactive.rs` | One correlated interactive request, live screen spend and checked OS portal/helper retirement |

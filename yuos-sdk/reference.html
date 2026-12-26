@@ -120,7 +120,7 @@
 
       <h2 id="permissions">Permissions</h2>
       <p>Declare each permission once, in the top-level <code>permissions</code> array: <code>"permissions": ["network", "files"]</code>. It covers the whole App: commands, MCP tools, windows and background services. Commands and tools have no permissions of their own, and an App whose <code>app.json</code> has a <code>needs</code> field does not install.</p>
-      <p>The App's own data, files the user picks (<code>gui.open_file()</code>) or names on the command line (<code>"kind": "path"</code>), windows and dialogs, copying to the clipboard, and playing sound need no permission.</p>
+      <p>The App's own data, files the user picks (<code>gui.open_file()</code>) or names on the command line (<code>"kind": "path"</code>), windows and dialogs, making sure it's the owner (<code>gui.confirm_owner()</code>), copying to the clipboard, and playing sound need no permission.</p>
 
       <table class="summary-table">
         <thead><tr><th>Permission</th><th>What the App can do</th><th>When the user is asked</th></tr></thead>

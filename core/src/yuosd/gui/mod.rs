@@ -22,6 +22,8 @@ mod manager;
 #[cfg(target_os = "linux")]
 mod output;
 #[cfg(target_os = "linux")]
+mod owner;
+#[cfg(target_os = "linux")]
 mod proxy;
 #[cfg(target_os = "linux")]
 pub(crate) mod retirement;
@@ -55,6 +57,35 @@ pub(crate) async fn host_system_settings(
 ) -> Result<serde_json::Value, crate::yuosd::protocol::BrokerError> {
     Err(crate::yuosd::protocol::BrokerError::authorization(
         "machine settings require the exact OS-started Settings window",
+    ))
+}
+
+/// For an App without a private endpoint, because it runs directly as its owner.
+#[cfg(target_os = "linux")]
+pub(crate) async fn host_confirm_owner(
+    params: serde_json::Value,
+    client: &crate::yuosd::client_identity::ClientIdentity,
+) -> Result<serde_json::Value, crate::yuosd::protocol::BrokerError> {
+    use crate::yuosd::authority::{detect_host_official_app_id, is_official_caller};
+    let uid = client
+        .require_uid()
+        .map_err(crate::yuosd::protocol::BrokerError::authorization)?;
+    if !is_official_caller(client) {
+        return Err(crate::yuosd::protocol::BrokerError::authorization(
+            "confirming the owner requires the App's own GUI endpoint",
+        ));
+    }
+    let app = client.pid.and_then(detect_host_official_app_id);
+    owner::confirm(params, uid, app.as_deref().unwrap_or_default()).await
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) async fn host_confirm_owner(
+    _params: serde_json::Value,
+    _client: &crate::yuosd::client_identity::ClientIdentity,
+) -> Result<serde_json::Value, crate::yuosd::protocol::BrokerError> {
+    Err(crate::yuosd::protocol::BrokerError::authorization(
+        "confirming the owner requires the App's own GUI endpoint",
     ))
 }
 

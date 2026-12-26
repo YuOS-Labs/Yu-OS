@@ -2311,6 +2311,16 @@ routes! {
         body: body::NoBody,
         run: |c| super::notifications::gui::wait(c.client).await,
     }
+    GuiOwnerConfirm {
+        name: "gui.owner.confirm",
+        access: Access::User,
+        kind: Kind::Query,
+        budget: Budget::query(),
+        authority: peer(Audience::GuiResource),
+        body: body::GuiOwnerConfirm,
+        audit: &[("session", FieldRule::Token)],
+        run: |c| super::gui::host_confirm_owner(c.params, c.client).await,
+    }
     NotificationPresentationControl {
         name: "notification.presentation.control",
         access: Access::User,

@@ -171,6 +171,7 @@ msgid "Reopen"
 msgstr "重新打开"
 
 #: modules/anr/AppNotResponding.qml
+#: modules/polkit/PolkitPrompt.qml
 msgid "OK"
 msgstr "好"
 
@@ -1011,10 +1012,6 @@ msgstr "系统设置"
 #: modules/polkit/PolkitPrompt.qml
 msgid "Privacy & Security"
 msgstr "隐私与安全"
-
-#: modules/polkit/PolkitPrompt.qml
-msgid "Passwords"
-msgstr "密码"
 
 #: modules/polkit/PolkitPrompt.qml
 #: services/Quiet.qml

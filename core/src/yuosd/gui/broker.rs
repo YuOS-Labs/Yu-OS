@@ -424,6 +424,17 @@ async fn serve(
                     Ok(value) => Response::ok(request.id, value),
                     Err(error) => Response::handler_error(request.id, error),
                 }
+            } else if request.command == Command::GuiOwnerConfirm {
+                let result = tokio::select! {
+                    _ = shutdown.changed() => return,
+                    result = Box::pin(super::owner::confirm(
+                        request.params, endpoint.registration.owner(), endpoint.registration.launch.app_id()
+                    )) => result,
+                };
+                match result {
+                    Ok(value) => Response::ok(request.id, value),
+                    Err(error) => Response::handler_error(request.id, error),
+                }
             } else if request.command == Command::GuiPackageIntent {
                 let bound = endpoint.process.get().expect("authenticated bound GUI process");
                 match crate::yuosd::packages::gui::request(

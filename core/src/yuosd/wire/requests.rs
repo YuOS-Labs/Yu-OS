@@ -59,6 +59,13 @@ pub struct DesktopLock {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct GuiOwnerConfirm {
+    pub session: Token,
+    pub reason: Text<256>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct UnlockDevices {
     pub action: Token<32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -280,8 +280,10 @@ def describe_request(action_id: str, message: str, icon_name: str, details: dict
 
     if any(k in action_id for k in ("packagekit", "flatpak", "apt", "yuos.desktop.software")):
         return {"title": "App Store", "subtitle": cleaned, "actionVerb": "Unlock", "iconKind": "store", "iconName": icon_name}
-    if action_id == "org.yuos.desktop.passwords":
-        return {"title": "Passwords", "subtitle": cleaned, "actionVerb": "Unlock", "iconKind": "", "iconName": "com.yuos.Passwords"}
+    if action_id == "org.yuos.desktop.confirm-owner":
+        # yuos-system-settings puts the App's id, its name and what it is for in these two.
+        name, _, reason = message.partition("\n")
+        return {"title": name, "subtitle": " ".join(reason.split()), "actionVerb": "OK", "app": icon_name}
     return {
         "title": "System Settings",
         "subtitle": cleaned,

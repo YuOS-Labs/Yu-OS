@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
-"""Administrator authentication for closed actions from the system Settings GUI."""
+"""Administrator authentication for closed actions from the system Settings GUI, and
+the owner's own for an App that asks whether it's them."""
 
 import grp
 import json
@@ -17,8 +18,8 @@ LOGIN = "/usr/libexec/yuos-desktop-login"
 UPDATES = "/usr/libexec/yuos-updates"
 SERVICE = "org.freedesktop.login1"
 ACCOUNT_ACTIONS = {"create-user", "set-user-password"}
-# yuosd asks for these before a change for everyone.
-YUOSD_ACTIONS = {"authorize-software": "software", "authorize-system": "system"}
+# yuosd asks for the first two before a change for everyone, and for the last when an App does.
+YUOSD_ACTIONS = {"authorize-software": "software", "authorize-system": "system", "confirm-owner": "confirm-owner"}
 TIMEZONE_ACTIONS = {"enable-automatic-timezone", "disable-automatic-timezone"}
 AUTOMATIC_TIMEZONE = Path("/etc/yuos/automatic-timezone")
 
@@ -56,7 +57,7 @@ def active_session(bus, uid, remote=False):
     raise PermissionError("An active, unlocked local desktop is required")
 
 
-def authorize(uid, session, action):
+def authorize(uid, session, action, details):
     # The sandbox lives outside the logind scope. Authenticate against the
     # installed session subscriber, never an App-supplied PID or a root leader.
     scope = Path(f"/sys/fs/cgroup/user.slice/user-{uid}.slice/session-{session}.scope")
@@ -73,7 +74,8 @@ def authorize(uid, session, action):
         try:
             subprocess.run(
                 ("/usr/bin/pkcheck", "--action-id", "org.yuos.desktop." + action,
-                 "--process", f"{pid},{start},{uid}", "--allow-user-interaction"),
+                 "--process", f"{pid},{start},{uid}", "--allow-user-interaction",
+                 *(part for name, value in details.items() for part in ("--detail", name, value))),
                 stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=75, check=True,
             )
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
@@ -160,7 +162,7 @@ def manage_account(action, data):
     print(json.dumps({"action": action, "status": "applied", "user": name, "uid": uid}))
 
 
-def main(action, uid):
+def main(action, uid, details):
     jobs = {"check-updates": "check", "prepare-updates": "prepare"}
     update_actions = {
         "enable-automatic-updates": "automatic-on",
@@ -186,7 +188,7 @@ def main(action, uid):
     if action != "check-updates" and action not in TIMEZONE_ACTIONS:
         policy = (YUOSD_ACTIONS[action] if action in YUOSD_ACTIONS else "accounts" if account is not None else
                   "automatic-login" if action.endswith("-automatic-login") else "system-updates")
-        authorize(uid, session, policy)
+        authorize(uid, session, policy, details)
         if active_session(bus, uid, remote) != session:
             raise PermissionError("The desktop session changed")
     if action in YUOSD_ACTIONS:
@@ -215,7 +217,11 @@ def main(action, uid):
 
 if __name__ == "__main__":
     try:
-        main(sys.argv[1], int(sys.argv[2]))
+        # An App that asks for its owner: its id, its name and what it is for. polkit
+        # hands the prompt an icon's name and one text, and nothing else.
+        app = sys.argv[3:]
+        main(sys.argv[1], int(sys.argv[2]),
+             {"polkit.icon_name": app[0], "polkit.message": "\n".join(app[1:])} if app else {})
     except PermissionError as error:
         print(error, file=sys.stderr)
         sys.exit(3)

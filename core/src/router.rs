@@ -935,6 +935,17 @@ fn dispatch_with_stdin_impl(
         return Ok(None);
     }
 
+    if name == "__gui-confirm-owner" {
+        if args.len() != 2 || args[1] != "--request-stdin" {
+            return Err("confirming the owner requires --request-stdin".into());
+        }
+        let mut params =
+            parse_internal_request_object(stdin_data.as_deref(), 4096, "owner confirmation")?;
+        params.insert("session".into(), json!(session_or_host()));
+        let value = request_gui_resource(Command::GuiOwnerConfirm, Value::Object(params))?;
+        return Ok(Some(value.to_string()));
+    }
+
     if name == "__gui-file-picker" {
         if args.len() != 3 || args[2] != "--request-stdin" {
             return Err("GUI file picker requires open|status|cancel --request-stdin".into());

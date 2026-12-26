@@ -474,7 +474,7 @@ pub(crate) fn kernel_peer(client: &ClientIdentity) -> Result<ProcessIdentity, St
 pub(crate) fn provider_route(command: super::Command) -> Result<&'static super::Route, String> {
     if matches!(command, super::Command::GuiPackageIntent | super::Command::GuiCaptureControl
         | super::Command::GuiFilePicker | super::Command::GuiNotificationExchange
-        | super::Command::GuiDesktopLaunch
+        | super::Command::GuiOwnerConfirm | super::Command::GuiDesktopLaunch
         | super::Command::GuiDesktopLock | super::Command::GuiDesktopEvents
         | super::Command::GuiSystemSettings) {
         return Ok(command.route());

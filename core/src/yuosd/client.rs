@@ -103,6 +103,7 @@ fn requires_root_peer(command: super::routes::Command) -> bool {
             | super::routes::Command::GuiFilePicker
             | super::routes::Command::GuiNotificationExchange
             | super::routes::Command::GuiNotificationWait
+            | super::routes::Command::GuiOwnerConfirm
             | super::routes::Command::GuiSystemSettings
             | super::routes::Command::NotificationPresentationControl)
         || command.as_str().starts_with("system.review.")
@@ -178,6 +179,7 @@ pub(crate) fn request_gui_resource_blocking(request: Request) -> Result<Response
             | Command::GuiFilePicker
             | Command::GuiNotificationExchange
             | Command::GuiNotificationWait
+            | Command::GuiOwnerConfirm
             | Command::GuiSystemSettings
     ) {
         return Err(ClientError::before_dispatch("private GUI transport accepts only typed resource commands"));

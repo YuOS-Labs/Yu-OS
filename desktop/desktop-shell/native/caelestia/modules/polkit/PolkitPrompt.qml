@@ -28,7 +28,6 @@ Scope {
         "App Store": Tr.tr("App Store"),
         "System Settings": Tr.tr("System Settings"),
         "Privacy & Security": Tr.tr("Privacy & Security"),
-        "Passwords": Tr.tr("Passwords"),
         "Terminal": Tr.tr("Terminal"),
         "Files": Tr.tr("Files"),
         "Settings": Tr.tr("Settings"),
@@ -61,6 +60,7 @@ Scope {
         "Remove": Tr.tr("Remove"),
         "Allow": Tr.tr("Allow"),
         "Unlock": Tr.tr("Unlock"),
+        "OK": Tr.tr("OK"),
         "Password": Tr.tr("Password"),
         "Incorrect password.": Tr.tr("Incorrect password.")
     })
@@ -163,7 +163,7 @@ Scope {
         name: "yuos-polkit"
         shown: root.active
         cardWidth: 280
-        picture: root.iconSourceFor(root.asked?.iconKind ?? "", root.asked?.iconName ?? "")
+        picture: root.asked?.app ? Quiet.appIcon(root.asked.app, root.asked.title) : root.iconSourceFor(root.asked?.iconKind ?? "", root.asked?.iconName ?? "")
         badge: "M4.6 7.4 H11.4 V12.6 H4.6 Z M6 7.4 V5.6 A2 2 0 0 1 10 5.6 V7.4"
         title: root.asked?.title ? root.translated(root.asked.title) : Tr.tr("Authentication")
         message: root.translated(root.asked?.subtitle ?? "", root.asked?.subtitleArgs ?? [])

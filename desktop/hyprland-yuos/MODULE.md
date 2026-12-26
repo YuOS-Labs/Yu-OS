@@ -169,9 +169,10 @@ outside them and erasing internal disks ask even an administrator; a standard
 account's desktop asks for an administrator's password for all of these.
 [`49-yuos-desktop.rules`](session/49-yuos-desktop.rules) is the only file that
 removes such prompts, and actions it does not list keep their upstream default.
-Passwords asks everyone, administrators too, for their own sign-in password
-before it shows, copies or edits a password (`org.yuos.desktop.passwords`).
-polkit then lets that window go on without asking for a few minutes.
+An App can also ask whether it is the owner who sits there
+(`org.yuos.desktop.confirm-owner`): everyone, administrators too, then enters
+their own sign-in password, each time. The action is the same for every App; the
+prompt shows the App's name and icon and what the App says it is for.
 Debian also blocks changing the language and keyboard layout on D-Bus, before
 polkit is asked; [`org.yuos.desktop.locale.conf`](session/org.yuos.desktop.locale.conf)
 lifts that for `SetLocale` and `SetX11Keyboard` only. localed saves the layout in

@@ -776,6 +776,23 @@ can ask in advance with `app.check_permission`.
 Managing the computer itself, such as accounts, packages, services or the
 firewall, is for official Yu OS Apps. A third-party App cannot declare it.
 
+### Making sure it's the owner
+
+Before showing or doing something only the owner should, such as revealing a
+saved password, a desktop App can have Yu OS ask for the sign-in password:
+
+```python
+from yuos_sdk import gui
+
+if gui.confirm_owner("Enter your sign-in password to see your saved passwords."):
+    show_password()
+```
+
+Every App can do this without a permission. Yu OS shows its own prompt with the
+App's name and icon and the reason you pass, at most 256 bytes, and only tells
+the App whether the password was right. It asks each time, so your App decides
+how long an answer counts.
+
 ### Approving in a terminal
 
 A `yu` command waiting in a terminal shows each request and asks for the

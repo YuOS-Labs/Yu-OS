@@ -142,6 +142,7 @@ fn route_audiences_match_their_families() {
                 || name == "gui.file.picker"
                 || name == "gui.notification.exchange"
                 || name == "gui.notification.wait"
+                || name == "gui.owner.confirm"
                 || matches!(name, "gui.desktop.events" | "gui.desktop.launch" | "gui.desktop.lock"
                     | "gui.power.review" | "gui.system-settings") => Audience::GuiResource,
             name if name == "app_service.call"
