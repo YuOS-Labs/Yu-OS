@@ -253,7 +253,8 @@ void CInputManager::sendMotionEventsToFocused() {
     g_pSeatManager->setPointerFocus(surface, local);
 }
 
-void CInputManager::mouseMoveUnified(uint32_t time, bool refocus, bool mouse, std::optional<Vector2D> overridePos, bool pointerOnly, SVisualHit* visualHit) {
+void CInputManager::mouseMoveUnified(uint32_t time, bool refocus, bool mouse, std::optional<Vector2D> overridePos, bool pointerOnly, SVisualHit* visualHit,
+                                     bool agent) {
     if (!pointerOnly)
         m_lastInputMouse = mouse;
 
@@ -446,17 +447,17 @@ void CInputManager::mouseMoveUnified(uint32_t time, bool refocus, bool mouse, st
     }
 
     if (!foundSurface)
-        foundSurface = Desktop::viewState()->hitTest().layerPopupSurfaceAt(mouseCoords, PMONITOR, &surfaceCoords, &pFoundLayerSurface);
+        foundSurface = Desktop::viewState()->hitTest(agent).layerPopupSurfaceAt(mouseCoords, PMONITOR, &surfaceCoords, &pFoundLayerSurface);
 
     // overlays are above fullscreen
     if (!foundSurface)
-        foundSurface =
-            Desktop::viewState()->hitTest().layerSurfaceAt(mouseCoords, &PMONITOR->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY], &surfaceCoords, &pFoundLayerSurface);
+        foundSurface = Desktop::viewState()->hitTest(agent).layerSurfaceAt(mouseCoords, &PMONITOR->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY], &surfaceCoords,
+                                                                           &pFoundLayerSurface);
 
     // also top layers
     if (!foundSurface)
-        foundSurface =
-            Desktop::viewState()->hitTest().layerSurfaceAt(mouseCoords, &PMONITOR->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_TOP], &surfaceCoords, &pFoundLayerSurface);
+        foundSurface = Desktop::viewState()->hitTest(agent).layerSurfaceAt(mouseCoords, &PMONITOR->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_TOP], &surfaceCoords,
+                                                                           &pFoundLayerSurface);
 
     // then, we check if the workspace doesn't have a fullscreen window
     const auto PWORKSPACE = PMONITOR->m_activeSpecialWorkspace ? PMONITOR->m_activeSpecialWorkspace : PMONITOR->m_activeWorkspace;
@@ -465,7 +466,7 @@ void CInputManager::mouseMoveUnified(uint32_t time, bool refocus, bool mouse, st
     PHLWINDOW  pWindowIdeal;
     const auto getWindowIdeal = [&]() -> const PHLWINDOW& {
         if (!windowIdealQueried) {
-            pWindowIdeal = Desktop::viewState()->hitTest().windowAt(
+            pWindowIdeal = Desktop::viewState()->hitTest(agent).windowAt(
                 mouseCoords, Desktop::View::RESERVED_EXTENTS | Desktop::View::INPUT_EXTENTS | Desktop::View::ALLOW_FLOATING | Desktop::View::FOLLOW_MOUSE_CHECK);
             windowIdealQueried = true;
         }
@@ -2053,10 +2054,10 @@ bool CInputManager::hasHeldButtons() {
     return !m_currentlyHeldButtons.empty();
 }
 
-CInputManager::SVisualHit CInputManager::visualHitAt(const Vector2D& point) {
+CInputManager::SVisualHit CInputManager::visualHitAt(const Vector2D& point, bool agent) {
     SVisualHit hit;
     if (!g_pSessionLockManager->isSessionLocked() && !isLocked())
-        mouseMoveUnified(Time::millis(Time::steadyNow()), false, false, point, true, &hit);
+        mouseMoveUnified(Time::millis(Time::steadyNow()), false, false, point, true, &hit, agent);
     return hit;
 }
 

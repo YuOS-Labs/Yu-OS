@@ -16,7 +16,7 @@ namespace Desktop {
         virtual const std::vector<PHLVIEWREF>& otherViews() const = 0;
 
         virtual CViewQuery                     query() const;
-        virtual CViewHitTester                 hitTest() const;
+        virtual CViewHitTester                 hitTest(bool agent = false) const;
 
       protected:
         IViewStateTracker() = default;

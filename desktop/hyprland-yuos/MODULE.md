@@ -111,7 +111,10 @@ Agent presses elsewhere. Drag and drop, and moving or resizing a window, follow
 the mouse that pressed: `CWLDataDeviceProtocol::agentDndMotion` and the
 `agentWindowDrag` event never involve the physical pointer. A request without a
 window is about a whole output, drawn by `renderVisualMonitor`; what
-`hiddenFromAgent` names is left out there and refuses presses and keys. Cursor
+`hiddenFromAgent` names is left out there. Permission, password and screen
+sharing dialogs also refuse presses and keys. The Agent's own interface
+(`agentUi`: its window, the Live Voice panel and the island) does not: the
+Agent's mouse goes through it to what the picture shows behind it. Cursor
 images a client sets in answer to the Agent's mouse are ignored, so the user's
 cursor keeps its shape. Without a named window, keys go where the Agent clicked
 last or to the window that click brought up. Frames, activity and user

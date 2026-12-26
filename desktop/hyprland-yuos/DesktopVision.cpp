@@ -55,16 +55,28 @@
 #include <vector>
 
 namespace YuOs {
-    // Only the user may answer these: permission, password and screen sharing dialogs, and the Agent's own approvals.
+    // The Agent's own window, the Live Voice panel and the island. The Agent's pictures show what is
+    // behind them, and its mouse goes through them to that. So it cannot answer its own approvals either.
+    bool agentUi(const PHLWINDOW& window) {
+        return window->metadata().appID().contains("com.yuos.Agent");
+    }
+
+    bool agentUi(const PHLLS& layer) {
+        const auto& name = layer->m_namespace;
+        return name.contains("yuos-agent") || name.contains("yuos-island");
+    }
+
+    // Left out of the Agent's pictures: its own interface, and what only the user may answer, which are
+    // permission, password and screen sharing dialogs.
     bool hiddenFromAgent(const PHLWINDOW& window) {
-        constexpr std::array NAMES = {"yuos-desktop-reviews", "com.yuos.Agent", "polkit", "share-picker", "gcr-prompter", "askpass", "pinentry"};
+        constexpr std::array NAMES = {"yuos-desktop-reviews", "polkit", "share-picker", "gcr-prompter", "askpass", "pinentry"};
         const auto&          app   = window->metadata().appID();
-        return std::ranges::any_of(NAMES, [&](const auto* name) { return app.contains(name); });
+        return agentUi(window) || std::ranges::any_of(NAMES, [&](const auto* name) { return app.contains(name); });
     }
 
     bool hiddenFromAgent(const PHLLS& layer) {
         const auto& name = layer->m_namespace;
-        return name.contains("permission-review") || name.contains("polkit") || name.contains("yuos-agent") || name.contains("yuos-island");
+        return agentUi(layer) || name.contains("permission-review") || name.contains("polkit");
     }
 
     namespace {
@@ -287,6 +299,11 @@ namespace YuOs {
             return hiddenFromAgent(layer) || !layer->m_ruleApplicator || layer->m_ruleApplicator->noScreenShare().valueOrDefault();
         }
 
+        // What the Agent's mouse is over at this point.
+        SHit hitAt(const Vector2D& point) {
+            return g_pInputManager->visualHitAt(point, true);
+        }
+
         bool inside(const SHit& hit) {
             return CBox{{}, hit.surface->m_current.size}.containsPoint(hit.local);
         }
@@ -347,14 +364,14 @@ namespace YuOs {
                 target->setPositionGlobal(carriedBox(mouse, window));
                 target->warpPositionSize();
             } else if (mouse.held && PROTO::data->agentDndActive()) {
-                const auto hit = g_pInputManager->visualHitAt(point);
+                const auto hit = hitAt(point);
                 g_pSeatManager->agentPointerMotion(mouse.id, nullptr, {}, time);
                 PROTO::data->agentDndMotion(refusal(hit) ? nullptr : hit.surface, hit.local, point);
             } else if (mouse.held) {
                 if (const auto surface = mouse.grab.lock())
                     g_pSeatManager->agentPointerMotion(mouse.id, surface, mouse.grabLocal + (point - mouse.grabPoint) * mouse.grabScale, time);
             } else {
-                const auto hit      = g_pInputManager->visualHitAt(point);
+                const auto hit      = hitAt(point);
                 const auto client   = hit.surface && inside(hit) ? hit.surface->client() : nullptr;
                 const auto physical = g_pSeatManager->m_state.pointerFocusResource.lock();
                 // On its way the mouse leaves the client alone that the user's own pointer is in.
@@ -396,7 +413,7 @@ namespace YuOs {
 
         // What the mouse is on now, when the Agent may act there and it still is what the Agent chose.
         std::expected<SHit, std::string> target(const Mouse& mouse) {
-            const auto hit = g_pInputManager->visualHitAt(mouse.position);
+            const auto hit = hitAt(mouse.position);
             if (const auto no = refusal(hit))
                 return std::unexpected(*no);
             if (mouse.window != hit.window || hit.surface->client() != mouse.client)
@@ -1024,7 +1041,7 @@ namespace YuOs {
                     point = caretPoint(window, geometry);
             }
 
-            const auto hit    = g_pInputManager->visualHitAt(point);
+            const auto hit    = hitAt(point);
             const auto below  = window ? window : hit.window;
             auto&      mouse  = freeMouse(monitor);
             mouse.window      = below;
@@ -1064,7 +1081,7 @@ namespace YuOs {
                 const CBox     box{frame->geometry.pos() + Vector2D{static_cast<double>(frame->region.x), static_cast<double>(frame->region.y)} / frame->scale +
                                    Vector2D{static_cast<double>(area.x), static_cast<double>(area.y)} * zoom,
                                Vector2D{static_cast<double>(area.width), static_cast<double>(area.height)} * zoom};
-                mark.window = selected ? selected : g_pInputManager->visualHitAt(box.middle()).window;
+                mark.window = selected ? selected : hitAt(box.middle()).window;
                 mark.area   = box;
                 if (const auto window = mark.window.lock())
                     mark.area.translate(-window->getWindowMainSurfaceBox().pos());

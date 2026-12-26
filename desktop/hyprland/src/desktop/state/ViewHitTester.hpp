@@ -12,7 +12,7 @@ namespace Desktop {
 
     class CViewHitTester {
       public:
-        CViewHitTester(const IViewStateTracker& tracker);
+        CViewHitTester(const IViewStateTracker& tracker, bool agent = false);
         ~CViewHitTester() = default;
 
         CViewHitTester(const CViewHitTester&) = delete;
@@ -30,5 +30,6 @@ namespace Desktop {
       private:
         PHLWINDOW                windowAtInternal(const Vector2D& pos, uint16_t properties, PHLWINDOW ignoreWindow, PHLWORKSPACE workspace) const;
         const IViewStateTracker& m_tracker;
+        const bool               m_agent = false; // goes through the Agent's own interface
     };
 }
