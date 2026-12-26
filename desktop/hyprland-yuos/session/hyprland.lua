@@ -316,19 +316,14 @@ _G.__yuos_ptt_key_handler = function(keycode, time_ms, state)
     if type(time_ms) == "number" then
         _G.__yuos_last_key_ms = time_ms
     end
-    if keycode == 50 then
+    if keycode == 50 or keycode == 62 then
+        local field = keycode == 50 and "__yuos_lshift_down_ms" or "__yuos_rshift_down_ms"
         if state == 1 then
-            if not _G.__yuos_lshift_down_ms then
-                _G.__yuos_lshift_down_ms = time_ms or 0
+            if not _G[field] then
+                _G[field] = time_ms or 0
             end
         elseif state == 0 then
-            _G.__yuos_lshift_down_ms = nil
-        end
-    elseif keycode == 62 then
-        if state == 1 then
-            _G.__yuos_rshift_down = true
-        elseif state == 0 then
-            _G.__yuos_rshift_down = false
+            _G[field] = nil
         end
     elseif state == 1
         and keycode ~= 201 and keycode ~= 591
@@ -361,8 +356,12 @@ hl.bind("SUPER + A", hl.dsp.exec_cmd(agent_ui .. " --open-app"))
 hl.bind("SUPER + SHIFT + A", function() _G.__yuos_ptt_start_fn(38, false) end)
 hl.bind("SUPER + SHIFT + code:201", function()
     local now = _G.__yuos_last_key_ms or 0
-    local lshift_held_before = _G.__yuos_lshift_down_ms and (now - _G.__yuos_lshift_down_ms) >= 50
-    local is_temp = (_G.__yuos_rshift_down == true) or (lshift_held_before == true)
+    -- The Copilot key itself sends Shift (left or right) with F23; only a Shift held
+    -- before it asks for a temporary chat.
+    local function held_before(down_ms)
+        return down_ms ~= nil and (now - down_ms) >= 50
+    end
+    local is_temp = held_before(_G.__yuos_lshift_down_ms) or held_before(_G.__yuos_rshift_down_ms)
     _G.__yuos_ptt_start_fn(201, is_temp)
 end)
 hl.bind("XF86Assistant", function() _G.__yuos_ptt_start_fn(591, false) end)
