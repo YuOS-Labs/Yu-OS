@@ -1,8 +1,9 @@
 //! Pre-LLM router. It runs before the first cloud LLM call:
 //! 1. **App launch**: a request that says nothing but "open" and the exact name
-//!    of an installed App ("打开终端", "open terminal") runs `yu_open_app` at
-//!    once. This is a text comparison; similarity never starts an App.
-//!    Live Voice asks the same of half a sentence (`yu open --heard`), so the App
+//!    of an installed App ("打开终端", "打开我的终端", "open terminal") runs
+//!    `yu_open_app` at once. This is a text comparison; similarity never starts an App.
+//!    Live Voice asks the same before it starts a task: of a whole sentence
+//!    (`yu open --asked`), and of half a sentence (`yu open --heard`), so the App
 //!    is there before the user stops speaking.
 //! 2. **Deferred MCP tool pre-routing**: the resident embedding model
 //!    ranks visible deferred App MCP tools against the user prompt (under 0.1 s)
@@ -170,14 +171,17 @@ async fn ensure_cached(cache: &mut RouterVectorCache, items: &[(String, String)]
     true
 }
 
-/// The App name in a request that only asks to open one App.
-fn launch_target(prompt: &str) -> Option<String> {
+/// What a request that only asks to open one App calls it: first as it was said, then without
+/// the words people put around a name, because an App's own name may have one of them.
+fn launch_names(prompt: &str) -> Vec<String> {
     const POLITE: &[&str] = &[
-        "请", "帮我", "给我", "麻烦", "please ", "can you ", "could you ",
+        "请", "你", "帮我", "给我", "麻烦", "please ", "can you ", "could you ",
     ];
     const OPEN: &[&str] = &[
         "打开", "启动", "运行", "open ", "launch ", "start ", "run ",
     ];
+    const BEFORE: &[&str] = &["一下", "我的", "我", "这个", "那个", "the ", "my "];
+    const AFTER: &[&str] = &["一下", "吧", " please"];
     let strip = |text: &str, prefixes: &[&str]| {
         prefixes
             .iter()
@@ -193,15 +197,49 @@ fn launch_target(prompt: &str) -> Option<String> {
     while let Some(rest) = strip(&text, POLITE) {
         text = rest;
     }
-    let app = strip(&text, OPEN)?;
-    let app = strip(&app, &["一下", "the ", "my "]).unwrap_or(app);
-    (!app.is_empty()).then_some(app)
+    if let Some(name) = text.strip_prefix('把').and_then(|rest| rest.strip_suffix("打开")) {
+        text = format!("打开{name}");
+    }
+    let mut names = Vec::new();
+    let mut name = strip(&text, OPEN);
+    while let Some(said) = name.filter(|said| !said.is_empty()) {
+        name = strip(&said, BEFORE).or_else(|| {
+            AFTER
+                .iter()
+                .find_map(|word| said.strip_suffix(word))
+                .map(|rest| rest.trim().to_string())
+        });
+        names.push(said);
+    }
+    names
+}
+
+/// The App a request asks to open, when it asks for nothing else.
+fn named_app(prompt: &str) -> Option<DesktopAppEntry> {
+    let names = launch_names(prompt);
+    if names.is_empty() {
+        return None;
+    }
+    let apps = desktop_index::load_index();
+    names
+        .iter()
+        .find_map(|name| desktop_index::find_by_name(&apps, name))
+        .cloned()
+}
+
+pub(crate) fn asked_app(prompt: &str) -> Option<String> {
+    named_app(prompt).map(|app| app.app_id)
 }
 
 /// The App a request starts by opening, heard while the user is still speaking. Its name
 /// must be complete, so there has to be more after it: "打开微信，给…" but not "打开微信读…".
 pub(crate) fn heard_app(speech: &str) -> Option<String> {
-    app_before_more(&desktop_index::load_index(), &launch_target(speech)?)
+    let names = launch_names(speech);
+    if names.is_empty() {
+        return None;
+    }
+    let apps = desktop_index::load_index();
+    names.iter().find_map(|heard| app_before_more(&apps, heard))
 }
 
 fn app_before_more(apps: &[DesktopAppEntry], heard: &str) -> Option<String> {
@@ -251,14 +289,11 @@ pub(crate) async fn route(
     }
 
     if tools.get_for(exposure, "yu_open_app").is_some() {
-        if let Some(target) = launch_target(prompt) {
-            let apps = desktop_index::load_index();
-            if let Some(entry) = desktop_index::find_by_name(&apps, &target) {
-                return RouteDecision::OpenApp {
-                    app_id: entry.app_id.clone(),
-                    display_name: preferred_app_display(entry, prompt),
-                };
-            }
+        if let Some(entry) = named_app(prompt) {
+            return RouteDecision::OpenApp {
+                display_name: preferred_app_display(&entry, prompt),
+                app_id: entry.app_id,
+            };
         }
     }
 

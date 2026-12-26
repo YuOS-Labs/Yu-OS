@@ -301,6 +301,10 @@ pub enum Message {
     },
     /// The App opened while the user was still speaking.
     LiveVoiceOpened(Option<String>),
+    LiveVoiceAsked {
+        prompt: String,
+        app: Option<String>,
+    },
     LiveVoiceSaid { text: String, accepted: bool },
     LiveVoiceTranscribed {
         generation: u64,
@@ -1663,6 +1667,15 @@ impl Application for App {
                 if self.live_voice.is_listening() || self.live_voice.is_transcribing() {
                     self.heard_app = name;
                 }
+                Task::none()
+            }
+            Message::LiveVoiceAsked { prompt, app } => {
+                let Some(app) = app else {
+                    return self.submit_voice_prompt(prompt);
+                };
+                self.cancel_voice_reply();
+                self.error = None;
+                self.add_context(format!("The user said \"{prompt}\", and \"{app}\" was opened."));
                 Task::none()
             }
             Message::LiveVoiceTranscribed { generation, result } => {
@@ -4408,14 +4421,22 @@ impl App {
             return self.say_to_task();
         }
         if let Some(app) = opened {
-            let note = format!("\"{app}\" is already open: it was opened while the user was still speaking.");
-            let context = match self.overlay.pending_context() {
-                Some(context) => format!("{context}\n\n{note}"),
-                None => note,
-            };
-            self.overlay.set_pending_context(Some(context));
+            self.add_context(format!(
+                "\"{app}\" is already open: it was opened while the user was still speaking."
+            ));
+        } else if live_voice::may_open(&prompt) {
+            return effects::open_asked_app(prompt);
         }
         self.submit_voice_prompt(prompt)
+    }
+
+    /// Tells the Agent with the next message what happened without it.
+    fn add_context(&mut self, note: String) {
+        let context = match self.overlay.pending_context() {
+            Some(context) => format!("{context}\n\n{note}"),
+            None => note,
+        };
+        self.overlay.set_pending_context(Some(context));
     }
 
     fn submit_voice_prompt(&mut self, prompt: String) -> Task<Message> {

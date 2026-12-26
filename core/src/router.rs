@@ -1297,9 +1297,11 @@ fn dispatch_with_stdin_impl(
                 return crate::apps::desktop_index::run("list", &[])
                     .map(|value| Some(value.to_string()));
             }
-            if args[1] == "--heard" {
+            if matches!(args[1].as_str(), "--asked" | "--heard") {
+                use crate::agent::runtime::semantic_router::{asked_app, heard_app};
                 let speech = args.get(2).map(String::as_str).unwrap_or_default();
-                let Some(app) = crate::agent::runtime::semantic_router::heard_app(speech) else {
+                let app = if args[1] == "--asked" { asked_app(speech) } else { heard_app(speech) };
+                let Some(app) = app else {
                     return Ok(Some(json!({"status": "none"}).to_string()));
                 };
                 return crate::apps::desktop_index::run("open", &[app])

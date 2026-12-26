@@ -93,18 +93,32 @@ pub(crate) fn speak_voice_reply(
 /// Opens the App that a sentence starts with, before the sentence is over.
 pub(crate) fn open_heard_app(speech: String) -> Task<Message> {
     Task::perform(
-        async move {
-            let output = tokio::process::Command::new("/usr/local/bin/yu")
-                .args(["open", "--heard", &speech])
-                .stdin(Stdio::null())
-                .output()
-                .await
-                .ok()?;
-            let opened: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
-            opened["name"].as_str().map(str::to_owned)
-        },
+        async move { open_app("--heard", &speech).await },
         |name| cosmic::Action::App(Message::LiveVoiceOpened(name)),
     )
+}
+
+/// Opens the App at once when the whole sentence asks for nothing else.
+pub(crate) fn open_asked_app(prompt: String) -> Task<Message> {
+    Task::perform(
+        async move {
+            let app = open_app("--asked", &prompt).await;
+            (prompt, app)
+        },
+        |(prompt, app)| cosmic::Action::App(Message::LiveVoiceAsked { prompt, app }),
+    )
+}
+
+/// The name of the App that `yu` opened for these words, if any.
+async fn open_app(how: &str, words: &str) -> Option<String> {
+    let output = tokio::process::Command::new("/usr/local/bin/yu")
+        .args(["open", how, words])
+        .stdin(Stdio::null())
+        .output()
+        .await
+        .ok()?;
+    let opened: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
+    opened["name"].as_str().map(str::to_owned)
 }
 
 pub(crate) fn say_to_task(endpoint: BridgeEndpoint, task_id: String, text: String) -> Task<Message> {
