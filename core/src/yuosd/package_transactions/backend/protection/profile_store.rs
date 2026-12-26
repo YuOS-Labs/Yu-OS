@@ -119,6 +119,62 @@ impl Store {
         Ok(())
     }
 
+    /// Records, before dispatch, that `transaction` is about to install every listed
+    /// package, as `Profile::begin_batch` describes.
+    ///
+    /// The caller holds the lock from before this call until `finish_install` returns,
+    /// and has already completed the component scan, so the saved record is `Ready`. Any
+    /// error means the installation must not be dispatched. After an error the new record
+    /// may already be visible, so load again before deciding what to do next.
+    pub(crate) fn begin_install(
+        &self,
+        transaction: &str,
+        providers: &[(&str, &[&str])],
+    ) -> Result<(), String> {
+        self.change(
+            "The package installation cannot be recorded in the component expectations",
+            |profile| profile.begin_batch(transaction, providers),
+        )
+    }
+
+    /// Ends the batch that `begin_install` recorded, under the same lock.
+    ///
+    /// `verified_unchanged` must be true only if it is proven that the whole batch changed
+    /// nothing; files or processes that look untouched are not proof. Otherwise the
+    /// protection stays. An error ends nothing: the batch is still unfinished unless a
+    /// failed write already became visible, so load again before deciding what to do next.
+    pub(crate) fn finish_install(
+        &self,
+        transaction: &str,
+        verified_unchanged: bool,
+    ) -> Result<(), String> {
+        self.change(
+            "The component expectations have no such unfinished package installation",
+            |profile| profile.finish_batch(transaction, verified_unchanged),
+        )
+    }
+
+    /// Loads once, and saves once only if the saved record is `Ready` and `change`
+    /// succeeds. The errors are fixed text: the underlying ones name paths and input.
+    fn change(
+        &self,
+        refused: &str,
+        change: impl FnOnce(&mut Profile) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let (mut profile, origin) = self
+            .load()
+            .map_err(|_| "Cannot read the component expectations")?;
+        if origin != Origin::Ready {
+            return Err(
+                "The component expectations are not ready for a package installation".into(),
+            );
+        }
+        change(&mut profile).map_err(|_| refused)?;
+        self.save(&profile).map_err(|_| {
+            "Cannot save the component expectations; read them again before continuing".into()
+        })
+    }
+
     /// Copies the damaged record, which itself stays untouched until it is replaced.
     fn preserve(&self, record: &[u8]) -> Result<(), String> {
         // A save that failed later may have left this copy already. Read every copy, so that
@@ -218,5 +274,12 @@ fn failed(action: &str, path: &Path, error: std::io::Error) -> String {
 mod tests {
     include!(
         "../../../../../test/unit/yuosd/package_transactions/backend/protection/profile_store.rs"
+    );
+}
+
+#[cfg(test)]
+mod installation_tests {
+    include!(
+        "../../../../../test/unit/yuosd/package_transactions/backend/protection/installation.rs"
     );
 }

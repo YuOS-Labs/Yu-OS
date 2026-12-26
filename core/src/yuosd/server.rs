@@ -158,6 +158,9 @@ pub async fn run(options: ServerOptions) -> Result<(), DaemonError> {
             error,
         )
     })?;
+    // Before anything that could change packages, and before the first request.
+    #[cfg(target_os = "linux")]
+    super::package_transactions::check_components(&options.socket_path).await;
     spawn_authority_sweep();
     #[cfg(target_os = "linux")]
     if unsafe { libc::geteuid() } == 0 {

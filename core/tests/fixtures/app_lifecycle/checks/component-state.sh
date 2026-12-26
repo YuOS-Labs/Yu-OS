@@ -8,7 +8,7 @@ rustfmt --check --edition 2021 "$src/profile_store.rs" "$unit/profile_store.rs"
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 cp --parents "$src"/{manifest,profile,expectations,profile_store}.rs \
-    "$unit"/{manifest,profile,expectations,profile_store}.rs core/src/agent/util.rs \
+    "$unit"/{manifest,profile,expectations,profile_store,installation,candidate}.rs core/src/agent/util.rs \
     core/test/unit/agent/util.rs "$out/"
 # Use the actual storage mode setter and test env guard without unrelated broker fixtures.
 {
@@ -59,5 +59,5 @@ for case_name in first_read round_trip interrupted_first_write lost_record corru
     grep -Fxq "test protection::profile_store::tests::store_$case_name ... ok" "$out/log"
 done
 grep -q '0 failed; 0 ignored' "$out/log"
-grep -q 'test result: ok. 61 passed; 0 failed; 0 ignored' "$out/log"
+grep -q 'test result: ok. 69 passed; 0 failed; 0 ignored' "$out/log"
 [[ $(grep -c '^test protection::reconcile::tests::.* \.\.\. ok$' "$out/log") == 6 ]]

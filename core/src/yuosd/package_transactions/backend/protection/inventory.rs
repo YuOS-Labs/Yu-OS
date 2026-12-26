@@ -154,6 +154,55 @@ pub(crate) fn parse_inventory(data: &[u8]) -> Result<Vec<Provider>, String> {
     Ok(providers)
 }
 
+/// Reads the direct dependencies one archive declares, before it is installed. `None` means
+/// the archive is not one of the component packages.
+///
+/// The caller must have verified the archive and bound `package` (without an architecture
+/// suffix), `version` and `architecture` to it. `metadata` must be the unmodified output of
+/// `dpkg-deb --show` for that same archive, with the eight columns that
+/// `package_transactions/impact.rs` requests. This only checks that the two agree.
+///
+/// The status column is a constant in that format, so a result is no evidence that the
+/// package is installed on this machine. It is not a source of trust or a permission either.
+/// Errors never repeat the values passed in.
+pub(crate) fn candidate_dependencies(
+    package: &str,
+    version: &str,
+    architecture: &str,
+    metadata: &[u8],
+) -> Result<Option<Vec<String>>, String> {
+    // The row parser follows dpkg's wider rules and bounds no length, so both sides could agree
+    // on an identity that `app_store::apt::identity` rejects. Its limits are repeated here: 255
+    // bytes for the name, and the same for the architecture behind a `fixture:` prefix.
+    if package.len() > 255
+        || !is_package_name(package)
+        || !is_version(version)
+        || architecture.len() > 255 - "fixture:".len()
+        || !is_architecture(architecture)
+    {
+        return Err("Invalid candidate archive identity".into());
+    }
+    let invalid = || "Invalid candidate archive metadata".to_string();
+    let providers = parse_inventory(metadata).map_err(|_| invalid())?;
+    // Rows that are not components leave no provider, so count the rows themselves.
+    let row = std::str::from_utf8(metadata)
+        .ok()
+        .and_then(|text| text.strip_suffix('\n'))
+        .filter(|row| !row.contains('\n'))
+        .ok_or_else(invalid)?;
+    if !row
+        .split('\t')
+        .take(4)
+        .eq([package, version, architecture, "installed"])
+    {
+        return Err("Candidate archive metadata does not match its identity".into());
+    }
+    Ok(providers
+        .into_iter()
+        .next()
+        .map(|provider| provider.dependencies))
+}
+
 /// Whether the expectation record would accept exactly these facts, so that a snapshot
 /// parsed here cannot fail later for its names, states or number of dependencies.
 fn check_observable(providers: &[Provider]) -> Result<(), String> {
@@ -187,6 +236,14 @@ fn is_architecture(value: &str) -> bool {
         && value
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// The names `expectations::check_dependencies` accepts, which excludes an architecture suffix.
+fn is_package_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && name.bytes().all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.')
+        })
 }
 
 /// Adds the package name of every alternative in a binary package relationship field, as
@@ -249,15 +306,15 @@ fn alternative_name(alternative: &str) -> Option<&str> {
         Some(_) => return None,
         None => target,
     };
-    // The names `expectations::check_dependencies` accepts.
-    let valid = name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
-        && name.bytes().all(|b| {
-            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.')
-        });
-    valid.then_some(name)
+    is_package_name(name).then_some(name)
 }
 
 #[cfg(test)]
 mod tests {
     include!("../../../../../test/unit/yuosd/package_transactions/backend/protection/inventory.rs");
+}
+
+#[cfg(test)]
+mod candidate_tests {
+    include!("../../../../../test/unit/yuosd/package_transactions/backend/protection/candidate.rs");
 }

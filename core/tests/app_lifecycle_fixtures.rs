@@ -3,6 +3,8 @@
 
 #[path = "fixtures/app_lifecycle/mod.rs"]
 mod app_lifecycle;
+#[path = "fixtures/app_lifecycle/effect_checks.rs"]
+mod effect_checks;
 
 use std::collections::BTreeMap;
 

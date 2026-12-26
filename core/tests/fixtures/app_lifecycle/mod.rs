@@ -3,6 +3,8 @@
 //! injects one interruption. It decides no package policy and never touches a
 //! package database, daemon, process or the system clock.
 
+pub mod effects;
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 pub type Outcome<T> = Result<T, Failure>;

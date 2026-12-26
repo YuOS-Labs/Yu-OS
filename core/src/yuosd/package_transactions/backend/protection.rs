@@ -8,8 +8,10 @@ mod profile_store;
 mod reconcile;
 mod rollback;
 mod source;
+mod startup;
 
 use super::Action;
+pub(in crate::yuosd) use startup::check_components;
 
 /// Every member of `CORE` in `yuos-sdk/rust/src/packages.rs`, then the desktop roots.
 const BUILT_IN: &[&str] = &[

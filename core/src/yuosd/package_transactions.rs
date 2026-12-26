@@ -18,6 +18,7 @@ use super::state::DaemonState;
 
 mod backend;
 mod impact;
+pub(super) use backend::check_components;
 #[cfg(test)]
 pub(crate) use backend::check_hook_fixture;
 #[cfg(test)]

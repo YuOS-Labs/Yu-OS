@@ -19,6 +19,10 @@ pub(crate) struct Snapshot {
     core: Health,
     base: Health,
     desktop: Health,
+    /// The dpkg state of every providing package this observation saw, by component, in
+    /// the order `Core`, `Base`, `Desktop`. Kept from the same verified inventory so that
+    /// `retire` never reads again or guesses the states back from a `Health`.
+    states: [Vec<String>; 3],
 }
 
 impl Snapshot {
@@ -28,6 +32,25 @@ impl Snapshot {
             Component::Base => self.base,
             Component::Desktop => self.desktop,
         }
+    }
+
+    /// The profile with `component` retired, judged by the provider states of this same
+    /// observation. Refused while a provider is there or damaged, while a transaction is
+    /// unfinished and for a component that was never installed. Every other record is
+    /// returned as it was observed. Saving the result is the caller's decision.
+    ///
+    /// The error is fixed: it repeats neither the states nor the saved record.
+    pub(super) fn retire(mut self, component: Component) -> Result<Profile, String> {
+        let index = match component {
+            Component::Core => 0,
+            Component::Base => 1,
+            Component::Desktop => 2,
+        };
+        let states: Vec<&str> = self.states[index].iter().map(String::as_str).collect();
+        self.profile.retire(component, &states).map_err(|_| {
+            String::from("Cannot retire a system component: it is not a finished removal")
+        })?;
+        Ok(self.profile)
     }
 }
 
@@ -84,7 +107,7 @@ pub(crate) fn reconcile(
     }
 
     let mut profile = saved.clone();
-    let mut observe = |component: Component| -> Result<Health, String> {
+    let mut observe = |component: Component| -> Result<(Health, Vec<String>), String> {
         let own: Vec<(&Provider, Vec<&str>)> = providers
             .iter()
             .filter(|provider| {
@@ -109,16 +132,18 @@ pub(crate) fn reconcile(
             .observe(component, &snapshot, rolled_back.contains(&component))
             .map_err(|_| fail(&format!("{component:?} cannot record what was observed")))?;
         let states: Vec<&str> = snapshot.iter().map(|(_, state, _)| *state).collect();
-        Ok(classify(&states, profile.mark(component)).0)
+        let health = classify(&states, profile.mark(component)).0;
+        Ok((health, states.into_iter().map(String::from).collect()))
     };
-    let core = observe(Component::Core)?;
-    let base = observe(Component::Base)?;
-    let desktop = observe(Component::Desktop)?;
+    let (core, core_states) = observe(Component::Core)?;
+    let (base, base_states) = observe(Component::Base)?;
+    let (desktop, desktop_states) = observe(Component::Desktop)?;
     Ok(Snapshot {
         profile,
         core,
         base,
         desktop,
+        states: [core_states, base_states, desktop_states],
     })
 }
 

@@ -17,6 +17,7 @@ use crate::provenance::runtime::PackageRef;
 use super::Operation;
 
 mod protection;
+pub(in crate::yuosd) use protection::check_components;
 
 const HOOK: &str = "/usr/lib/yuos/bin/yuos-app-apt-hook";
 
