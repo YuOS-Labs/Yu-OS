@@ -20,7 +20,7 @@ construction, streaming accumulation, fallback, credentials, and usage.
 | --- | --- |
 | `types.rs` | Provider-neutral wire-independent types |
 | `construction.rs` | Credential source/resolution and shared HTTP transport |
-| `registry.rs` | Provider settings and typed construction |
+| `registry.rs` | Provider settings and typed construction; signs in to Copilot while a worker still prepares its tools |
 | `attempt_observer.rs` | Request metadata and fallback observation |
 | `providers/` | Provider authentication and wire formats over injected infrastructure |
 | `accumulate.rs` | StreamEvent to ChatResponse/history |

@@ -502,6 +502,13 @@ impl OpenAICompatProvider {
         }
     }
 
+    /// Signs in and opens the connection. The first request shares the result; where this
+    /// fails, it tries again and reports the error.
+    pub(crate) async fn connect(&self) {
+        let lease = self.cfg.pool.as_ref().and_then(|pool| pool.acquire().ok());
+        let _ = self.request_target(lease.as_ref()).await;
+    }
+
     async fn request_target(
         &self,
         lease: Option<&crate::agent::llm::credential_pool::Lease>,

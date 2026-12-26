@@ -4250,6 +4250,11 @@ pub(crate) async fn execute_job_with_worker_tools(
             );
         }
     };
+    // Signing in takes about as long as making the tools ready, so both happen at once.
+    let provider_context = crate::ai::gate::system_provider_context();
+    if let Ok(context) = &provider_context {
+        crate::agent::llm::registry::connect_ahead(&cfg, context);
+    }
     let mut guardrails = loop_::guardrails_from_cfg(&cfg);
     if !job.use_memory {
         guardrails = guardrails
@@ -4367,10 +4372,13 @@ pub(crate) async fn execute_job_with_worker_tools(
         hooks,
     )
     .await;
-    let provider = match crate::ai::gate::build_system_provider_with_observer(
-        &cfg,
-        extension_runtime.attempt_observer(),
-    ) {
+    let provider = match provider_context.and_then(|context| {
+        crate::ai::gate::build_system_provider_with_observer(
+            &cfg,
+            &context,
+            extension_runtime.attempt_observer(),
+        )
+    }) {
         Ok(provider) => provider,
         Err(error) => {
             let message = loop_::AgentError::llm_user_message(&error);
