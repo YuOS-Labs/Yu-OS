@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -144,8 +145,20 @@ pub fn discover_all(apps_dir: &Path) -> Discovery {
 }
 
 fn discover_all_with_cache(apps_dir: &Path, use_cache: bool) -> Discovery {
-    let mut apps = BTreeMap::new();
-    discover_dir(apps_dir, apps_dir, 0, use_cache, &mut apps);
+    let mut dirs = Vec::new();
+    find_app_dirs(apps_dir, 0, &mut dirs);
+    let mut apps = BTreeMap::<String, App>::new();
+    for app in load_app_dirs(apps_dir, &dirs, use_cache) {
+        let replace = apps
+            .get(&app.manifest.id)
+            .map(|existing| {
+                relative_depth(apps_dir, &app.dir) < relative_depth(apps_dir, &existing.dir)
+            })
+            .unwrap_or(true);
+        if replace {
+            apps.insert(app.manifest.id.clone(), app);
+        }
+    }
     let mut out = Discovery::default();
     for (id, app) in apps {
         if app.is_verified() {
@@ -319,13 +332,42 @@ fn verify_app_dir(dir: &Path, id: &str, use_cache: bool) -> Result<Arc<VerifiedP
     verified.map_err(|e| provenance::quarantine_reason(PackageKind::App, id, &e))
 }
 
-fn discover_dir(
-    root: &Path,
-    dir: &Path,
-    depth: usize,
-    use_cache: bool,
-    apps: &mut BTreeMap<String, App>,
-) {
+/// Verifying an App reads all of its files, more than a gigabyte for all Apps, so several
+/// processors share them. The largest App sets the time, which more threads would not shorten.
+fn load_app_dirs(root: &Path, dirs: &[PathBuf], use_cache: bool) -> Vec<App> {
+    const THREADS: usize = 8;
+    let paths = crate::paths::RoutedPathContext::capture();
+    let next = AtomicUsize::new(0);
+    let load = || {
+        let mut loaded = Vec::new();
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(dir) = dirs.get(index) else {
+                return loaded;
+            };
+            loaded.extend(load_app_dir(root, dir, use_cache).map(|app| (index, app)));
+        }
+    };
+    let mut apps = std::thread::scope(|scope| {
+        let helpers = (1..THREADS.min(dirs.len()))
+            .filter_map(|_| {
+                let paths = paths.clone();
+                std::thread::Builder::new()
+                    .spawn_scoped(scope, move || paths.scope_sync(load))
+                    .ok()
+            })
+            .collect::<Vec<_>>();
+        let mut apps = load();
+        for helper in helpers {
+            apps.extend(helper.join().expect("App verification panicked"));
+        }
+        apps
+    });
+    apps.sort_by_key(|(index, _)| *index);
+    apps.into_iter().map(|(_, app)| app).collect()
+}
+
+fn find_app_dirs(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     if depth > 8 {
         return;
     }
@@ -343,20 +385,10 @@ fn discover_dir(
         if !file_type.is_dir() || file_type.is_symlink() {
             continue;
         }
-        let manifest_path = path.join("app.json");
-        if !manifest_path.is_file() {
-            discover_dir(root, &path, depth + 1, use_cache, apps);
-            continue;
-        }
-        let Some(app) = load_app_dir(root, &path, use_cache) else {
-            continue;
-        };
-        let replace = apps
-            .get(&app.manifest.id)
-            .map(|existing| relative_depth(root, &path) < relative_depth(root, &existing.dir))
-            .unwrap_or(true);
-        if replace {
-            apps.insert(app.manifest.id.clone(), app);
+        if path.join("app.json").is_file() {
+            found.push(path);
+        } else {
+            find_app_dirs(&path, depth + 1, found);
         }
     }
 }

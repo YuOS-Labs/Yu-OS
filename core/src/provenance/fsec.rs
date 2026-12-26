@@ -461,27 +461,39 @@ mod unix {
         /// descriptor always see the file from byte zero, regardless of
         /// any shared file offset.
         pub fn read_bounded(&self, cap: u64) -> io::Result<Vec<u8>> {
+            let mut out = Vec::new();
+            self.read_chunks(cap, |chunk| out.extend_from_slice(chunk))?;
+            Ok(out)
+        }
+
+        /// Size and `sha256:<hex>` of the file, read as in [`Self::read_bounded`] but not kept:
+        /// packages hold files of hundreds of megabytes.
+        pub fn digest_bounded(&self, cap: u64) -> io::Result<(u64, String)> {
+            let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
+            let size = self.read_chunks(cap, |chunk| hash.update(chunk))?;
+            Ok((size, format!("sha256:{}", hex::encode(hash.finish()))))
+        }
+
+        fn read_chunks(&self, cap: u64, mut each: impl FnMut(&[u8])) -> io::Result<u64> {
             use std::os::unix::fs::FileExt;
             let dup = dup_fd(self.fd.as_raw_fd())?;
             let file = std::fs::File::from(dup);
             let mut buf = vec![0u8; (cap + 1).min(1 << 22) as usize];
-            let mut out: Vec<u8> = Vec::new();
             let mut offset = 0u64;
             loop {
                 let read = file.read_at(&mut buf, offset)?;
                 if read == 0 {
-                    break;
+                    return Ok(offset);
                 }
                 offset += read as u64;
-                out.extend_from_slice(&buf[..read]);
-                if out.len() as u64 > cap {
+                if offset > cap {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
                         format!("`{}` exceeds the {cap}-byte read cap", self.rel),
                     ));
                 }
+                each(&buf[..read]);
             }
-            Ok(out)
         }
     }
 
