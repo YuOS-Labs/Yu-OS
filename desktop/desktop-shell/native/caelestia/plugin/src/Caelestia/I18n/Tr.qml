@@ -4,8 +4,9 @@ import Caelestia
 import Caelestia.I18n
 
 TranslatorInternal {
+    // The format is a translated text, so the names of days and months are in its language, not the region's.
     function formatDateTime(date: date, fmt: var): string {
-        return date.toLocaleString(locale, fmt);
+        return date.toLocaleString(Qt.locale(language || "en_US"), fmt);
     }
 
     function tr(text: string): string {
