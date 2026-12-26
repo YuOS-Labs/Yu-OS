@@ -632,11 +632,13 @@ impl VerifiedPackage {
     }
 
     /// An update replaces the signed files and their envelope while `dir` stays the same.
-    fn envelope_current(&self) -> bool {
-        self.envelope_sha256.as_ref().is_none_or(|digest| {
-            std::fs::read(self.dir.join(ENVELOPE_FILE))
-                .is_ok_and(|raw| crate::crypto::sha256_hex(&raw) == *digest)
-        })
+    /// Installing the same version again replaces the directory with an equal one.
+    fn still_installed(&self) -> bool {
+        self.assert_tree_current().is_ok()
+            && self.envelope_sha256.as_ref().is_none_or(|digest| {
+                std::fs::read(self.dir.join(ENVELOPE_FILE))
+                    .is_ok_and(|raw| crate::crypto::sha256_hex(&raw) == *digest)
+            })
     }
 
     pub fn assert_tree_current(&self) -> Result<(), ProvenanceError> {
@@ -1656,7 +1658,7 @@ pub fn verify_package_cached(
     );
     if let Ok(guard) = cache().lock() {
         if let Some(hit) = guard.get(&key) {
-            if hit.assert_current(trust).is_ok() && hit.envelope_current() {
+            if hit.assert_current(trust).is_ok() && hit.still_installed() {
                 return Ok(Arc::clone(hit));
             }
         }
