@@ -553,6 +553,7 @@ pub async fn replace_previous_model() {
 
 /// Embedding call for pre-LLM semantic routing. Returns `None` when the broker
 /// is not running or does not answer in time, so chat goes on without routing.
+/// One text is what the user waits for; several are prepared for later requests.
 pub async fn embed_resident_fast(inputs: &[String]) -> Option<Vec<Vec<f32>>> {
     if inputs.is_empty() {
         return Some(Vec::new());
@@ -564,15 +565,15 @@ pub async fn embed_resident_fast(inputs: &[String]) -> Option<Vec<Vec<f32>>> {
         }
         use crate::model::broker::adapter::{BrokerRequest, BrokerResponse, Priority};
         let spec = broker_spec(find_gguf_file(&LlamaEmbedder::default_model_dir()).ok()?);
-        let timeout = if inputs.len() <= 1 {
-            ROUTER_TIMEOUT
+        let (priority, timeout) = if inputs.len() <= 1 {
+            (Priority::Interactive, ROUTER_TIMEOUT)
         } else {
-            Duration::from_secs(15)
+            (Priority::Background, REQUEST_TIMEOUT)
         };
         if let Some(BrokerResponse::Embed { embeddings, .. }) =
             crate::model::ipc::try_infer_if_running(
                 spec,
-                Priority::Interactive,
+                priority,
                 BrokerRequest::Embed {
                     inputs: inputs.to_vec(),
                     model_name: Some(MODEL_NAME.into()),
