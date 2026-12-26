@@ -1,0 +1,31 @@
+NVIDIA N1x: do not take an MST hub behind USB4 for a DP 1.1 sink
+
+The displays of an HP Thunderbolt Dock G2 were detected and had a mode set,
+but stayed dark. The DP IN adapter of the USB4 port reports DPCD 1.1 for this
+dock, and the DP library trusts that over the 1.4 of the dock. It then sends
+both displays over MST, as the dock is MST capable, but refuses to write
+MSTM_CTRL, which needs DP 1.2. The dock never decoded the stream.
+
+With MSTM_CTRL written by hand and both modes set again, the dock reported
+its receiver in sync for the first time.
+---
+--- a/src/common/displayport/src/dp_configcaps.cpp
++++ b/src/common/displayport/src/dp_configcaps.cpp
+@@ -239,8 +239,16 @@
+         if (isDpInTunnelingSupported() && bOverrideDpcdRevFromDia)
+         {
+             NvU32 diaDpcdRev = bus.getDirect()->getDpTunnelingDownstreamDpcdRev();
++            NvU8 mstmCap = 0;
+ 
+-            if ((DRF_VAL(_DPCD, _REV, _MAJOR, diaDpcdRev) == NV_DPCD_REV_MAJOR_1) &&
++            //
++            // MST needs DP 1.2, so an MST hub is no DP 1.1 sink. Taken for one,
++            // it is sent MST but its own MST mode is never turned on.
++            //
++            bus.read(NV_DPCD_MSTM, &mstmCap, sizeof mstmCap);
++
++            if (FLD_TEST_DRF(_DPCD, _MSTM, _CAP, _NO, mstmCap) &&
++                (DRF_VAL(_DPCD, _REV, _MAJOR, diaDpcdRev) == NV_DPCD_REV_MAJOR_1) &&
+                 (DRF_VAL(_DPCD, _REV, _MINOR, diaDpcdRev) == NV_DPCD_REV_MINOR_1))
+             {
+                 DP_PRINTF(DP_NOTICE,

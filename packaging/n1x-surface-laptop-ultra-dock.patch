@@ -9,8 +9,11 @@ an engineering unit gives each tunnel port a single bus and the kernel
 keeps that, whatever pci=hpbussize says, so nothing behind the dock was
 found. Number these ports like the unconfigured ones of other N1x laptops.
 
-Both steps, done by hand on that unit, bring up two displays and the USB
-devices of an HP Thunderbolt Dock G2.
+Both steps, done by hand on that unit, bring up the USB devices of an HP
+Thunderbolt Dock G2 and let the NVIDIA driver detect its two displays.
+
+The USB4 routers of that unit report device 0 instead of 0x1372, so the
+quirks for the N1x did not apply. Match every NVIDIA router.
 ---
 diff --git a/drivers/pci/quirks.c b/drivers/pci/quirks.c
 index d8fd251..2b4fbcd 100644
@@ -142,3 +145,45 @@ index 0000000..fb5f6aa
 +
 +MODULE_DESCRIPTION("USB4 on the USB-C ports of the Surface Laptop Ultra");
 +MODULE_LICENSE("GPL");
+diff --git a/drivers/thunderbolt/quirks.c b/drivers/thunderbolt/quirks.c
+index d9dd309..27b4f00 100644
+--- a/drivers/thunderbolt/quirks.c
++++ b/drivers/thunderbolt/quirks.c
+@@ -135,32 +135,33 @@ static const struct tb_quirk tb_quirks[] = {
+ 	{ 0x0438, 0x0209, 0x0000, 0x0000, quirk_clx_disable },
+ 	{ 0x0438, 0x020a, 0x0000, 0x0000, quirk_clx_disable },
+ 	{ 0x0438, 0x020b, 0x0000, 0x0000, quirk_clx_disable },
++	/* NVIDIA N1x: engineering units report device 0, so match any device. */
+ 	/*
+ 	 * With CL states on the links of the NVIDIA N1x host router, a
+ 	 * monitor behind a DisplayPort tunnel never syncs to the first link
+ 	 * training and keeps dropping HPD.
+ 	 */
+-	{ 0x0955, 0x1372, 0x0000, 0x0000, quirk_clx_disable },
++	{ 0x0955, 0x0000, 0x0000, 0x0000, quirk_clx_disable },
+ 	/*
+ 	 * The NVIDIA N1x keeps its host routers powered through system sleep,
+ 	 * so a router asked to sleep never gets the reset that brings it back
+ 	 * and stops answering once a device is connected.
+ 	 */
+-	{ 0x0955, 0x1372, 0x0000, 0x0000, quirk_no_system_sleep },
++	{ 0x0955, 0x0000, 0x0000, 0x0000, quirk_no_system_sleep },
+ 	/*
+ 	 * The DP IN adapters of the NVIDIA N1x host router are wired to the
+ 	 * GPU on the same chip and never report hotplug, so one DPRX
+ 	 * negotiation that does not finish (the GPU missed a monitor's HPD)
+ 	 * would leave them unused until the router is reset.
+ 	 */
+-	{ 0x0955, 0x1372, 0x0000, 0x0000, quirk_dp_in_retry },
++	{ 0x0955, 0x0000, 0x0000, 0x0000, quirk_dp_in_retry },
+ 	/*
+ 	 * When a dock with two monitors is unplugged, the N1x GPU firmware
+ 	 * misses the second of two HPD drops that arrive within a few
+ 	 * milliseconds and keeps reporting that monitor as connected until
+ 	 * the next system sleep, so it cannot be used again after a replug.
+ 	 */
+-	{ 0x0955, 0x1372, 0x0000, 0x0000, quirk_dp_teardown_delay },
++	{ 0x0955, 0x0000, 0x0000, 0x0000, quirk_dp_teardown_delay },
+ };
+ 
+ /**
