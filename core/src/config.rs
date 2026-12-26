@@ -106,6 +106,8 @@ pub struct AgentConfig {
 
     /// Optional provider-neutral reasoning effort requested for the main
     /// Agent task. Currently enforced only for Copilot Responses models.
+    /// `quick`, which Live Voice asks for, is only a wish: as little thought
+    /// as the model allows, and no error where a model has no such setting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<String>,
 
@@ -435,9 +437,9 @@ pub struct AgentConfig {
 
 pub(crate) fn validate_reasoning_effort(effort: Option<&str>) -> Result<(), String> {
     if let Some(effort) = effort {
-        if !matches!(effort, "minimal" | "low" | "medium" | "high" | "xhigh") {
+        if !matches!(effort, "quick" | "minimal" | "low" | "medium" | "high" | "xhigh") {
             return Err(
-                "reasoning_effort must be minimal, low, medium, high, or xhigh".to_string(),
+                "reasoning_effort must be quick, minimal, low, medium, high, or xhigh".to_string(),
             );
         }
     }

@@ -346,12 +346,13 @@ pub async fn run_with_deps(
     if let Some(effort) = request.cfg.reasoning_effort.as_deref() {
         crate::config::validate_reasoning_effort(Some(effort))
             .map_err(|error| AgentError::Llm(llm::LlmError::InvalidRequest(error)))?;
-        if request.cfg.provider != "copilot"
-            || request
-                .cfg
-                .provider_fallbacks
-                .iter()
-                .any(|fallback| fallback.provider != "copilot")
+        if effort != "quick"
+            && (request.cfg.provider != "copilot"
+                || request
+                    .cfg
+                    .provider_fallbacks
+                    .iter()
+                    .any(|fallback| fallback.provider != "copilot"))
         {
             return Err(AgentError::Llm(llm::LlmError::InvalidRequest(
                 "reasoning effort requires Copilot with no non-Copilot fallback".into(),

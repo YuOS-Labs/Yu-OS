@@ -4153,11 +4153,12 @@ fn job_config(
         config.model = model.clone();
     }
     if let Some(effort) = &job.requested_reasoning_effort {
-        if configured.provider != "copilot"
-            || configured
-                .provider_fallbacks
-                .iter()
-                .any(|fallback| fallback.provider != "copilot")
+        if effort != "quick"
+            && (configured.provider != "copilot"
+                || configured
+                    .provider_fallbacks
+                    .iter()
+                    .any(|fallback| fallback.provider != "copilot"))
         {
             return Err(
                 "per-task reasoning effort requires Copilot with no non-Copilot fallback"

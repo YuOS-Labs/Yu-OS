@@ -3806,6 +3806,9 @@ impl App {
             context: one_shot_context,
             branch_context: stream_session.persistent_context,
             spoken_reply,
+            // Live Voice is a conversation: an answer soon is worth more than much thought.
+            reasoning_effort: (voice_reply && self.live_voice.is_active())
+                .then(|| "quick".to_string()),
             interrupt_active,
             temporary: stream_session.temporary,
             ..ChatRequest::default()

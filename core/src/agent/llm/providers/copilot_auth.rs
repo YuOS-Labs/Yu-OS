@@ -141,6 +141,14 @@ struct CopilotModelCapabilities {
     #[serde(rename = "type")]
     #[serde(default)]
     model_type: Option<String>,
+    #[serde(default)]
+    supports: Option<CopilotModelSupports>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct CopilotModelSupports {
+    #[serde(default)]
+    reasoning_effort: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -167,6 +175,15 @@ impl CopilotModel {
             return Some(CopilotWireApi::ChatCompletions);
         }
         None
+    }
+
+    /// Whether `low` is one of the effort levels Copilot lists for the model.
+    pub(crate) fn takes_low_effort(&self) -> bool {
+        self.capabilities
+            .as_ref()
+            .and_then(|capabilities| capabilities.supports.as_ref())
+            .and_then(|supports| supports.reasoning_effort.as_ref())
+            .is_some_and(|levels| levels.iter().any(|level| level == "low"))
     }
 
     pub fn is_selectable_chat_model(&self) -> bool {

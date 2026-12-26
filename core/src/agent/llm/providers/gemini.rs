@@ -392,7 +392,7 @@ pub(crate) mod wire {
                 );
             }
             let model = request.model.trim_start_matches("models/");
-            if request.extra["__yuos_desktop_visual"] == true
+            if (request.quick() || request.extra["__yuos_desktop_visual"] == true)
                 && (model.starts_with("gemini-3") || model.starts_with("gemini-4"))
             {
                 gen_cfg.insert(

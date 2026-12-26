@@ -99,6 +99,9 @@ pub struct ChatRequest {
     pub branch_context: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spoken_reply: Option<SpokenReply>,
+    /// `quick` for what was said in Live Voice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub interrupt_active: bool,
     #[serde(default, skip_serializing_if = "is_false")]

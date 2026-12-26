@@ -254,6 +254,7 @@ struct RequestTarget {
     bearer: Option<String>,
     endpoint_url: String,
     wire_api: super::copilot_auth::CopilotWireApi,
+    low_effort: bool,
     copilot: Option<CopilotRequestAuth>,
 }
 
@@ -283,6 +284,15 @@ trait CopilotAuthSource: Send + Sync {
         token: &super::copilot_auth::CopilotToken,
         model: &str,
     ) -> CopilotAuthResult<super::copilot_auth::CopilotWireApi>;
+
+    /// Whether Copilot lets the model be asked for little thought.
+    async fn takes_low_effort(
+        &self,
+        _token: &super::copilot_auth::CopilotToken,
+        _model: &str,
+    ) -> bool {
+        false
+    }
 }
 
 struct LiveCopilotAuthSource {
@@ -344,6 +354,20 @@ impl CopilotAuthSource for LiveCopilotAuthSource {
         model: &str,
     ) -> CopilotAuthResult<super::copilot_auth::CopilotWireApi> {
         super::copilot_auth::wire_api_for_model_with_transport(token, model, &self.transport).await
+    }
+
+    async fn takes_low_effort(
+        &self,
+        token: &super::copilot_auth::CopilotToken,
+        model: &str,
+    ) -> bool {
+        super::copilot_auth::ensure_copilot_models_with_transport(token, &self.transport)
+            .await
+            .is_ok_and(|models| {
+                models
+                    .iter()
+                    .any(|entry| entry.id == model && entry.takes_low_effort())
+            })
     }
 }
 
@@ -510,6 +534,7 @@ impl OpenAICompatProvider {
                 .or_else(|| self.cfg.api_key.clone()),
             endpoint_url: self.endpoint(),
             wire_api: super::copilot_auth::CopilotWireApi::ChatCompletions,
+            low_effort: false,
             copilot: None,
         })
     }
@@ -527,10 +552,15 @@ impl OpenAICompatProvider {
                 .await
             {
                 Ok(wire_api) => {
+                    let low_effort = self
+                        .copilot_auth()?
+                        .takes_low_effort(&token, &self.cfg.model)
+                        .await;
                     return Ok(RequestTarget {
                         bearer: Some(token.bearer.clone()),
                         endpoint_url: endpoint_for_wire_api(&token.base_url, wire_api),
                         wire_api,
+                        low_effort,
                         copilot: Some(CopilotRequestAuth {
                             github_token,
                             token,
@@ -665,6 +695,7 @@ fn build_wire_request_body(
     compatibility: AliasCompatibility,
 ) -> Result<serde_json::Value> {
     if request.extra.get("__yuos_reasoning_effort").is_some()
+        && !request.quick()
         && wire_api != super::copilot_auth::CopilotWireApi::Responses
         && !compatibility.thinking
     {
@@ -716,6 +747,21 @@ fn mark_cached_prefix(body: &mut serde_json::Value, alias: &str, model: &str) {
                 ]);
             }
             _ => {}
+        }
+    }
+}
+
+/// Said in Live Voice: the lowest effort the model has, as Copilot's own client sends it.
+fn think_little(body: &mut serde_json::Value, request: &ChatRequest, target: &RequestTarget) {
+    if !request.quick() || !target.low_effort {
+        return;
+    }
+    match target.wire_api {
+        super::copilot_auth::CopilotWireApi::ChatCompletions => {
+            body["reasoning_effort"] = serde_json::json!("low");
+        }
+        super::copilot_auth::CopilotWireApi::Responses => {
+            body["reasoning"] = serde_json::json!({ "effort": "low" });
         }
     }
 }
@@ -842,6 +888,7 @@ impl Provider for OpenAICompatProvider {
             ) {
                 Ok(mut body) => {
                     mark_cached_prefix(&mut body, &self.cfg.alias, &self.cfg.model);
+                    think_little(&mut body, &request, &target);
                     body
                 }
                 Err(error) => {
@@ -1013,6 +1060,7 @@ impl Provider for OpenAICompatProvider {
             ) {
                 Ok(mut body) => {
                     mark_cached_prefix(&mut body, &self.cfg.alias, &self.cfg.model);
+                    think_little(&mut body, &request, &target);
                     body
                 }
                 Err(error) => {

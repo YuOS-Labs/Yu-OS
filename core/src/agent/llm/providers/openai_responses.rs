@@ -74,7 +74,9 @@ pub(crate) fn build_request_body(
         }
         // A step on screen is seen and checked in the next picture, so it needs little thought.
         let quick = request.extra["__yuos_desktop_visual"] == true && use_max_completion_tokens(model);
-        let effort = request.extra["__yuos_reasoning_effort"].as_str();
+        let effort = request.extra["__yuos_reasoning_effort"]
+            .as_str()
+            .filter(|_| !request.quick());
         if let Some(effort) = if quick { Some("low") } else { effort } {
             object.insert("reasoning".into(), serde_json::json!({ "effort": effort }));
         }

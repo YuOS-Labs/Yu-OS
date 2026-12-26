@@ -43,7 +43,9 @@ surfaces.
 - Persist optional per-task model and reasoning-effort selections and pass
   them through the private worker assignment without changing credentials,
   capabilities, or global configuration. Explicit effort requires Copilot
-  Responses and rejects incompatible fallback/provider paths.
+  Responses and rejects incompatible fallback/provider paths. `quick`, sent for
+  what is said in Live Voice, is only a wish: the lowest effort the model has,
+  ignored by models without such a setting.
 - Persist Plan mode on the Job and worker assignment. The worker enforces an
   empty tool allowlist and records model-visible plan guidance; the TUI flag
   alone is never the enforcement boundary.
