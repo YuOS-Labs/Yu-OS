@@ -18,12 +18,12 @@
       </nav>
     </div>
     <div class="lang-switcher">
-      <span class="lang-switcher-label">Language</span>
-      <div class="lang-tabs" role="tablist">
-        <button class="lang-tab active" data-select-lang="python" role="tab" aria-selected="true">Python</button>
-        <button class="lang-tab" data-select-lang="node" role="tab" aria-selected="false">Node.js / TS</button>
-        <button class="lang-tab" data-select-lang="go" role="tab" aria-selected="false">Go</button>
-        <button class="lang-tab" data-select-lang="rust" role="tab" aria-selected="false">Rust</button>
+      <span class="lang-switcher-label" id="lang-label">Language</span>
+      <div class="lang-tabs" role="radiogroup" aria-labelledby="lang-label">
+        <label class="lang-tab active" data-select-lang="python"><input type="radio" name="sdk-lang" value="python" autocomplete="off" checked>Python</label>
+        <label class="lang-tab" data-select-lang="node"><input type="radio" name="sdk-lang" value="node" autocomplete="off">Node.js / TS</label>
+        <label class="lang-tab" data-select-lang="go"><input type="radio" name="sdk-lang" value="go" autocomplete="off">Go</label>
+        <label class="lang-tab" data-select-lang="rust"><input type="radio" name="sdk-lang" value="rust" autocomplete="off">Rust</label>
       </div>
     </div>
   </header>
@@ -60,6 +60,7 @@
           <tr><td><code>permissions</code></td><td><code>string[]</code></td><td>No</td><td>What the App may use beyond its own data (e.g. <code>"network"</code>, <code>"files"</code>, <code>"ai"</code>); see <a href="#permissions">Permissions</a>.</td></tr>
           <tr><td><code>app_calls</code></td><td><code>string[]</code></td><td>For App&rarr;App</td><td>Exact <code>"&lt;target-app-id&gt;/&lt;tool&gt;"</code> entries this App calls via <code>app_calls</code>.</td></tr>
           <tr><td><code>operations</code></td><td><code>Record&lt;string, Operation&gt;</code></td><td>For CLI / Desktop</td><td>Commands shared by CLI and Desktop (<code>--gui</code>).</td></tr>
+          <tr><td><code>desktop</code></td><td><code>Desktop</code></td><td>For Desktop</td><td>Desktop launch settings. <code>{}</code> uses the App's <code>entry</code> with <code>--gui</code>.</td></tr>
           <tr><td><code>mcp</code></td><td><code>McpService</code></td><td>For Agent tools</td><td>Tools exposed to the built-in Yu OS System Agent (<code>schema_version: 2</code>).</td></tr>
         </tbody>
       </table>
@@ -104,15 +105,16 @@
       <table class="summary-table">
         <thead><tr><th>Variable</th><th>Default</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>YUOS_DEV_AI_URL</code></td><td>&mdash;</td><td>OpenAI-compatible <code>/v1</code> endpoint (e.g. <code>http://localhost:11434/v1</code>) used outside <code>YUOS_SESSION</code>.</td></tr>
+          <tr><td><code>YUOS_DEV_AI_URL</code></td><td><code>http://127.0.0.1:11434/v1</code> in <code>yu app dev</code> for Apps with the <code>ai</code> permission</td><td>OpenAI-compatible <code>/v1</code> endpoint. Like all <code>YUOS_DEV_AI_*</code> variables, it has no effect while <code>YUOS_SESSION</code> is set, which <code>yu</code> does by itself in a terminal. See <a href="quickstart.html#dev">Test Locally</a>.</td></tr>
           <tr><td><code>YUOS_DEV_AI_CHAT_MODEL</code></td><td><code>gpt-6-sol</code></td><td>Model for <code>chat</code> and <code>chat_stream</code>.</td></tr>
           <tr><td><code>YUOS_DEV_AI_EMBED_MODEL</code></td><td><code>text-embedding-3-small</code></td><td>Model for <code>embed</code>.</td></tr>
           <tr><td><code>YUOS_DEV_AI_TTS_MODEL</code></td><td><code>tts-1</code></td><td>Model for <code>tts</code>.</td></tr>
           <tr><td><code>YUOS_DEV_AI_STT_MODEL</code></td><td><code>whisper-1</code></td><td>Model for <code>stt</code>.</td></tr>
           <tr><td><code>YUOS_DEV_AI_IMAGEGEN_MODEL</code></td><td><code>dall-e-3</code></td><td>Model for <code>imagegen</code>.</td></tr>
           <tr><td><code>YUOS_DEV_AI_DECIDE_MODEL</code></td><td><code>gpt-6-sol</code></td><td>Model for <code>decide</code>.</td></tr>
-          <tr><td><code>YUOS_DEV_AI_MODEL</code></td><td><code>gpt-6-sol</code></td><td>Fallback model when a slot-specific variable above is unset.</td></tr>
+          <tr><td><code>YUOS_DEV_AI_MODEL</code></td><td>&mdash;</td><td>Model for every function whose own variable above is unset. It replaces the defaults listed above.</td></tr>
           <tr><td><code>YUOS_DEV_AI_KEY</code></td><td>&mdash;</td><td>Optional Bearer API key for <code>YUOS_DEV_AI_URL</code>.</td></tr>
+          <tr><td><code>YUOS_STORE_SUBMISSIONS_DIR</code></td><td>&mdash;</td><td>Makes <code>yu app submit</code> copy packages to this directory, as <code>--dir</code> does, instead of opening a pull request. <code>--dir</code> takes precedence.</td></tr>
         </tbody>
       </table>
 
@@ -192,11 +194,11 @@
       <table class="summary-table">
         <thead><tr><th>Command</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>yu app create &lt;id&gt; [--kind cli|desktop|both]</code></td><td>Scaffold a new App directory (<code>app.json</code> + entrypoint).</td></tr>
+          <tr><td><code>yu app create &lt;id&gt; [--kind cli|desktop|both]</code></td><td>Scaffold a new Python App (<code>app.json</code> + <code>main.py</code>). See <a href="quickstart.html#scaffold">supported versions</a>.</td></tr>
           <tr><td><code>yu app dev &lt;dir&gt; &lt;command&gt; [args&hellip;]</code></td><td>Run a local App directory during development (<code>--gui</code> launches desktop mode).</td></tr>
           <tr><td><code>yu app lint [&lt;id&gt;]</code></td><td>Validate <code>app.json</code>, declared entrypoints, and SDK usage rules.</td></tr>
-          <tr><td><code>yu app pack &lt;dir&gt; [--out &lt;file.deb&gt;]</code></td><td>Package an App directory into a compliant <code>.deb</code> archive.</td></tr>
-          <tr><td><code>yu app submit &lt;file.deb&gt; [--repo &lt;owner/repo&gt;]</code></td><td>Submit a packaged <code>.deb</code> to the Store review queue.</td></tr>
+          <tr><td><code>yu app pack &lt;dir&gt; [--out &lt;file.deb&gt;] [--arch all|amd64|arm64]</code></td><td>Package an App directory into a <code>.deb</code> archive. The default <code>all</code> is for Apps without compiled code. For Go, Rust or other native files, pass the architecture they were built for.</td></tr>
+          <tr><td><code>yu app submit &lt;file.deb&gt; [--dir &lt;path&gt;] [--repo &lt;owner/repo&gt;]</code></td><td>Open a GitHub pull request that submits the <code>.deb</code> for Store review. With <code>--dir</code> or <code>YUOS_STORE_SUBMISSIONS_DIR</code>, copy it to <code>&lt;path&gt;/submissions/incoming/</code> instead.</td></tr>
         </tbody>
       </table>
     </main>

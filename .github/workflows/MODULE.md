@@ -100,6 +100,13 @@ SDK publication uploads the language packages, source archive and checksums
 to GitHub Releases. It does not publish App packages. `release.yml` consumes
 the separately published signed App APT repository; it cannot create that index.
 
+After stamping, binding tests and artifact builds, `publish-sdk-release.yml`
+uses Python 3.11 and Node.js 18 for the Quickstart. It runs the offline mutation
+tests and builds `yu` from the same checkout with PAM development headers.
+The [four-language candidate check](../../scripts/MODULE.md#sdk-quickstart)
+must pass before pushing the version commit, creating tags or publishing a
+Release. Its App submissions go only to temporary local directories.
+
 ## Dependencies
 
 Workflow commands call repository scripts that remain the implementation source

@@ -18,12 +18,12 @@
       </nav>
     </div>
     <div class="lang-switcher">
-      <span class="lang-switcher-label">Language</span>
-      <div class="lang-tabs" role="tablist">
-        <button class="lang-tab active" data-select-lang="python" role="tab" aria-selected="true">Python</button>
-        <button class="lang-tab" data-select-lang="node" role="tab" aria-selected="false">Node.js / TS</button>
-        <button class="lang-tab" data-select-lang="go" role="tab" aria-selected="false">Go</button>
-        <button class="lang-tab" data-select-lang="rust" role="tab" aria-selected="false">Rust</button>
+      <span class="lang-switcher-label" id="lang-label">Language</span>
+      <div class="lang-tabs" role="radiogroup" aria-labelledby="lang-label">
+        <label class="lang-tab active" data-select-lang="python"><input type="radio" name="sdk-lang" value="python" autocomplete="off" checked>Python</label>
+        <label class="lang-tab" data-select-lang="node"><input type="radio" name="sdk-lang" value="node" autocomplete="off">Node.js / TS</label>
+        <label class="lang-tab" data-select-lang="go"><input type="radio" name="sdk-lang" value="go" autocomplete="off">Go</label>
+        <label class="lang-tab" data-select-lang="rust"><input type="radio" name="sdk-lang" value="rust" autocomplete="off">Rust</label>
       </div>
     </div>
   </header>
@@ -37,42 +37,68 @@
         <a href="#code" class="nav-text">3. Write CLI &amp; Desktop Code</a>
         <a href="#dev" class="nav-text">4. Test Locally</a>
         <a href="#ship" class="nav-text">5. Package &amp; Submit</a>
+        <a href="#scaffold" class="nav-text">Start from a Scaffold</a>
       </div>
     </aside>
 
     <main class="content">
       <h1>Yu OS SDK Quickstart</h1>
-      <p class="lead">Build, test, and package your first Yu OS App with command-line, desktop, and system AI support. Select your language in the top-right tab bar.</p>
+      <p class="lead">Build, test, and package your first Yu OS App with command-line, desktop, and system AI support. Select your language above.</p>
 
       <h2 id="install">1. Install the SDK</h2>
-      <p>Official repository &amp; releases: <a href="https://github.com/YuOS-Labs/Yu-OS/releases/tag/yuos-sdk-v0.1.0.dev2026122201"><code>https://github.com/YuOS-Labs/Yu-OS/releases/tag/yuos-sdk-v0.1.0.dev2026122201</code></a></p>
+      <p>SDK release: <a href="https://github.com/YuOS-Labs/Yu-OS/releases/tag/yuos-sdk-v0.1.0.dev2026122201">yuos-sdk-v0.1.0.dev2026122201</a></p>
+      <p>You need a Linux terminal with the <code>yu</code> command, which Yu OS includes. Check it with <code>yu --version</code>. Start in an empty directory. This page calls it the <strong>workspace</strong>, and your App lives in <code>hello-ai/</code> inside it.</p>
       <div data-lang="python">
-        <p>Requires Python 3.10+. On Yu OS, <code>yuos-sdk</code> is preinstalled at <code>/usr/lib/yuos/python/</code>. Outside Yu OS, install directly from the GitHub Release:</p>
-        <pre><code>python3 -m pip install https://github.com/YuOS-Labs/Yu-OS/releases/download/yuos-sdk-v0.1.0.dev2026122201/yuos_sdk-0.1.0.dev2026122201-py3-none-any.whl</code></pre>
+        <p>Requires Python 3.11+. In the workspace, create the App directory and a virtual environment:</p>
+        <pre data-example="python-init"><code class="language-bash">mkdir hello-ai
+cd hello-ai
+python3 -m venv .venv
+source .venv/bin/activate</code></pre>
+        <p>In <code>hello-ai/</code>, install the SDK:</p>
+        <pre data-example="python-install"><code class="language-bash">python3 -m pip install https://github.com/YuOS-Labs/Yu-OS/releases/download/yuos-sdk-v0.1.0.dev2026122201/yuos_sdk-0.1.0.dev2026122201-py3-none-any.whl</code></pre>
+        <p>Pip ends with <code>Successfully installed yuos-sdk-…</code>. Yu OS also includes the SDK in <code>/usr/lib/yuos/python/</code>, and <code>yu app</code> uses that copy first.</p>
       </div>
       <div data-lang="node">
-        <p>Requires Node.js 18+. Install directly from the GitHub Release tarball:</p>
-        <pre><code>npm install https://github.com/YuOS-Labs/Yu-OS/releases/download/yuos-sdk-v0.1.0.dev2026122201/yuos-sdk-node-0.1.0.dev2026122201.tgz</code></pre>
+        <p>Requires Node.js 18+. In the workspace, create the App project:</p>
+        <pre data-example="node-init"><code class="language-bash">mkdir hello-ai
+cd hello-ai
+npm init -y
+npm pkg set type=commonjs</code></pre>
+        <p>In <code>hello-ai/</code>, install the SDK and the TypeScript tools:</p>
+        <pre data-example="node-install"><code class="language-bash">npm install https://github.com/YuOS-Labs/Yu-OS/releases/download/yuos-sdk-v0.1.0.dev2026122201/yuos-sdk-node-0.1.0.dev2026122201.tgz
+npm install --save-dev typescript@5 @types/node@18</code></pre>
+        <p>Npm creates <code>node_modules/</code> and <code>package-lock.json</code>.</p>
       </div>
       <div data-lang="go">
-        <p>Requires Go 1.21+.</p>
-        <pre><code>go get github.com/YuOS-Labs/Yu-OS/yuos-sdk/go@v0.1.0-dev.2026122201</code></pre>
+        <p>Requires Go 1.21+. In the workspace, create the App module:</p>
+        <pre data-example="go-init"><code class="language-bash">mkdir hello-ai
+cd hello-ai
+go mod init hello-ai</code></pre>
+        <p>In <code>hello-ai/</code>, install the SDK:</p>
+        <pre data-example="go-install"><code class="language-bash">go get github.com/YuOS-Labs/Yu-OS/yuos-sdk/go@v0.1.0-dev.2026122201</code></pre>
+        <p>Go prints <code>go: added github.com/YuOS-Labs/Yu-OS/yuos-sdk/go …</code>.</p>
       </div>
       <div data-lang="rust">
-        <p>Requires Rust (Edition 2021). Add to your <code>Cargo.toml</code>:</p>
-        <pre><code>[dependencies]
+        <p>Requires a current stable Rust toolchain. In the workspace, create the App project:</p>
+        <pre data-example="rust-init"><code class="language-bash">cargo new --vcs none --edition 2021 hello-ai
+cd hello-ai</code></pre>
+        <p>In <code>hello-ai/Cargo.toml</code>, replace the empty <code>[dependencies]</code> section:</p>
+        <pre data-example="rust-install"><code class="language-toml">[dependencies]
+serde_json = "1"
 yuos-sdk = { git = "https://github.com/YuOS-Labs/Yu-OS.git", tag = "yuos-sdk-v0.1.0.dev2026122201" }</code></pre>
+        <p>Cargo downloads both dependencies when you build in step 3.</p>
       </div>
 
       <h2 id="manifest">2. Create <code>hello-ai/app.json</code></h2>
-      <p>Declare <code>operations</code> once in <code>app.json</code>. Command-line and desktop launches share its permissions.</p>
+      <p><code>permissions</code> covers the whole App. <code>operations</code> declares its commands, and <code>desktop</code> lets it start with <code>--gui</code>.</p>
       <div data-lang="python">
-        <pre><code>{
+        <pre data-example="python-manifest"><code class="language-json">{
   "id": "hello-ai",
   "version": "0.1.0",
   "name": {"en": "Hello AI"},
   "runtime": "python",
   "permissions": ["ai"],
+  "desktop": {},
   "operations": {
     "summarize": {
       "label": {"en": "Summarize text in one sentence"},
@@ -82,13 +108,14 @@ yuos-sdk = { git = "https://github.com/YuOS-Labs/Yu-OS.git", tag = "yuos-sdk-v0.
 }</code></pre>
       </div>
       <div data-lang="node">
-        <pre><code>{
+        <pre data-example="node-manifest"><code class="language-json">{
   "id": "hello-ai",
   "version": "0.1.0",
   "name": {"en": "Hello AI"},
   "runtime": "node",
   "entry": "index.js",
   "permissions": ["ai"],
+  "desktop": {},
   "operations": {
     "summarize": {
       "label": {"en": "Summarize text in one sentence"},
@@ -98,13 +125,14 @@ yuos-sdk = { git = "https://github.com/YuOS-Labs/Yu-OS.git", tag = "yuos-sdk-v0.
 }</code></pre>
       </div>
       <div data-lang="go">
-        <pre><code>{
+        <pre data-example="go-manifest"><code class="language-json">{
   "id": "hello-ai",
   "version": "0.1.0",
   "name": {"en": "Hello AI"},
   "runtime": "binary",
   "entry": "bin/hello-ai",
   "permissions": ["ai"],
+  "desktop": {},
   "operations": {
     "summarize": {
       "label": {"en": "Summarize text in one sentence"},
@@ -114,13 +142,14 @@ yuos-sdk = { git = "https://github.com/YuOS-Labs/Yu-OS.git", tag = "yuos-sdk-v0.
 }</code></pre>
       </div>
       <div data-lang="rust">
-        <pre><code>{
+        <pre data-example="rust-manifest"><code class="language-json">{
   "id": "hello-ai",
   "version": "0.1.0",
   "name": {"en": "Hello AI"},
   "runtime": "binary",
   "entry": "bin/hello-ai",
   "permissions": ["ai"],
+  "desktop": {},
   "operations": {
     "summarize": {
       "label": {"en": "Summarize text in one sentence"},
@@ -132,24 +161,24 @@ yuos-sdk = { git = "https://github.com/YuOS-Labs/Yu-OS.git", tag = "yuos-sdk-v0.
 
       <h2 id="code">3. Write CLI and Desktop Entrypoints</h2>
       <div data-lang="python">
-        <p>Save as <code>hello-ai/main.py</code>:</p>
-        <pre><code>from yuos_sdk.ai import chat
+        <p>Save as <code>hello-ai/main.py</code>. Python needs no build step.</p>
+        <pre data-example="python-source"><code class="language-python">from yuos_sdk.ai import chat
 from yuos_sdk.app import command, desktop
 
-def summarize_text(text: str) -> str:
+def summarize_text(text: str) -&gt; str:
     return chat(text, system="Summarize in one short sentence.").output.text
 
 @command
-def summarize(args: list[str]) -> dict:
+def summarize(args: list[str]) -&gt; dict:
     return {"summary": summarize_text(args[0])}
 
 @desktop
-def main() -> None:
+def main() -&gt; None:
     print(summarize_text("Desktop mode launched."))</code></pre>
       </div>
       <div data-lang="node">
         <p>Save as <code>hello-ai/index.ts</code>:</p>
-        <pre><code>import { ai, app } from "@yuos/sdk";
+        <pre data-example="node-source"><code class="language-typescript">import { ai, app } from "@yuos/sdk";
 
 async function summarizeText(text: string): Promise&lt;string&gt; {
   return (await ai.chat(text, { system: "Summarize in one short sentence." })).output.text;
@@ -159,15 +188,21 @@ app.command(async function summarize(args: string[]) {
   return { summary: await summarizeText(args[0]) };
 });
 
-app.desktop(async () => {
+app.desktop(async () =&gt; {
   console.log(await summarizeText("Desktop mode launched."));
 });
 
-app.run();</code></pre>
+app.run().catch((error) =&gt; {
+  console.error(error);
+  process.exitCode = 1;
+});</code></pre>
+        <p>In <code>hello-ai/</code>, compile it:</p>
+        <pre data-example="node-build"><code class="language-bash">npx tsc --strict --skipLibCheck --target ES2022 --module commonjs index.ts</code></pre>
+        <p>A successful build prints nothing and creates <code>index.js</code>, the entry in <code>app.json</code>. Build again after each change.</p>
       </div>
       <div data-lang="go">
-        <p>Save as <code>hello-ai/main.go</code> and build to <code>hello-ai/bin/hello-ai</code>:</p>
-        <pre><code>package main
+        <p>Save as <code>hello-ai/main.go</code>:</p>
+        <pre data-example="go-source"><code class="language-go">package main
 
 import (
 	"fmt"
@@ -202,13 +237,16 @@ func main() {
 		log.Fatal(err)
 	}
 }</code></pre>
+        <p>In <code>hello-ai/</code>, build the Linux binary:</p>
+        <pre data-example="go-build"><code class="language-bash">CGO_ENABLED=0 GOOS=linux go build -o bin/hello-ai .</code></pre>
+        <p>A successful build prints nothing and creates <code>bin/hello-ai</code>, the entry in <code>app.json</code>. It targets your computer's architecture. Build again after each change.</p>
       </div>
       <div data-lang="rust">
-        <p>Save as <code>hello-ai/src/main.rs</code> and build to <code>hello-ai/bin/hello-ai</code>:</p>
-        <pre><code>use yuos_sdk::{ai, app};
+        <p>Replace <code>hello-ai/src/main.rs</code>:</p>
+        <pre data-example="rust-source"><code class="language-rust">use yuos_sdk::{ai, app};
 
 fn summarize_text(text: &amp;str) -&gt; Result&lt;String, ai::AiError&gt; {
-    Ok(ai::chat(text, ai::ChatOpts::new().system("Summarize in one short sentence."))?.output.text)
+    Ok(ai::chat(text, ai::ChatOpts::default().system("Summarize in one short sentence."))?.output.text)
 }
 
 fn main() -&gt; Result&lt;(), app::AppError&gt; {
@@ -222,15 +260,140 @@ fn main() -&gt; Result&lt;(), app::AppError&gt; {
         })
         .run()
 }</code></pre>
+        <p>In <code>hello-ai/</code>, build on Linux and copy the binary:</p>
+        <pre data-example="rust-build"><code class="language-bash">cargo build --release &amp;&amp;
+mkdir -p bin &amp;&amp;
+cp target/release/hello-ai bin/hello-ai</code></pre>
+        <p>Cargo ends with <code>Finished `release` profile</code>. <code>bin/hello-ai</code> is the entry in <code>app.json</code> and targets your computer's architecture. Build and copy again after each change.</p>
       </div>
 
       <h2 id="dev">4. Test Locally</h2>
-      <pre><code>YUOS_DEV_AI_URL=http://localhost:11434/v1 yu app dev ./hello-ai summarize "Yu OS lets Apps call the user's configured model."
-YUOS_DEV_AI_URL=http://localhost:11434/v1 yu app dev ./hello-ai --gui</code></pre>
+      <p>Start an OpenAI-compatible model server first. In <code>hello-ai/</code>, return to the workspace and choose the server and model. Stay in this terminal for the next steps.</p>
+      <pre data-example="dev-setup"><code class="language-bash">cd ..
+unset YUOS_SESSION
+export YUOS_DEV_AI_URL=http://localhost:11434/v1
+export YUOS_DEV_AI_CHAT_MODEL=your-model</code></pre>
+      <ul>
+        <li><code>YUOS_SESSION</code>: marks a Yu OS session. While it is set, the SDK calls the models set up in Yu OS and ignores all <code>YUOS_DEV_AI_*</code> variables.</li>
+        <li><code>YUOS_DEV_AI_URL</code>: the server's <code>/v1</code> address. Without it, <code>yu app dev</code> uses <code>http://127.0.0.1:11434/v1</code>.</li>
+        <li><code>YUOS_DEV_AI_CHAT_MODEL</code>: a model your server offers, as listed by <code>curl "$YUOS_DEV_AI_URL/models"</code>. Without it, the SDK uses <code>YUOS_DEV_AI_MODEL</code> if that is set, and otherwise <code>gpt-6-sol</code>.</li>
+      </ul>
+      <p>In the workspace, run the command and then the desktop entry:</p>
+      <pre data-example="dev-run"><code class="language-bash">(
+  set -o pipefail
+  yu app dev ./hello-ai summarize "Yu OS lets Apps call the user's configured model." &lt;/dev/null 2&gt;&amp;1 | cat &amp;&amp;
+  yu app dev ./hello-ai --gui &lt;/dev/null 2&gt;&amp;1 | cat
+)</code></pre>
+      <ul>
+        <li><code>&lt;/dev/null 2&gt;&amp;1 | cat</code> disconnects the command from the terminal and still shows its output. In a terminal, <code>yu</code> starts its own Yu OS session, so the App would not use your server.</li>
+        <li><code>set -o pipefail</code> reports a failure of <code>yu</code> instead of the result of <code>cat</code>, and <code>&amp;&amp;</code> stops after the first failure. The parentheses keep this setting out of your terminal.</li>
+        <li><code>./hello-ai</code> is the App directory, <code>summarize</code> is the operation in <code>app.json</code>, and the quoted text is its <code>text</code> argument. It prints JSON such as <code>{"summary": "…"}</code>.</li>
+        <li><code>--gui</code> runs the desktop function. This example prints the model's sentence in the terminal and opens no window.</li>
+      </ul>
+      <table class="summary-table">
+        <thead><tr><th>If you see</th><th>Do this</th></tr></thead>
+        <tbody>
+          <tr><td>A <code>yuosd</code> error, a reply from another model, or no request on your server</td><td>Run <code>unset YUOS_SESSION</code>, and keep <code>&lt;/dev/null 2&gt;&amp;1 | cat</code> after each <code>yu app dev</code> command.</td></tr>
+          <tr><td>Connection refused</td><td>Start the model server and check <code>YUOS_DEV_AI_URL</code>.</td></tr>
+          <tr><td>HTTP 404 or model not found</td><td>Set <code>YUOS_DEV_AI_CHAT_MODEL</code> to a model the server lists.</td></tr>
+          <tr><td>Declared entrypoint does not exist</td><td>Repeat the build in step 3.</td></tr>
+          <tr><td>App directory does not exist</td><td>Run the command from the workspace, not from <code>hello-ai/</code>.</td></tr>
+        </tbody>
+      </table>
 
       <h2 id="ship">5. Package into <code>.deb</code> &amp; Submit to the Store</h2>
-      <pre><code>yu app pack ./hello-ai
-yu app submit yuos-app-hello-ai_0.1.0_all.deb</code></pre>
+      <p>In the workspace, copy only the files the App needs into <code>dist/hello-ai/</code> and package that directory. Development tools and build caches stay in <code>hello-ai/</code>.</p>
+      <div data-lang="python">
+        <pre data-example="python-pack"><code class="language-bash">rm -rf dist/hello-ai
+mkdir -p dist/hello-ai
+cp hello-ai/app.json hello-ai/main.py dist/hello-ai/
+yu app pack ./dist/hello-ai --arch all</code></pre>
+        <p><code>--arch all</code> is for Apps without compiled code. If you add native files, use <code>amd64</code> or <code>arm64</code> to match them.</p>
+      </div>
+      <div data-lang="node">
+        <pre data-example="node-pack"><code class="language-bash">rm -rf dist/hello-ai &amp;&amp;
+mkdir -p dist/hello-ai &amp;&amp;
+cp hello-ai/app.json hello-ai/index.js hello-ai/package.json hello-ai/package-lock.json dist/hello-ai/ &amp;&amp;
+(cd dist/hello-ai &amp;&amp; npm ci --omit=dev --no-bin-links) &amp;&amp;
+yu app pack ./dist/hello-ai --arch all</code></pre>
+        <p><code>npm ci</code> installs only runtime dependencies here. <code>--no-bin-links</code> leaves out symbolic links, which packages cannot contain. <code>--arch all</code> is for Apps without compiled code. If you add native modules, use <code>amd64</code> or <code>arm64</code> to match them.</p>
+      </div>
+      <div data-lang="go">
+        <pre data-example="go-pack"><code class="language-bash">rm -rf dist/hello-ai
+mkdir -p dist/hello-ai/bin
+cp hello-ai/app.json dist/hello-ai/
+cp hello-ai/bin/hello-ai dist/hello-ai/bin/
+ARCH="$(dpkg --print-architecture)"
+yu app pack ./dist/hello-ai --arch "$ARCH"</code></pre>
+        <p><code>--arch</code> must match the binary: <code>amd64</code> or <code>arm64</code>. To build for another computer, set <code>GOARCH=amd64</code> or <code>GOARCH=arm64</code> in step 3 and use the same value for <code>ARCH</code>.</p>
+      </div>
+      <div data-lang="rust">
+        <pre data-example="rust-pack"><code class="language-bash">rm -rf dist/hello-ai
+mkdir -p dist/hello-ai/bin
+cp hello-ai/app.json dist/hello-ai/
+cp hello-ai/bin/hello-ai dist/hello-ai/bin/
+ARCH="$(dpkg --print-architecture)"
+yu app pack ./dist/hello-ai --arch "$ARCH"</code></pre>
+        <p><code>--arch</code> must match the binary: <code>amd64</code> or <code>arm64</code>. To package for another architecture, build there or with a Rust cross-compilation target, and set <code>ARCH</code> to match.</p>
+      </div>
+      <p>Success prints JSON with <code>architecture</code>, <code>deb</code> and <code>sha256</code>. The <code>.deb</code> is written to the workspace as <code>yuos-app-&lt;id&gt;_&lt;version&gt;_&lt;arch&gt;.deb</code>. Use <code>--out &lt;file.deb&gt;</code> for another path.</p>
+
+      <h3 id="check-package">Check the package</h3>
+      <p>In the workspace, print the architecture and the file list:</p>
+      <div data-lang="python">
+        <pre data-example="python-check"><code class="language-bash">dpkg-deb -f yuos-app-hello-ai_0.1.0_all.deb Architecture
+dpkg-deb -c yuos-app-hello-ai_0.1.0_all.deb</code></pre>
+        <p>The architecture is <code>all</code>, and the list has <code>app.json</code> and <code>main.py</code>.</p>
+      </div>
+      <div data-lang="node">
+        <pre data-example="node-check"><code class="language-bash">dpkg-deb -f yuos-app-hello-ai_0.1.0_all.deb Architecture
+dpkg-deb -c yuos-app-hello-ai_0.1.0_all.deb</code></pre>
+        <p>The architecture is <code>all</code>, and the list has <code>app.json</code>, <code>index.js</code> and <code>node_modules/@yuos/sdk/</code>, without TypeScript.</p>
+      </div>
+      <div data-lang="go">
+        <pre data-example="go-check"><code class="language-bash">file dist/hello-ai/bin/hello-ai
+dpkg-deb -f "yuos-app-hello-ai_0.1.0_${ARCH}.deb" Architecture
+dpkg-deb -c "yuos-app-hello-ai_0.1.0_${ARCH}.deb"</code></pre>
+        <p><code>file</code> reports <code>x86-64</code> for <code>amd64</code> or <code>aarch64</code> for <code>arm64</code>. The list has <code>app.json</code> and <code>bin/hello-ai</code>.</p>
+      </div>
+      <div data-lang="rust">
+        <pre data-example="rust-check"><code class="language-bash">file dist/hello-ai/bin/hello-ai
+dpkg-deb -f "yuos-app-hello-ai_0.1.0_${ARCH}.deb" Architecture
+dpkg-deb -c "yuos-app-hello-ai_0.1.0_${ARCH}.deb"</code></pre>
+        <p><code>file</code> reports <code>x86-64</code> for <code>amd64</code> or <code>aarch64</code> for <code>arm64</code>. The list has <code>app.json</code> and <code>bin/hello-ai</code>, without <code>target/</code>.</p>
+      </div>
+
+      <h3 id="submit-local">Try a local submission</h3>
+      <p>In the workspace, submit to a local directory. This contacts no server and needs no account:</p>
+      <div data-lang="python">
+        <pre data-example="python-submit"><code class="language-bash">yu app submit ./yuos-app-hello-ai_0.1.0_all.deb --dir ./store-test</code></pre>
+      </div>
+      <div data-lang="node">
+        <pre data-example="node-submit"><code class="language-bash">yu app submit ./yuos-app-hello-ai_0.1.0_all.deb --dir ./store-test</code></pre>
+      </div>
+      <div data-lang="go">
+        <pre data-example="go-submit"><code class="language-bash">yu app submit "./yuos-app-hello-ai_0.1.0_${ARCH}.deb" --dir ./store-test</code></pre>
+      </div>
+      <div data-lang="rust">
+        <pre data-example="rust-submit"><code class="language-bash">yu app submit "./yuos-app-hello-ai_0.1.0_${ARCH}.deb" --dir ./store-test</code></pre>
+      </div>
+      <p>Success prints <code>"submitted": true</code>. The same <code>.deb</code> is now in <code>store-test/submissions/incoming/</code>.</p>
+
+      <h3 id="submit-store">Submit to the Store</h3>
+      <p>Without <code>--dir</code>, and with <code>YUOS_STORE_SUBMISSIONS_DIR</code> unset, <code>yu app submit</code> opens a real pull request in <code>YuOS-Labs/yuos-app</code> on GitHub. Use it for your own App, not for this example. First install the GitHub CLI and sign in. Skip the first two lines if Git already has your name and email:</p>
+      <pre data-example="store-setup"><code class="language-bash">git config --global user.name "Your Name"
+git config --global user.email "you@example.com"
+gh auth login</code></pre>
+      <p>Then, in the directory with your package:</p>
+      <pre data-example="store-submit"><code class="language-bash">yu app submit ./yuos-app-&lt;id&gt;_&lt;version&gt;_&lt;arch&gt;.deb</code></pre>
+      <p>It clones the Store repository to a temporary directory, commits your package on a new branch and creates the pull request with your GitHub account. Success prints the link in <code>pull_request</code>. If the output has <code>destination</code> instead, the package was only copied to the directory in <code>YUOS_STORE_SUBMISSIONS_DIR</code>.</p>
+
+      <h2 id="scaffold">Start from a Scaffold (Python)</h2>
+      <p>For your next App, <code>yu app create</code> writes a small Python <code>app.json</code> and <code>main.py</code>. It has no Node.js, Go or Rust templates and no AI call. In the workspace:</p>
+      <pre data-example="scaffold"><code class="language-bash">yu app create my-app --kind both
+yu app dev ./my-app greet Ada
+yu app dev ./my-app --gui</code></pre>
+      <p>The last two commands print <code>{"message": "Hello, Ada!"}</code> and <code>Window opened</code>. <code>--kind</code> is <code>cli</code> (default), <code>desktop</code> or <code>both</code>. The <code>cli</code> and <code>both</code> kinds need a <code>yu</code> newer than the one from SDK 0.1.0.dev2026122201, which stops with <code>generated manifest is invalid</code>. Update Yu OS, or create the files by hand as above.</p>
     </main>
   </div>
 

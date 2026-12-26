@@ -7,7 +7,7 @@ Read the **Core Rules** and **Minimal Template** below first, then use the **Tas
 
 ## 1. Core Rules (Always Follow)
 
-1. **Single `operations` declaration**: Declare commands once under `operations` in `app.json`. Command-line (`yu app <id> <cmd>`) and desktop (`yu app <id> --gui`) launches share that declaration. Omit `desktop` in `app.json` unless customizing `.desktop` icon/categories/MIME types.
+1. **Single `operations` declaration**: Declare commands once under `operations` in `app.json`. Command-line (`yu app <id> <cmd>`) and desktop (`yu app <id> --gui`) launches share that declaration. Add `"desktop": {}` when the App has a desktop entry; fill it in only to customize the launcher icon, categories or MIME types.
 2. **Entrypoints**:
    - Mark CLI handlers with `@command` (defaults to the function name; takes `args: list[str]` and returns a JSON-serializable value).
    - Mark the desktop entry with zero-argument `@desktop` (`def main():`).
@@ -23,8 +23,10 @@ Read the **Core Rules** and **Minimal Template** below first, then use the **Tas
    - Pass raw `bytes` to `chat(..., images=[...])` and `stt(audio_bytes)` (Yu OS auto-detects PNG/JPEG/WebP and WAV/MP3/Ogg). `tts` and `imagegen` return raw bytes in `.output.audio` and `.output.image`.
 6. **Local testing & packaging**:
    - Test locally with `yu app dev ./<dir> <command>` (and `yu app dev ./<dir> --gui`).
-   - For local AI testing outside a Yu OS session, set `YUOS_DEV_AI_URL=http://localhost:11434/v1` (plus optional per-slot `YUOS_DEV_AI_CHAT_MODEL`, `YUOS_DEV_AI_EMBED_MODEL`, `YUOS_DEV_AI_TTS_MODEL`, `YUOS_DEV_AI_STT_MODEL`, `YUOS_DEV_AI_IMAGEGEN_MODEL`, `YUOS_DEV_AI_DECIDE_MODEL`, or fallback `YUOS_DEV_AI_MODEL`).
-   - Validate with `yu app lint <id>`, package with `yu app pack ./<dir>`, and submit with `yu app submit <file.deb>`.
+   - For local AI testing, run `unset YUOS_SESSION` and start the App with `(set -o pipefail; yu app dev ... </dev/null 2>&1 | cat)`, which keeps the exit status; when connected to a terminal, `yu` starts its own session, and the SDK then ignores every `YUOS_DEV_AI_*` variable. Set `YUOS_DEV_AI_URL=http://localhost:11434/v1` (plus optional per-slot `YUOS_DEV_AI_CHAT_MODEL`, `YUOS_DEV_AI_EMBED_MODEL`, `YUOS_DEV_AI_TTS_MODEL`, `YUOS_DEV_AI_STT_MODEL`, `YUOS_DEV_AI_IMAGEGEN_MODEL`, `YUOS_DEV_AI_DECIDE_MODEL`, or fallback `YUOS_DEV_AI_MODEL`).
+   - The chat model is `YUOS_DEV_AI_CHAT_MODEL`, then `YUOS_DEV_AI_MODEL`, then `gpt-6-sol`. Set one that the server offers.
+   - Copy only runtime files into a separate directory (`dist/<id>/`), then package it with `yu app pack ./dist/<id> --arch <arch>`. Use `all` only without compiled code; Go, Rust and other native files need the `amd64` or `arm64` they were built for. For Node.js, run `npm ci --omit=dev --no-bin-links` there, because packages cannot contain symlinks.
+   - Test submission with `yu app submit <file.deb> --dir <path>`. Without `--dir`, and with `YUOS_STORE_SUBMISSIONS_DIR` unset, it opens a real GitHub pull request; do that only when the user asks.
 
 ---
 
@@ -38,6 +40,7 @@ Read the **Core Rules** and **Minimal Template** below first, then use the **Tas
   "name": {"en": "My App"},
   "runtime": "python",
   "permissions": ["ai"],
+  "desktop": {},
   "operations": {
     "summarize": {
       "label": {"en": "Summarize a file"},
@@ -72,10 +75,10 @@ Do **not** guess API parameters or manifest fields. Open the exact HTML doc file
 
 | Task / Feature Needed | Read This HTML File & Anchor | What You Will Find There |
 |---|---|---|
-| **Install SDK & 4-language starter templates** | [`yuos-sdk/quickstart.html`](quickstart.html) (`#install`, `#manifest`, `#code`, `#dev`, `#ship`) | Per-language install commands, complete 4-language starter templates, and dev/pack/submit commands. |
-| **`app.json` manifest fields & `args` / `kind` types** | [`yuos-sdk/reference.html#manifest-ref`](reference.html#manifest-ref) | All top-level `app.json` fields, `operations` fields, `args[]` schema (`kind`: `text`, `path`, `integer`, `number`, `bool`, `host`, `name`), and `needs` syntax. |
+| **Install SDK & 4-language starter templates** | [`yuos-sdk/quickstart.html`](quickstart.html) (`#install`, `#manifest`, `#code`, `#dev`, `#ship`) | Python 3.11+, Node.js 18+, Go 1.21+ and Rust setup, complete starter templates, builds, and dev/pack/submit commands. |
+| **`app.json` manifest fields & `args` / `kind` types** | [`yuos-sdk/reference.html#manifest-ref`](reference.html#manifest-ref) | All top-level `app.json` fields, `operations` fields, `args[]` schema (`kind`: `text`, `path`, `integer`, `number`, `bool`, `host`, `name`), and `permissions`. |
 | **Logs & Private App Data directory** | [`yuos-sdk/reference.html#logs`](reference.html#logs) | Live `stderr` terminal output, local dev `~/.local/share/yuos-dev/apps/<id>/logs/app.jsonl`, and installed `$YUOS_DATA_DIR/logs/app.jsonl`. |
-| **Environment variables (`YUOS_DEV_AI_*`)** | [`yuos-sdk/reference.html#env-ref`](reference.html#env-ref) | Local dev AI endpoints and per-slot model overrides (`YUOS_DEV_AI_CHAT_MODEL`, `YUOS_DEV_AI_EMBED_MODEL`, `YUOS_DEV_AI_TTS_MODEL`, `YUOS_DEV_AI_STT_MODEL`, `YUOS_DEV_AI_IMAGEGEN_MODEL`, `YUOS_DEV_AI_DECIDE_MODEL`). |
+| **Environment variables (`YUOS_DEV_AI_*`)** | [`yuos-sdk/reference.html#env-ref`](reference.html#env-ref) | Local dev AI endpoints, `YUOS_STORE_SUBMISSIONS_DIR`, and per-slot model overrides (`YUOS_DEV_AI_CHAT_MODEL`, `YUOS_DEV_AI_EMBED_MODEL`, `YUOS_DEV_AI_TTS_MODEL`, `YUOS_DEV_AI_STT_MODEL`, `YUOS_DEV_AI_IMAGEGEN_MODEL`, `YUOS_DEV_AI_DECIDE_MODEL`). |
 | **App entry & OS helpers** (`@command`, `@desktop`, `run`, `data_dir`, `notify`, `clipboard_read/write`, `secret`, `store_secret/list_secrets/revoke_secret`, `require_permission`, `open_url`, `launch_app`, `log`) | [`yuos-sdk/api.html#python-mod-app`](api.html#python-mod-app) (or `#node-mod-app`, `#go-mod-app`, `#rust-mod-app`) | PyTorch-style `<dl>` API definitions with exact signatures, `Parameters:`, `Returns:`, `Return type:`, `Raises:`, and examples for each language. |
 | **AI model calls** (`chat`, `chat_stream`, `embed`, `tts`, `stt`, `imagegen`, `decide`, `budget`) | [`yuos-sdk/api.html#python-mod-ai`](api.html#python-mod-ai) (or `#node-mod-ai`, `#go-mod-ai`, `#rust-mod-ai`) | Every AI function's parameters (`prompt`, `system`, `images`, `max_units`, `functions`, `tool_turns`), `ModelResponse` output fields, and streaming usage. |
 | **Desktop file/folder dialogs & Agent overlay** (`open_file`, `save_file`, `select_folder`, `context`, `open_agent_overlay`) | [`yuos-sdk/api.html#python-mod-gui`](api.html#python-mod-gui) (or `#node-mod-gui`, `#go-mod-gui`, `#rust-mod-gui`) | Native portal file/folder pickers, file-association launch arguments (`gui.context().files`), and triggering the "Ask Yu OS" overlay. |

@@ -8,7 +8,7 @@ Call the user's configured models, expose MCP tools, and use OS services from yo
 
 ## Download & Install (`v0.1.0.dev2026122201`)
 
-- **Python (3.10+)**:
+- **Python (3.11+)**:
   ```sh
   python3 -m pip install https://github.com/YuOS-Labs/Yu-OS/releases/download/yuos-sdk-v0.1.0.dev2026122201/yuos_sdk-0.1.0.dev2026122201-py3-none-any.whl
   ```
@@ -23,6 +23,7 @@ Call the user's configured models, expose MCP tools, and use OS services from yo
 - **Rust (Edition 2021, in `Cargo.toml`)**:
   ```toml
   [dependencies]
+  serde_json = "1"
   yuos-sdk = { git = "https://github.com/YuOS-Labs/Yu-OS.git", tag = "yuos-sdk-v0.1.0.dev2026122201" }
   ```
 

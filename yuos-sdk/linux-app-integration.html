@@ -18,12 +18,12 @@
       </nav>
     </div>
     <div class="lang-switcher">
-      <span class="lang-switcher-label">Language</span>
-      <div class="lang-tabs" role="tablist">
-        <button class="lang-tab active" data-select-lang="python" role="tab" aria-selected="true">Python</button>
-        <button class="lang-tab" data-select-lang="node" role="tab" aria-selected="false">Node.js / TS</button>
-        <button class="lang-tab" data-select-lang="go" role="tab" aria-selected="false">Go</button>
-        <button class="lang-tab" data-select-lang="rust" role="tab" aria-selected="false">Rust</button>
+      <span class="lang-switcher-label" id="lang-label">Language</span>
+      <div class="lang-tabs" role="radiogroup" aria-labelledby="lang-label">
+        <label class="lang-tab active" data-select-lang="python"><input type="radio" name="sdk-lang" value="python" autocomplete="off" checked>Python</label>
+        <label class="lang-tab" data-select-lang="node"><input type="radio" name="sdk-lang" value="node" autocomplete="off">Node.js / TS</label>
+        <label class="lang-tab" data-select-lang="go"><input type="radio" name="sdk-lang" value="go" autocomplete="off">Go</label>
+        <label class="lang-tab" data-select-lang="rust"><input type="radio" name="sdk-lang" value="rust" autocomplete="off">Rust</label>
       </div>
     </div>
   </header>
@@ -41,7 +41,7 @@
 
     <main class="content">
       <h1>Integrating an Existing Linux App with Yu OS</h1>
-      <p class="lead">Wrap an existing C/C++ Linux binary or integrate your existing Qt, GTK, Electron, or native Linux application with the Yu OS SDK. Select your preferred SDK wrapper language in the top-right tab bar.</p>
+      <p class="lead">Wrap an existing C/C++ Linux binary or integrate your existing Qt, GTK, Electron, or native Linux application with the Yu OS SDK. Select your language above.</p>
 
       <h2 id="wrap-binary">1. Wrap an Existing C/C++ Linux Binary</h2>
       <p>Keep your compiled C/C++ binary in <code>bin/my-cpp-tool</code> and wrap it with the SDK in your chosen language to add Yu OS AI and sandboxed permissions. Note that declaring <code>"kind": "path"</code> in <code>app.json</code> gives the App read access to the file the user names, without a permission:</p>
@@ -50,6 +50,7 @@
   "version": "1.0.0",
   "name": {"en": "My Analyzer"},
   "permissions": ["ai"],
+  "desktop": {},
   "operations": {
     "analyze": {
       "label": {"en": "Analyze a file and summarize results"},
@@ -57,6 +58,19 @@
     }
   }
 }</code></pre>
+
+      <div data-lang="python">
+        <p>Python Apps run <code>main.py</code> by default.</p>
+      </div>
+      <div data-lang="node">
+        <p>For Node.js, also add <code>"runtime": "node"</code> and <code>"entry": "index.js"</code> to this file.</p>
+      </div>
+      <div data-lang="go">
+        <p>For Go, also add <code>"runtime": "binary"</code> and <code>"entry": "bin/my-analyzer"</code> to this file.</p>
+      </div>
+      <div data-lang="rust">
+        <p>For Rust, also add <code>"runtime": "binary"</code> and <code>"entry": "bin/my-analyzer"</code> to this file, and <code>serde_json = "1"</code> to <code>Cargo.toml</code>.</p>
+      </div>
 
       <div data-lang="python">
         <p>Wrapper in Python (<code>main.py</code>):</p>
@@ -134,7 +148,7 @@ fn main() -&gt; Result&lt;(), app::AppError&gt; {
         .command("analyze", |args| {
             let out = Command::new("./bin/my-cpp-tool").arg(&amp;args[0]).output()?;
             let text = String::from_utf8_lossy(&amp;out.stdout);
-            let reply = ai::chat(&amp;text, ai::ChatOpts::new().system("Summarize in one sentence."))?;
+            let reply = ai::chat(&amp;text, ai::ChatOpts::default().system("Summarize in one sentence."))?;
             Ok(serde_json::json!({ "summary": reply.output.text }))
         })
         .desktop(|| {
@@ -206,7 +220,7 @@ app.desktop(async () => {
         <pre><code>app::App::new().desktop(|| {
     if let Some(chosen) = yuos_sdk::gui::open_file("Select a document")? {
         let text = std::fs::read_to_string(chosen)?;
-        let reply = yuos_sdk::ai::chat(&amp;text, yuos_sdk::ai::ChatOpts::new().system("Summarize key points."))?;
+        let reply = yuos_sdk::ai::chat(&amp;text, yuos_sdk::ai::ChatOpts::default().system("Summarize key points."))?;
         let out = yuos_sdk::app::data_dir()?.join("last_summary.txt");
         std::fs::write(&amp;out, &amp;reply.output.text)?;
         yuos_sdk::app::notify("Summary saved", &amp;out.display().to_string())?;
@@ -252,9 +266,17 @@ mcp_app.serve_stdio().await?;</code></pre>
       </div>
 
       <h2 id="pack-submit">4. Test, Package &amp; Submit</h2>
-      <pre><code>YUOS_DEV_AI_URL=http://localhost:11434/v1 yu app dev ./my-analyzer analyze ./report.pdf
-yu app pack ./my-analyzer
-yu app submit yuos-app-my-analyzer_1.0.0_all.deb</code></pre>
+      <p>Install the SDK and build the wrapper as in the <a href="quickstart.html#install">Quickstart</a>. Then run it from the directory that contains <code>my-analyzer/</code>, with a model your server offers:</p>
+      <pre><code class="language-bash">unset YUOS_SESSION
+export YUOS_DEV_AI_URL=http://localhost:11434/v1
+export YUOS_DEV_AI_CHAT_MODEL=your-model
+(set -o pipefail; yu app dev ./my-analyzer analyze ./report.pdf &lt;/dev/null 2&gt;&amp;1 | cat)</code></pre>
+      <p>The first line and <code>&lt;/dev/null 2&gt;&amp;1 | cat</code> keep the App on your local server, and <code>pipefail</code> reports its failures. See <a href="quickstart.html#dev">Test Locally</a>.</p>
+      <p>Copy <code>app.json</code>, the wrapper and <code>bin/my-cpp-tool</code> into <code>dist/my-analyzer/</code>, following the <a href="quickstart.html#ship">packaging step</a> for your language. The C/C++ binary makes this package specific to one architecture, so <code>--arch</code> must match it (<code>amd64</code> or <code>arm64</code>), even for a Python or Node.js wrapper:</p>
+      <pre><code class="language-bash">ARCH="$(dpkg --print-architecture)"
+yu app pack ./dist/my-analyzer --arch "$ARCH"
+yu app submit "./yuos-app-my-analyzer_1.0.0_${ARCH}.deb" --dir ./store-test</code></pre>
+      <p><code>--dir</code> keeps the submission on your computer. See <a href="quickstart.html#submit-store">Submit to the Store</a> for a real one.</p>
     </main>
   </div>
 
