@@ -312,15 +312,19 @@ libnss-mdns
 # Most users print at some point. cups is the print daemon,
 # cups-browsed auto-discovers shared printers on the LAN (works
 # hand in hand with avahi), cups-filters has the IPP-Everywhere
-# filters for modern driverless printers, printer-driver-all is
-# the catch-all metapackage for everything else (HP / Canon /
-# Brother / Epson / Lexmark / OKI / Samsung / Xerox / Lexmark /
-# Foomatic). Roughly +200MB but pays for itself the first time
-# someone double-clicks "Print" on a random office printer.
+# filters for modern driverless printers. The drivers cover the older
+# HP / Canon / Brother / Epson / Samsung / Xerox ones; printer-driver-all
+# only recommends them, which this image doesn't install.
 cups
 cups-browsed
 cups-filters
-printer-driver-all
+printer-driver-brlaser
+printer-driver-escpr
+printer-driver-foo2zjs
+printer-driver-gutenprint
+printer-driver-hpcups
+printer-driver-ptouch
+printer-driver-splix
 # system-config-printer is the missing GUI for CUPS: discover, add,
 # remove, rename and set default printers without going to the CUPS web
 # UI. cups-pk-helper provides the PolicyKit bridge it uses for privileged
