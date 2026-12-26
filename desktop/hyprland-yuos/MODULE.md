@@ -358,6 +358,14 @@ The window stays on screen until the overlay shows its snapshot in the same
 place and calls `yuos_genie_covered`; only then does it move to
 `special:minimized`. The config minimizes it directly when Genie is off, or
 after one second if the Shell does not answer.
+The windows of a locked App also stay in `special:minimized`, however it was
+started or activated. The Shell's
+[`AppLock.qml`](../desktop-shell/native/caelestia/services/AppLock.qml) decides
+which Apps are locked and names their window classes to `yuos_lock_apps`. The
+`yuos-locked` rule keeps such a window transparent and out of screen captures, and
+when something opens or restores it, the config puts it back and sends
+`yuos-lock:<class>`, on which the Shell asks for the sign-in password.
+`~/.cache/yuos/locked-apps` keeps the list over a reload and until the Shell starts.
 Pressing left Ctrl + left Alt once starts cursor dictation through the Agent
 UI's shared recorder/STT transport; pressing the chord again stops it. Each
 completed transcript chunk is inserted immediately, with only the unprocessed

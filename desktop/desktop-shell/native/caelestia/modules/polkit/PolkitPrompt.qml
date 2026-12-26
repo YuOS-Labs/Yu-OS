@@ -149,6 +149,8 @@ Scope {
 
         readonly property var users: root.asked?.users ?? []
         readonly property int userAt: users.findIndex(u => u.uid === root.asked?.selectedUid)
+        // The desktop asks for an App that is locked.
+        readonly property string lockedApp: root.asked?.app === "desktop-shell" ? AppLock.asking : ""
         readonly property string failure: !root.retyped && root.asked?.error ? root.translated(root.asked.error) : ""
 
         function submit(): void {
@@ -163,9 +165,11 @@ Scope {
         name: "yuos-polkit"
         shown: root.active
         cardWidth: 280
-        picture: root.asked?.app ? Quiet.appIcon(root.asked.app, root.asked.title) : root.iconSourceFor(root.asked?.iconKind ?? "", root.asked?.iconName ?? "")
+        picture: lockedApp ? Quiet.icon(lockedApp)
+            : root.asked?.app ? Quiet.appIcon(root.asked.app, root.asked.title)
+            : root.iconSourceFor(root.asked?.iconKind ?? "", root.asked?.iconName ?? "")
         badge: "M4.6 7.4 H11.4 V12.6 H4.6 Z M6 7.4 V5.6 A2 2 0 0 1 10 5.6 V7.4"
-        title: root.asked?.title ? root.translated(root.asked.title) : Tr.tr("Authentication")
+        title: lockedApp ? Quiet.title(lockedApp) : root.asked?.title ? root.translated(root.asked.title) : Tr.tr("Authentication")
         message: root.translated(root.asked?.subtitle ?? "", root.asked?.subtitleArgs ?? [])
         onShownChanged: {
             input.text = "";

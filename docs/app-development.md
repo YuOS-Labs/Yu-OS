@@ -793,6 +793,22 @@ App's name and icon and the reason you pass, at most 256 bytes, and only tells
 the App whether the password was right. It asks each time, so your App decides
 how long an answer counts.
 
+### Locking the whole App
+
+If everything your App shows is private, have Yu OS ask before it opens. Add
+`X-YuOS-Locked` to the categories in `app.json`, or to `Categories` in a desktop
+entry of your own:
+
+```json
+"desktop": { "categories": ["Utility", "X-YuOS-Locked"] }
+```
+
+However the App is started, its windows then stay hidden, also in previews and
+screenshots, until the sign-in password is right. It locks again when its last
+window closes, after five minutes out of sight or without input, and with the
+screen. There is nothing to do in code. This keeps the App from other people at
+the computer; it does not encrypt its files.
+
 ### Approving in a terminal
 
 A `yu` command waiting in a terminal shows each request and asks for the

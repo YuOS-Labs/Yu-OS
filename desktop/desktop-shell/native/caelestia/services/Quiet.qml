@@ -718,6 +718,10 @@ Singleton {
             return;
         }
         const normalized = dockId(desktopId) || desktopId;
+        if (AppLock.isLocked(normalized)) {
+            AppLock.ask(normalized);
+            return;
+        }
         const tl = dockWindows.get(normalized);
         if (tl && (typeof tl.activate === "function" || tl._hyprId))
             activateToplevel(tl, normalized);

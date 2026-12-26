@@ -60,14 +60,16 @@ Scope {
             const cls = `${w.lastIpcObject?.class ?? ""}`;
             const desktopId = Quiet.dockId(cls) || cls;
             const appName = Quiet.title(desktopId) || cls || Tr.tr("Window");
+            const locked = AppLock.isLocked(desktopId);
+            const toplevel = matchWayland(w, wlList, used);
             return {
                 identifier: w.identifier,
                 active: w.active,
-                title: `${w.title || appName}`,
+                title: `${!locked && w.title || appName}`,
                 appName: appName,
                 desktopId: desktopId,
                 size: w.lastIpcObject?.size ?? [16, 10],
-                waylandObj: matchWayland(w, wlList, used)
+                waylandObj: locked ? null : toplevel
             };
         });
     }

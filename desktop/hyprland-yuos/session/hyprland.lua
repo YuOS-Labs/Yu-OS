@@ -996,22 +996,7 @@ hl.on("window.close", function(win)
     yuos_minimized_windows[win.stable_id] = nil
 end)
 
-hl.on("window.move_to_workspace", function(win, ws)
-    if ws.addressable_name == "special:minimized" then
-        yuos_minimized_windows[win.stable_id] = true
-    elseif yuos_minimized_windows[win.stable_id] then
-        yuos_minimized_windows[win.stable_id] = nil
-        yuos_genie_event("res", win)
-    end
-end)
-
--- Unminimize windows activated from the dock/toplevel switcher instead of leaving
--- them trapped on an open special:minimized overlay.
-hl.on("window.active", function(win)
-    local win_ws = win and win.workspace
-    if not win_ws or win_ws.addressable_name ~= "special:minimized" then
-        return
-    end
+local function yuos_restore(win)
     local ws = hl.get_active_workspace()
     if not ws then
         return
@@ -1022,6 +1007,111 @@ hl.on("window.active", function(win)
         follow = true,
         window = win,
     }))
+end
+
+-- App lock. The windows of a locked App stay minimized, and out of every picture of the screen, until
+-- the Shell has asked for the owner's password. The Shell says which Apps are locked, by window class;
+-- a file keeps that over a reload and until the Shell runs again.
+local yuos_locked_file = mc_dir .. "/locked-apps"
+local yuos_locked = {}
+local yuos_lock_rule = hl.window_rule({
+    name = "yuos-locked",
+    enabled = false,
+    match = { class = "" },
+    workspace = "special:minimized silent",
+    opacity = "0",
+    no_anim = true,
+    no_screen_share = true,
+})
+
+local function yuos_use_locks(classes)
+    local quoted = {}
+    yuos_locked = {}
+    for _, class in ipairs(classes) do
+        yuos_locked[class:lower()] = true
+        table.insert(quoted, "\\Q" .. class .. "\\E")
+    end
+    hl.window_rule({ name = "yuos-locked", match = { class = "(?i)" .. table.concat(quoted, "|") } })
+    yuos_lock_rule:set_enabled(#classes > 0)
+end
+
+do
+    local classes = {}
+    local f = io.open(yuos_locked_file, "r")
+    if f then
+        for class in f:lines() do
+            table.insert(classes, class)
+        end
+        f:close()
+    end
+    yuos_use_locks(classes)
+end
+
+local function yuos_is_locked(win)
+    return yuos_locked[(win.class or ""):lower()]
+end
+
+-- Something opened or restored this window: if its App is locked, it goes back and the Shell asks.
+local function yuos_catch_locked(win)
+    if not yuos_is_locked(win) then
+        return
+    end
+    local before = hl.get_active_window()
+    hl.dispatch(hl.dsp.event("yuos-lock:" .. win.class))
+    hl.timer(function()
+        if not win.mapped or not yuos_is_locked(win) then
+            return
+        end
+        if before and before.mapped and hl.get_active_window() == win then
+            hl.dispatch(hl.dsp.focus({ window = before }))
+        end
+        yuos_minimize(win)
+    end, { timeout = 1, type = "oneshot" })
+end
+
+-- Locks these classes and no others, and brings the windows of an App back that was just unlocked.
+_G.yuos_lock_apps = function(classes, unlocked)
+    yuos_use_locks(classes)
+    local f = io.open(yuos_locked_file, "w")
+    if f then
+        f:write(table.concat(classes, "\n"))
+        f:close()
+    end
+    local back = {}
+    for _, class in ipairs(unlocked) do
+        back[class:lower()] = true
+    end
+    for _, win in ipairs(hl.get_windows()) do
+        if yuos_is_locked(win) then
+            yuos_minimize(win)
+        elseif back[(win.class or ""):lower()] then
+            yuos_restore(win)
+        end
+    end
+end
+
+hl.on("window.open", yuos_catch_locked)
+hl.on("window.class", yuos_catch_locked)
+
+hl.on("window.move_to_workspace", function(win, ws)
+    if ws.addressable_name == "special:minimized" then
+        yuos_minimized_windows[win.stable_id] = true
+        return
+    end
+    if yuos_minimized_windows[win.stable_id] then
+        yuos_minimized_windows[win.stable_id] = nil
+        yuos_genie_event("res", win)
+    end
+    yuos_catch_locked(win)
+end)
+
+-- Unminimize windows activated from the dock/toplevel switcher instead of leaving
+-- them trapped on an open special:minimized overlay.
+hl.on("window.active", function(win)
+    local win_ws = win and win.workspace
+    if win_ws and win_ws.addressable_name == "special:minimized" then
+        yuos_restore(win)
+    end
 end)
 
 -- Read user keyboard, mouse and trackpad preferences from ~/.config/cosmic/com.yuos.Comp/v1

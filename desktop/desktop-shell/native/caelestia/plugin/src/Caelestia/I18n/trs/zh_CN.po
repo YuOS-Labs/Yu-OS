@@ -2834,3 +2834,11 @@ msgstr "关闭此 App 的通知"
 #: modules/drawers/DockTip.qml
 msgid "Close"
 msgstr "关闭"
+
+#: services/AppLock.qml
+msgid "Enter your sign-in password to open it."
+msgstr "请输入登录密码来打开。"
+
+#: services/AppLock.qml
+msgid "Your password could not be checked."
+msgstr "无法验证你的密码。"

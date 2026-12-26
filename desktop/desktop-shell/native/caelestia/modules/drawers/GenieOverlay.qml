@@ -96,6 +96,15 @@ StyledWindow {
         return null;
     }
 
+    // No picture of an App stays here once it is locked.
+    Connections {
+        target: AppLock
+
+        function onLockedChanged(): void {
+            root.snapCache = root.snapCache.filter(snap => !AppLock.isLocked(snap.desktopId));
+        }
+    }
+
     // Exact Lucent cubic-bezier solver (genie.rs: bezier)
     function bezier(x1: real, y1: real, x2: real, y2: real, x: real): real {
         if (x <= 0.0)
@@ -362,10 +371,10 @@ StyledWindow {
     // keeps the real window hidden in special:minimized while the Genie funnel pours out
     // from the pointed Dock icon tip using the cached GPU snapshot, then maps the real window on landing.
     function restoreDesktopApp(desktopId: string, iconRect: var): bool {
-        if (!Quiet.barGenie)
+        const norm = Quiet.dockId(desktopId) || desktopId;
+        if (!Quiet.barGenie || AppLock.isLocked(norm))
             return false;
         const hyprList = Hypr.toplevels?.values ?? [];
-        const norm = Quiet.dockId(desktopId) || desktopId;
         const minWin = hyprList.find(w => {
             const cls = w?.lastIpcObject?.class ?? "";
             const wid = cls ? Quiet.dockId(cls) : (w?.title ? Quiet.dockId(w.title) : "");
