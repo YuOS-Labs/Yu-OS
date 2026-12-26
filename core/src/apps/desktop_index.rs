@@ -901,22 +901,28 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
             let (home, uid) = current_user_home_and_uid();
             let mut env = collect_owner_desktop_env(uid, &home);
 
+            let sock = hyprland_socket_path(&env);
+            let window = sock
+                .as_deref()
+                .and_then(|sock| find_matching_window(sock, entry));
+            let focus = || match (&sock, &window) {
+                (Some(sock), Some(window)) => focus_hyprland_window(sock, window),
+                _ => false,
+            };
             // If no extra arguments were given, prefer focusing an existing
             // Hyprland window or waking a tray-minimized instance (e.g. WeChat)
             // instead of spawning a duplicate that silently exits.
             if extra_args.is_empty() {
-                if let Some(sock) = hyprland_socket_path(&env) {
-                    if let Some(addr) = find_matching_window(&sock, entry) {
-                        if focus_hyprland_window(&sock, &addr) {
-                            return Ok(json!({
-                                "status": "focused",
-                                "app_id": entry.app_id,
-                                "name": entry.name,
-                                "name_zh": entry.name_zh,
-                            }));
-                        }
-                    }
-                    if try_activate_tray_app(entry, uid, &env, &sock).is_some() {
+                if focus() {
+                    return Ok(json!({
+                        "status": "focused",
+                        "app_id": entry.app_id,
+                        "name": entry.name,
+                        "name_zh": entry.name_zh,
+                    }));
+                }
+                if let Some(sock) = &sock {
+                    if try_activate_tray_app(entry, uid, &env, sock).is_some() {
                         return Ok(json!({
                             "status": "activated",
                             "app_id": entry.app_id,
@@ -975,8 +981,9 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
             if !launched {
                 return Err(format!("`{}` did not start. {detail}", argv[0]).trim_end().into());
             }
+            // A running App shows a page or file in the window it has: none is still to come.
             Ok(json!({
-                "status": "launched",
+                "status": if focus() { "opened" } else { "launched" },
                 "app_id": entry.app_id,
                 "name": entry.name,
                 "name_zh": entry.name_zh,
