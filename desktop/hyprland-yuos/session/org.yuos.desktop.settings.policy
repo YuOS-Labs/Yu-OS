@@ -58,4 +58,15 @@
       <allow_active>auth_admin</allow_active>
     </defaults>
   </action>
+  <action id="org.yuos.desktop.passwords">
+    <description>See your saved passwords</description>
+    <description xml:lang="zh_CN">查看你存储的密码</description>
+    <message>Enter your sign-in password to see your saved passwords.</message>
+    <message xml:lang="zh_CN">请输入登录密码，以查看你存储的密码。</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_self_keep</allow_active>
+    </defaults>
+  </action>
 </policyconfig>

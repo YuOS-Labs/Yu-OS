@@ -28,6 +28,7 @@ Scope {
         "App Store": Tr.tr("App Store"),
         "System Settings": Tr.tr("System Settings"),
         "Privacy & Security": Tr.tr("Privacy & Security"),
+        "Passwords": Tr.tr("Passwords"),
         "Terminal": Tr.tr("Terminal"),
         "Files": Tr.tr("Files"),
         "Settings": Tr.tr("Settings"),

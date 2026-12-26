@@ -1013,6 +1013,10 @@ msgid "Privacy & Security"
 msgstr "隐私与安全"
 
 #: modules/polkit/PolkitPrompt.qml
+msgid "Passwords"
+msgstr "密码"
+
+#: modules/polkit/PolkitPrompt.qml
 #: services/Quiet.qml
 msgid "Terminal"
 msgstr "终端"

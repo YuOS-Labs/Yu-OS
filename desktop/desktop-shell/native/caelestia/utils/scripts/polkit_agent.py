@@ -280,6 +280,8 @@ def describe_request(action_id: str, message: str, icon_name: str, details: dict
 
     if any(k in action_id for k in ("packagekit", "flatpak", "apt", "yuos.desktop.software")):
         return {"title": "App Store", "subtitle": cleaned, "actionVerb": "Unlock", "iconKind": "store", "iconName": icon_name}
+    if action_id == "org.yuos.desktop.passwords":
+        return {"title": "Passwords", "subtitle": cleaned, "actionVerb": "Unlock", "iconKind": "", "iconName": "com.yuos.Passwords"}
     return {
         "title": "System Settings",
         "subtitle": cleaned,
