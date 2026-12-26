@@ -400,10 +400,6 @@ file-roller
 # financial / programming modes. Ships
 # /usr/share/applications/org.gnome.Calculator.desktop.
 gnome-calculator
-# gnome-system-monitor: GUI process / CPU / memory / network /
-# filesystem viewer — the "Task Manager" most users expect.
-# Ships /usr/share/applications/org.gnome.SystemMonitor.desktop.
-gnome-system-monitor
 # gnome-disk-utility: GUI for partitioning, formatting USB sticks,
 # SMART health, image mount / write. yuos-files only mounts; this
 # is the only graphical path to formatting a stick. Ships

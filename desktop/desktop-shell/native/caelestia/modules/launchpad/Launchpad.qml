@@ -33,6 +33,9 @@ Scope {
         "yuos-desktop-reviews": true,
         "gnome-system-monitor-kde": true,
         "org.gnome.systemmonitor": true,
+        "org.gnome.evince": true,
+        "org.fcitx.fcitx5": true,
+        "fcitx5-configtool": true,
         "org.fcitx.fcitx5-migrator": true,
         "kbd-layout-viewer5": true
     })
