@@ -1,0 +1,181 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "id": "helium",
+      "entries": [
+        {
+          "key": "helium-system-custom",
+          "desktopId": "helium.desktop",
+          "path": "/usr/local/share/applications/helium.desktop",
+          "owner": "yuos-desktop",
+          "exec": "/usr/local/bin/yuos-open-browser %U",
+          "name": "Helium",
+          "scope": "system"
+        },
+        {
+          "key": "helium-system-package",
+          "desktopId": "helium.desktop",
+          "path": "/usr/share/applications/helium.desktop",
+          "owner": "helium-bin",
+          "exec": "helium %U",
+          "name": "Helium",
+          "scope": "system"
+        }
+      ],
+      "rows": [
+        "helium-system-custom"
+      ],
+      "managementPackage": "helium-bin",
+      "note": "Both launchers are system-scope files installed by system packages and share desktopId helium.desktop. The /usr/local entry takes precedence over /usr/share, so the visible list contains only the customized entry. managementPackage records package association only and does not assert that any package can be removed."
+    },
+    {
+      "id": "names",
+      "entries": [
+        {
+          "key": "fixture-notes-entry",
+          "desktopId": "org.example.fixture-notes.desktop",
+          "path": "/usr/share/applications/org.example.fixture-notes.desktop",
+          "owner": "fixture-notes",
+          "exec": "/usr/bin/fixture-notes %U",
+          "name": "Fixture Notes",
+          "scope": "system"
+        },
+        {
+          "key": "fixture-notes-fork-entry",
+          "desktopId": "org.example.fixture-notes-fork.desktop",
+          "path": "/home/fixture/.local/share/applications/org.example.fixture-notes-fork.desktop",
+          "owner": null,
+          "exec": "/usr/local/bin/fixture-notes-fork %U",
+          "name": "Fixture Notes",
+          "scope": "user"
+        }
+      ],
+      "rows": [
+        "fixture-notes-entry",
+        "fixture-notes-fork-entry"
+      ],
+      "note": "Synthetic fixture (not live-collected): two different desktopIds and owning packages use the same display name; both products remain separate visible launcher rows."
+    },
+    {
+      "id": "shared",
+      "entries": [
+        {
+          "key": "fixture-suite-notes",
+          "desktopId": "org.example.fixture-suite-notes.desktop",
+          "path": "/usr/share/applications/org.example.fixture-suite-notes.desktop",
+          "owner": "fixture-suite",
+          "exec": "/usr/bin/fixture-notes %F",
+          "name": "Fixture Notes",
+          "scope": "system"
+        },
+        {
+          "key": "fixture-suite-sheets",
+          "desktopId": "org.example.fixture-suite-sheets.desktop",
+          "path": "/usr/share/applications/org.example.fixture-suite-sheets.desktop",
+          "owner": "fixture-suite",
+          "exec": "/usr/bin/fixture-sheets %F",
+          "name": "Fixture Sheets",
+          "scope": "system"
+        }
+      ],
+      "rows": [
+        "fixture-suite-notes",
+        "fixture-suite-sheets"
+      ],
+      "note": "Synthetic fixture (not live-collected): one package owns two distinct products with different desktopIds; both products are visible and package ownership does not imply removable authority."
+    },
+    {
+      "id": "flatpak",
+      "entries": [
+        {
+          "key": "flatpak-fixture-user",
+          "desktopId": "org.example.Fixture.desktop",
+          "path": "/home/fixture/.local/share/flatpak/exports/share/applications/org.example.Fixture.desktop",
+          "owner": null,
+          "exec": "/usr/bin/flatpak run --branch=stable --arch=x86_64 --command=fixture org.example.Fixture",
+          "name": "Fixture",
+          "scope": "user",
+          "ref": "app/org.example.Fixture/x86_64/stable"
+        },
+        {
+          "key": "flatpak-fixture-system",
+          "desktopId": "org.example.Fixture.desktop",
+          "path": "/var/lib/flatpak/exports/share/applications/org.example.Fixture.desktop",
+          "owner": null,
+          "exec": "/usr/bin/flatpak run --branch=stable --arch=x86_64 --command=fixture org.example.Fixture",
+          "name": "Fixture",
+          "scope": "system",
+          "ref": "app/org.example.Fixture/x86_64/stable"
+        }
+      ],
+      "rows": [
+        "flatpak-fixture-user",
+        "flatpak-fixture-system"
+      ],
+      "note": "Synthetic fixture (not live-collected): one Flatpak application and desktop entry (same desktopId, name, ref and command) installed in both user and system scopes, differing only in scope and export path. rows lists the two installation instances shown in Settings, not two entries shown by the XDG menu; no Debian ownership or uninstall is inferred."
+    },
+    {
+      "id": "hidden",
+      "entries": [
+        {
+          "key": "fixture-hidden-user",
+          "desktopId": "org.example.FixtureHidden.desktop",
+          "path": "/home/fixture/.local/share/applications/org.example.FixtureHidden.desktop",
+          "owner": null,
+          "exec": "/usr/local/bin/fixture-hidden %U",
+          "name": "Fixture Hidden",
+          "scope": "user",
+          "hidden": true
+        },
+        {
+          "key": "fixture-hidden-system",
+          "desktopId": "org.example.FixtureHidden.desktop",
+          "path": "/usr/share/applications/org.example.FixtureHidden.desktop",
+          "owner": "fixture-hidden",
+          "exec": "/usr/bin/fixture-hidden %U",
+          "name": "Fixture Hidden",
+          "scope": "system",
+          "hidden": false
+        }
+      ],
+      "rows": [],
+      "note": "Synthetic fixture (not live-collected): a user-scope Hidden=true entry has the same desktopId as a visible system-scope entry; the upper Hidden entry masks the lower entry so neither is listed."
+    },
+    {
+      "id": "nodisplay",
+      "entries": [
+        {
+          "key": "fixture-nodisplay",
+          "desktopId": "org.example.FixtureNoDisplay.desktop",
+          "path": "/usr/share/applications/org.example.FixtureNoDisplay.desktop",
+          "owner": "fixture-nodisplay",
+          "exec": "/usr/bin/fixture-nodisplay --background",
+          "name": "Fixture Background Tool",
+          "scope": "system",
+          "noDisplay": true
+        }
+      ],
+      "rows": [],
+      "note": "Synthetic fixture (not live-collected): an otherwise valid desktop entry with NoDisplay=true is not shown in the ordinary visible launcher list."
+    },
+    {
+      "id": "unknown",
+      "entries": [
+        {
+          "key": "fixture-unknown-owner",
+          "desktopId": "org.example.FixtureUnknown.desktop",
+          "path": "/usr/local/share/applications/org.example.FixtureUnknown.desktop",
+          "owner": null,
+          "exec": "/opt/fixture/bin/fixture-unknown %U",
+          "name": "Fixture Unknown Owner",
+          "scope": "system"
+        }
+      ],
+      "rows": [
+        "fixture-unknown-owner"
+      ],
+      "note": "Synthetic fixture (not live-collected): the desktop entry is visible even though no owning package is identified (owner null); unknown ownership does not hide the launcher or imply uninstallability."
+    }
+  ]
+}

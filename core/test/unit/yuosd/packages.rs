@@ -581,3 +581,198 @@ fn ambiguous_shared_providers_are_not_reported_as_precise_package_impact() {
         "alternative providers cannot silently authorize a precise stop set"
     );
 }
+
+#[cfg(target_os = "linux")]
+fn p0_removal_body(
+    session: &str,
+    invocation_id: &str,
+    mode: &str,
+    action: &str,
+    packages: &[&str],
+) -> Value {
+    json!({
+        "session": session,
+        "invocation_id": invocation_id,
+        "mode": mode,
+        "action": action,
+        "packages": packages,
+    })
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn p0_removal_single() {
+    use super::intent::{Mode, Request};
+    use crate::yuosd::package_transactions::Operation;
+
+    let session = "p0-removal-session";
+    let invocation_id = "0123456789abcdef0123456789abcdef";
+    for package in ["yuos-desktop", "helium-bin"] {
+        for (action, expected) in [
+            (
+                "remove",
+                Operation::Remove {
+                    package: package.to_string(),
+                },
+            ),
+            (
+                "purge",
+                Operation::Purge {
+                    package: package.to_string(),
+                },
+            ),
+        ] {
+            let submit: Request = serde_json::from_value(p0_removal_body(
+                session,
+                invocation_id,
+                "submit",
+                action,
+                &[package],
+            ))
+            .unwrap();
+            let status: Request = serde_json::from_value(p0_removal_body(
+                session,
+                invocation_id,
+                "status",
+                action,
+                &[package],
+            ))
+            .unwrap();
+            assert_eq!(submit.mode, Mode::Submit);
+            assert_eq!(status.mode, Mode::Status);
+            assert_ne!(submit.mode, status.mode);
+            assert_eq!(submit.session.as_str(), session);
+            assert_eq!(status.session.as_str(), session);
+            assert_eq!(submit.invocation_id.as_str(), invocation_id);
+            assert_eq!(status.invocation_id.as_str(), invocation_id);
+            let submit_operation = submit.operation().unwrap();
+            let status_operation = status.operation().unwrap();
+            assert_eq!(submit_operation, expected);
+            assert_eq!(status_operation, expected);
+            assert_eq!(submit_operation, status_operation);
+            let expected_caps = vec![Cap::new(Verb::SYS_PACKAGE, Scope::name(package))];
+            assert_eq!(submit.capabilities(), expected_caps);
+            assert_eq!(status.capabilities(), expected_caps);
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn p0_removal_batch() {
+    use super::intent::Request;
+    use crate::yuosd::package_transactions::Operation;
+
+    let session = "p0-removal-session";
+    let invocation_id = "0123456789abcdef0123456789abcdef";
+    let packages = ["bash", "libc6:amd64", "libssl3:arm64"];
+    let expected_packages = packages.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+    let expected_caps = packages
+        .iter()
+        .map(|name| Cap::new(Verb::SYS_PACKAGE, Scope::name(*name)))
+        .collect::<Vec<_>>();
+    for (action, expected_operation) in [
+        (
+            "remove",
+            Operation::RemovePackages {
+                packages: expected_packages.clone(),
+            },
+        ),
+        (
+            "purge",
+            Operation::PurgePackages {
+                packages: expected_packages.clone(),
+            },
+        ),
+    ] {
+        let request: Request = serde_json::from_value(p0_removal_body(
+            session,
+            invocation_id,
+            "submit",
+            action,
+            &packages,
+        ))
+        .unwrap();
+        assert_eq!(request.operation().unwrap(), expected_operation);
+        assert_eq!(request.capabilities(), expected_caps);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn p0_removal_bounds() {
+    use super::intent::Request;
+    use crate::yuosd::package_transactions::Operation;
+
+    let session = "p0-bounds-session";
+    let invocation_id = "0123456789abcdef0123456789abcdef";
+    let accepted_names = (0..128)
+        .map(|index| format!("fixture-{index:03}"))
+        .collect::<Vec<_>>();
+    let accepted_refs = accepted_names.iter().map(String::as_str).collect::<Vec<_>>();
+    let accepted_caps = accepted_names
+        .iter()
+        .map(|name| Cap::new(Verb::SYS_PACKAGE, Scope::name(name)))
+        .collect::<Vec<_>>();
+    for action in ["remove", "purge"] {
+        let request: Request = serde_json::from_value(p0_removal_body(
+            session,
+            invocation_id,
+            "submit",
+            action,
+            &accepted_refs,
+        ))
+        .unwrap();
+        let expected = match action {
+            "remove" => Operation::RemovePackages {
+                packages: accepted_names.clone(),
+            },
+            "purge" => Operation::PurgePackages {
+                packages: accepted_names.clone(),
+            },
+            _ => unreachable!(),
+        };
+        assert_eq!(request.operation().unwrap(), expected);
+        assert_eq!(request.capabilities(), accepted_caps);
+    }
+
+    let mut too_many_names = accepted_names;
+    too_many_names.push("fixture-128".to_string());
+    let too_many_refs = too_many_names.iter().map(String::as_str).collect::<Vec<_>>();
+    for action in ["remove", "purge"] {
+        let request: Request = serde_json::from_value(p0_removal_body(
+            session,
+            invocation_id,
+            "submit",
+            action,
+            &too_many_refs,
+        ))
+        .unwrap();
+        assert!(request.operation().is_err());
+    }
+
+    let body = |id: &str| p0_removal_body(session, id, "submit", "remove", &["yuos-desktop"]);
+    let rejected_id = |id: &str| match serde_json::from_value::<Request>(body(id)) {
+        Ok(request) => request.operation().is_err(),
+        Err(_) => true,
+    };
+    assert!(serde_json::from_value::<Request>(body(invocation_id)).unwrap().operation().is_ok());
+    for invalid_id in [
+        String::new(),
+        "abc".to_string(),
+        "a".repeat(31),
+        "g".repeat(32),
+        "A".repeat(32),
+        format!("{}!", "a".repeat(31)),
+        "a".repeat(33),
+    ] {
+        assert!(rejected_id(&invalid_id), "invocation id {invalid_id:?} must be rejected");
+    }
+
+    for action in ["remove", "purge"] {
+        let mut versioned = p0_removal_body(session, invocation_id, "submit", action, &["yuos-desktop"]);
+        versioned["version"] = json!("1.0-1");
+        let request: Request = serde_json::from_value(versioned).unwrap();
+        assert!(request.operation().is_err(), "{action} must reject a version");
+    }
+}

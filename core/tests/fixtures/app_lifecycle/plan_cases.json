@@ -1,0 +1,140 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "id": "install",
+      "synthetic": true,
+      "request": {
+        "action": "install",
+        "targets": [
+          "fixture-viewer"
+        ]
+      },
+      "installed": {
+        "fixture-shell": "3.2.0-1",
+        "yuos-desktop": "1:0.4.2+r20270114.01"
+      },
+      "aptLines": [
+        "Inst fixture-viewer (4.1.0-1 fixture [amd64])",
+        "Inst fixture-viewer-data (4.1.0-1 fixture [all])",
+        "Remv yuos-desktop [1:0.4.2+r20270114.01]"
+      ],
+      "removed": [
+        "yuos-desktop"
+      ],
+      "note": "Synthetic install plan: the direct target is fixture-viewer and its dependency is fixture-viewer-data, and yuos-desktop is removed as a collateral effect; no live solver or package operation was run."
+    },
+    {
+      "id": "upgrade",
+      "synthetic": true,
+      "request": {
+        "action": "upgrade",
+        "targets": [
+          "fixture-shell"
+        ]
+      },
+      "installed": {
+        "fixture-shell": "3.2.0-1",
+        "yuos-desktop-ubuntu": "1:0.4.2+r20270114.01"
+      },
+      "aptLines": [
+        "Inst fixture-shell [3.2.0-1] (3.3.0-1 fixture [amd64])",
+        "Remv yuos-desktop-ubuntu [1:0.4.2+r20270114.01]"
+      ],
+      "removed": [
+        "yuos-desktop-ubuntu"
+      ],
+      "note": "Synthetic upgrade plan: the direct target is fixture-shell upgraded from 3.2.0-1 to 3.3.0-1, and yuos-desktop-ubuntu is removed as a collateral effect; no live solver or package operation was run."
+    },
+    {
+      "id": "mixed",
+      "synthetic": true,
+      "request": {
+        "action": "remove",
+        "targets": [
+          "fixture-shell",
+          "fixture-viewer"
+        ]
+      },
+      "installed": {
+        "fixture-shell": "3.3.0-1",
+        "fixture-viewer": "4.1.0-1",
+        "yuos-desktop": "1:0.4.2+r20270114.01"
+      },
+      "aptLines": [
+        "Remv fixture-shell [3.3.0-1]",
+        "Remv fixture-viewer [4.1.0-1]",
+        "Remv yuos-desktop [1:0.4.2+r20270114.01]"
+      ],
+      "removed": [
+        "fixture-shell",
+        "fixture-viewer",
+        "yuos-desktop"
+      ],
+      "note": "Synthetic mixed removal plan: the direct targets are fixture-shell and fixture-viewer, and yuos-desktop is removed as a collateral effect; no live solver or package operation was run."
+    },
+    {
+      "id": "direct",
+      "synthetic": true,
+      "request": {
+        "action": "purge",
+        "targets": [
+          "yuos-desktop-ubuntu"
+        ]
+      },
+      "installed": {
+        "yuos-desktop-ubuntu": "1:0.4.2+r20270114.01"
+      },
+      "aptLines": [
+        "Purg yuos-desktop-ubuntu [1:0.4.2+r20270114.01]"
+      ],
+      "removed": [
+        "yuos-desktop-ubuntu"
+      ],
+      "note": "Synthetic purge plan: the direct target is yuos-desktop-ubuntu and no collateral package is removed; no live solver or package operation was run."
+    },
+    {
+      "id": "normal",
+      "synthetic": true,
+      "request": {
+        "action": "install",
+        "targets": [
+          "fixture-calendar"
+        ]
+      },
+      "installed": {
+        "fixture-shell": "3.3.0-1",
+        "yuos-desktop": "1:0.4.2+r20270114.01"
+      },
+      "aptLines": [
+        "Inst fixture-calendar (2.0.0-1 fixture [arm64])",
+        "Inst fixture-calendar-data (2.0.0-1 fixture [all])"
+      ],
+      "removed": [],
+      "note": "Synthetic ordinary install plan: the direct target is fixture-calendar and its dependency is fixture-calendar-data and there is no collateral removal; no live solver or package operation was run."
+    },
+    {
+      "id": "drift",
+      "synthetic": true,
+      "request": {
+        "action": "install",
+        "targets": [
+          "fixture-calendar"
+        ]
+      },
+      "installed": {
+        "fixture-shell": "3.3.0-1",
+        "yuos-desktop": "1:0.4.2+r20270114.01"
+      },
+      "aptLines": [
+        "Inst fixture-calendar (2.0.0-1 fixture [arm64])",
+        "Inst fixture-calendar-data (2.0.0-1 fixture [all])",
+        "Remv yuos-desktop [1:0.4.2+r20270114.01]"
+      ],
+      "removed": [
+        "yuos-desktop"
+      ],
+      "note": "Synthetic re-solve plan: the direct target is fixture-calendar and its dependency is fixture-calendar-data, while a later solve adds the collateral removal of yuos-desktop; no live solver or package operation was run."
+    }
+  ]
+}

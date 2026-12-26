@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "versions": {
+    "yuos-desktop": "1:0.1.0+r20261225.02",
+    "helium-bin": "0.23.4.1-1"
+  },
+  "launchers": [
+    {
+      "path": "/usr/local/share/applications/helium.desktop",
+      "owner": "yuos-desktop",
+      "exec": "/usr/local/bin/yuos-open-browser %U"
+    },
+    {
+      "path": "/usr/share/applications/helium.desktop",
+      "owner": "helium-bin",
+      "exec": "helium %U"
+    }
+  ],
+  "cases": [
+    {
+      "id": "desktop-direct",
+      "kind": "reported-simulation",
+      "target": "yuos-desktop",
+      "expectedProtected": true,
+      "installed": [
+        "helium-bin",
+        "yuos-app-browser",
+        "yuos-apps-agent",
+        "yuos-desktop"
+      ],
+      "remove": [
+        "yuos-desktop"
+      ],
+      "aptLines": [
+        "Remv yuos-desktop [1:0.1.0+r20261225.02]"
+      ]
+    },
+    {
+      "id": "desktop-indirect",
+      "kind": "reported-simulation",
+      "target": "helium-bin",
+      "expectedProtected": true,
+      "installed": [
+        "helium-bin",
+        "yuos-app-browser",
+        "yuos-apps-agent",
+        "yuos-desktop"
+      ],
+      "remove": [
+        "helium-bin",
+        "yuos-app-browser",
+        "yuos-apps-agent",
+        "yuos-desktop"
+      ],
+      "aptLines": [
+        "Remv helium-bin [0.23.4.1-1]",
+        "Remv yuos-app-browser",
+        "Remv yuos-apps-agent",
+        "Remv yuos-desktop [1:0.1.0+r20261225.02]"
+      ]
+    },
+    {
+      "id": "independent",
+      "kind": "synthetic",
+      "target": "fixture-editor",
+      "expectedProtected": false,
+      "installed": [
+        "fixture-editor",
+        "helium-bin",
+        "yuos-desktop",
+        "yuos-core"
+      ],
+      "remove": [
+        "fixture-editor"
+      ],
+      "aptLines": [
+        "Remv fixture-editor"
+      ]
+    },
+    {
+      "id": "headless",
+      "kind": "synthetic",
+      "target": "helium-bin",
+      "expectedProtected": false,
+      "installed": [
+        "helium-bin",
+        "yuos-core"
+      ],
+      "remove": [
+        "helium-bin"
+      ],
+      "aptLines": [
+        "Remv helium-bin [0.23.4.1-1]"
+      ]
+    }
+  ]
+}
