@@ -233,7 +233,6 @@ locales
 # English (US) and Rime simplified pinyin are enabled by default. Keep
 # the other bundled engines available for optional use and existing profiles.
 fcitx5
-fcitx5-config-qt
 fcitx5-frontend-gtk3
 fcitx5-frontend-gtk4
 fcitx5-frontend-qt5

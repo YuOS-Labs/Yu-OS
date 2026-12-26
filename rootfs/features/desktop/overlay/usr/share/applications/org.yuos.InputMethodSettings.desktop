@@ -2,8 +2,9 @@
 Type=Application
 Name=Input Method Settings
 Name[zh_CN]=输入法设置
-Exec=fcitx5-config-qt
-Icon=fcitx
+Exec=yuos-settings input-method
+Icon=org.yuos.InputMethodSettings
 Categories=Settings;
-Keywords=Fcitx;Rime;Pinyin;Keyboard;
-Keywords[zh_CN]=输入法;拼音;键盘;Fcitx;Rime;
+Keywords=Fcitx;Rime;Pinyin;Japanese;Korean;Keyboard;
+Keywords[zh_CN]=输入法;拼音;五笔;日语;韩语;键盘;Fcitx;Rime;
+StartupNotify=true

@@ -202,6 +202,7 @@ case "$component" in
             usr/share/yuos/oobe/wallpaper-blurred.jpg
             usr/share/backgrounds/yuos/yuos-default.jpg
             usr/share/applications/org.yuos.InputMethodSettings.desktop
+            usr/share/icons/hicolor/scalable/apps/org.yuos.InputMethodSettings.svg
             usr/share/doc/yuos-desktop/mellow.LICENSE
             usr/share/fcitx5/themes/mellow-graphite/theme.conf
             usr/share/fcitx5/themes/mellow-graphite-dark/theme.conf
