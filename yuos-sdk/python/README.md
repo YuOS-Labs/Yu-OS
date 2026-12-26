@@ -17,7 +17,7 @@ Official Python SDK for Yu OS applications:
 Requires Python 3.11 or later. In a virtual environment:
 
 ```sh
-python3 -m pip install https://github.com/YuOS-Labs/Yu-OS/releases/download/yuos-sdk-v0.1.0.dev2026122201/yuos_sdk-0.1.0.dev2026122201-py3-none-any.whl
+python3 -m pip install https://github.com/YuOS-Labs/Yu-OS/releases/download/yuos-sdk-v0.1.0.dev2026122601/yuos_sdk-0.1.0.dev2026122601-py3-none-any.whl
 ```
 
 See the [Quickstart](../quickstart.html#install) to build your first App.

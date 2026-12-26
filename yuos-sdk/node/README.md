@@ -14,7 +14,7 @@ From your App's Node.js project (Node.js 18 or later):
 
 ```sh
 npm install \
-  https://github.com/YuOS-Labs/Yu-OS/releases/download/yuos-sdk-v0.1.0.dev2026122201/yuos-sdk-node-0.1.0.dev2026122201.tgz
+  https://github.com/YuOS-Labs/Yu-OS/releases/download/yuos-sdk-v0.1.0.dev2026122601/yuos-sdk-node-0.1.0.dev2026122601.tgz
 ```
 
 Live calls require the [Yu OS runtime](../quickstart.html#install).

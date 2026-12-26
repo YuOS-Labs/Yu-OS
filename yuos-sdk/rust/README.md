@@ -9,7 +9,7 @@ In your App's `Cargo.toml`:
 
 ```toml
 [dependencies]
-yuos-sdk = { git = "https://github.com/YuOS-Labs/Yu-OS.git", tag = "yuos-sdk-v0.1.0.dev2026122201" }
+yuos-sdk = { git = "https://github.com/YuOS-Labs/Yu-OS.git", tag = "yuos-sdk-v0.1.0.dev2026122601" }
 ```
 
 Live calls require the [Yu OS runtime](../quickstart.html#install).

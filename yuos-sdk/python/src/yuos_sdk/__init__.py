@@ -67,4 +67,4 @@ __all__ = [
     "tools",
     "workspaces",
 ]
-__version__ = "0.1.0.dev2026122201"
+__version__ = "0.1.0.dev2026122601"

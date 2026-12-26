@@ -9,7 +9,7 @@
 <body data-active-lang="python">
   <header class="topbar">
     <div class="brand-nav">
-      <a class="brand" href="quickstart.html"><span class="brand-dot"></span>Yu OS SDK <span class="sdk-version">v0.1.0.dev2026122201</span></a>
+      <a class="brand" href="quickstart.html"><span class="brand-dot"></span>Yu OS SDK <span class="sdk-version">v0.1.0.dev2026122601</span></a>
       <nav class="page-links">
         <a href="quickstart.html" class="active">Quickstart</a>
         <a href="api.html">API Reference</a>
@@ -46,7 +46,7 @@
       <p class="lead">Build, test, and package your first Yu OS App with command-line, desktop, and system AI support. Select your language above.</p>
 
       <h2 id="install">1. Install the SDK</h2>
-      <p>SDK release: <a href="https://github.com/YuOS-Labs/Yu-OS/releases/tag/yuos-sdk-v0.1.0.dev2026122201">yuos-sdk-v0.1.0.dev2026122201</a></p>
+      <p>SDK release: <a href="https://github.com/YuOS-Labs/Yu-OS/releases/tag/yuos-sdk-v0.1.0.dev2026122601">yuos-sdk-v0.1.0.dev2026122601</a></p>
       <p>You need a Linux terminal with the <code>yu</code> command, which Yu OS includes. Check it with <code>yu --version</code>. Start in an empty directory. This page calls it the <strong>workspace</strong>, and your App lives in <code>hello-ai/</code> inside it.</p>
       <div data-lang="python">
         <p>Requires Python 3.11+. In the workspace, create the App directory and a virtual environment:</p>
@@ -55,7 +55,7 @@ cd hello-ai
 python3 -m venv .venv
 source .venv/bin/activate</code></pre>
         <p>In <code>hello-ai/</code>, install the SDK:</p>
-        <pre data-example="python-install"><code class="language-bash">python3 -m pip install https://github.com/YuOS-Labs/Yu-OS/releases/download/yuos-sdk-v0.1.0.dev2026122201/yuos_sdk-0.1.0.dev2026122201-py3-none-any.whl</code></pre>
+        <pre data-example="python-install"><code class="language-bash">python3 -m pip install https://github.com/YuOS-Labs/Yu-OS/releases/download/yuos-sdk-v0.1.0.dev2026122601/yuos_sdk-0.1.0.dev2026122601-py3-none-any.whl</code></pre>
         <p>Pip ends with <code>Successfully installed yuos-sdk-…</code>. Yu OS also includes the SDK in <code>/usr/lib/yuos/python/</code>, and <code>yu app</code> uses that copy first.</p>
       </div>
       <div data-lang="node">
@@ -65,7 +65,7 @@ cd hello-ai
 npm init -y
 npm pkg set type=commonjs</code></pre>
         <p>In <code>hello-ai/</code>, install the SDK and the TypeScript tools:</p>
-        <pre data-example="node-install"><code class="language-bash">npm install https://github.com/YuOS-Labs/Yu-OS/releases/download/yuos-sdk-v0.1.0.dev2026122201/yuos-sdk-node-0.1.0.dev2026122201.tgz
+        <pre data-example="node-install"><code class="language-bash">npm install https://github.com/YuOS-Labs/Yu-OS/releases/download/yuos-sdk-v0.1.0.dev2026122601/yuos-sdk-node-0.1.0.dev2026122601.tgz
 npm install --save-dev typescript@5 @types/node@18</code></pre>
         <p>Npm creates <code>node_modules/</code> and <code>package-lock.json</code>.</p>
       </div>
@@ -75,7 +75,7 @@ npm install --save-dev typescript@5 @types/node@18</code></pre>
 cd hello-ai
 go mod init hello-ai</code></pre>
         <p>In <code>hello-ai/</code>, install the SDK:</p>
-        <pre data-example="go-install"><code class="language-bash">go get github.com/YuOS-Labs/Yu-OS/yuos-sdk/go@v0.1.0-dev.2026122201</code></pre>
+        <pre data-example="go-install"><code class="language-bash">go get github.com/YuOS-Labs/Yu-OS/yuos-sdk/go@v0.1.0-dev.2026122601</code></pre>
         <p>Go prints <code>go: added github.com/YuOS-Labs/Yu-OS/yuos-sdk/go …</code>.</p>
       </div>
       <div data-lang="rust">
@@ -85,7 +85,7 @@ cd hello-ai</code></pre>
         <p>In <code>hello-ai/Cargo.toml</code>, replace the empty <code>[dependencies]</code> section:</p>
         <pre data-example="rust-install"><code class="language-toml">[dependencies]
 serde_json = "1"
-yuos-sdk = { git = "https://github.com/YuOS-Labs/Yu-OS.git", tag = "yuos-sdk-v0.1.0.dev2026122201" }</code></pre>
+yuos-sdk = { git = "https://github.com/YuOS-Labs/Yu-OS.git", tag = "yuos-sdk-v0.1.0.dev2026122601" }</code></pre>
         <p>Cargo downloads both dependencies when you build in step 3.</p>
       </div>
 
