@@ -1,0 +1,144 @@
+platform/surface: bring up Thunderbolt docks on the Surface Laptop Ultra
+
+A Thunderbolt dock came up as a USB 2 hub, without its displays: after a
+restart the EC keeps USB4, Thunderbolt and DisplayPort off on the USB-C
+ports until it gets command 0x0c of the USC category. Send it.
+
+The dock's USB controller then sits behind a PCIe tunnel. The firmware of
+an engineering unit gives each tunnel port a single bus and the kernel
+keeps that, whatever pci=hpbussize says, so nothing behind the dock was
+found. Number these ports like the unconfigured ones of other N1x laptops.
+
+Both steps, done by hand on that unit, bring up two displays and the USB
+devices of an HP Thunderbolt Dock G2.
+---
+diff --git a/drivers/pci/quirks.c b/drivers/pci/quirks.c
+index d8fd251..2b4fbcd 100644
+--- a/drivers/pci/quirks.c
++++ b/drivers/pci/quirks.c
+@@ -6482,3 +6482,18 @@ static void pci_mask_replay_timer_timeout(struct pci_dev *pdev)
+ DECLARE_PCI_FIXUP_FINAL(PCI_VENDOR_ID_GLI, 0x9750, pci_mask_replay_timer_timeout);
+ DECLARE_PCI_FIXUP_FINAL(PCI_VENDOR_ID_GLI, 0x9755, pci_mask_replay_timer_timeout);
+ #endif
++
++/*
++ * The firmware of some Surface Laptop Ultra gives each USB4 tunnel port of the
++ * NVIDIA N1x a single bus, which leaves none for the devices of a dock. Drop
++ * it, so that the port gets the buses "pci=hpbussize" reserves.
++ */
++static void quirk_nvidia_n1x_usb4_port_buses(struct pci_dev *dev)
++{
++	u32 buses;
++
++	pci_read_config_dword(dev, PCI_PRIMARY_BUS, &buses);
++	pci_write_config_dword(dev, PCI_PRIMARY_BUS,
++			       buses & PCI_SEC_LATENCY_TIMER_MASK);
++}
++DECLARE_PCI_FIXUP_HEADER(PCI_VENDOR_ID_NVIDIA, 0x22cf, quirk_nvidia_n1x_usb4_port_buses);
+diff --git a/drivers/platform/surface/Kconfig b/drivers/platform/surface/Kconfig
+index acfe4e3..ebd4710 100644
+--- a/drivers/platform/surface/Kconfig
++++ b/drivers/platform/surface/Kconfig
+@@ -248,4 +248,14 @@ config SURFACE_LAPTOP_ULTRA_SLEEP
+ 	  Ultra (NVIDIA N1x) every two hours: after a stay of more than about
+ 	  nine hours the SoC resets when it wakes up.
+ 
++config SURFACE_LAPTOP_ULTRA_USB4
++	tristate "Surface Laptop Ultra USB4"
++	depends on SURFACE_AGGREGATOR
++	depends on SURFACE_AGGREGATOR_BUS
++	default m
++	help
++	  Turns on USB4, Thunderbolt and DisplayPort on the USB-C ports of the
++	  Microsoft Surface Laptop Ultra (NVIDIA N1x), whose EC keeps them off
++	  after a restart.
++
+ endif # SURFACE_PLATFORMS
+diff --git a/drivers/platform/surface/Makefile b/drivers/platform/surface/Makefile
+index 5850e51..971f960 100644
+--- a/drivers/platform/surface/Makefile
++++ b/drivers/platform/surface/Makefile
+@@ -17,5 +17,6 @@ obj-$(CONFIG_SURFACE_GPE)		+= surface_gpe.o
+ obj-$(CONFIG_SURFACE_HOTPLUG)		+= surface_hotplug.o
+ obj-$(CONFIG_SURFACE_LAPTOP_ULTRA_BUTTON) += surface_laptop_ultra_button.o
+ obj-$(CONFIG_SURFACE_LAPTOP_ULTRA_SLEEP) += surface_laptop_ultra_sleep.o
++obj-$(CONFIG_SURFACE_LAPTOP_ULTRA_USB4) += surface_laptop_ultra_usb4.o
+ obj-$(CONFIG_SURFACE_PLATFORM_PROFILE)	+= surface_platform_profile.o
+ obj-$(CONFIG_SURFACE_PRO3_BUTTON)	+= surfacepro3_button.o
+diff --git a/drivers/platform/surface/surface_aggregator_registry.c b/drivers/platform/surface/surface_aggregator_registry.c
+index 76ab0db..de934fa 100644
+--- a/drivers/platform/surface/surface_aggregator_registry.c
++++ b/drivers/platform/surface/surface_aggregator_registry.c
+@@ -95,6 +95,12 @@ static const struct software_node ssam_node_tmp_sensors = {
+ 	.parent = &ssam_node_root,
+ };
+ 
++/* USB-C ports that start without USB4 (Surface Laptop Ultra). */
++static const struct software_node ssam_node_usc_usb4 = {
++	.name = "ssam:01:1b:01:00:00",
++	.parent = &ssam_node_root,
++};
++
+ /* Real-time clock. */
+ static const struct software_node ssam_node_sam_rtc = {
+ 	.name = "ssam:01:01:01:00:00",
+@@ -339,6 +345,7 @@ static const struct software_node *ssam_node_group_slu[] = {
+ 	&ssam_node_tmp_perf_profile_with_fan,
+ 	&ssam_node_tmp_sensors,
+ 	&ssam_node_fan_speed,
++	&ssam_node_usc_usb4,
+ 	NULL,
+ };
+ 
+diff --git a/drivers/platform/surface/surface_laptop_ultra_usb4.c b/drivers/platform/surface/surface_laptop_ultra_usb4.c
+new file mode 100644
+index 0000000..fb5f6aa
+--- /dev/null
++++ b/drivers/platform/surface/surface_laptop_ultra_usb4.c
+@@ -0,0 +1,46 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * USB4 on the USB-C ports of the Surface Laptop Ultra (NVIDIA N1x).
++ *
++ * After a restart the EC keeps USB4, Thunderbolt and DisplayPort off on the
++ * USB-C ports until it is asked for them. A Thunderbolt dock falls back to
++ * USB 2 until then.
++ */
++#include <linux/module.h>
++#include <linux/surface_aggregator/device.h>
++
++SSAM_DEFINE_SYNC_REQUEST_CL_R(ssam_usc_enable_usb4, u8, {
++	.target_category = SSAM_SSH_TC_USC,
++	.command_id      = 0x0c,
++});
++
++static int slu_usb4_probe(struct ssam_device *sdev)
++{
++	u8 answer;
++	int ret;
++
++	ret = ssam_retry(ssam_usc_enable_usb4, sdev, &answer);
++	if (ret)
++		return dev_err_probe(&sdev->dev, ret, "cannot turn on USB4\n");
++
++	return 0;
++}
++
++static const struct ssam_device_id slu_usb4_match[] = {
++	{ SSAM_SDEV(USC, SAM, 0x00, 0x00) },
++	{ },
++};
++MODULE_DEVICE_TABLE(ssam, slu_usb4_match);
++
++static struct ssam_device_driver slu_usb4_driver = {
++	.probe = slu_usb4_probe,
++	.match_table = slu_usb4_match,
++	.driver = {
++		.name = "surface_laptop_ultra_usb4",
++		.probe_type = PROBE_PREFER_ASYNCHRONOUS,
++	},
++};
++module_ssam_device_driver(slu_usb4_driver);
++
++MODULE_DESCRIPTION("USB4 on the USB-C ports of the Surface Laptop Ultra");
++MODULE_LICENSE("GPL");
