@@ -248,6 +248,9 @@ The rest of the desktop changes at the next sign-in, which also hands the langua
 to the user's service manager and session bus: they outlive a sign-in.
 `yuos-app-launch` also passes [`desktop-session.env`](session/desktop-session.env), which makes GTK and Qt
 Apps open files with Yu OS's own picker instead of the one built into their toolkit.
+The Dock, Launchpad and shortcuts start signed Apps without `yu app`, so it also gives them
+`YUOS_OWNER_HOME` and `YUOS_APP_MANIFEST`, except Terminal, which would pass them on to
+the owner's shells.
 `yuos-desktop-locales` generates the locale data of the twelve regions whose date
 and number formats Settings offers. The regional
 controls preview installed XKB layouts, offer bundled Fcitx5 methods when present,

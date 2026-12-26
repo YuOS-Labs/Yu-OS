@@ -47,6 +47,13 @@ LANGUAGE="$(sed -n "s/.*\"$app_id\": *\"\([^\"]*\)\".*/\1/p" \
 [ -n "$LANGUAGE" ] || LANGUAGE="$(sed -n 's/^LANG=//p' /etc/locale.conf | tr -d \"\')"
 export LANGUAGE
 
+# Also like `yu app`: where the owner's files are, and the App's own manifest,
+# which its translations are beside. Shells in Terminal are the owner's, not an App's.
+case "$app_id" in
+    ''|yuos-term) ;;
+    *) export YUOS_OWNER_HOME="$HOME" YUOS_APP_MANIFEST="/usr/lib/yuos/apps/$app_id/app.json" ;;
+esac
+
 if [ "${YUOS_IN_APP_LAUNCH:-}" = "1" ]; then
     unset YUOS_IN_APP_LAUNCH
     if [ -x /usr/bin/choom ]; then
