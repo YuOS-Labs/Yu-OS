@@ -807,8 +807,10 @@ However the App is started, its windows then stay hidden, also in previews and
 screenshots, until the sign-in password is right. Meanwhile its notifications
 only say that there is one, and its widgets that it is locked. It locks again
 when its last window closes, after five minutes out of sight or without input,
-and with the screen. There is nothing to do in code. This keeps the App from
-other people at the computer; it does not encrypt its files.
+and with the screen. In a conversation, Yu also needs the password before it
+calls your App's tools; schedules and triggers go on without it. There is nothing
+to do in code. This keeps the App from other people at the computer; it does not
+encrypt its files.
 
 People can lock any other App themselves, in **Settings > Applications > App Lock**.
 

@@ -501,6 +501,8 @@ class AgentDaemon:
         if gained:
             self.active = None
             req["invocation"].return_value(None)
+            if req.get("app"):
+                emit({"confirmed": req["app"]})
             self._activate_next()
             return
         if req["cancelled"]:

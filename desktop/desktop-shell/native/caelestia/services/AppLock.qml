@@ -78,6 +78,13 @@ Singleton {
         check.running = true;
     }
 
+    // The owner gave their password for this App to something else, such as Yu.
+    function open(name: string): void {
+        const id = lockedApp(name);
+        if (id)
+            unlocked = [...unlocked, id];
+    }
+
     // Later, because the Apps arrive one by one.
     onClassesChanged: Qt.callLater(apply, [])
 

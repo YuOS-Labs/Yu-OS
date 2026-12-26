@@ -2,7 +2,8 @@
 //!
 //! The system's own prompt takes the sign-in password, so the App that asks never sees it. The
 //! prompt names the App as its package does, and the App says what it is for. The answer goes to
-//! that App alone and grants nothing.
+//! that App alone and grants nothing. The system asks the same way before Yu uses an App that is
+//! locked (`app_lock`).
 
 use serde_json::{json, Value};
 
@@ -17,9 +18,19 @@ pub(super) async fn confirm(params: Value, owner: u32, app_id: &str) -> Result<V
     let name = installed_app(app_id)
         .map(|app| app.manifest.name.current().to_string())
         .unwrap_or_default();
+    let confirmed = ask(owner, app_id, &name, request.reason.as_str()).await?;
+    Ok(json!({ "confirmed": confirmed }))
+}
+
+/// Shows the prompt for this App. `false` when they cancel or don't answer.
+pub(super) async fn ask(
+    owner: u32,
+    app_id: &str,
+    name: &str,
+    reason: &str,
+) -> Result<bool, BrokerError> {
     let status = tokio::process::Command::new("/usr/libexec/yuos-system-settings")
-        .args(["confirm-owner", &owner.to_string(), app_id, &name])
-        .arg(request.reason.as_str())
+        .args(["confirm-owner", &owner.to_string(), app_id, name, reason])
         .env_clear()
         .env("LANG", "C.UTF-8")
         .env("PATH", "/usr/sbin:/usr/bin")
@@ -30,8 +41,8 @@ pub(super) async fn confirm(params: Value, owner: u32, app_id: &str) -> Result<V
         .status()
         .await;
     match status.ok().and_then(|status| status.code()) {
-        Some(0) => Ok(json!({"confirmed": true})),
-        Some(3) => Ok(json!({"confirmed": false})),
+        Some(0) => Ok(true),
+        Some(3) => Ok(false),
         _ => Err(BrokerError::unavailable(
             "The sign-in password could not be checked",
         )),

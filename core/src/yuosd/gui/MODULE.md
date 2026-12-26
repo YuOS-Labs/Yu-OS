@@ -244,6 +244,13 @@ installed App whose program the caller descends from. The reason comes from the
 App, as text. polkit and PAM check the password, which the App never receives;
 an answer is never kept for the next question.
 
+The desktop Shell uses it to open an App that is locked, and shows that App in the
+prompt. `app_lock.rs` asks the same way when Yu calls a tool of an App that is locked
+on the desktop. The password then counts for five minutes, and the Shell opens the App
+as well, so its window does not ask again. The compositor's
+`~/.cache/yuos/locked-apps` says what is locked. Schedules, triggers and automatic
+Activity work are not asked about.
+
 ### Display lease
 
 The Root [display registry](../../../../crates/yuos-display-registry/MODULE.md) supplies the

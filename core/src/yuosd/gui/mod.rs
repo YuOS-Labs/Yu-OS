@@ -1,6 +1,8 @@
 //! Authenticated GUI launch custody; display transport is not a permission grant.
 
 #[cfg(target_os = "linux")]
+pub(super) mod app_lock;
+#[cfg(target_os = "linux")]
 mod broker;
 #[cfg(target_os = "linux")]
 mod desktop_events;

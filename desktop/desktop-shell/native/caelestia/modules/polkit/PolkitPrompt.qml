@@ -99,6 +99,10 @@ Scope {
             onRead: line => {
                 try {
                     const next = JSON.parse(line);
+                    if (next.confirmed) {
+                        AppLock.open(next.confirmed);
+                        return;
+                    }
                     const cookieChanged = (next.cookie ?? "") !== root.lastCookie;
                     if (cookieChanged) {
                         root.lastCookie = next.cookie ?? "";

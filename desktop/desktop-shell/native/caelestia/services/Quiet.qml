@@ -612,7 +612,8 @@ Singleton {
             "files": "com.yuos.files",
             "yuos-agent": "com.yuos.agent",
             "yuos-settings": "com.yuos.settings",
-            "yuos-term": "com.yuos.terminal"
+            "yuos-term": "com.yuos.terminal",
+            "yuos-browser": "helium"
         };
         const rawId = (appId || "").trim().toLowerCase().replace(/\.desktop$/i, "");
         const id = aliases[rawId] ?? rawId;
