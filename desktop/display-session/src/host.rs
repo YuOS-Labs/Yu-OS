@@ -1615,6 +1615,18 @@ fn spawn_desktop_process(
     if let Some(sig) = discover_hyprland_signature(&runtime) {
         command.env("HYPRLAND_INSTANCE_SIGNATURE", sig);
     }
+    let is_shell = match &process {
+        DesktopProcess::Shell => true,
+        DesktopProcess::App { target, .. } => target.app_id == SHELL_APP,
+        _ => false,
+    };
+    if !is_shell {
+        // Yu OS's file picker for GTK and Qt, as in `desktop-session.env`. The Shell draws that
+        // picker and keeps its own Qt theme.
+        command
+            .env("GTK_USE_PORTAL", "1")
+            .env("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
+    }
     if remote_seat() {
         // The remote desktop's virtual display has no GPU render node; Mesa's
         // hardware probing (zink's Vulkan device selection) crashes there.

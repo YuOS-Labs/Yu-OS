@@ -99,6 +99,9 @@ fn desktop_session(subscription: &Subscription) -> Result<(), Error> {
             "DESKTOP_SESSION",
             "XDG_SESSION_TYPE",
             "BROWSER",
+            // Apps opened by the session bus or autostart use Yu OS's file picker too.
+            "GTK_USE_PORTAL",
+            "QT_QPA_PLATFORMTHEME",
         ])
         // These services outlive a sign-in and would keep an earlier language.
         .args(yuos_display_control::locale::KEYS)

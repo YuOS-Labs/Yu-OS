@@ -18,6 +18,14 @@ if [ "${YUOS_APP_ID:-}" = "desktop-shell" ] || [ "${YUOS_SESSION:-}" = "host-des
 fi
 unset APPIMAGE APPDIR ARGV0 OWNING_APPIMAGE
 
+# The Shell starts from a cleared environment. Give every App the defaults of a sign-in,
+# such as Yu OS's file picker for GTK and Qt, from the same file PAM reads.
+if [ -r /usr/share/yuos/desktop-session.env ]; then
+    set -a
+    . /usr/share/yuos/desktop-session.env
+    set +a
+fi
+
 # Like `yu app`: the language chosen for this App in Settings, otherwise the
 # system language as it is now, not as it was at sign-in.
 app_id=""

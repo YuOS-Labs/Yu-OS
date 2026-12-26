@@ -239,6 +239,8 @@ passes it in `LANGUAGE`, or the language chosen for that App in Settings
 (`~/.config/yuos/app-languages.json`), so an App changes when it is opened again.
 The rest of the desktop changes at the next sign-in, which also hands the language
 to the user's service manager and session bus: they outlive a sign-in.
+`yuos-app-launch` also passes [`desktop-session.env`](session/desktop-session.env), which makes GTK and Qt
+Apps open files with Yu OS's own picker instead of the one built into their toolkit.
 `yuos-desktop-locales` generates the locale data of the twelve regions whose date
 and number formats Settings offers. The regional
 controls preview installed XKB layouts, offer bundled Fcitx5 methods when present,
