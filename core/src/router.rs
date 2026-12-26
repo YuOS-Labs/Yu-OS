@@ -1233,46 +1233,6 @@ fn dispatch_with_stdin_impl(
             .get(1)
             .ok_or_else(|| "internal clipboard command required".to_string())?;
         let session = session_or_host();
-        if action.starts_with("history-") {
-            let mut identity = None;
-            let mut deadline = None;
-            let mut confirm = false;
-            let mut index = 2;
-            while index < args.len() {
-                match args[index].as_str() {
-                    "--identity" if identity.is_none() => {
-                        identity = Some(
-                            args.get(index + 1)
-                                .ok_or("--identity requires a value")?
-                                .clone(),
-                        );
-                        index += 2;
-                    }
-                    "--deadline" if deadline.is_none() => {
-                        deadline = Some(
-                            args.get(index + 1)
-                                .ok_or("--deadline requires a value")?
-                                .parse::<u64>()
-                                .map_err(|_| "invalid clipboard history deadline")?,
-                        );
-                        index += 2;
-                    }
-                    "--confirm" if !confirm => {
-                        confirm = true;
-                        index += 1;
-                    }
-                    _ => return Err("invalid clipboard history flag".into()),
-                }
-            }
-            let params = json!({
-                "session": session, "action": action, "identity": identity,
-                "confirm": confirm,
-                "deadline_unix_ms": deadline.ok_or("clipboard history requires --deadline")?,
-            });
-            crate::yuosd::clipboard::validate_history_request(&params)?;
-            let value = request_wire_yuosd(Command::SystemClipboardControl, params)?;
-            return Ok(Some(value.to_string()));
-        }
         let mut mime = None;
         let mut source = None;
         let mut primary = false;

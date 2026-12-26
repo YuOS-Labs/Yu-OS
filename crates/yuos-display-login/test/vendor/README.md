@@ -42,7 +42,7 @@ remain independent, and DnD is unchanged.
 
 Revoking already-delivered transfer FDs requires the actual instance/descendant
 retirement barrier. Disclosed bytes cannot be recalled. This boundary does not
-provide CopyQ-history authority, unmediated X11 or a producer's missing grant
+provide clipboard-history authority, unmediated X11 or a producer's missing grant
 acquisition path.
 
 The existing authenticated panel probe sends oversized width and height on

@@ -325,19 +325,11 @@ printer-driver-gutenprint
 printer-driver-hpcups
 printer-driver-ptouch
 printer-driver-splix
-# system-config-printer is the missing GUI for CUPS: discover, add,
-# remove, rename and set default printers without going to the CUPS web
-# UI. cups-pk-helper provides the PolicyKit bridge it uses for privileged
-# printer changes when installed with --no-install-recommends.
-system-config-printer
-cups-pk-helper
 
 # --- Scanning (driverless + classic SANE) ---
-# simple-scan (Document Scanner) is the default GUI for flatbed / MFP
-# scanners. sane-airscan handles modern driverless eSCL / WSD scanners,
-# ipp-usb exposes USB multi-function printers/scanners as local IPP
-# devices, and sane-utils gives users scanimage for diagnostics.
-simple-scan
+# sane-airscan handles modern driverless eSCL / WSD scanners, ipp-usb
+# exposes USB multi-function printers/scanners as local IPP devices, and
+# sane-utils gives users scanimage for diagnostics.
 sane-airscan
 ipp-usb
 sane-utils
@@ -381,58 +373,14 @@ plymouth-themes
 # --- Default user-facing GUI apps ---
 # Helium is installed from its signed archive by the yuos-core feature.
 
-# --- Default GUI utilities (round-out "normal desktop" baseline) ---
-# These fill the everyday-app gaps that COSMIC doesn't ship upstream
-# but every normal Linux desktop user expects to be present on first
-# boot. The core set is Gtk/libadwaita where possible; the office and
-# accessibility tools below are intentionally heavier because they close
-# real daily-use gaps.
-#
-# eog (Eye of GNOME): image viewer. Without it, double-clicking a
-# JPG/PNG/GIF/WEBP/BMP/TIFF/SVG in yuos-files returns "no
-# application available". Bound to image/* in mimeapps.list.
-# Ships /usr/share/applications/org.gnome.eog.desktop.
-eog
-# file-roller: archive manager with GUI extract / create flow for
-# zip / tar / gz / bz2 / xz / 7z / rar / iso etc. Also wires up
-# the org.gnome.ArchiveManager1 D-Bus service so file managers
-# (including yuos-files via gvfs) can dispatch extraction calls
-# to it. Bound to the common archive MIME types in mimeapps.list.
-# Ships /usr/share/applications/org.gnome.FileRoller.desktop.
-file-roller
-# gnome-calculator: GUI calculator with basic / advanced /
-# financial / programming modes. Ships
-# /usr/share/applications/org.gnome.Calculator.desktop.
-gnome-calculator
-# gnome-disk-utility: GUI for partitioning, formatting USB sticks,
-# SMART health, image mount / write. yuos-files only mounts; this
-# is the only graphical path to formatting a stick. Ships
-# /usr/share/applications/org.gnome.DiskUtility.desktop. Also pulls
-# in udisks2 (already in the list above) as the privileged backend.
-gnome-disk-utility
+# --- Desktop utilities ---
 # sound-theme-freedesktop: provides the default XDG sound theme
 # (/usr/share/sounds/freedesktop/). Without it volume
 # changes, notification arrivals and other libcanberra-driven
 # events are silent. Tiny (~700KB) and harmless to ship by default.
 sound-theme-freedesktop
-
-# --- Consumer utility baseline ---
-# gnome-logs: journal viewer for users who should not have to learn
-# journalctl before reporting a crash.
-gnome-logs
-# baobab: graphical disk-usage analyzer.
-baobab
-# seahorse: GUI for passwords, keys and gnome-keyring contents.
-seahorse
-# Font and symbol pickers expected on a normal desktop.
-gnome-font-viewer
-gnome-characters
-# cheese: simple webcam test/capture app; pairs with v4l-utils and
-# libcamera-tools below so webcam troubleshooting has a GUI path too.
-cheese
-# Clipboard history. copyq provides the GUI/history store; wl-clipboard
-# supplies Wayland-native command-line clipboard tooling for scripts.
-copyq
+# wl-clipboard: the clipboard for Clipboard, which keeps its history, and
+# for scripts.
 wl-clipboard
 # Accessibility frontends. at-spi2-core below supplies the bus; Orca is
 # the actual screen reader, and brltty covers braille displays.
@@ -465,8 +413,7 @@ systemd-zram-generator
 # dialog appear) so the sound theme actually plays. With
 # sound-theme-freedesktop installed but no canberra GTK module
 # loaded, only apps that call canberra_play() directly produce
-# sound — volume slider, file-roller error
-# beep, etc. stay silent. There is no libcanberra-gtk4-module
+# sound; the volume slider and the like stay silent. There is no libcanberra-gtk4-module
 # upstream; GTK4 apps using libadwaita drive sounds via the same
 # libcanberra0 library directly.
 libcanberra-gtk3-module

@@ -2226,7 +2226,6 @@ routes! {
             ("session", FieldRule::Token),
             ("action", FieldRule::Token),
             ("mime", FieldRule::Identifier),
-            ("deadline_unix_ms", FieldRule::Count),
         ],
         run: |c| {
             let authority = c.authority()?;

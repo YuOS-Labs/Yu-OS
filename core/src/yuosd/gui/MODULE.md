@@ -350,7 +350,7 @@ pending/error outcomes and can be retried.
 
 See [GUI transport](../../worker/gui_transport/MODULE.md) for syscall and raw
 socket containment. Named private IPC, unsupported descriptor kinds, X11,
-Clipboard history/CopyQ, legacy ordinary-display providers and producer
+Clipboard history, legacy ordinary-display providers and producer
 permission acquisition are not silently made available by this Host.
 
 ## Focused checks

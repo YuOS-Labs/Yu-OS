@@ -106,7 +106,7 @@ and agent tasks.
 | `filesystem.rs` | Exact-scope bounded text reads and atomic writes/replacements for App workers; pinned paths, task-owned inverse snapshots, no App dispatch |
 | `capture.rs`, `capture/` | Exact-output non-interactive screenshots and Root-held per-GUI interactive portal custody; authenticated OS helpers, live screen spend, metadata-only GUI results and checked portal/helper retirement; no App program or raw App bus |
 | `process.rs` | Process list and signals. Official tools see the whole machine; any other App sees only its own process tree. A standard account gets no program path, working directory or open files of another account's process |
-| `clipboard.rs`, `clipboard/history.rs` | Independent selection/history capabilities; owner/session-bound legacy selection and private CopyQ data relay, with no App-name entitlement. History Restore extracts the matched standard MIME data and writes through the authenticated Root display, not CopyQ's unverified clipboard target |
+| `clipboard.rs` | Owner/session-bound access to the clipboard selection, with no App-name entitlement |
 | `desktop.rs` | Owner desktop service. The owner's service manager starts every App it opens, through the Dock's `yuos-app-launch`, so no App inherits the daemon's sandbox, cgroup or lifetime; Files reveals only its fixed target; Terminal, Store and Settings open only their fixed binaries with an optional directory/package/page under their original independent process-spawn grants |
 | `desktop/windows.rs` | Capability-gated window, output and workspace state and closed actions through the authenticated Root display channel; epoch-bound window IDs and read-only effect observation, with no owner compositor socket |
 | `desktop/settings.rs` | Fixed Settings user-service activation; authenticated owner manager, closed GUI environment, independent lifetime and startup acknowledgement without weakening daemon/worker NoNewPrivileges |
@@ -227,39 +227,8 @@ harmless processes, never real Settings, polkit or user grants.
 ## Wire Protocol
 
 `system.clipboard.control` write opens its `source` file with the calling
-owner's filesystem identity, never as Root. The route
-retains the selection actions and adds four closed
-history actions through `yu __clipboard history-{list,restore,remove,clear}
---deadline <unix-ms> [--identity <packed-item-sha256-base64>] [--confirm]`.
-Only restore/remove accept a canonical SHA-256 identity; clear requires exact
-true confirmation. History requests reject MIME, source, primary selection,
-owner, executable, endpoint, path, tab and arbitrary script selectors.
-
-List spends `clipboard.read:history` only. Remove preserves history read/write;
-clear spends only history write. Restore additionally spends the independent
-`clipboard.write:selection` right because CopyQ selects into the live clipboard.
-No authenticated App name grants or excludes access. Caller owner/session,
-live grants and provider process credentials are checked by Root; skipping an
-App preflight cannot reach an unchecked operation.
-
-Root pins the default owner's `.config/copyq/.copyq_s` connection, validates
-the owner's protected directories and installed `/usr/bin/copyq` process, and
-runs only fixed scripts. Its owner-UID CLI receives a root-controlled private
-relay, not the owner's home, Wayland socket or user bus. The accepted relay peer
-must be the exact launched system CopyQ child; the grant is spent immediately
-before bytes reach the already authenticated provider connection. An authorized
-unavailable reply also spends one request use, preserving its typed error
-through mandatory route middleware without a second spend. Requests have
-a two-second end-to-end ceiling, a four-MiB response bound, at most 20 text
-previews and 180 Unicode preview characters plus an ellipsis. Items are relocated
-by their packed identity, never a stale row. Missing services are unavailable;
-mutation deadline expiry is indeterminate and never automatically retried.
-
-`cargo test -p yu --lib clipboard -- --test-threads=1` covers real capability
-authority and closed input/result contracts. The ignored typed-client/process
-relay fixture additionally requires root in a root-owned Linux source tree:
-run the same filter with `--include-ignored`.
-It must not connect to installed CopyQ, the owner's live home/bus or Wayland.
+owner's filesystem identity, never as Root. What was copied before is kept by
+the Clipboard App, which `yuos-clipboard.service` starts to watch for it.
 Native and Web acceptance remains product-owned and separately gated.
 
 Attached browser control likewise requires the live verified Browser product.

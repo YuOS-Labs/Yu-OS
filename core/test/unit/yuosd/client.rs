@@ -192,14 +192,13 @@ async fn clipboard_typed_clients_use_the_launcher_owned_worker_proxy_and_preserv
             let params =
                 (Command::SystemClipboardControl.route().decode)(request.params["params"].clone())
                     .unwrap();
-            crate::yuosd::clipboard::validate_history_request(&params).unwrap();
             assert_eq!(params["session"], "clipboard-private-client");
-            assert_eq!(params["action"], "history-list");
+            assert_eq!(params["action"], "types");
             assert!(params.get("owner_uid").is_none());
             let response = if allowed {
-                Response::ok(request.id, serde_json::json!({"result":{"entries":[]}}))
+                Response::ok(request.id, serde_json::json!({"result":{"types":[]}}))
             } else {
-                Response::error(request.id, "not_authorized", "synthetic Root history denial")
+                Response::error(request.id, "not_authorized", "synthetic Root clipboard denial")
             };
             stream
                 .write_response(&encode_response(&response).unwrap())
@@ -213,7 +212,7 @@ async fn clipboard_typed_clients_use_the_launcher_owned_worker_proxy_and_preserv
     let authority = BrokerAuthority::new(
         "clipboard-private-client",
         Some("clipboard-manager".into()),
-        CapSet::from_caps([Cap::new(Verb::CLIPBOARD_READ, Scope::name("history"))]),
+        CapSet::from_caps([Cap::new(Verb::CLIPBOARD_READ, Scope::name("selection"))]),
         relay,
     );
     let endpoint =
@@ -226,8 +225,7 @@ async fn clipboard_typed_clients_use_the_launcher_owned_worker_proxy_and_preserv
     drop(probe);
 
     let params = serde_json::json!({
-        "session":"clipboard-private-client", "action":"history-list",
-        "deadline_unix_ms":u64::MAX
+        "session":"clipboard-private-client", "action":"types"
     });
     let socket = endpoint.socket_path().to_path_buf();
     let first = Request::build(Command::SystemClipboardControl, params.clone());
@@ -236,7 +234,7 @@ async fn clipboard_typed_clients_use_the_launcher_owned_worker_proxy_and_preserv
         .unwrap()
         .unwrap();
     assert!(allowed.ok, "{allowed:?}");
-    assert_eq!(allowed.result.unwrap(), serde_json::json!({"entries":[]}));
+    assert_eq!(allowed.result.unwrap(), serde_json::json!({"types":[]}));
 
     let denied = request(
         endpoint.socket_path(),
@@ -247,7 +245,7 @@ async fn clipboard_typed_clients_use_the_launcher_owned_worker_proxy_and_preserv
     assert!(!denied.ok);
     let error = denied.error.unwrap();
     assert_eq!(error.code, "not_authorized");
-    assert_eq!(error.message, "synthetic Root history denial");
+    assert_eq!(error.message, "synthetic Root clipboard denial");
     assert!(!error.message.contains("launcher-only-clipboard-relay"));
     daemon.await.unwrap();
 }

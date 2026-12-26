@@ -15,12 +15,6 @@ use super::authority::{Authorized, Decision};
 use super::client_identity::{ClientIdentity, FsIdentityGuard};
 use super::protocol::BrokerError;
 
-mod history;
-
-pub fn validate_history_request(params: &Value) -> Result<(), String> {
-    history::validate(params).map(|_| ())
-}
-
 const TOOL_TIMEOUT: Duration = Duration::from_secs(30);
 const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_CLIPBOARD_BYTES: usize = 4 * 1024 * 1024;
@@ -32,21 +26,6 @@ pub async fn control(
     client: &ClientIdentity,
     authority: &Decision,
 ) -> Result<Value, BrokerError> {
-    if params
-        .get("action")
-        .and_then(Value::as_str)
-        .is_some_and(|action| action.starts_with("history-"))
-    {
-        return history::control(params, client, authority).await;
-    }
-    if ["identity", "deadline_unix_ms"]
-        .iter()
-        .any(|key| params.get(key).is_some_and(|value| !value.is_null()))
-    {
-        return Err(BrokerError::execution(
-            "history arguments are not selection arguments",
-        ));
-    }
     selection_control(params, client, authority)
         .await
         .map_err(BrokerError::from)
@@ -703,4 +682,12 @@ fn tail_bytes(value: &[u8]) -> String {
     const MAX: usize = 8 * 1024;
     let start = value.len().saturating_sub(MAX);
     String::from_utf8_lossy(&value[start..]).trim().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test/unit/yuosd/clipboard.rs"
+    ));
 }

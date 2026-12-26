@@ -692,19 +692,9 @@ Clipboard owns `clipboard-manager`'s five MCP tools, keeping selection read/writ
 grants separate, exact source-file read authority and explicit clear confirmation.
 Primary selection stays opt-in and MIME defaults remain OS-owned. Wayland session
 validation, wl-clipboard execution, bounded content transfer, source descriptors
-and write serialization remain here. No clipboard contents or history are copied.
-The clipboard MCP tools, Web history workflow,
-resources and client tests are product-owned. Root's existing clipboard service
-owns the closed CopyQ scripts and actual history execution. It validates the
-authenticated owner/session, protected default endpoint and installed provider
-process, then spends exact history rights before forwarding through a private
-credential-checked CLI relay. No App-name gate confers authority. List needs
-only history read; restore additionally requires independent selection write,
-while remove preserves history read/write and confirmed clear only history
-write. Stable packed-item identities, bounded previews and deadlines preserve
-the old workflow without App-side CopyQ execution or a raw owner bus/home.
-Existing identity, history and stored grants are unchanged; live installed
-GUI/CopyQ acceptance and publication remain separately gated.
+and write serialization remain here. No clipboard contents are copied.
+Clipboard History is an App of its own: `yuos-clipboard.service` runs its
+watcher as the owner, and it keeps what was copied in its own data directory.
 Messaging Channels owns the `gateway-discord` connector source, preserving
 its operations/MCP adapter, installed nested path and per-App state layout.
 Credential, egress,

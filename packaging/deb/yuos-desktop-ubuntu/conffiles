@@ -1,4 +1,4 @@
-/etc/xdg/autostart/copyq.desktop
+remove-on-upgrade /etc/xdg/autostart/copyq.desktop
 /etc/xdg/fcitx5/config
 /etc/xdg/fcitx5/profile
 /etc/xdg/fcitx5/conf/classicui.conf

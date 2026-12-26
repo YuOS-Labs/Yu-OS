@@ -689,7 +689,7 @@ pub const CATALOG: &[CapMeta] = &[
         ScopeKind::Name,
         LocalizedStr::new("Read clipboard content").zh("读取剪贴板内容"),
         LocalizedStr::new(
-            "Read potentially sensitive data from the named clipboard selection or history store.",
+            "Read potentially sensitive data from the named clipboard selection.",
         )
         .zh("从指定的剪贴板选区或历史记录中读取可能敏感的数据。"),
         "📋",
@@ -700,7 +700,7 @@ pub const CATALOG: &[CapMeta] = &[
         ScopeKind::Name,
         LocalizedStr::new("Modify clipboard content").zh("修改剪贴板内容"),
         LocalizedStr::new(
-            "Replace, restore, delete, or clear data in the named clipboard selection or history store.",
+            "Replace, restore, delete, or clear data in the named clipboard selection.",
         )
         .zh("替换、恢复、删除或清空指定剪贴板选区或历史记录中的数据。"),
         "✂️",

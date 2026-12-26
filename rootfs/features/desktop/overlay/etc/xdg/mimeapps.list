@@ -47,22 +47,20 @@ text/xml=com.yuos.Edit.desktop
 application/toml=com.yuos.Edit.desktop
 text/csv=com.yuos.Edit.desktop
 
-# --- Images (eog / Eye of GNOME) ---
-image/jpeg=org.gnome.eog.desktop
-image/png=org.gnome.eog.desktop
-image/gif=org.gnome.eog.desktop
-image/webp=org.gnome.eog.desktop
-image/bmp=org.gnome.eog.desktop
-image/tiff=org.gnome.eog.desktop
-image/svg+xml=org.gnome.eog.desktop
-image/x-portable-pixmap=org.gnome.eog.desktop
-image/x-portable-graymap=org.gnome.eog.desktop
-image/x-portable-bitmap=org.gnome.eog.desktop
-image/x-portable-anymap=org.gnome.eog.desktop
-image/x-xbitmap=org.gnome.eog.desktop
-image/x-xpixmap=org.gnome.eog.desktop
-image/x-icon=org.gnome.eog.desktop
-image/vnd.microsoft.icon=org.gnome.eog.desktop
+# --- Images (yuos-photos) ---
+image/jpeg=com.yuos.Photos.desktop
+image/png=com.yuos.Photos.desktop
+image/gif=com.yuos.Photos.desktop
+image/webp=com.yuos.Photos.desktop
+image/avif=com.yuos.Photos.desktop
+image/bmp=com.yuos.Photos.desktop
+image/tiff=com.yuos.Photos.desktop
+image/svg+xml=com.yuos.Photos.desktop
+image/x-portable-pixmap=com.yuos.Photos.desktop
+image/x-portable-graymap=com.yuos.Photos.desktop
+image/x-portable-anymap=com.yuos.Photos.desktop
+image/x-icon=com.yuos.Photos.desktop
+image/vnd.microsoft.icon=com.yuos.Photos.desktop
 
 # --- PDF (PdfCraft) ---
 application/pdf=ai.storyteller.pdfcraft.desktop
@@ -81,30 +79,44 @@ application/x-cbz=org.gnome.Papers.desktop
 application/x-cb7=org.gnome.Papers.desktop
 application/x-cbt=org.gnome.Papers.desktop
 
-# --- Archives (file-roller) ---
-application/zip=org.gnome.FileRoller.desktop
-application/x-7z-compressed=org.gnome.FileRoller.desktop
-application/x-rar=org.gnome.FileRoller.desktop
-application/x-rar-compressed=org.gnome.FileRoller.desktop
-application/x-tar=org.gnome.FileRoller.desktop
-application/x-bzip-compressed-tar=org.gnome.FileRoller.desktop
-application/x-compressed-tar=org.gnome.FileRoller.desktop
-application/x-xz-compressed-tar=org.gnome.FileRoller.desktop
-application/x-lzma-compressed-tar=org.gnome.FileRoller.desktop
-application/gzip=org.gnome.FileRoller.desktop
-application/x-gzip=org.gnome.FileRoller.desktop
-application/x-bzip=org.gnome.FileRoller.desktop
-application/x-bzip2=org.gnome.FileRoller.desktop
-application/x-xz=org.gnome.FileRoller.desktop
-application/x-lzma=org.gnome.FileRoller.desktop
-application/x-lzip=org.gnome.FileRoller.desktop
-application/x-lzip-compressed-tar=org.gnome.FileRoller.desktop
-application/x-archive=org.gnome.FileRoller.desktop
-application/x-cpio=org.gnome.FileRoller.desktop
-application/x-iso9660-image=org.gnome.FileRoller.desktop
-application/vnd.android.package-archive=org.gnome.FileRoller.desktop
-application/x-rpm=org.gnome.FileRoller.desktop
-application/java-archive=org.gnome.FileRoller.desktop
+# --- Archives (yuos-files) ---
+application/zip=com.yuos.Files.desktop
+application/x-7z-compressed=com.yuos.Files.desktop
+application/vnd.rar=com.yuos.Files.desktop
+application/zstd=com.yuos.Files.desktop
+application/x-zstd-compressed-tar=com.yuos.Files.desktop
+application/vnd.ms-cab-compressed=com.yuos.Files.desktop
+application/x-rar=com.yuos.Files.desktop
+application/x-rar-compressed=com.yuos.Files.desktop
+application/x-tar=com.yuos.Files.desktop
+application/x-bzip-compressed-tar=com.yuos.Files.desktop
+application/x-compressed-tar=com.yuos.Files.desktop
+application/x-xz-compressed-tar=com.yuos.Files.desktop
+application/x-lzma-compressed-tar=com.yuos.Files.desktop
+application/gzip=com.yuos.Files.desktop
+application/x-gzip=com.yuos.Files.desktop
+application/x-bzip=com.yuos.Files.desktop
+application/x-bzip2=com.yuos.Files.desktop
+application/x-xz=com.yuos.Files.desktop
+application/x-lzma=com.yuos.Files.desktop
+application/x-cpio=com.yuos.Files.desktop
+application/vnd.android.package-archive=com.yuos.Files.desktop
+application/x-rpm=com.yuos.Files.desktop
+application/java-archive=com.yuos.Files.desktop
+
+# --- Disk images (yuos-disks) ---
+application/x-iso9660-image=com.yuos.Disks.desktop
+application/x-cd-image=com.yuos.Disks.desktop
+application/vnd.efi.iso=com.yuos.Disks.desktop
+application/x-raw-disk-image=com.yuos.Disks.desktop
+application/vnd.efi.img=com.yuos.Disks.desktop
+
+# --- Fonts (yuos-fonts) ---
+font/ttf=com.yuos.Fonts.desktop
+font/otf=com.yuos.Fonts.desktop
+font/collection=com.yuos.Fonts.desktop
+font/woff=com.yuos.Fonts.desktop
+font/woff2=com.yuos.Fonts.desktop
 
 # --- App packages / appstream (yuos-store) ---
 application/vnd.debian.binary-package=com.yuos.Store.desktop
