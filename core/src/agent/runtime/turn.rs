@@ -304,8 +304,6 @@ async fn run_turn_inner(request: TurnRequest<'_>) -> Result<TurnReport, super::l
     let fallback_exposure = ToolExposureContext::isolated(tools.guardrails().clone());
     let exposure = exposure.unwrap_or(&fallback_exposure);
     check_interrupted(interrupt)?;
-    use crate::agent::tools::desktop_vision;
-    let visual_model = desktop_vision::Model::selected(provider.as_ref(), model);
     let mut request = ChatRequest {
         model: model.to_string(),
         messages: messages.clone(),
@@ -331,7 +329,7 @@ async fn run_turn_inner(request: TurnRequest<'_>) -> Result<TurnReport, super::l
     if let Some(reasoning_effort) = reasoning_effort {
         request.extra["__yuos_reasoning_effort"] = serde_json::json!(reasoning_effort);
     }
-    if let Some(image) = desktop_vision::take(visual_model.as_ref()) {
+    if let Some(image) = crate::agent::tools::desktop_vision::take() {
         request.messages.push(image);
         request.extra["__yuos_desktop_visual"] = serde_json::json!(true);
     }
@@ -555,9 +553,7 @@ async fn run_turn_inner(request: TurnRequest<'_>) -> Result<TurnReport, super::l
     // Tools that opt into [`Tool::parallel_safe`] run concurrently
     // via `dispatch_calls`; others serialise. See that helper for the
     // ordering guarantees.
-    let (result_blocks, pending_stop) = desktop_vision::VISION_MODEL.scope(
-        desktop_vision::Model::selected(provider.as_ref(), model),
-        dispatch_calls(
+    let (result_blocks, pending_stop) = dispatch_calls(
         tools,
         exposure,
         hook_ctx,
@@ -565,7 +561,7 @@ async fn run_turn_inner(request: TurnRequest<'_>) -> Result<TurnReport, super::l
         session_id,
         progress.as_ref(),
         interrupt,
-    ))
+    )
     .await?;
     messages.push(Message {
         role: Role::User,

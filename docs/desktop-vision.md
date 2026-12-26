@@ -35,9 +35,9 @@ Typing and key chords still need keyboard focus. If you moved to another
 window, the Agent does not take focus back and fills fields by ref instead.
 
 Desktop vision works for controls that must be located visually. It uses the
-conversation's selected vision-capable model, including Copilot models with
-image input; no separate vision service or model is required. The image is
-sent only on the next model request and cannot fall back to another provider.
+conversation's selected model, which has to accept images; no separate vision
+service or model is required. The image is sent only on the next model request
+and cannot fall back to another provider.
 The image is not written to a file, transcript, memory, or task stream.
 The OS records snapshots, control actions, key chords, observations and
 clicks as structured facts, not pixels.
