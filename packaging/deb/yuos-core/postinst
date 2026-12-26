@@ -65,10 +65,10 @@ case "$1" in
             find "$DPKG_ROOT/usr/lib/yuos/python" -type f -exec chmod 0644 {} +
         fi
 
-        if [ -f "$DPKG_ROOT/etc/bash.bashrc" ] && \
-           ! grep -q 'yuos/profile.sh' "$DPKG_ROOT/etc/bash.bashrc"; then
-            echo '[ -f /etc/yuos/profile.sh ] && . /etc/yuos/profile.sh' \
-                >> "$DPKG_ROOT/etc/bash.bashrc"
+        # Earlier releases loaded the agent's profile into every shell a person
+        # opened: it changed the directory, turned pagers off and set CI.
+        if [ -f "$DPKG_ROOT/etc/bash.bashrc" ]; then
+            sed -i '/yuos\/profile\.sh/d' "$DPKG_ROOT/etc/bash.bashrc"
         fi
 
         if [ -f "$DPKG_ROOT/etc/hosts" ]; then

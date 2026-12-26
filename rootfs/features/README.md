@@ -16,7 +16,7 @@ Both are optional. `packages.txt` runs first, then `install.sh`.
 | Feature | What it adds |
 |---|---|
 | `kernel-platform` | Opt-in vendor kernel, selected firmware/driver stack and boot settings for `YUOS_PLATFORM`, after the standard kernel and image features |
-| `base` | Core CLI tools, Node.js 24 (+ pnpm/typescript/tsx), Python apt packages, runtime dirs, `/etc/yuos/profile.sh` sourcing, version injection |
+| `base` | Core CLI tools, Node.js 24 (+ pnpm/typescript/tsx), Python apt packages, runtime dirs, version injection |
 | `yuos-core` | `yuos-core` plus `yuos-base`. Platform binaries, SDK/runtime, OS integration, Yu Agent and skills; separately checked App APT packages supply the headless/support/library set |
 | `browser` | Chromium executable and target runtime integration for the browser bridge shipped by `yuos-core` |
 | `wemm-embedding` | Installs the `wemm-embedding-omni-0.9b` embedding model and validated `llama-cpp` engine in `/var/lib/yuos` |
