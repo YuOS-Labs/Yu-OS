@@ -142,4 +142,5 @@ install -m 755 "$META/config" "$META/postinst" "$META/prerm" "$META/postrm" "$st
 FILE_VERSION="${VERSION//:/%3a}"
 OUT="$OUT_DIR/yuos-desktop-ubuntu_${FILE_VERSION}_${DEB_ARCH}.deb"
 echo ":: dpkg-deb --build yuos-desktop-ubuntu -> $OUT"
+bash "$SCRIPT_DIR/stage-component.sh" "$stage" yuos-desktop-ubuntu
 $FAKEROOT dpkg-deb --root-owner-group "${DPKG_DEB_THREADS[@]}" --build "$stage" "$OUT" >/dev/null

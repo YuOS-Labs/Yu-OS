@@ -16,6 +16,8 @@ use crate::provenance::runtime::PackageRef;
 
 use super::Operation;
 
+mod protection;
+
 const HOOK: &str = "/usr/lib/yuos/bin/yuos-app-apt-hook";
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -211,6 +213,15 @@ fn arguments(operation: &Operation, id: &str, dispatch: bool) -> Result<Vec<Stri
         args.extend(operation.packages().into_iter().map(str::to_string));
     }
     Ok(args)
+}
+
+/// Packages this operation itself asks APT to remove.
+fn removal_targets(operation: &Operation) -> Vec<&str> {
+    match operation {
+        Operation::Restore { previous_version: None, .. } => operation.packages(),
+        _ if operation.removes() => operation.packages(),
+        _ => Vec::new(),
+    }
 }
 
 fn architecture(value: &str) -> Result<String, String> {
@@ -436,6 +447,7 @@ pub(super) async fn prepare(
         )
         .await?
     };
+    protection::check_roots(&actions, &removal_targets(operation))?;
     if official_store {
         for action in &actions {
             let Some(version) = &action.version else {
@@ -748,6 +760,8 @@ pub(super) async fn gate(
 ) -> Result<(), String> {
     check_prepared(plan)?;
     let actual = hook_actions(lines)?;
+    let effects: Vec<_> = actual.iter().map(|(action, _)| action.clone()).collect();
+    protection::check_roots(&effects, &[])?;
     let archives = cache(id)?;
     let mut unpacked = BTreeSet::new();
     let mut removed = BTreeSet::new();
