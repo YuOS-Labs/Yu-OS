@@ -9,7 +9,7 @@ Face {
 
     Grid {
         anchors.fill: parent
-        anchors.margins: 14
+        anchors.margins: 10
         columns: 2
         spacing: 8
 
@@ -27,9 +27,9 @@ Face {
                 required property var modelData
                 required property int index
 
-                width: (root.width - 36) / 2
+                width: (root.width - 28) / 2
                 height: width
-                radius: 18
+                radius: 16
                 color: modelData.active ? modelData.tint : Qt.alpha(modelData.tint, mouse.containsMouse ? 0.24 : 0.14)
 
                 Behavior on color {
@@ -41,7 +41,7 @@ Face {
                 Symbol {
                     anchors.centerIn: parent
                     text: action.modelData.icon
-                    size: 28
+                    size: 32
                     color: action.modelData.active ? "#ffffff" : action.modelData.tint
                 }
 

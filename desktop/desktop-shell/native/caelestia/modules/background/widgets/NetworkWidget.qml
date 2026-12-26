@@ -13,9 +13,9 @@ Face {
     readonly property real peak: Math.max(32768, ...WidgetHub.rxHistory, ...WidgetHub.txHistory)
 
     Column {
-        x: 16
-        y: root.wide ? (root.height - height) / 2 : 14
-        spacing: root.wide ? 16 : 6
+        x: root.pad
+        y: root.pad
+        spacing: root.wide ? 0 : 5
 
         Repeater {
             model: [
@@ -30,11 +30,12 @@ Face {
                 required property int index
                 readonly property string amount: WidgetHub.formatRate(index ? NetworkUsage.uploadSpeed : NetworkUsage.downloadSpeed)
 
-                spacing: 8
+                height: root.wide ? (root.height - root.pad * 2) / 2 : implicitHeight
+                spacing: root.wide ? 9 : 7
 
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: root.wide ? 32 : 24
+                    width: root.wide ? 38 : 27
                     height: width
                     radius: width / 2
                     color: Qt.alpha(rate.modelData.color, 0.16)
@@ -42,7 +43,7 @@ Face {
                     Symbol {
                         anchors.centerIn: parent
                         text: rate.modelData.icon
-                        size: root.wide ? 20 : 16
+                        size: root.wide ? 24 : 18
                         color: rate.modelData.color
                     }
                 }
@@ -53,7 +54,7 @@ Face {
                     textFormat: Text.StyledText
                     color: root.ink
                     font.family: root.numerals
-                    font.pixelSize: root.wide ? 26 : 20
+                    font.pixelSize: root.wide ? 30 : 23
                     font.weight: Font.DemiBold
                 }
             }
@@ -65,10 +66,10 @@ Face {
 
         readonly property real pitch: width / WidgetHub.rxHistory.length
 
-        x: root.wide ? 146 : 16
-        y: root.wide ? 24 : 82
-        width: root.width - x - 16
-        height: root.height - y - (root.wide ? 24 : 14)
+        x: root.wide ? 164 : root.pad
+        y: root.wide ? root.pad : 78
+        width: root.width - x - root.pad
+        height: root.height - y - root.pad
 
         Repeater {
             model: WidgetHub.rxHistory.length

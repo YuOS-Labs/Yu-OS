@@ -107,6 +107,8 @@ Cards share one grid: small is 172×172, medium 360×172 and large 360×360, wit
 16 between them. A new card takes the first free spot and a dropped one lines up
 with its neighbours. A World Clock shows up to four cities; each clock keeps its
 own style and colour, and the card its background, in that card's layout entry.
+Clicking a city on the card changes it. `Face.qml` holds the one padding every
+card uses.
 QML's JavaScript has no time zone database, so `world_zones.py` supplies a year
 of UTC offsets once at startup.
 

@@ -17,15 +17,25 @@ Item {
     property string name: ""
     property string note: ""
     property bool labelled: true
-    // Leaves room for a dial, so names line up with the round clocks beside this one.
-    property bool besideDial: false
     property real corner: 16
 
     readonly property bool analog: ["classic", "bold", "track", "ring"].includes(style)
-    readonly property bool across: labelled && width > height * 1.35
+    readonly property bool written: !analog && style !== "sky"
     readonly property bool roomy: height >= 96
     readonly property string numerals: "Google Sans Flex"
-    readonly property real labelHeight: labelled && !across ? label.height + (roomy ? 8 : 3) : 0
+
+    // A dial has its name beside or below it.
+    readonly property bool across: labelled && width > height * 1.35
+    readonly property real labelHeight: labelled && !across ? label.height + (roomy ? 6 : 3) : 0
+
+    // A written time takes whichever place lets it grow the most: under its name,
+    // beside it, or with the minutes below the hours in a tall space.
+    readonly property real shape: ({ digital: 3.72, flip: 1.9, dots: 3.57 })[style] ?? 1
+    readonly property bool piled: labelled && style !== "flip" && height > width * 0.75
+    readonly property int nameSize: Math.max(12, Math.min(18, Math.round(Math.min(width * 0.09, height * 0.2))))
+    readonly property real captionSpace: labelled ? Math.round(nameSize * 1.35) + Math.min(10, Math.max(3, height * 0.08)) : 0
+    readonly property bool beside: labelled && !piled
+        && Math.min(height * 0.8, width * 0.6 / shape) > Math.min(height - captionSpace, width / shape) * 1.25
 
     Component {
         id: classicDial
@@ -222,18 +232,28 @@ Item {
         id: digitalFace
 
         Item {
-            Text {
-                readonly property int span: Math.floor(Math.min(parent.height * 0.92, parent.width / 2.65))
+            id: digital
 
-                anchors.verticalCenter: parent.verticalCenter
-                x: root.across ? parent.width - width : root.labelled ? 0 : (parent.width - width) / 2
-                text: `${WorldClock.hoursText(root.moment)}<font color="${root.accent}">:</font>${WorldClock.minutesText(root.moment)}`
-                textFormat: Text.StyledText
-                color: root.ink
-                font.family: root.numerals
-                font.pixelSize: span
-                font.weight: Font.DemiBold
-                font.letterSpacing: -span * 0.03
+            // Figures are 0.7 of the font size tall and are placed by that height, without the font's own margins.
+            readonly property int span: Math.floor(root.piled
+                ? Math.min(height / 1.56, width / 1.22) : Math.min(height / 0.7, width / 2.6))
+            readonly property real foot: root.beside || !root.labelled ? (height + span * 0.7) / 2 : height
+
+            Figures {
+                y: digital.foot - baselineOffset - (root.piled ? digital.span * 0.86 : 0)
+                x: root.beside ? parent.width - width : root.labelled ? -digital.span * 0.04 : (parent.width - width) / 2
+                span: digital.span
+                text: root.piled ? WorldClock.hoursText(root.moment).padStart(2, "0")
+                    : `${WorldClock.hoursText(root.moment)}<font color="${root.accent}">:</font>${WorldClock.minutesText(root.moment)}`
+            }
+
+            Figures {
+                visible: root.piled
+                x: -digital.span * 0.04
+                y: digital.foot - baselineOffset
+                span: digital.span
+                text: WorldClock.minutesText(root.moment)
+                color: root.accent
             }
         }
     }
@@ -244,12 +264,13 @@ Item {
         Item {
             id: flip
 
-            readonly property real gap: Math.max(3, width * 0.04)
-            readonly property real tile: Math.min((width - gap) / 2, height / 1.12)
+            readonly property real gap: Math.max(3, Math.min(width * 0.03, 8))
+            readonly property real tile: Math.min((width - gap) / 2, height / 0.92)
+            readonly property real tall: Math.min(height, tile * (root.labelled ? 1.5 : 1.12))
 
             Row {
-                anchors.verticalCenter: parent.verticalCenter
-                x: (parent.width - width) / (root.across ? 1 : 2)
+                y: (parent.height - height) / (root.beside || !root.labelled ? 2 : 1)
+                x: root.beside ? parent.width - width : root.labelled ? 0 : (parent.width - width) / 2
                 spacing: flip.gap
 
                 Repeater {
@@ -259,8 +280,8 @@ Item {
                         required property string modelData
 
                         width: flip.tile
-                        height: flip.tile * 1.12
-                        radius: flip.tile * 0.2
+                        height: flip.tall
+                        radius: Math.min(flip.tile, flip.tall) * 0.18
                         color: root.accent
 
                         Rectangle {
@@ -276,14 +297,14 @@ Item {
                             text: parent.modelData
                             color: WorldClock.inkOn(root.accent)
                             font.family: root.numerals
-                            font.pixelSize: Math.floor(flip.tile * 0.68)
+                            font.pixelSize: Math.floor(Math.min(flip.tile * 0.66, flip.tall * 0.8))
                             font.weight: Font.Bold
                         }
 
                         Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             width: parent.width
-                            height: Math.max(1, flip.tile * 0.025)
+                            height: Math.max(1, Math.min(2, flip.tile * 0.025))
                             color: Qt.rgba(0, 0, 0, 0.3)
                         }
                     }
@@ -305,14 +326,16 @@ Item {
                 "00110010001000011110100011000101110", "11111000010001000100010000100001000", "01110100011000101110100011000101110",
                 "01110100011000101111000010001001100"
             ]
-            readonly property string text: WorldClock.hoursText(root.moment).padStart(2, " ") + WorldClock.minutesText(root.moment)
-            readonly property real pitch: Math.min(width / 25, height / 7)
+            readonly property string text: WorldClock.hoursText(root.moment).padStart(2, root.piled ? "0" : " ") + WorldClock.minutesText(root.moment)
+            readonly property int columns: root.piled ? 11 : 25
+            readonly property int lines: root.piled ? 16 : 7
+            readonly property real pitch: Math.min(width / (columns - 0.2), height / (lines - 0.2))
 
             Item {
-                anchors.verticalCenter: parent.verticalCenter
-                x: (parent.width - width) / (root.across ? 1 : 2)
-                width: dots.pitch * 25
-                height: dots.pitch * 7
+                y: (parent.height - height) / (root.beside || !root.labelled ? 2 : 1)
+                x: root.beside ? parent.width - width : root.labelled ? 0 : (parent.width - width) / 2
+                width: dots.pitch * (dots.columns - 0.2)
+                height: dots.pitch * (dots.lines - 0.2)
 
                 Repeater {
                     model: 4
@@ -323,7 +346,8 @@ Item {
                         required property int index
                         readonly property string bits: dots.glyphs[dots.text[index]] ?? ""
 
-                        x: dots.pitch * (index * 6 + (index > 1 ? 2 : 0))
+                        x: dots.pitch * (root.piled ? index % 2 * 6 : index * 6 + (index > 1 ? 2 : 0))
+                        y: root.piled && index > 1 ? dots.pitch * 9 : 0
 
                         Repeater {
                             model: 35
@@ -345,7 +369,7 @@ Item {
                 }
 
                 Repeater {
-                    model: [2, 4]
+                    model: root.piled ? [] : [2, 4]
 
                     Rectangle {
                         required property int modelData
@@ -369,15 +393,13 @@ Item {
         readonly property real side: root.across
             ? Math.min(root.height, root.width * 0.5)
             : Math.min(root.width, root.height - root.labelHeight)
-        readonly property real slot: root.besideDial && !root.across ? side : height
-        readonly property real slotTop: (root.height - root.labelHeight - slot) / 2
 
         visible: root.style !== "sky"
         active: visible
         x: root.analog ? (root.across ? 0 : (root.width - side) / 2) : root.width - width
-        y: slotTop + (slot - height) / 2
-        width: root.analog ? side : root.width * (root.across ? 0.56 : 1)
-        height: root.analog ? side : Math.min(root.height - root.labelHeight, width * ({ dots: 0.3, digital: 0.42 }[root.style] ?? 0.56))
+        y: root.analog ? (root.height - root.labelHeight - side) / 2 : (root.height - height) / (root.beside ? 2 : 1)
+        width: root.analog ? side : root.beside ? root.width * 0.6 : root.width
+        height: root.analog ? side : root.beside ? root.height * 0.8 : root.height - root.captionSpace
         sourceComponent: ({
             bold: boldDial,
             track: trackDial,
@@ -391,20 +413,18 @@ Item {
     Column {
         id: label
 
-        readonly property bool centered: !root.across && root.style !== "digital"
-
-        visible: root.labelled && root.style !== "sky"
-        x: root.across && root.analog ? face.width + 14 : 0
-        y: root.across ? (root.height - height) / 2 : face.slotTop + face.slot + root.labelHeight - height
-        width: root.across ? root.width - face.width - (root.analog ? 14 : 6) : root.width
-        spacing: 1
+        visible: root.labelled && root.analog
+        x: root.across ? face.width + (root.roomy ? 14 : 9) : 0
+        y: root.across ? (root.height - height) / 2 : face.y + face.height + root.labelHeight - height
+        width: root.width - x
+        spacing: root.across && root.roomy ? 3 : 1
 
         Text {
             width: parent.width
-            horizontalAlignment: label.centered ? Text.AlignHCenter : Text.AlignLeft
+            horizontalAlignment: root.across ? Text.AlignLeft : Text.AlignHCenter
             text: root.name
             color: root.ink
-            font.pixelSize: root.across && root.roomy ? 16 : root.width < 60 ? 11 : 12
+            font.pixelSize: root.across ? Math.max(12, Math.min(20, Math.round(root.height * 0.2))) : root.width < 60 ? 11 : 13
             font.weight: Font.DemiBold
             elide: Text.ElideRight
             textFormat: Text.PlainText
@@ -413,10 +433,48 @@ Item {
         Text {
             visible: root.across ? root.height >= 44 : root.roomy
             width: parent.width
-            horizontalAlignment: label.centered ? Text.AlignHCenter : Text.AlignLeft
+            horizontalAlignment: root.across ? Text.AlignLeft : Text.AlignHCenter
             text: root.note
             color: root.dim
-            font.pixelSize: root.across && root.roomy ? 12 : 11
+            font.pixelSize: root.across && root.roomy ? 13 : 11
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+        }
+    }
+
+    // The name of a written time: a line above it, or two beside it.
+    Item {
+        id: caption
+
+        readonly property bool fits: title.implicitWidth + 8 + remark.implicitWidth <= root.width
+
+        visible: root.labelled && root.written
+        y: root.beside ? (root.height - height) / 2 : 0
+        width: root.beside ? root.width * 0.4 - 6 : root.width
+        height: root.beside && remark.visible ? remark.y + remark.height : title.height
+
+        Text {
+            id: title
+
+            width: Math.min(implicitWidth, parent.width)
+            text: root.name
+            color: root.ink
+            font.pixelSize: root.beside ? Math.max(13, Math.min(18, Math.round(root.height * 0.3))) : root.nameSize
+            font.weight: Font.DemiBold
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+        }
+
+        Text {
+            id: remark
+
+            visible: root.beside ? root.height >= 40 : caption.fits
+            x: root.beside ? 0 : parent.width - width
+            y: root.beside ? title.height : title.baselineOffset - baselineOffset
+            width: root.beside ? parent.width : implicitWidth
+            text: root.note
+            color: root.dim
+            font.pixelSize: Math.max(11, title.font.pixelSize - 3)
             elide: Text.ElideRight
             textFormat: Text.PlainText
         }
@@ -527,6 +585,17 @@ Item {
                 }
             }
         }
+    }
+
+    component Figures: Text {
+        property int span
+
+        textFormat: Text.StyledText
+        color: root.ink
+        font.family: root.numerals
+        font.pixelSize: Math.max(1, span)
+        font.weight: Font.DemiBold
+        font.letterSpacing: -span * 0.03
     }
 
     component Hand: Rectangle {

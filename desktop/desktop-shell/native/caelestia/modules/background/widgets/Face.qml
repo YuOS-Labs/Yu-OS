@@ -5,6 +5,8 @@ import qs.services
 Item {
     property string size: "small"
     property real radius: 24
+    // From the card's edge to its content.
+    readonly property real pad: 12
     property var entry: null
     property var info: null
     property color ink: Quiet.ink

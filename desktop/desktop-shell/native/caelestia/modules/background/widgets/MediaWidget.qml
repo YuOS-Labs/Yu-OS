@@ -98,10 +98,10 @@ Face {
         id: sleeve
 
         visible: root.wide
-        x: 16
-        y: 16
-        width: 140
-        height: 140
+        x: root.pad
+        y: root.pad
+        width: 148
+        height: 148
         radius: 14
         color: Qt.rgba(1, 1, 1, 0.16)
 
@@ -122,16 +122,16 @@ Face {
     }
 
     Column {
-        x: root.wide ? 174 : 14
-        y: root.wide ? 20 : root.height - height - 13
-        width: root.width - x - 14 - (root.wide || !root.player ? 0 : 40)
+        x: root.wide ? 172 : root.pad
+        y: root.wide ? root.pad : root.height - height - 11
+        width: root.width - x - root.pad - (root.wide || !root.player ? 0 : 40)
         spacing: 2
 
         Text {
             width: parent.width
             text: root.player?.trackTitle || (root.player ? Players.getIdentity(root.player) : Tr.tr("Nothing playing"))
             color: "#ffffff"
-            font.pixelSize: root.wide ? 16 : 14
+            font.pixelSize: root.wide ? 17 : 14
             font.weight: Font.DemiBold
             elide: Text.ElideRight
             maximumLineCount: root.wide ? 2 : 1
@@ -154,16 +154,16 @@ Face {
         visible: !root.wide && root.player !== null
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.margins: 12
+        anchors.margins: root.pad - 2
         icon: root.player?.isPlaying ? "pause" : "play_arrow"
         onTriggered: Players.playPause()
     }
 
     Rectangle {
         visible: root.wide && (root.player?.length ?? 0) > 0
-        x: 174
-        y: 96
-        width: root.width - x - 18
+        x: 172
+        y: 98
+        width: root.width - x - root.pad
         height: 4
         radius: 2
         color: Qt.rgba(1, 1, 1, 0.26)
@@ -178,9 +178,9 @@ Face {
 
     Row {
         visible: root.wide && root.player !== null
-        x: 174 + (root.width - 174 - 18 - width) / 2
-        y: 112
-        spacing: 14
+        x: 172 + (root.width - 172 - root.pad - width) / 2
+        y: 114
+        spacing: 16
 
         Control {
             anchors.verticalCenter: parent.verticalCenter
@@ -189,7 +189,7 @@ Face {
         }
 
         Control {
-            span: 44
+            span: 46
             icon: root.player?.isPlaying ? "pause" : "play_arrow"
             onTriggered: Players.playPause()
         }
@@ -205,7 +205,7 @@ Face {
         id: control
 
         property string icon
-        property int span: 34
+        property int span: 36
 
         signal triggered
 

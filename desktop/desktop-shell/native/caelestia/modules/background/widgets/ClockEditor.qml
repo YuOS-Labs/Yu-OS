@@ -15,6 +15,10 @@ Item {
     // The clock being styled; -1 styles all of them.
     property int selected: -1
     property bool picking: false
+    // The clock whose city is being chosen; -1 adds one.
+    property int replacing: -1
+    // Opened only to change a city, so choosing one is all there is to do.
+    property bool brief: false
     // Which colour the sliders are changing: "color", "background" or none.
     property string tuning: ""
     // The entry while a slider is being dragged, before it is saved.
@@ -41,10 +45,32 @@ Item {
         changed({ clocks: styled(patch) });
     }
 
-    function addCity(city: string): void {
+    function begin(clock: int, city: bool): void {
+        selected = clock;
+        tuning = "";
+        picking = false;
+        brief = city;
+        if (city)
+            pickCity(clock);
+    }
+
+    function pickCity(clock: int): void {
+        replacing = clock;
+        search.text = "";
+        picking = true;
+        cityList.positionViewAtBeginning();
+        search.forceActiveFocus();
+    }
+
+    function useCity(city: string): void {
         const { style, color } = clocks[clocks.length - 1];
         picking = false;
-        changed({ clocks: [...clocks, { city, style, color }] });
+        changed({
+            clocks: replacing < 0 ? [...clocks, { city, style, color }]
+                : clocks.map((clock, index) => index === replacing ? Object.assign({}, clock, { city }) : clock)
+        });
+        if (brief)
+            closed();
     }
 
     function removeCity(index: int): void {
@@ -64,7 +90,17 @@ Item {
     }
 
     width: 752
-    height: 456
+    height: 508
+    onPickingChanged: {
+        if (!picking)
+            forceActiveFocus();
+    }
+    Keys.onEscapePressed: {
+        if (picking && !brief)
+            picking = false;
+        else
+            closed();
+    }
 
     Rectangle {
         id: stage
@@ -76,7 +112,14 @@ Item {
         radius: 18
         color: Quiet.field
 
+        MouseArea {
+            anchors.fill: parent
+            onClicked: root.selected = -1
+        }
+
         WidgetCard {
+            id: preview
+
             anchors.horizontalCenter: parent.horizontalCenter
             y: (parent.height - 44 - height) / 2 + 4
             width: implicitWidth
@@ -86,6 +129,13 @@ Item {
             size: root.entry?.size ?? "small"
             entry: root.shown
             highlighted: root.selected < 0 || root.clocks.length < 2 ? "" : root.subject.city
+        }
+
+        MouseArea {
+            anchors.fill: preview
+            enabled: root.clocks.length > 1
+            cursorShape: Qt.PointingHandCursor
+            onClicked: mouse => root.selected = preview.clockAt(mouse.x, mouse.y)
         }
 
         Row {
@@ -115,7 +165,7 @@ Item {
         x: stage.x + stage.width + 18
         y: 18
         width: root.width - x - 18
-        spacing: 16
+        spacing: 14
 
         Flow {
             visible: !root.local
@@ -137,9 +187,7 @@ Item {
 
                     text: WorldClock.cityName(root.clocks[index]?.city ?? "")
                     active: root.selected === index
-                    removable: root.clocks.length > 1
                     onPicked: root.selected = index
-                    onRemoved: root.removeCity(index)
                 }
             }
 
@@ -163,11 +211,95 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        search.text = "";
-                        root.picking = true;
-                        search.forceActiveFocus();
-                    }
+                    onClicked: root.pickCity(-1)
+                }
+            }
+        }
+
+        // The chosen clock's city: press it to choose another.
+        Row {
+            id: place
+
+            readonly property var moment: WorldClock.at(root.subject.city, WorldClock.minute)
+
+            visible: !root.local && (root.selected >= 0 || root.clocks.length === 1)
+            spacing: 6
+
+            Rectangle {
+                width: controls.width - (remove.visible ? remove.width + place.spacing : 0)
+                height: 36
+                radius: 10
+                color: placeMouse.containsMouse ? Quiet.selected : Quiet.field
+                border.width: 1
+                border.color: Quiet.line
+
+                Text {
+                    x: 12
+                    width: parent.width - x - ahead.width - 44
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: WorldClock.cityName(root.subject.city)
+                    color: Quiet.ink
+                    font.pixelSize: 14
+                    font.weight: Font.Medium
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                }
+
+                Text {
+                    id: ahead
+
+                    anchors.right: parent.right
+                    anchors.rightMargin: 36
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: WorldClock.aheadText(place.moment)
+                    color: Quiet.dim
+                    font.pixelSize: 12
+                }
+
+                Symbol {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 9
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "expand_more"
+                    size: 20
+                    color: Quiet.dim
+                }
+
+                MouseArea {
+                    id: placeMouse
+
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.pickCity(Math.max(0, root.selected))
+                }
+            }
+
+            Rectangle {
+                id: remove
+
+                visible: root.clocks.length > 1
+                width: 36
+                height: 36
+                radius: 10
+                color: removeMouse.containsMouse ? Quiet.selected : Quiet.field
+                border.width: 1
+                border.color: Quiet.line
+
+                Symbol {
+                    anchors.centerIn: parent
+                    text: "delete"
+                    size: 18
+                    color: Quiet.dim
+                }
+
+                MouseArea {
+                    id: removeMouse
+
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.removeCity(root.selected)
                 }
             }
         }
@@ -382,7 +514,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.picking = false
+                    onClicked: root.picking = root.brief = false
                 }
             }
 
@@ -417,7 +549,7 @@ Item {
                     clip: true
                     Keys.onReturnPressed: {
                         if (cityList.count > 0)
-                            root.addCity(cityList.model[0]);
+                            root.useCity(cityList.model[0]);
                     }
                 }
             }
@@ -483,7 +615,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.addCity(cityRow.modelData)
+                    onClicked: root.useCity(cityRow.modelData)
                 }
             }
         }
@@ -521,12 +653,10 @@ Item {
 
         property string text
         property bool active: false
-        property bool removable: false
 
         signal picked
-        signal removed
 
-        width: chipText.implicitWidth + (removable ? 40 : 24)
+        width: chipText.implicitWidth + 24
         height: 28
         radius: 14
         color: active ? Quiet.accent : chipMouse.containsMouse ? Quiet.pressed : Quiet.selected
@@ -550,23 +680,6 @@ Item {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: chip.picked()
-        }
-
-        Symbol {
-            visible: chip.removable
-            anchors.right: parent.right
-            anchors.rightMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
-            text: "close"
-            size: 15
-            color: chip.active ? "#ffffff" : Quiet.dim
-
-            MouseArea {
-                anchors.fill: parent
-                anchors.margins: -5
-                cursorShape: Qt.PointingHandCursor
-                onClicked: chip.removed()
-            }
         }
     }
 }

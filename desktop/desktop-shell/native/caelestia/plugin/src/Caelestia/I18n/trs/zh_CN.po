@@ -2678,6 +2678,10 @@ msgid "World Clock"
 msgstr "世界时钟"
 
 #: modules/background/WidgetCanvas.qml
+msgid "Change City..."
+msgstr "更改城市..."
+
+#: modules/background/WidgetCanvas.qml
 msgid "Customize Clock..."
 msgstr "自定义时钟..."
 

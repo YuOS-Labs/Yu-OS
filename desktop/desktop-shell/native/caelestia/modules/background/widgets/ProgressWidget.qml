@@ -10,8 +10,8 @@ Face {
     readonly property var progress: WidgetHub.progressStats()
     readonly property int total: progress.total
     readonly property int current: Math.floor(progress.fraction * total)
-    readonly property real fieldWidth: width - 32
-    readonly property real fieldHeight: height - 72
+    readonly property real fieldWidth: width - pad * 2
+    readonly property real fieldHeight: height - pad - 44
     readonly property int columns: {
         let best = 1;
         let widest = 0;
@@ -27,8 +27,8 @@ Face {
     readonly property real pitch: Math.min(fieldWidth / columns, fieldHeight / Math.ceil(total / columns))
 
     Item {
-        x: 16
-        y: 16
+        x: root.pad
+        y: root.pad
         width: root.fieldWidth
         height: root.fieldHeight
 
@@ -56,7 +56,7 @@ Face {
     }
 
     Text {
-        x: 16
+        x: root.pad
         anchors.baseline: percent.baseline
         text: root.progress.label
         color: root.dim
@@ -70,12 +70,12 @@ Face {
 
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.rightMargin: 16
-        anchors.bottomMargin: 11
+        anchors.rightMargin: root.pad
+        anchors.bottomMargin: 6
         text: `${root.progress.percent}%`
         color: root.ink
         font.family: root.numerals
-        font.pixelSize: 26
+        font.pixelSize: 28
         font.weight: Font.DemiBold
         textFormat: Text.PlainText
     }

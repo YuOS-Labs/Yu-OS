@@ -35,19 +35,19 @@ Face {
             id: outer
 
             anchors.horizontalCenter: parent.horizontalCenter
-            y: root.wide ? 20 : 14
-            width: root.wide ? 132 : 112
+            y: root.pad
+            width: root.wide ? 148 : 122
             height: width
-            thickness: 13
+            thickness: 14
             value: Cpu.percentage
             color: root.cpuColor
         }
 
         Ring {
             anchors.centerIn: outer
-            width: outer.width - 32
+            width: outer.width - 34
             height: width
-            thickness: 13
+            thickness: 14
             value: Memory.percentage
             color: root.memoryColor
         }
@@ -56,7 +56,7 @@ Face {
             visible: !root.wide
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: 13
+            anchors.bottomMargin: 10
             spacing: 14
 
             Repeater {
@@ -89,9 +89,9 @@ Face {
 
     Column {
         visible: root.wide
-        x: 176
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: 12
+        x: 174
+        y: root.pad - 4
+        spacing: 8
 
         Repeater {
             model: root.wide ? 2 : 0
@@ -102,20 +102,20 @@ Face {
                 required property int index
                 readonly property var gauge: root.gauges[index]
 
-                width: root.width - 176 - 18
-                height: 62
+                width: root.width - 174 - root.pad
+                height: 72
 
                 Text {
                     text: `${Math.round(row.gauge.value * 100)}%`
                     color: root.ink
                     font.family: root.numerals
-                    font.pixelSize: 24
+                    font.pixelSize: 28
                     font.weight: Font.DemiBold
                 }
 
                 Text {
                     anchors.right: parent.right
-                    y: 9
+                    y: 13
                     text: [row.gauge.label, row.gauge.detail].filter(Boolean).join("  ")
                     color: root.dim
                     font.pixelSize: 11
@@ -127,9 +127,9 @@ Face {
                     readonly property var points: row.gauge.history.map((sample, index, all) =>
                         Qt.point(index * width / (all.length - 1), height - 1.5 - sample * (height - 3)))
 
-                    y: 34
+                    y: 36
                     width: parent.width
-                    height: 28
+                    height: 34
                     preferredRendererType: Shape.CurveRenderer
 
                     ShapePath {

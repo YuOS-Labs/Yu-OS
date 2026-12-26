@@ -40,9 +40,9 @@ Face {
         height: parent.height
 
         Text {
-            x: 16
-            y: 14
-            width: 92
+            x: root.pad
+            y: 10
+            width: 100
             text: Weather.city || Quiet.dockWeatherLocation || Tr.tr("Weather")
             color: "#ffffff"
             font.pixelSize: 14
@@ -53,33 +53,33 @@ Face {
 
         WeatherGlyph {
             anchors.right: parent.right
-            anchors.rightMargin: 12
-            y: 10
-            width: 48
-            height: 48
+            anchors.rightMargin: root.wide ? 12 : 10
+            y: 8
+            width: 52
+            height: 52
             category: root.category
             night: root.night
         }
 
         Text {
-            x: 14
-            y: 46
+            x: root.pad - 3
+            y: 40
             text: WidgetHub.currentTempText()
             color: "#ffffff"
             font.family: root.numerals
-            font.pixelSize: 54
+            font.pixelSize: 62
             font.weight: Font.Medium
             textFormat: Text.PlainText
         }
 
         Column {
-            x: 16
+            x: root.pad
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: 14
-            spacing: 2
+            anchors.bottomMargin: 9
+            spacing: 1
 
             Text {
-                width: 140
+                width: 148
                 text: Weather.description
                 color: "#ffffff"
                 font.pixelSize: 13
@@ -101,32 +101,32 @@ Face {
     Row {
         visible: root.wide
         anchors.right: parent.right
-        anchors.rightMargin: 14
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.rightMargin: root.pad - 4
+        y: 11
 
         Repeater {
-            model: root.wide ? (Weather.forecast ?? []).slice(1, 5) : []
+            model: root.wide ? (Weather.forecast ?? []).slice(1, 6) : []
 
             Column {
                 id: day
 
                 required property var modelData
 
-                width: 42
-                spacing: 7
+                width: 37
+                spacing: 20
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: Tr.formatDateTime(new Date(day.modelData.date), "ddd")
                     color: Qt.rgba(1, 1, 1, 0.82)
-                    font.pixelSize: 12
+                    font.pixelSize: 13
                     textFormat: Text.PlainText
                 }
 
                 WeatherGlyph {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: 30
-                    height: 30
+                    width: 35
+                    height: 35
                     category: WidgetHub.weatherCategory(day.modelData.weatherCode)
                 }
 
@@ -134,7 +134,7 @@ Face {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: WidgetHub.formatTempValue(day.modelData.maxTempC)
                     color: "#ffffff"
-                    font.pixelSize: 14
+                    font.pixelSize: 15
                     font.weight: Font.DemiBold
                     textFormat: Text.PlainText
                 }
@@ -143,7 +143,7 @@ Face {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: WidgetHub.formatTempValue(day.modelData.minTempC)
                     color: Qt.rgba(1, 1, 1, 0.7)
-                    font.pixelSize: 12
+                    font.pixelSize: 13
                     textFormat: Text.PlainText
                 }
             }

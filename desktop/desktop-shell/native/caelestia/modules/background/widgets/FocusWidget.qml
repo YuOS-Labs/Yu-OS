@@ -12,26 +12,26 @@ Face {
         id: dial
 
         anchors.horizontalCenter: parent.horizontalCenter
-        y: 13
-        width: 114
-        height: 114
-        thickness: 9
+        y: 11
+        width: 122
+        height: 122
+        thickness: 10
         value: WidgetHub.pomoRemaining / (Quiet.dockPomodoroMinutes * 60)
         color: root.tint
 
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            y: 32
+            y: 34
             text: WidgetHub.formatPomo(WidgetHub.pomoRemaining)
             color: root.ink
             font.family: root.numerals
-            font.pixelSize: 27
+            font.pixelSize: 30
             font.weight: Font.DemiBold
         }
 
         Symbol {
             anchors.horizontalCenter: parent.horizontalCenter
-            y: 65
+            y: 71
             text: WidgetHub.pomoRunning ? "pause" : "play_arrow"
             size: 24
             color: root.tint
@@ -47,7 +47,7 @@ Face {
     Row {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 11
+        anchors.bottomMargin: 9
         spacing: 4
 
         Repeater {

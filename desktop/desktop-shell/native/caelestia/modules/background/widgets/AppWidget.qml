@@ -22,6 +22,8 @@ Face {
     readonly property bool agenda: Boolean(look.days)
     readonly property bool gauged: snapshot?.percent !== undefined
     readonly property bool listed: (snapshot?.items?.length ?? 0) > 0
+    // The picture and the headline share one line above a list.
+    readonly property bool headed: large || smallRows.visible && !agenda
     readonly property string headline: snapshot
         ? WidgetHub.headlineFor(info?.label ?? "", snapshot, info?.appName ?? "")
         : error ? Tr.tr("Unavailable") : Tr.tr("Loading...")
@@ -36,32 +38,41 @@ Face {
 
     Loader {
         active: root.agenda && root.wide
-        x: root.width - width - 16
-        y: root.large ? 16 : (root.height - height) / 2
+        x: root.width - width - root.pad
+        y: root.large ? root.pad : (root.height - height) / 2
 
         sourceComponent: Grid {
             id: month
 
             readonly property date first: new Date(Time.date.getFullYear(), Time.date.getMonth(), 1)
-            readonly property int lead: (first.getDay() - Tr.locale.firstDayOfWeek + 7) % 7
+            readonly property int blanks: (first.getDay() - Tr.locale.firstDayOfWeek + 7) % 7
             readonly property int length: new Date(Time.date.getFullYear(), Time.date.getMonth() + 1, 0).getDate()
+            readonly property real cell: Math.min(28, (172 - root.pad * 2) / Math.ceil((blanks + length) / 7))
 
             columns: 7
 
             Repeater {
-                model: month.lead + month.length
+                model: month.blanks + month.length
 
                 Rectangle {
                     id: date
 
                     required property int index
-                    readonly property int day: index - month.lead + 1
+                    readonly property int day: index - month.blanks + 1
                     readonly property bool today: day === Time.date.getDate()
 
-                    width: 24
-                    height: 24
-                    radius: 12
-                    color: today ? root.tint : "transparent"
+                    width: 26
+                    height: month.cell
+                    color: "transparent"
+
+                    Rectangle {
+                        visible: date.today
+                        anchors.centerIn: parent
+                        width: 25
+                        height: 25
+                        radius: 12.5
+                        color: root.tint
+                    }
 
                     Text {
                         visible: date.day > 0
@@ -91,16 +102,16 @@ Face {
     // With nothing to list, a wide card shows its picture faintly.
     Item {
         visible: root.wide && !root.listed && !root.agenda && root.snapshot !== null
-        x: root.width - width - 22
-        y: (root.height - height) / 2
-        width: 96
-        height: 96
+        x: (root.width - width) / (root.large ? 2 : 1) - (root.large ? 0 : 16)
+        y: (root.height - height) / 2 + (root.large ? 20 : 0)
+        width: root.large ? 220 : 124
+        height: width
 
         Symbol {
             visible: root.symbol !== ""
             anchors.centerIn: parent
             text: root.symbol
-            size: 96
+            size: parent.width
             color: Qt.alpha(root.tint, 0.16)
         }
 
@@ -108,7 +119,7 @@ Face {
             visible: root.symbol === ""
             anchors.fill: parent
             source: root.info?.iconSource ?? ""
-            sourceSize: Qt.size(192, 192)
+            sourceSize: Qt.size(440, 440)
             opacity: 0.32
         }
     }
@@ -116,10 +127,10 @@ Face {
     Item {
         id: lead
 
-        x: 16
-        y: 16
-        width: root.wide && !root.agenda && (root.large || !root.listed) ? root.width - 32 : 140
-        height: root.large ? (root.agenda ? 144 : 46) : root.height - 32
+        x: root.pad
+        y: root.pad
+        width: root.wide && !root.agenda && (root.large || !root.listed) ? root.width - root.pad * 2 : root.wide ? 138 : 148
+        height: root.large ? (root.agenda ? 148 : 46) : root.height - root.pad * 2
 
         // Today's date stands in for a calendar's picture.
         Column {
@@ -137,41 +148,41 @@ Face {
                 text: Time.date.getDate()
                 color: root.ink
                 font.family: root.numerals
-                font.pixelSize: 40
+                font.pixelSize: 44
                 font.weight: Font.Medium
             }
         }
 
         Ring {
             visible: root.gauged
-            width: 54
-            height: 54
-            thickness: 6
+            width: root.large ? 54 : 68
+            height: width
+            thickness: root.large ? 6 : 8
             value: (root.snapshot?.percent ?? 0) / 100
             color: root.tint
         }
 
         Rectangle {
             visible: root.symbol !== "" && !root.agenda
-            x: root.gauged ? 12 : 0
+            x: root.gauged ? (root.large ? 12 : 17) : 0
             y: x
-            width: 30
-            height: 30
-            radius: 9
+            width: root.gauged && !root.large ? 34 : root.headed ? 30 : 36
+            height: width
+            radius: width * 0.3
             color: root.gauged ? "transparent" : root.tint
 
             Symbol {
                 anchors.centerIn: parent
                 text: root.symbol
-                size: root.gauged ? 24 : 20
+                size: root.gauged && root.large ? 24 : Math.round(parent.width * (root.gauged ? 0.9 : 0.68))
                 color: root.gauged ? root.tint : "#ffffff"
             }
         }
 
         Image {
             visible: root.symbol === ""
-            width: 32
-            height: 32
+            width: root.headed ? 32 : 38
+            height: width
             source: root.info?.iconSource ?? ""
             sourceSize: Qt.size(64, 64)
             fillMode: Image.PreserveAspectFit
@@ -219,7 +230,7 @@ Face {
         }
 
         Text {
-            visible: smallRows.visible && !root.agenda
+            visible: root.headed && !root.large
             x: 38
             width: parent.width - x - (root.actions.length ? 34 : 0)
             height: 30
@@ -244,7 +255,7 @@ Face {
                 text: root.large ? root.headline : root.headline.replace(" · ", "\n")
                 color: root.ink
                 font.family: root.figure ? root.numerals : Qt.application.font.family
-                font.pixelSize: root.figure && !root.large ? 32 : 18
+                font.pixelSize: root.figure && !root.large ? 38 : root.large ? 18 : 20
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
                 wrapMode: Text.Wrap
@@ -258,7 +269,7 @@ Face {
                 width: parent.width
                 text: root.subline || (root.info?.label ?? "")
                 color: root.dim
-                font.pixelSize: 12
+                font.pixelSize: 13
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
             }
@@ -268,29 +279,34 @@ Face {
             id: smallRows
 
             visible: root.listed && !root.gauged && (root.size === "small" || root.agenda && !root.large)
-            anchors.bottom: parent.bottom
+            y: root.agenda ? 66 : 38
             width: parent.width
-            limit: 2
+            room: parent.height - y
         }
     }
 
     Rows {
         visible: root.large || root.wide && !root.agenda
-        x: root.large ? 16 : 176
-        y: root.large ? (root.agenda ? 180 : root.gauged ? 88 : 76) : (root.height - height) / 2
-        width: root.width - x - 16
-        limit: root.large ? (root.agenda ? 4 : 6) : 3
+        x: root.large ? root.pad : 162
+        y: root.large ? (root.agenda ? 170 : root.gauged ? 78 : 66) : root.pad
+        width: root.width - x - root.pad
+        room: root.height - y - root.pad
     }
 
     component Rows: Column {
         id: rows
 
-        property int limit: 2
+        // As many rows as fit, which then share the height between them.
+        property real room
+        readonly property var items: (root.snapshot?.items ?? []).slice(0, Math.floor((room + 5) / 37))
+        readonly property real share: Math.min(root.large ? 56 : 45, (room + 5) / Math.max(1, items.length)) - 5
+        readonly property int grown: share > 44 ? 2 : share > 38 ? 1 : 0
 
-        spacing: 9
+        topPadding: root.large ? 0 : Math.max(0, (room - items.length * (share + 5) + 5) / 2)
+        spacing: 5
 
         Repeater {
-            model: (root.snapshot?.items ?? []).slice(0, rows.limit)
+            model: rows.items
 
             Item {
                 id: row
@@ -311,7 +327,7 @@ Face {
                 }
 
                 width: rows.width
-                height: 32
+                height: rows.share
 
                 Rectangle {
                     visible: !row.toggle && !row.modelData.symbol && !row.gauged
@@ -323,16 +339,16 @@ Face {
 
                 Rectangle {
                     visible: Boolean(row.modelData.symbol)
-                    y: 2
-                    width: 28
-                    height: 28
-                    radius: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 30 + rows.grown * 3
+                    height: width
+                    radius: width * 0.3
                     color: Qt.alpha(root.tint, 0.15)
 
                     Symbol {
                         anchors.centerIn: parent
                         text: row.modelData.symbol ?? ""
-                        size: 18
+                        size: 18 + rows.grown * 2
                         color: root.tint
                     }
                 }
@@ -345,7 +361,7 @@ Face {
                 }
 
                 Column {
-                    x: row.modelData.symbol ? 37 : row.check ? 30 : row.toggle || row.gauged ? 0 : 11
+                    x: row.modelData.symbol ? 39 + rows.grown * 3 : row.check ? 30 : row.toggle || row.gauged ? 0 : 11
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - x - (row.toggle && !row.check ? 44 : 0)
                     spacing: row.gauged ? 6 : 1
@@ -360,7 +376,7 @@ Face {
                             width: parent.width - (value.visible ? value.width + 8 : 0)
                             text: row.modelData.title
                             color: row.check && row.on || row.toggle && !row.check && !row.on ? root.dim : root.ink
-                            font.pixelSize: 13
+                            font.pixelSize: 13 + rows.grown
                             font.weight: Font.Medium
                             font.strikeout: row.check && row.on
                             elide: Text.ElideRight
@@ -376,7 +392,7 @@ Face {
                             width: Math.min(implicitWidth, parent.width * 0.6)
                             text: row.detail
                             color: root.dim
-                            font.pixelSize: 11
+                            font.pixelSize: 11 + rows.grown
                             elide: Text.ElideRight
                             textFormat: Text.PlainText
                         }
@@ -387,7 +403,7 @@ Face {
                         width: parent.width
                         text: row.detail
                         color: root.dim
-                        font.pixelSize: 11
+                        font.pixelSize: 11 + rows.grown
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
                     }
@@ -410,7 +426,7 @@ Face {
 
                 Rectangle {
                     visible: row.check
-                    y: 6
+                    anchors.verticalCenter: parent.verticalCenter
                     width: 20
                     height: 20
                     radius: 10

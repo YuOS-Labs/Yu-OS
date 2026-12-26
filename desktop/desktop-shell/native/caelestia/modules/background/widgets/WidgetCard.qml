@@ -24,6 +24,11 @@ Item {
     signal opened(string uri)
     signal invoked(var action)
 
+    // Which clock of a clock widget is at this point.
+    function clockAt(x: real, y: real): int {
+        return loader.item?.clockAt?.(x, y) ?? -1;
+    }
+
     implicitWidth: WidgetHub.cardSize(size).width
     implicitHeight: WidgetHub.cardSize(size).height
 

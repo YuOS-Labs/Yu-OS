@@ -22,8 +22,13 @@ Item {
     property var previewSizes: ({})
     property int activeDragCount: 0
     property string menuWidgetId: ""
-    // The clock widget open in the editor.
+    // The clock widget open in the editor, and the clock in it to start with.
     property string customizeId: ""
+    property int customizeClock: -1
+    // Only that clock's city is being changed.
+    property bool customizeCity: false
+    // The clock under the pointer when the menu opened.
+    property int menuClock: -1
     // The cards on screen by id. A card that was removed stays while it falls to dust.
     property var cards: []
     property bool settled: false
@@ -122,10 +127,16 @@ Item {
         };
     }
 
+    function customize(id: string, clock: int, city: bool): void {
+        customizeClock = clock;
+        customizeCity = city;
+        customizeId = id;
+    }
+
     function addUnifiedWidget(key: string, size: string): void {
         const id = WidgetHub.addToDesktop(key, size, screenName, width, height);
         if (id && key === "world_clock")
-            customizeId = id;
+            customize(id, -1, false);
     }
 
     function removeWidget(id: string): void {
@@ -317,16 +328,21 @@ Item {
                 anchors.fill: parent
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 pressAndHoldInterval: 350
-                cursorShape: drag.active ? Qt.ClosedHandCursor : Qt.ArrowCursor
+                cursorShape: drag.active ? Qt.ClosedHandCursor : widgetCard.wkey === "world_clock" ? Qt.PointingHandCursor : Qt.ArrowCursor
                 onPressed: mouse => {
                     if (mouse.button === Qt.RightButton) {
                         root.menuWidgetId = widgetCard.modelData;
                         root.menuWidget = widgetCard.entry;
+                        root.menuClock = face.clockAt(mouse.x, mouse.y);
                         widgetMenu.open(widgetCard.x + mouse.x, widgetCard.y + mouse.y);
                     }
                 }
                 onClicked: mouse => {
-                    if (mouse.button === Qt.LeftButton && !root.editing)
+                    if (mouse.button !== Qt.LeftButton || root.editing)
+                        return;
+                    if (widgetCard.wkey === "world_clock")
+                        root.customize(widgetCard.modelData, face.clockAt(mouse.x, mouse.y), true);
+                    else
                         widgetCard.openTarget("");
                 }
                 onPressAndHold: mouse => {
@@ -400,7 +416,7 @@ Item {
                 y: -8
                 anchors.rightMargin: -8
                 drawing: "M10.6 3.4 L12.6 5.4 L6 12 L3.4 12.6 L4 10 Z"
-                onTriggered: root.customizeId = widgetCard.modelData
+                onTriggered: root.customize(widgetCard.modelData, -1, false)
             }
 
             Badge {
@@ -429,12 +445,21 @@ Item {
             }
         }
         MenuRow {
+            visible: root.menuWidgetKey === "world_clock"
+            label: Tr.tr("Change City...")
+            highlight: widgetMenu.highlight
+            onClicked: {
+                widgetMenu.close();
+                root.customize(root.menuWidgetId, root.menuClock, true);
+            }
+        }
+        MenuRow {
             visible: WidgetHub.isClock(root.menuWidgetKey)
             label: Tr.tr("Customize Clock...")
             highlight: widgetMenu.highlight
             onClicked: {
                 widgetMenu.close();
-                root.customizeId = root.menuWidgetId;
+                root.customize(root.menuWidgetId, root.menuWidgetKey === "world_clock" ? root.menuClock : -1, false);
             }
         }
         MenuRow {
@@ -497,7 +522,7 @@ Item {
         shown: root.galleryVisible || root.customizing
         modal: true
         panelWidth: page === "clock" ? 752 : gallery.width
-        panelHeight: page === "clock" ? 456 : gallery.height
+        panelHeight: page === "clock" ? 508 : gallery.height
         onShownChanged: {
             if (shown && root.galleryVisible)
                 searchInput.forceActiveFocus();
@@ -1009,8 +1034,20 @@ Item {
         }
 
         Loader {
+            id: clockEditor
+
             active: sheet.page === "clock" && sheet.clock !== null
             anchors.centerIn: parent
+            onLoaded: item.begin(root.customizeClock, root.customizeCity)
+
+            Connections {
+                target: root
+
+                function onCustomizeIdChanged(): void {
+                    if (root.customizeId)
+                        clockEditor.item?.begin(root.customizeClock, root.customizeCity);
+                }
+            }
 
             sourceComponent: ClockEditor {
                 entry: sheet.clock
