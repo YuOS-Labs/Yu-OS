@@ -15,6 +15,7 @@ const MAX_NAME: usize = 255;
 /// Together with `MAX_NAME` this keeps every valid profile below `MAX_BYTES`.
 const MAX_DEPENDENCIES: usize = 512;
 const MAX_BYTES: usize = 2 * 1024 * 1024;
+const COMPONENTS: [Component; 3] = [Component::Core, Component::Base, Component::Desktop];
 
 /// Lets serde name the marks. The compiler rejects this copy if it differs from `Mark`.
 #[derive(Serialize, Deserialize)]
@@ -235,6 +236,91 @@ impl Profile {
         })
     }
 
+    /// Records, before dispatch, that one request is about to install every listed
+    /// package: its normalized name and its direct dependencies, both verified by the
+    /// caller. Packages that provide the same component share one original record. Until
+    /// `finish_batch`, the old and all the new dependencies are protected. Either every
+    /// component is recorded or nothing changes.
+    pub(crate) fn begin_batch(
+        &mut self,
+        transaction: &str,
+        providers: &[(&str, &[&str])],
+    ) -> Result<(), String> {
+        check_transaction(transaction)?;
+        if providers.is_empty() {
+            return Err("A package transaction batch names no package".into());
+        }
+        let mut seen = BTreeSet::new();
+        for (package, dependencies) in providers {
+            component_of(package)?;
+            check_dependencies(package, dependencies.iter().copied())?;
+            if !seen.insert(*package) {
+                return Err(format!("{package} is listed twice in one batch"));
+            }
+        }
+        if !self.pending_for(transaction).is_empty() {
+            return Err(format!("Transaction {transaction} is already unfinished"));
+        }
+
+        let mut next = self.clone();
+        for (package, dependencies) in providers {
+            let component = component_of(package)?;
+            let entry = next.entry_mut(component);
+            match &entry.pending {
+                // No entry held this transaction before, so an earlier package of this
+                // batch opened it and the original record is already kept.
+                Some(pending) if pending.transaction == transaction => {}
+                Some(pending) => {
+                    return Err(format!(
+                        "{component:?} already has unfinished transaction {}",
+                        pending.transaction
+                    ));
+                }
+                None => {
+                    entry.pending = Some(Pending {
+                        transaction: transaction.into(),
+                        original: entry.current.clone(),
+                    });
+                    entry.current.mark = Mark::Expected;
+                    entry.current.source = Source::Transaction;
+                }
+            }
+            entry.current.add(package, dependencies);
+        }
+        next.check()?;
+        *self = next;
+        Ok(())
+    }
+
+    /// Ends `transaction` in every component it is unfinished in, and in no other.
+    /// `verified_unchanged` must be true only if it is proven that the whole batch changed
+    /// nothing. Otherwise those components stay expected, with all known dependencies,
+    /// until the next observation.
+    pub(crate) fn finish_batch(
+        &mut self,
+        transaction: &str,
+        verified_unchanged: bool,
+    ) -> Result<(), String> {
+        check_transaction(transaction)?;
+        let components = self.pending_for(transaction);
+        if components.is_empty() {
+            return Err(format!(
+                "No component has unfinished transaction {transaction}"
+            ));
+        }
+        let mut next = self.clone();
+        for component in components {
+            let entry = next.entry_mut(component);
+            match entry.pending.take() {
+                Some(pending) if verified_unchanged => entry.current = pending.original,
+                _ => {}
+            }
+        }
+        next.check()?;
+        *self = next;
+        Ok(())
+    }
+
     /// Stops protecting a component that is gone. The caller has confirmed this with an
     /// administrator and read the current dpkg states of all its packages under the lock.
     pub(crate) fn retire(&mut self, component: Component, states: &[&str]) -> Result<(), String> {
@@ -281,12 +367,7 @@ impl Profile {
             return Err(fail("unsupported schema"));
         }
         let profile = Self(stored);
-        for component in [Component::Core, Component::Base, Component::Desktop] {
-            profile
-                .entry(component)
-                .check(component)
-                .map_err(|error| fail(&error))?;
-        }
+        profile.check().map_err(|error| fail(&error))?;
         // Serde would also accept repeated set members, missing options and arrays.
         if profile.encode()? != data {
             return Err(fail("not in canonical form"));
@@ -302,6 +383,33 @@ impl Profile {
         }
     }
 
+    fn entry_mut(&mut self, component: Component) -> &mut Entry {
+        match component {
+            Component::Core => &mut self.0.core,
+            Component::Base => &mut self.0.base,
+            Component::Desktop => &mut self.0.desktop,
+        }
+    }
+
+    fn check(&self) -> Result<(), String> {
+        COMPONENTS
+            .into_iter()
+            .try_for_each(|component| self.entry(component).check(component))
+    }
+
+    /// The components in which `transaction` is unfinished.
+    fn pending_for(&self, transaction: &str) -> Vec<Component> {
+        COMPONENTS
+            .into_iter()
+            .filter(|component| {
+                self.entry(*component)
+                    .pending
+                    .as_ref()
+                    .is_some_and(|pending| pending.transaction == transaction)
+            })
+            .collect()
+    }
+
     /// Saves the change only if it succeeds and leaves a valid entry.
     fn update(
         &mut self,
@@ -311,11 +419,7 @@ impl Profile {
         let mut entry = self.entry(component).clone();
         change(&mut entry)?;
         entry.check(component)?;
-        match component {
-            Component::Core => self.0.core = entry,
-            Component::Base => self.0.base = entry,
-            Component::Desktop => self.0.desktop = entry,
-        }
+        *self.entry_mut(component) = entry;
         Ok(())
     }
 }

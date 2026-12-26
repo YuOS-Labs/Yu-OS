@@ -1,0 +1,964 @@
+{
+  "schema": 1,
+  "description": "Offline synthetic fixtures for system:unfinished repair transactions. Each case records the three pre-dispatch checks in order: preview (first determination), commit (second determination before crossing the impact boundary), and final (third locked check immediately before dispatch; it equals the commit snapshot when dispatch is refused before that check). post is the locked package observation taken only after the child process has ended (null when dispatch never happened or power was lost before observation). unmerged records leftover unmerged dpkg status files. The package scans, process outcome, and post-exit states are inputs; verified and expected are derived from them. No fixture runs dpkg, modifies packages, or represents a VM result.",
+  "cases": [
+    {
+      "id": "stale",
+      "synthetic": true,
+      "unmerged": false,
+      "preview": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "commit": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        },
+        {
+          "name": "fixture-gamma",
+          "arch": "amd64",
+          "version": "1.2",
+          "state": "half-configured"
+        }
+      ],
+      "final": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        },
+        {
+          "name": "fixture-gamma",
+          "arch": "amd64",
+          "version": "1.2",
+          "state": "half-configured"
+        }
+      ],
+      "exit": "not_started",
+      "process": {
+        "started": false,
+        "exitCode": null,
+        "signal": null
+      },
+      "post": null,
+      "verified": [],
+      "expected": {
+        "status": "not_applied",
+        "error": "PLAN_STALE",
+        "starts": 0,
+        "args": [],
+        "effects": [],
+        "unconfirmed": false,
+        "unknownImpact": false,
+        "unfinished": null,
+        "stoppedApps": [],
+        "autoReplay": false,
+        "afterRestart": "not_applied",
+        "afterOtherRepair": "not_applied"
+      },
+      "note": "Timing: preview is the first determination and commit is the second determination before the impact boundary. fixture-gamma appears between preview and commit, so the second check fails with PLAN_STALE and the transaction ends before any third check or dispatch: dpkg is never started (starts 0), final retains the commit-time snapshot, and no post-exit observation exists. The result stays not_applied even after restart or a later repair of the packages."
+    },
+    {
+      "id": "late",
+      "synthetic": true,
+      "unmerged": false,
+      "preview": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "commit": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "final": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        },
+        {
+          "name": "fixture-delta",
+          "arch": "amd64",
+          "version": "3.0",
+          "state": "triggers-pending"
+        }
+      ],
+      "exit": "not_started",
+      "process": {
+        "started": false,
+        "exitCode": null,
+        "signal": null
+      },
+      "post": null,
+      "verified": [],
+      "expected": {
+        "status": "aborted",
+        "error": "ABORTED_AFTER_START",
+        "starts": 0,
+        "args": [],
+        "effects": [],
+        "unconfirmed": false,
+        "unknownImpact": false,
+        "unfinished": null,
+        "stoppedApps": [],
+        "autoReplay": false,
+        "afterRestart": "aborted",
+        "afterOtherRepair": "aborted"
+      },
+      "note": "Timing: preview (first determination) and commit (second determination) match, so the transaction crosses the impact boundary; the locked third check immediately before dispatch observes fixture-delta in final. The plan no longer matches, so the transaction is aborted with ABORTED_AFTER_START, starts dpkg zero times (empty args), and takes no post-exit observation. The status stays aborted after restart or another repair."
+    },
+    {
+      "id": "empty",
+      "synthetic": true,
+      "unmerged": true,
+      "preview": [],
+      "commit": [],
+      "final": [],
+      "exit": "zero",
+      "process": {
+        "started": true,
+        "exitCode": 0,
+        "signal": null
+      },
+      "post": [],
+      "verified": [],
+      "expected": {
+        "status": "applied",
+        "error": null,
+        "starts": 1,
+        "args": [
+          "--configure",
+          "-a"
+        ],
+        "effects": [],
+        "unconfirmed": false,
+        "unknownImpact": false,
+        "unfinished": [],
+        "stoppedApps": [],
+        "autoReplay": false,
+        "afterRestart": "applied",
+        "afterOtherRepair": "applied"
+      },
+      "note": "Timing: preview and commit both confirm the unfinished package set is empty, and the locked third check immediately before dispatch confirms it is still empty. Because unmerged dpkg status files remain, the sole empty-set exception runs dpkg --configure -a once. dpkg exits 0, and only after it ends does the locked post-exit observation confirm the target set is still empty (empty post). The tidy-up is applied with no effects."
+    },
+    {
+      "id": "empty_late",
+      "synthetic": true,
+      "unmerged": true,
+      "preview": [],
+      "commit": [],
+      "final": [
+        {
+          "name": "fixture-late",
+          "arch": "amd64",
+          "version": "1.1",
+          "state": "half-configured"
+        }
+      ],
+      "exit": "not_started",
+      "process": {
+        "started": false,
+        "exitCode": null,
+        "signal": null
+      },
+      "post": null,
+      "verified": [],
+      "expected": {
+        "status": "aborted",
+        "error": "ABORTED_AFTER_START",
+        "starts": 0,
+        "args": [],
+        "effects": [],
+        "unconfirmed": false,
+        "unknownImpact": false,
+        "unfinished": null,
+        "stoppedApps": [],
+        "autoReplay": false,
+        "afterRestart": "aborted",
+        "afterOtherRepair": "aborted"
+      },
+      "note": "Timing: preview (first determination) and commit (second determination) confirm the empty-set tidy-up; the locked third check immediately before dispatch finds fixture-late half-configured in final, so the empty set no longer holds. The transaction refuses --configure -a, starts dpkg zero times (empty args), and takes no post-exit observation. Status is aborted with ABORTED_AFTER_START and stays aborted after restart or another repair."
+    },
+    {
+      "id": "trigger",
+      "synthetic": true,
+      "unmerged": false,
+      "preview": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "triggers-awaited"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "triggers-pending"
+        }
+      ],
+      "commit": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "triggers-awaited"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "triggers-pending"
+        }
+      ],
+      "final": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "triggers-awaited"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "triggers-pending"
+        }
+      ],
+      "exit": "zero",
+      "process": {
+        "started": true,
+        "exitCode": 0,
+        "signal": null
+      },
+      "post": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "installed"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "installed"
+        }
+      ],
+      "verified": [
+        "fixture-alpha:amd64",
+        "fixture-beta:amd64"
+      ],
+      "expected": {
+        "status": "applied",
+        "error": null,
+        "starts": 1,
+        "args": [
+          "--configure",
+          "fixture-beta:amd64"
+        ],
+        "effects": [
+          "fixture-alpha:amd64",
+          "fixture-beta:amd64"
+        ],
+        "unconfirmed": false,
+        "unknownImpact": false,
+        "unfinished": [],
+        "stoppedApps": [],
+        "autoReplay": false,
+        "afterRestart": "applied",
+        "afterOtherRepair": "applied"
+      },
+      "note": "Timing: preview (first determination) lists fixture-alpha in triggers-awaited and fixture-beta in triggers-pending; commit (second determination) and the locked third check immediately before dispatch match that plan. Per 5.4.2 the triggers-awaited package is not passed as an argument, so dpkg runs once with --configure fixture-beta:amd64 only and no -a. dpkg exits 0; only after the child ends does the locked post-exit observation verify both fixture-alpha and fixture-beta as installed, so the transaction is applied with both verified effects. Trigger side effects beyond the confirmed target list are not asserted absent by this fixture."
+    },
+    {
+      "id": "success",
+      "synthetic": true,
+      "unmerged": false,
+      "preview": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "commit": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "final": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "exit": "zero",
+      "process": {
+        "started": true,
+        "exitCode": 0,
+        "signal": null
+      },
+      "post": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "installed"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "installed"
+        }
+      ],
+      "verified": [
+        "fixture-alpha:amd64",
+        "fixture-beta:amd64"
+      ],
+      "expected": {
+        "status": "applied",
+        "error": null,
+        "starts": 1,
+        "args": [
+          "--configure",
+          "fixture-alpha:amd64",
+          "fixture-beta:amd64"
+        ],
+        "effects": [
+          "fixture-alpha:amd64",
+          "fixture-beta:amd64"
+        ],
+        "unconfirmed": false,
+        "unknownImpact": false,
+        "unfinished": [],
+        "stoppedApps": [],
+        "autoReplay": false,
+        "afterRestart": "applied",
+        "afterOtherRepair": "applied"
+      },
+      "note": "Timing: preview (first determination), commit (second determination), and the locked third check immediately before dispatch all match the unchanged two-package plan. dpkg runs once with exactly --configure fixture-alpha:amd64 fixture-beta:amd64 and no -a, then exits 0. Only after the child ends does the locked post-exit observation verify both packages as installed, so the transaction is applied with both effects."
+    },
+    {
+      "id": "incomplete",
+      "synthetic": true,
+      "unmerged": false,
+      "preview": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "commit": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "final": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "exit": "zero",
+      "process": {
+        "started": true,
+        "exitCode": 0,
+        "signal": null
+      },
+      "post": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "installed"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "verified": [
+        "fixture-alpha:amd64"
+      ],
+      "expected": {
+        "status": "indeterminate",
+        "error": "REPAIR_INCOMPLETE",
+        "starts": 1,
+        "args": [
+          "--configure",
+          "fixture-alpha:amd64",
+          "fixture-beta:amd64"
+        ],
+        "effects": [
+          "fixture-alpha:amd64"
+        ],
+        "unconfirmed": true,
+        "unknownImpact": true,
+        "unfinished": [
+          "fixture-beta:amd64"
+        ],
+        "detail": "Cannot confirm full impact: dpkg exited 0 but the locked post-exit observation shows fixture-beta:amd64 still unfinished, so the repair result and full effects cannot be confirmed.",
+        "stoppedApps": [],
+        "autoReplay": false,
+        "afterRestart": "indeterminate",
+        "afterOtherRepair": "indeterminate"
+      },
+      "note": "Timing: preview (first determination), commit (second determination), and the locked third check immediately before dispatch match; dpkg starts once and exits 0. Only after it ends does the locked post-exit observation show fixture-alpha installed and fixture-beta still unpacked. Zero exit is not success when targets are not all verified: status is indeterminate with REPAIR_INCOMPLETE and the repair step is unconfirmed. effects lists only fixture-alpha, which is an incomplete verified list, not evidence that fixture-beta was unaffected. No automatic replay; restart or another repair cannot rewrite this conclusion."
+    },
+    {
+      "id": "failed_all",
+      "synthetic": true,
+      "unmerged": false,
+      "preview": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "commit": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "final": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "exit": "nonzero",
+      "process": {
+        "started": true,
+        "exitCode": 1,
+        "signal": null
+      },
+      "post": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "installed"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "installed"
+        }
+      ],
+      "verified": [
+        "fixture-alpha:amd64",
+        "fixture-beta:amd64"
+      ],
+      "expected": {
+        "status": "indeterminate",
+        "error": "REPAIR_INCOMPLETE",
+        "starts": 1,
+        "args": [
+          "--configure",
+          "fixture-alpha:amd64",
+          "fixture-beta:amd64"
+        ],
+        "effects": [
+          "fixture-alpha:amd64",
+          "fixture-beta:amd64"
+        ],
+        "unconfirmed": true,
+        "unknownImpact": true,
+        "unfinished": [],
+        "detail": "Cannot confirm full impact: although the locked post-exit observation lists fixture-alpha:amd64 and fixture-beta:amd64 as installed, dpkg exited 1, so success and the completeness of its effects cannot be confirmed.",
+        "stoppedApps": [],
+        "autoReplay": false,
+        "afterRestart": "indeterminate",
+        "afterOtherRepair": "indeterminate"
+      },
+      "note": "Timing: preview (first determination), commit (second determination), and the locked third check immediately before dispatch match; dpkg starts once and later exits 1. Only after the child has ended does the locked post-exit observation show fixture-alpha and fixture-beta installed. Nonzero exit with all targets verified is still indeterminate, never applied: REPAIR_INCOMPLETE, repair unconfirmed, effects lists the two verified packages. Restart or another successful repair cannot rewrite this conclusion; nothing is replayed automatically."
+    },
+    {
+      "id": "failed_some",
+      "synthetic": true,
+      "unmerged": false,
+      "preview": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "commit": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "final": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "exit": "nonzero",
+      "process": {
+        "started": true,
+        "exitCode": 1,
+        "signal": null
+      },
+      "post": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "installed"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "verified": [
+        "fixture-alpha:amd64"
+      ],
+      "expected": {
+        "status": "indeterminate",
+        "error": "REPAIR_INCOMPLETE",
+        "starts": 1,
+        "args": [
+          "--configure",
+          "fixture-alpha:amd64",
+          "fixture-beta:amd64"
+        ],
+        "effects": [
+          "fixture-alpha:amd64"
+        ],
+        "unconfirmed": true,
+        "unknownImpact": true,
+        "unfinished": [
+          "fixture-beta:amd64"
+        ],
+        "detail": "Cannot confirm full impact: dpkg exited 1 and the locked post-exit observation shows fixture-beta:amd64 still unpacked, so the repair result and full effects cannot be confirmed.",
+        "stoppedApps": [],
+        "autoReplay": false,
+        "afterRestart": "indeterminate",
+        "afterOtherRepair": "indeterminate"
+      },
+      "note": "Timing: preview (first determination), commit (second determination), and the locked third check immediately before dispatch match; dpkg starts once and exits 1. Only after it ends does the locked post-exit observation show fixture-alpha installed and fixture-beta still unpacked. Status is indeterminate with REPAIR_INCOMPLETE and the repair step unconfirmed; effects lists the verified fixture-alpha only, and fixture-beta's impact is not established as none. No automatic rerun follows, and restart or another repair cannot rewrite this conclusion."
+    },
+    {
+      "id": "failed_none",
+      "synthetic": true,
+      "unmerged": false,
+      "preview": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "commit": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "final": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "exit": "nonzero",
+      "process": {
+        "started": true,
+        "exitCode": 1,
+        "signal": null
+      },
+      "post": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "verified": [],
+      "expected": {
+        "status": "indeterminate",
+        "error": "REPAIR_INCOMPLETE",
+        "starts": 1,
+        "args": [
+          "--configure",
+          "fixture-alpha:amd64",
+          "fixture-beta:amd64"
+        ],
+        "effects": [],
+        "unconfirmed": true,
+        "unknownImpact": true,
+        "unfinished": [
+          "fixture-alpha:amd64",
+          "fixture-beta:amd64"
+        ],
+        "detail": "Cannot confirm full impact: dpkg exited 1 and the locked post-exit observation shows fixture-alpha:amd64 and fixture-beta:amd64 still unfinished; the empty effects list means nothing was verified, not that there was no impact.",
+        "stoppedApps": [],
+        "autoReplay": false,
+        "afterRestart": "indeterminate",
+        "afterOtherRepair": "indeterminate"
+      },
+      "note": "Timing: preview (first determination), commit (second determination), and the locked third check immediately before dispatch match; dpkg starts once (starts 1) and exits 1. Only after it ends does the locked post-exit observation show both fixture-alpha and fixture-beta still unfinished. Because the process started, the result is indeterminate with REPAIR_INCOMPLETE and an unconfirmed repair step; the empty effects array means nothing was verified in the locked check, not that there was no impact. Restart or another repair cannot rewrite this conclusion, and nothing replays automatically."
+    },
+    {
+      "id": "signal",
+      "synthetic": true,
+      "unmerged": false,
+      "preview": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "commit": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "final": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "exit": "signal",
+      "process": {
+        "started": true,
+        "exitCode": null,
+        "signal": "SIGTERM"
+      },
+      "post": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "installed"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "verified": [
+        "fixture-alpha:amd64"
+      ],
+      "expected": {
+        "status": "indeterminate",
+        "error": "REPAIR_INCOMPLETE",
+        "starts": 1,
+        "args": [
+          "--configure",
+          "fixture-alpha:amd64",
+          "fixture-beta:amd64"
+        ],
+        "effects": [
+          "fixture-alpha:amd64"
+        ],
+        "unconfirmed": true,
+        "unknownImpact": true,
+        "unfinished": [
+          "fixture-beta:amd64"
+        ],
+        "detail": "Cannot confirm full impact: dpkg was terminated by SIGTERM and the locked post-exit observation shows fixture-beta:amd64 still unpacked, so the repair result and full effects cannot be confirmed.",
+        "stoppedApps": [],
+        "autoReplay": false,
+        "afterRestart": "indeterminate",
+        "afterOtherRepair": "indeterminate"
+      },
+      "note": "Timing: preview (first determination), commit (second determination), and the locked third check immediately before dispatch match; dpkg starts once and is later terminated by SIGTERM with no exit code. Only after the child has ended does the locked post-exit observation show fixture-alpha installed and fixture-beta still unpacked. Status is indeterminate with REPAIR_INCOMPLETE and the repair step unconfirmed; effects lists only fixture-alpha. Restart or another repair cannot rewrite this conclusion, and nothing replays automatically."
+    },
+    {
+      "id": "power_loss",
+      "synthetic": true,
+      "unmerged": false,
+      "preview": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "commit": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "final": [
+        {
+          "name": "fixture-alpha",
+          "arch": "amd64",
+          "version": "1.0",
+          "state": "half-configured"
+        },
+        {
+          "name": "fixture-beta",
+          "arch": "amd64",
+          "version": "2.1",
+          "state": "unpacked"
+        }
+      ],
+      "exit": "unknown",
+      "process": {
+        "started": true,
+        "exitCode": null,
+        "signal": null,
+        "evidence": "power_lost_before_exit_status"
+      },
+      "post": null,
+      "verified": [],
+      "expected": {
+        "status": "indeterminate",
+        "error": "REPAIR_INCOMPLETE",
+        "starts": 1,
+        "args": [
+          "--configure",
+          "fixture-alpha:amd64",
+          "fixture-beta:amd64"
+        ],
+        "effects": [],
+        "unconfirmed": true,
+        "unknownImpact": true,
+        "unfinished": null,
+        "detail": "Unable to confirm full impact: power was lost after dpkg started but before exit status or a locked post-exit observation was recorded, so no package can be confirmed finished or unfinished.",
+        "stoppedApps": [],
+        "autoReplay": false,
+        "afterRestart": "indeterminate",
+        "afterOtherRepair": "indeterminate"
+      },
+      "note": "Timing: preview (first determination), commit (second determination), and the locked third check immediately before dispatch match; dpkg starts once, then power is lost before exit status, so post is null and verified is empty. unknownImpact is true and empty effects must be presented as impact unconfirmed, never as no impact. Restart proves the process ended but cannot recover the exit code or a locked post-exit observation, so status remains indeterminate with REPAIR_INCOMPLETE after restart and after another repair; there is no replay."
+    }
+  ]
+}

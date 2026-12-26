@@ -12,6 +12,87 @@ fn reload(value: &Profile) -> Profile {
 }
 
 #[test]
+fn batch_keeps_one_original_for_two_desktop_providers() {
+    let mut p = Profile::default();
+    p.observe(Desktop, &[(DEB, "installed", &["old-runtime"])], false)
+        .unwrap();
+    let original = p.clone();
+    p.begin_batch(
+        TX,
+        &[
+            ("yuos-core", &["liba"]),
+            (UBUNTU, &["new-runtime"]),
+            (DEB, &["helium-bin"]),
+        ],
+    )
+    .unwrap();
+    p = reload(&p);
+    assert_eq!(p.mark(Core), Expected);
+    for dep in ["old-runtime", "new-runtime", "helium-bin"] {
+        assert!(p.requires(Desktop, dep));
+    }
+    p.finish_batch(TX, true).unwrap();
+    assert_eq!(reload(&p), original);
+    assert!(p.finish_batch(TX, true).is_err());
+}
+
+#[test]
+fn batch_rejects_bad_tail_without_partial_change() {
+    let mut p = Profile::default();
+    for rows in [
+        vec![],
+        vec![(DEB, &["good"][..]), ("unknown", &[][..])],
+        vec![(DEB, &[][..]), (DEB, &[][..])],
+        vec![("yuos-base", &[][..]), (DEB, &["bad/name"][..])],
+    ] {
+        assert!(p.begin_batch(TX, &rows).is_err());
+        assert_eq!(p, Profile::default());
+    }
+    assert!(p.begin_batch("bad", &[(DEB, &[])]).is_err());
+    assert_eq!(p, Profile::default());
+}
+
+#[test]
+fn batch_isolates_pending_requests() {
+    let mut p = Profile::default();
+    p.begin(TX, DEB, &["helium-bin"]).unwrap();
+    let original = reload(&p);
+    assert!(p.begin_batch(TX, &[("yuos-core", &[])]).is_err());
+    assert!(
+        p.begin_batch(OTHER, &[("yuos-base", &[]), (UBUNTU, &[])])
+            .is_err()
+    );
+    assert!(p.finish_batch(OTHER, true).is_err());
+    assert_eq!(p, original);
+    p.begin_batch(OTHER, &[("yuos-base", &["dep"])]).unwrap();
+    p.finish_batch(OTHER, true).unwrap();
+    assert_eq!(p, original);
+    p.finish_batch(TX, false).unwrap();
+    assert!(reload(&p).requires(Desktop, "helium-bin"));
+    assert!(p.retire(Desktop, &[]).is_ok());
+}
+
+#[test]
+fn batch_uncertain_outcome_preserves_dependencies() {
+    let mut p = Profile::default();
+    p.begin_batch(TX, &[(DEB, &["helium-bin"]), ("yuos-base", &["libc6"])])
+        .unwrap();
+    p = reload(&p);
+    p.finish_batch(TX, false).unwrap();
+    let p = reload(&p);
+    assert!(p.requires(Desktop, "helium-bin"));
+    assert!(p.requires(Base, "libc6"));
+    let mut q = p.clone();
+    let deps = (0..513).map(|i| format!("dep-{i}")).collect::<Vec<_>>();
+    let refs = deps.iter().map(String::as_str).collect::<Vec<_>>();
+    assert!(
+        q.begin_batch(OTHER, &[("yuos-core", &[]), (DEB, &refs)])
+            .is_err()
+    );
+    assert_eq!(p, q);
+}
+
+#[test]
 fn expectations_first_scan_and_loss() {
     let mut profile = Profile::default();
     assert_eq!(profile.mark(Desktop), Never);

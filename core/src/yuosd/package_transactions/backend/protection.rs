@@ -1,5 +1,14 @@
 //! Built-in packages that no package transaction may remove.
 
+mod expectations;
+mod inventory;
+mod manifest;
+mod profile;
+mod profile_store;
+mod reconcile;
+mod rollback;
+mod source;
+
 use super::Action;
 
 /// Every member of `CORE` in `yuos-sdk/rust/src/packages.rs`, then the desktop roots.

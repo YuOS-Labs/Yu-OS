@@ -1,0 +1,258 @@
+{
+  "schema": 1,
+  "description": "离线合成样例，字段仅供测试，不定义 SDK。row：list_cases.json 中已有展示行的 key，表示用户操作的那一行。eligibility、reason：模拟的系统资格与原因；offline 表示 Core 不可用。change：本样例模拟的情形。target：实际操作对象，deb 给出软件包名，flatpak 给出范围和完整 ref，null 表示归属不明、没有可操作目标；它不取自界面行名或入口路径。scope、ref：Flatpak 实例的范围与完整 ref，与 target 一致。previewRemoves、currentRemoves：预览时展示给用户的移除清单与提交前重新解析的清单。previewCommit、currentCommit：预览时与提交前的 Flatpak 提交号（合成值），两者不同时旧确认失效。expected：界面应有的结果；action 为 confirm、blocked 或 refresh；showRemove 表示是否显示移除按钮；keepData 表示保留数据；affected 为会受影响的展示行 key；onConfirm 为确认后提交的目标或命令参数，不可确认时为空；zh、en 为用户提示。",
+  "cases": [
+    {
+      "id": "helium",
+      "row": "helium-system-custom",
+      "eligibility": "deny",
+      "reason": "PROTECTED_DEPENDENCY",
+      "change": "模拟解析显示移除浏览器包会连带移除桌面；目标取安装实例的管理包，不取入口所属包。",
+      "target": {
+        "kind": "deb",
+        "package": "helium-bin"
+      },
+      "expected": {
+        "action": "blocked",
+        "showRemove": false,
+        "keepData": true,
+        "affected": [
+          "helium-system-custom"
+        ],
+        "onConfirm": [],
+        "zh": "“Yu OS 桌面”需要 Helium，因此不能卸载。",
+        "en": "Yu OS Desktop needs Helium, so it can't be uninstalled."
+      }
+    },
+    {
+      "id": "unknown",
+      "row": "fixture-unknown-owner",
+      "eligibility": "unknown",
+      "reason": "PROTECTION_UNKNOWN",
+      "change": "入口没有可识别的所属软件包，归属不明，不给出目标。",
+      "target": null,
+      "expected": {
+        "action": "blocked",
+        "showRemove": false,
+        "keepData": true,
+        "affected": [
+          "fixture-unknown-owner"
+        ],
+        "onConfirm": [],
+        "zh": "无法确认此 App 的安装来源。",
+        "en": "Can't confirm where this app was installed from."
+      }
+    },
+    {
+      "id": "shared",
+      "row": "fixture-suite-notes",
+      "eligibility": "allow",
+      "reason": null,
+      "change": "两个产品属于同一软件包，移除会共同影响两行。",
+      "target": {
+        "kind": "deb",
+        "package": "fixture-suite"
+      },
+      "expected": {
+        "action": "confirm",
+        "showRemove": true,
+        "keepData": true,
+        "affected": [
+          "fixture-suite-notes",
+          "fixture-suite-sheets"
+        ],
+        "onConfirm": [
+          "fixture-suite"
+        ],
+        "zh": "将移除“Fixture Notes”。你的文稿和 App 数据会保留。以下 App 也会移除：Fixture Sheets。",
+        "en": "This removes Fixture Notes. Your documents and app data are kept. These apps will also be removed: Fixture Sheets."
+      }
+    },
+    {
+      "id": "unavailable",
+      "row": "fixture-notes-entry",
+      "eligibility": "offline",
+      "reason": null,
+      "change": "Core 不可用，取不到系统资格；界面不自行判定。",
+      "target": {
+        "kind": "deb",
+        "package": "fixture-notes"
+      },
+      "expected": {
+        "action": "blocked",
+        "showRemove": false,
+        "keepData": true,
+        "affected": [
+          "fixture-notes-entry"
+        ],
+        "onConfirm": [],
+        "zh": "暂时无法连接系统服务。请稍后再试。",
+        "en": "Can't reach the system service. Try again later."
+      }
+    },
+    {
+      "id": "before",
+      "row": "fixture-notes-entry",
+      "eligibility": "allow",
+      "reason": null,
+      "change": "资格变化之前：系统允许移除。",
+      "target": {
+        "kind": "deb",
+        "package": "fixture-notes"
+      },
+      "expected": {
+        "action": "confirm",
+        "showRemove": true,
+        "keepData": true,
+        "affected": [
+          "fixture-notes-entry"
+        ],
+        "onConfirm": [
+          "fixture-notes"
+        ],
+        "zh": "将移除“Fixture Notes”。你的文稿和 App 数据会保留。",
+        "en": "This removes Fixture Notes. Your documents and app data are kept."
+      }
+    },
+    {
+      "id": "after",
+      "row": "fixture-notes-entry",
+      "eligibility": "deny",
+      "reason": "PROTECTED_DEPENDENCY",
+      "change": "同一行的系统资格由 allow 变为 deny：模拟为桌面现在依赖它。",
+      "target": {
+        "kind": "deb",
+        "package": "fixture-notes"
+      },
+      "expected": {
+        "action": "blocked",
+        "showRemove": false,
+        "keepData": true,
+        "affected": [
+          "fixture-notes-entry"
+        ],
+        "onConfirm": [],
+        "zh": "“Yu OS 桌面”需要此 App，因此不能卸载。",
+        "en": "Yu OS Desktop needs this app, so it can't be uninstalled."
+      }
+    },
+    {
+      "id": "stale",
+      "row": "fixture-notes-entry",
+      "eligibility": "allow",
+      "reason": "PLAN_STALE",
+      "change": "预览后解析结果多出一个软件包，旧预览的确认失效。",
+      "target": {
+        "kind": "deb",
+        "package": "fixture-notes"
+      },
+      "previewRemoves": [
+        "fixture-notes"
+      ],
+      "currentRemoves": [
+        "fixture-notes",
+        "fixture-notes-data"
+      ],
+      "expected": {
+        "action": "refresh",
+        "showRemove": false,
+        "keepData": true,
+        "affected": [
+          "fixture-notes-entry"
+        ],
+        "onConfirm": [],
+        "zh": "软件状态已变化。请查看更新后的影响。",
+        "en": "Installed software changed. Review the updated effects."
+      }
+    },
+    {
+      "id": "user",
+      "row": "flatpak-fixture-user",
+      "eligibility": "allow",
+      "reason": null,
+      "change": "只移除当前用户范围的安装，系统范围的实例保留。",
+      "target": {
+        "kind": "flatpak",
+        "scope": "user",
+        "ref": "app/org.example.Fixture/x86_64/stable"
+      },
+      "scope": "user",
+      "ref": "app/org.example.Fixture/x86_64/stable",
+      "previewCommit": "731e4d5f4edc828654ffcfbfcc094ba0779dd862f165afd879e94b01bcb3282c",
+      "currentCommit": "731e4d5f4edc828654ffcfbfcc094ba0779dd862f165afd879e94b01bcb3282c",
+      "expected": {
+        "action": "confirm",
+        "showRemove": true,
+        "keepData": true,
+        "affected": [
+          "flatpak-fixture-user"
+        ],
+        "onConfirm": [
+          "uninstall",
+          "--user",
+          "app/org.example.Fixture/x86_64/stable"
+        ],
+        "zh": "只移除当前账户的安装，为所有账户安装的版本会保留。将移除“Fixture”。你的文稿和 App 数据会保留。",
+        "en": "Only the copy for your account is removed; the copy for all accounts stays. This removes Fixture. Your documents and app data are kept."
+      }
+    },
+    {
+      "id": "system",
+      "row": "flatpak-fixture-system",
+      "eligibility": "allow",
+      "reason": null,
+      "change": "只移除系统范围的安装，当前用户范围的实例保留。",
+      "target": {
+        "kind": "flatpak",
+        "scope": "system",
+        "ref": "app/org.example.Fixture/x86_64/stable"
+      },
+      "scope": "system",
+      "ref": "app/org.example.Fixture/x86_64/stable",
+      "previewCommit": "1154627de8fd921a083d7a52bb59cb5ab8e15d89fced986d014b4ff6a3dedb00",
+      "currentCommit": "1154627de8fd921a083d7a52bb59cb5ab8e15d89fced986d014b4ff6a3dedb00",
+      "expected": {
+        "action": "confirm",
+        "showRemove": true,
+        "keepData": true,
+        "affected": [
+          "flatpak-fixture-system"
+        ],
+        "onConfirm": [
+          "uninstall",
+          "--system",
+          "app/org.example.Fixture/x86_64/stable"
+        ],
+        "zh": "移除的是为所有账户安装的版本。将移除“Fixture”。你的文稿和 App 数据会保留。其他账户可能也在使用此 App。",
+        "en": "This is the copy installed for all accounts. This removes Fixture. Your documents and app data are kept. Other accounts may also be using this app."
+      }
+    },
+    {
+      "id": "replaced",
+      "row": "flatpak-fixture-user",
+      "eligibility": "allow",
+      "reason": "PLAN_STALE",
+      "change": "列表加载后该实例换成另一提交，旧提交的确认不执行。",
+      "target": {
+        "kind": "flatpak",
+        "scope": "user",
+        "ref": "app/org.example.Fixture/x86_64/stable"
+      },
+      "scope": "user",
+      "ref": "app/org.example.Fixture/x86_64/stable",
+      "previewCommit": "731e4d5f4edc828654ffcfbfcc094ba0779dd862f165afd879e94b01bcb3282c",
+      "currentCommit": "78052362600b670f40ce7e159a3883f7f1c62ed4f4a9a8af3b39585686924a1d",
+      "expected": {
+        "action": "refresh",
+        "showRemove": false,
+        "keepData": true,
+        "affected": [
+          "flatpak-fixture-user"
+        ],
+        "onConfirm": [],
+        "zh": "软件状态已变化。请查看更新后的影响。",
+        "en": "Installed software changed. Review the updated effects."
+      }
+    }
+  ]
+}
