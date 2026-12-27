@@ -40,6 +40,7 @@ session lifetime, not a Yu-desktop prerequisite.
 | `src/presented.rs` | Replays `yu_clarify` question cards and `yu_todo` task lists from transcript tool inputs: the pending question, its answering prompt, the docked list and per-message task changes; no tool execution or persistence |
 | `src/queue_panel.rs` | Fetched per-Job follow-up cards with steer, edit, reorder, delete and Send all actions, individual cancellation and exact selected-list confirmation; no local queue or cancellation authority |
 | `src/overlay.rs` | Deferred context submission, file-picker focus, and layer-surface lifecycle; activation type is owned by `yuos-runtime` |
+| `src/live_stage.rs` | Live Voice with a chosen character: a transparent layer over the whole screen that takes input only around the character, so the desktop stays usable. The user drags the character anywhere (saved as `live_avatar_x`/`live_avatar_y` screen fractions in `~/.config/yuos/agent-ui.json`) and clicks it to pause or resume listening; what it hears, its working step and its answer show in a bubble beside it, which fades 20 seconds after the reply |
 | `src/views.rs` | Read-only widget composition for reasoning summaries, cumulative usage, collaboration tool cards and agent mail, nested session navigation, safe tool status/metrics, selected-image metadata, and other presentation state |
 | `src/styles.rs` | Presentation styles |
 | `src/localize.rs`, `i18n/` | `fl!` and the English and Simplified Chinese texts; the window follows the system language and has no language setting |

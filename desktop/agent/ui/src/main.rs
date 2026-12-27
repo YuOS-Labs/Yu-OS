@@ -32,6 +32,7 @@ mod dnd;
 mod effects;
 mod external;
 mod icons;
+mod live_stage;
 mod live_voice;
 mod localize;
 mod memory_center;
@@ -322,6 +323,13 @@ pub enum Message {
     VoiceTick,
     VoiceHudTick,
     VoiceHudHover(bool),
+    /// The pointer over the Live Voice character's stage.
+    LiveStagePointer(cosmic::iced::Point),
+    LiveStagePress,
+    LiveStageRelease,
+    LiveStageLeft,
+    /// An overlay surface got its size from the compositor.
+    OverlaySized(cosmic::iced::window::Id, cosmic::iced::Size),
     VoiceHudResizeStart { width: f32, height: f32 },
     VoiceHudResizeUpdate { width: f32, height: f32 },
     VoiceHudResizeEnd { width: f32, height: f32, changed: bool },
@@ -442,6 +450,8 @@ pub struct App {
     unsaid: Vec<String>,
     live_input: String,
     live_sheet_expanded: bool,
+    /// When the Live Voice reply was last worked on or spoken.
+    live_replied_at: Option<std::time::Instant>,
     voice_hud: VoiceHudState,
     voice_reply_generation: Option<u64>,
     voice_reply_text: voice_text::SentenceAggregator,
@@ -552,6 +562,7 @@ impl Application for App {
             unsaid: Vec::new(),
             live_input: String::new(),
             live_sheet_expanded: false,
+            live_replied_at: None,
             voice_hud: VoiceHudState::default(),
             voice_reply_generation: None,
             voice_reply_text: voice_text::SentenceAggregator::default(),
@@ -1779,6 +1790,24 @@ impl Application for App {
             }
             Message::VoiceTick => self.voice_tick(),
             Message::VoiceHudTick => self.voice_hud_tick(),
+            Message::LiveStagePointer(position) => {
+                self.overlay.stage_pointer(position);
+                Task::none()
+            }
+            Message::LiveStagePress => self.overlay.stage_press(),
+            Message::LiveStageRelease => {
+                let (clicked, task) = self.overlay.stage_release();
+                if clicked {
+                    Task::batch([task, self.toggle_live_voice()])
+                } else {
+                    task
+                }
+            }
+            Message::LiveStageLeft => {
+                self.overlay.stage_left();
+                Task::none()
+            }
+            Message::OverlaySized(id, size) => self.overlay.stage_sized(id, size),
             Message::VoiceHudHover(hovered) => {
                 self.voice_hud.hovered = hovered;
                 if hovered && self.voice_hud.finished_at.is_some() {
@@ -2774,6 +2803,17 @@ impl Application for App {
                 cosmic::iced::Event::PlatformSpecific(PlatformSpecific::Wayland(
                     wayland::Event::Layer(layer, _, id),
                 )) => Some(Message::Layer(layer, id)),
+                _ => None,
+            }));
+            subscriptions.push(event::listen_with(|event, _, id| match event {
+                cosmic::iced::Event::Window(
+                    cosmic::iced::window::Event::Opened { size, .. }
+                    | cosmic::iced::window::Event::Resized(size),
+                ) => Some(Message::OverlaySized(id, size)),
+                // `mouse_area` loses the cursor before it could report leaving.
+                cosmic::iced::Event::Mouse(cosmic::iced::mouse::Event::CursorLeft) => {
+                    Some(Message::LiveStageLeft)
+                }
                 _ => None,
             }));
         } else {
@@ -4352,6 +4392,9 @@ impl App {
     }
 
     fn live_voice_tick(&mut self) -> Task<Message> {
+        if self.live_reply_running() {
+            self.live_replied_at = Some(std::time::Instant::now());
+        }
         let ai_busy = self.live_reply_running();
         match self
             .live_voice
