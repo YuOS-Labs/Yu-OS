@@ -133,9 +133,10 @@ def apt_options():
     if N1X.is_file():
         lines.append(f"deb [signed-by={KEY}] {DRIVER_SOURCE}")
     if DISTRO.is_file():
-        # APT verifies these with the distribution keyring; one that skips that is left out.
+        # APT verifies these with the distribution keyring; a source that overrides that is left out.
+        override = re.compile(r"\b(trusted|allow-[a-z-]+)=", re.IGNORECASE)
         lines += [line.strip() for line in DISTRO.read_text().splitlines()
-                  if re.match(r"deb\s", line) and "trusted=" not in line]
+                  if re.match(r"deb\s", line) and not override.search(line)]
     source.write_text("\n".join(lines) + "\n")
     source.chmod(0o644)
     (ROOT / "archives").mkdir(exist_ok=True)
@@ -286,12 +287,15 @@ def plan(state, options):
     unpack = {}
     for line in simulation:
         if line.startswith("Inst "):
-            match = re.match(r"Inst (\S+) (?:\[[^\]]+\] )?\((\S+) ", line)
+            # APT shows the installed version in brackets when it replaces a package.
+            match = re.match(r"Inst (\S+) (\[[^\]]+\] )?\((\S+) ", line)
             if not match:
                 raise ValueError("This update needs a separate administrator APT transaction")
-            unpack[match[1]] = match[2]
+            # Besides the checked packages, only dependencies that are not installed yet may come.
+            if match[2] and match[1] not in expected:
+                raise ValueError("The APT plan changes packages outside the checked Yu OS release")
+            unpack[match[1]] = match[3]
     for line in simulation:
-        # New dependencies and the packages they replace may be installed, but nothing is removed.
         if line.startswith("Remv ") and line.split()[1] in (*OBSOLETE, *old_kernels):
             continue
         if line.startswith(("Remv ", "Purg ")) or (

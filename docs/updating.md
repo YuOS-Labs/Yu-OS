@@ -1054,8 +1054,10 @@ Desktop includes its selected Desktop Shell. The controller
 refuses removals other than the retired `yuos-framework`, `yuos-agent` and `yuos-agent-desktop` and old N1x kernels, held packages
 and plans that remove or replace other packages. New dependencies of the checked packages
 come from the archives in `/etc/apt/sources.list`, which APT verifies with the distribution keyring
-(a source marked `trusted=` is left out); they are downloaded and hash-verified with the update and
-install with it. Other App dependency changes may require an
+(a source that overrides that, such as `trusted=` or `allow-insecure=`, is left out); they are
+downloaded and hash-verified with the update and install with it. Only dependencies that are not
+installed yet may be added: replacing or removing any other package needs a separate
+administrator APT transaction. Other App dependency changes may require an
 administrator APT transaction and logout; independently published Apps still
 use their existing App update path. Debian security updates are unchanged.
 Installation still goes through the release security floor and its
