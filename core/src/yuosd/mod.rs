@@ -39,6 +39,7 @@ pub mod battery_charge;
 pub mod browser;
 pub mod capture;
 pub mod channels;
+pub(crate) mod check_in;
 pub mod client;
 pub mod client_identity;
 pub mod clipboard;

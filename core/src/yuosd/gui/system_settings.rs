@@ -160,6 +160,35 @@ pub(super) async fn request(params: Value, owner: u32) -> Result<Value, BrokerEr
     }
     if matches!(
         action,
+        SystemSettingsAction::CheckInStatus
+            | SystemSettingsAction::EnableCheckIn
+            | SystemSettingsAction::DisableCheckIn
+    ) {
+        if request.account.is_some()
+            || request.decision_model.is_some()
+            || request.monthly_units.is_some()
+            || request.notification_preferences.is_some()
+            || request.model_id.is_some()
+        {
+            return Err(BrokerError::execution("Invalid check-in settings request"));
+        }
+        if !matches!(action, SystemSettingsAction::CheckInStatus) {
+            let enable = matches!(action, SystemSettingsAction::EnableCheckIn);
+            crate::yuosd::check_in::set_enabled(enable).map_err(|error| {
+                BrokerError::execution(tr(
+                    format!("Could not save the setting: {error}"),
+                    format!("无法存储此设置：{error}"),
+                ))
+            })?;
+            crate::provenance::audit(
+                "desktop.system_settings",
+                serde_json::json!({"owner_uid": owner, "action": action}),
+            );
+        }
+        return Ok(json!({ "enabled": crate::yuosd::check_in::enabled() }));
+    }
+    if matches!(
+        action,
         SystemSettingsAction::ModelsStatus
             | SystemSettingsAction::ModelDownload
             | SystemSettingsAction::ModelCancel

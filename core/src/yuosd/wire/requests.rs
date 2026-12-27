@@ -139,6 +139,9 @@ pub enum SystemSettingsAction {
     BatteryChargeFull,
     BatteryChargeAdaptive,
     BatteryChargeLimit80,
+    CheckInStatus,
+    EnableCheckIn,
+    DisableCheckIn,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

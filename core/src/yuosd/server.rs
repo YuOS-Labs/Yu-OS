@@ -197,6 +197,7 @@ pub async fn run(options: ServerOptions) -> Result<(), DaemonError> {
     if unsafe { libc::geteuid() } == 0 {
         super::battery_charge::spawn_maintenance();
         super::log_index::spawn();
+        super::check_in::spawn();
     }
     spawn_heartbeat();
     let serve = async move {

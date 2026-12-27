@@ -248,7 +248,7 @@ fn info_from_os_release(raw: Option<&str>, agent_version: &str) -> Value {
     })
 }
 
-fn parse_os_release(raw: &str) -> std::collections::BTreeMap<String, String> {
+pub(crate) fn parse_os_release(raw: &str) -> std::collections::BTreeMap<String, String> {
     raw.lines()
         .filter_map(|line| {
             let line = line.trim();
