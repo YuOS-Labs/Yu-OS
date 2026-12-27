@@ -160,9 +160,25 @@ pub(super) fn download_progress(id: &str) -> Option<Value> {
 }
 
 fn arguments(operation: &Operation, id: &str, dispatch: bool) -> Result<Vec<String>, String> {
-    let mut args = vec![
-        "-o".into(),
-        format!("Dir::Cache::archives={}", cache(id)?.display()),
+    let archives = format!("Dir::Cache::archives={}", cache(id)?.display());
+    operation_arguments(operation, vec!["-o".into(), archives], dispatch)
+}
+
+/// Resolves the same operation without the request's cache, which does not exist yet,
+/// and without letting APT save its own package caches.
+fn simulation_arguments(operation: &Operation, id: &str) -> Result<Vec<String>, String> {
+    apt::directory(id)?;
+    let options = [
+        "--simulate", "-o", "Dir::Cache::pkgcache=", "-o", "Dir::Cache::srcpkgcache=",
+    ];
+    operation_arguments(operation, options.map(String::from).to_vec(), false)
+}
+
+/// `args` are the options that come before the source checks shared by every APT run.
+fn operation_arguments(
+    operation: &Operation, mut args: Vec<String>, dispatch: bool,
+) -> Result<Vec<String>, String> {
+    args.extend([
         "-o".into(),
         "APT::Sandbox::User=root".into(),
         "-o".into(),
@@ -175,7 +191,7 @@ fn arguments(operation: &Operation, id: &str, dispatch: bool) -> Result<Vec<Stri
         "Acquire::AllowWeakRepositories=false".into(),
         "-o".into(),
         "Acquire::Check-Valid-Until=true".into(),
-    ];
+    ]);
     if dispatch {
         args.extend([
             "-o".into(),
@@ -438,12 +454,6 @@ pub(super) async fn prepare(
     // Read-only, and before anything is written: an unfinished installation is
     // refused for every operation, uninstalling included, and never repaired here.
     apt::require_finished_packages().await?;
-    app_store::initialize()?;
-    let directory = apt::directory(id)?;
-    app_store::secure_directory(&directory, 0o755)?;
-    let archives = cache(id)?;
-    app_store::secure_directory(&archives, 0o700)?;
-    app_store::secure_directory(&archives.join("partial"), 0o700)?;
     let before = apt::status_digest()?;
     if let Operation::InstallRelease { package, version } = operation {
         let current = crate::yuosd::packages::query_package_state(package).await?;
@@ -475,8 +485,7 @@ pub(super) async fn prepare(
     let actions = if ensure.as_ref().is_some_and(|ensure| ensure.missing.is_empty()) {
         Vec::new()
     } else {
-        let mut simulated = arguments(operation, id, false)?;
-        simulated.insert(0, "--simulate".into());
+        let simulated = simulation_arguments(operation, id)?;
         let output = apt::run("/usr/bin/apt-get", simulated, None, None).await?;
         simulation(
             &output.stdout_string(),
@@ -518,6 +527,17 @@ pub(super) async fn prepare(
                 .into(),
         );
     }
+    // Nothing above writes. The plan must still match the installed packages before
+    // this request creates its first directory.
+    if before != apt::status_digest()? {
+        return Err("Installed packages changed during planning; no payload was dispatched".into());
+    }
+    app_store::initialize()?;
+    let directory = apt::directory(id)?;
+    app_store::secure_directory(&directory, 0o755)?;
+    let archives = cache(id)?;
+    app_store::secure_directory(&archives, 0o700)?;
+    app_store::secure_directory(&archives.join("partial"), 0o700)?;
     if actions.iter().any(|action| action.version.is_some()) {
         let mut budget = arguments(operation, id, false)?;
         budget.splice(0..0, ["--print-uris".into(), "--download-only".into()]);
@@ -1082,4 +1102,12 @@ pub(super) async fn verify(operation: &Operation, plan: &Plan) -> Result<Value, 
 #[cfg(test)]
 pub(crate) fn check_hook_fixture(lines: Vec<String>) -> Result<usize, String> {
     hook_actions(&lines).map(|actions| actions.len())
+}
+
+#[cfg(test)]
+mod simulation_tests {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test/unit/yuosd/package_transactions/backend/simulate.rs"
+    ));
 }

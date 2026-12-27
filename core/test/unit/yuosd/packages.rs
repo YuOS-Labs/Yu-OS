@@ -529,6 +529,26 @@ fn retained_package_gate_requires_complete_apt_v3_removal_metadata() {
     assert!(check_hook_fixture(malformed).is_err());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn apt_v3_parser_replays_lifecycle_hook_cases() {
+    use crate::yuosd::package_transactions::check_hook_fixture;
+
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/app_lifecycle/hook_cases.json"
+    )))
+    .unwrap();
+    let cases = fixture["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 11);
+    for case in cases {
+        let lines = serde_json::from_value(case["lines"].clone()).unwrap();
+        // Parsing is independent of permission to dispatch the reviewed plan.
+        let count = check_hook_fixture(lines).ok();
+        assert_eq!(json!(count), *case.get("parsed").unwrap(), "{}", case["id"]);
+    }
+}
+
 #[test]
 fn concrete_package_reads_keep_held_versions_and_separate_foreign_architectures() {
     let rows = "hold ok installed\t2.0\tamd64\ninstall ok installed\t1.0\ti386\n";

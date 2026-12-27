@@ -292,9 +292,62 @@ pub(crate) async fn require_finished_packages() -> Result<(), String> {
 }
 
 fn arguments(cache: &Path, selected: &store::AptPackage, install: bool) -> Vec<String> {
-    let mut args = vec![
-        "-o".into(),
-        format!("Dir::Cache::archives={}", cache.display()),
+    let mut args = selection_arguments(
+        vec!["-o".into(), format!("Dir::Cache::archives={}", cache.display())],
+        if install { "--no-download" } else { "--download-only" },
+        selected,
+    );
+    if install {
+        args.splice(
+            0..0,
+            ["-o".into(), format!("DPkg::Pre-Install-Pkgs::=exec {HOOK}")],
+        );
+    }
+    args
+}
+
+/// The read-only question asked before anything is staged: what installing
+/// exactly this candidate would do. It keeps every source-safety option of the
+/// real commands, names no request directory and leaves the shared caches alone.
+fn simulation_arguments(selected: &store::AptPackage) -> Vec<String> {
+    selection_arguments(
+        vec![
+            "-o".into(),
+            "Dir::Cache::pkgcache=".into(),
+            "-o".into(),
+            "Dir::Cache::srcpkgcache=".into(),
+        ],
+        "--simulate",
+        selected,
+    )
+}
+
+/// Refuses a simulated plan that takes software away. The replies are fixed
+/// and name no package or path.
+fn check_simulation(output: &[u8]) -> Result<(), String> {
+    let unreadable = || "APT simulation did not return a readable plan".to_string();
+    let text = std::str::from_utf8(output).map_err(|_| unreadable())?;
+    if text.trim().is_empty() {
+        return Err(unreadable());
+    }
+    if text
+        .lines()
+        .any(|line| matches!(line.split_whitespace().next(), Some("Remv" | "Purg")))
+    {
+        return Err("Installing this App would remove other software".into());
+    }
+    Ok(())
+}
+
+/// The one exact-candidate request shared by simulation, download and
+/// installation. Only `leading` and `mode` differ between them.
+fn selection_arguments(
+    leading: Vec<String>,
+    mode: &str,
+    selected: &store::AptPackage,
+) -> Vec<String> {
+    let mut args = leading;
+    args.extend([
         "-o".into(),
         "APT::Sandbox::User=root".into(),
         "-o".into(),
@@ -312,19 +365,8 @@ fn arguments(cache: &Path, selected: &store::AptPackage, install: bool) -> Vec<S
         "--no-remove".into(),
         "--no-install-recommends".into(),
         "--reinstall".into(),
-        if install {
-            "--no-download"
-        } else {
-            "--download-only"
-        }
-        .into(),
-    ];
-    if install {
-        args.splice(
-            0..0,
-            ["-o".into(), format!("DPkg::Pre-Install-Pkgs::=exec {HOOK}")],
-        );
-    }
+        mode.into(),
+    ]);
     args.push("--".into());
     args.push(if selected.architecture == "all" {
         format!("{}={}", selected.package, selected.version)
@@ -468,6 +510,7 @@ pub(super) async fn prepare(
         .try_lock()
         .map_err(|_| "Another App package transaction is active")?;
     require_finished_packages().await?;
+    let before = status_digest()?;
     let selected = catalog.apt_package(record)?;
     let current = super::super::packages::query_package_state(&selected.package).await?;
     if let Some(version) = current.version.as_deref() {
@@ -477,11 +520,15 @@ pub(super) async fn prepare(
         }
     }
     let root = directory(id)?;
+    let simulated = run("/usr/bin/apt-get", simulation_arguments(selected), None, None).await?;
+    check_simulation(&simulated.stdout)?;
+    if status_digest()? != before {
+        return Err("Installed packages changed during preparation; prepare the App again".into());
+    }
     secure_directory(&root, 0o755)?;
     let cache = root.join("archives");
     secure_directory(&cache, 0o700)?;
     secure_directory(&cache.join("partial"), 0o700)?;
-    let before = status_digest()?;
     let mut planning = arguments(&cache, selected, false);
     planning.insert(0, "--print-uris".into());
     let planned = run("/usr/bin/apt-get", planning, None, None).await?;
@@ -926,6 +973,14 @@ mod tests {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/test/unit/yuosd/app_store/apt.rs"
+    ));
+}
+
+#[cfg(test)]
+mod simulation_tests {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test/unit/yuosd/app_store/simulate.rs"
     ));
 }
 

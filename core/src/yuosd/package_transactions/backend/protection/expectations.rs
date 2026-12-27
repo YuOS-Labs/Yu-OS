@@ -56,7 +56,8 @@ struct Record {
 #[serde(deny_unknown_fields)]
 struct Pending {
     transaction: String,
-    /// The record to restore if the transaction changed nothing.
+    /// The record to restore if the transaction changed nothing. Its dependencies stay
+    /// protected until then, also where `current` leaves them out.
     original: Record,
 }
 
@@ -120,11 +121,11 @@ impl Profile {
     /// that the component still protects.
     pub(crate) fn requires(&self, component: Component, package: &str) -> bool {
         let name = package.split_once(':').map_or(package, |(name, _)| name);
+        let entry = self.entry(component);
         // Never seen and retired components hold no packages.
-        self.entry(component)
-            .current
-            .packages
-            .values()
+        std::iter::once(&entry.current)
+            .chain(entry.pending.as_ref().map(|pending| &pending.original))
+            .flat_map(|record| record.packages.values())
             .any(|dependencies| dependencies.contains(name))
     }
 
@@ -135,6 +136,10 @@ impl Profile {
     ///
     /// `rollback` says the system updater's rollback record names the component. It only
     /// matters while nothing else is known about it.
+    ///
+    /// While the component is damaged, a damaged provider keeps the dependencies verified
+    /// for it before and gains the ones it lists now, until a healthy snapshot replaces
+    /// them or the component is retired.
     ///
     /// During a transaction this can only add protection. The original record stays as it
     /// was, so observe again after `finish`.
@@ -162,15 +167,25 @@ impl Profile {
             let states: Vec<&str> = snapshot.iter().map(|(_, state, _)| *state).collect();
             // Judged without a saved mark, only a package that is there is expected.
             let present = classify(&states, Mark::Never).1 == Mark::Expected;
-            let (_, mark) = classify(&states, record.mark);
+            let (health, mark) = classify(&states, record.mark);
             if entry.pending.is_some() {
                 if present {
                     record.merge(snapshot, Mark::Expected);
                 }
             } else if present {
+                // Dependencies saved under any other mark came from leftover configuration,
+                // which was never verified for a provider that was there.
+                let keep = health == Health::Damaged && record.mark == Mark::Expected;
                 record.mark = Mark::Expected;
                 record.source = Source::Dpkg;
-                record.packages.clear();
+                // A damaged provider may list only some of its dependencies, so what was
+                // verified for it before stays until a healthy observation replaces it.
+                // A provider that is gone or left only configuration keeps nothing.
+                record.packages.retain(|package, _| {
+                    keep && snapshot.iter().any(|(name, state, _)| {
+                        name == package && classify(&[*state], Mark::Never).1 == Mark::Expected
+                    })
+                });
                 record.merge(snapshot, Mark::Expected);
             } else if mark != record.mark {
                 record.mark = mark;
@@ -202,20 +217,15 @@ impl Profile {
                     pending.transaction
                 ));
             }
-            entry.pending = Some(Pending {
-                transaction: transaction.into(),
-                original: entry.current.clone(),
-            });
-            entry.current.mark = Mark::Expected;
-            entry.current.source = Source::Transaction;
+            entry.open(transaction);
             entry.current.add(package, dependencies);
             Ok(())
         })
     }
 
     /// Ends `transaction`. `verified_unchanged` must be true only if it is proven that the
-    /// transaction changed nothing. Otherwise the component stays expected, with all known
-    /// dependencies, until the next observation.
+    /// transaction changed nothing. Otherwise the component stays expected, with all
+    /// verified dependencies, until the next observation.
     pub(crate) fn finish(
         &mut self,
         transaction: &str,
@@ -276,14 +286,7 @@ impl Profile {
                         pending.transaction
                     ));
                 }
-                None => {
-                    entry.pending = Some(Pending {
-                        transaction: transaction.into(),
-                        original: entry.current.clone(),
-                    });
-                    entry.current.mark = Mark::Expected;
-                    entry.current.source = Source::Transaction;
-                }
+                None => entry.open(transaction),
             }
             entry.current.add(package, dependencies);
         }
@@ -294,7 +297,7 @@ impl Profile {
 
     /// Ends `transaction` in every component it is unfinished in, and in no other.
     /// `verified_unchanged` must be true only if it is proven that the whole batch changed
-    /// nothing. Otherwise those components stay expected, with all known dependencies,
+    /// nothing. Otherwise those components stay expected, with all verified dependencies,
     /// until the next observation.
     pub(crate) fn finish_batch(
         &mut self,
@@ -431,6 +434,23 @@ impl Profile {
 }
 
 impl Entry {
+    /// Keeps the original record and starts the one for `transaction`, to which the caller
+    /// adds the packages. Dependencies read from leftover configuration were never
+    /// verified, so they stay only in the original: `finish` must not turn them into
+    /// evidence for an expected component.
+    fn open(&mut self, transaction: &str) {
+        let original = self.current.clone();
+        if original.mark == Mark::Unconfirmed {
+            self.current.packages.clear();
+        }
+        self.current.mark = Mark::Expected;
+        self.current.source = Source::Transaction;
+        self.pending = Some(Pending {
+            transaction: transaction.into(),
+            original,
+        });
+    }
+
     fn check(&self, component: Component) -> Result<(), String> {
         self.current.check(component)?;
         let Some(pending) = &self.pending else {
@@ -438,12 +458,15 @@ impl Entry {
         };
         check_transaction(&pending.transaction)?;
         pending.original.check(component)?;
-        let keeps_original = pending.original.packages.iter().all(|(package, old)| {
-            self.current
-                .packages
-                .get(package)
-                .is_some_and(|new| new.is_superset(old))
-        });
+        // Unconfirmed dependencies are protected through the original record alone. A
+        // record saved before that rule also lists them in `current` and stays valid.
+        let keeps_original = pending.original.mark == Mark::Unconfirmed
+            || pending.original.packages.iter().all(|(package, old)| {
+                self.current
+                    .packages
+                    .get(package)
+                    .is_some_and(|new| new.is_superset(old))
+            });
         if self.current.source != Source::Transaction || !keeps_original {
             return Err(format!(
                 "{component:?} does not protect its unfinished transaction"
