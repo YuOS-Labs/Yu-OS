@@ -55,6 +55,7 @@ dispatched and reusable test/publication pipelines.
 | `release.yml` | Manual OS release on `main`; publishes the signed Core, Base and Desktop updates together |
 | `publish-drivers.yml` | Manual N1x kernel and driver build; publishes the signed [`drivers-n1x` source](../../packaging/README.md#n1x-driver-source) on `main` |
 | `publish-website.yml` | Automatic (`web/**` on `main`) and manual static website publication, independent of App and OS builds |
+| `crash-issues.yml` | Every half hour, opens an issue for each problem in the crash reports at `api.yuos.io`, updates its numbers and reopens it if a version built after it was closed as completed still crashes there; `yuos-app` calls it for its Apps |
 | `publish-sdk-release.yml` | GitHub SDK artifacts and synchronized language tags |
 | `../actionlint.yaml` | Compatibility with GitHub's queued concurrency |
 | `../../scripts/ci/` | Release planning, signing-key import, package checks and installed Agent/privileged test scripts |

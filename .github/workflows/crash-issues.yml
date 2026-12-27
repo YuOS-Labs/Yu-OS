@@ -1,0 +1,64 @@
+# Opens an issue for each problem in the crash reports and keeps its numbers current.
+# yuos-app calls this workflow as well, for the crashes of its Apps.
+name: Crash issues
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  issues: write
+
+concurrency:
+  group: crash-issues
+
+jobs:
+  update:
+    if: github.repository_owner == 'YuOS-Labs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const answer = await fetch(`https://api.yuos.io/v1/crashes?repository=${repo}`);
+            if (!answer.ok) throw new Error(`api.yuos.io answered ${answer.status}`);
+            const problems = await answer.json();
+            const issues = await github.paginate(github.rest.issues.listForRepo, {
+              owner, repo, labels: "crash", state: "all", per_page: 100,
+            });
+            // Anyone can send a report. Made-up ones must not flood the repository.
+            const yesterday = Date.now() - 24 * 60 * 60 * 1000;
+            let left = 10 - issues.filter((issue) => Date.parse(issue.created_at) > yesterday).length;
+
+            for (const { id, title, body, version, built_on } of problems) {
+              const start = `<!-- crash ${id} -->`;
+              const end = "<!-- end of the crash report -->";
+              const report = `${start}\n${body}\n${end}`;
+              const issue = issues.find((issue) => issue.body?.includes(start));
+              if (!issue) {
+                if (left-- > 0) {
+                  await github.rest.issues.create({
+                    owner, repo, title, body: report, labels: ["crash"], assignees: ["xiaoyu-work"],
+                  });
+                }
+                continue;
+              }
+              // What people wrote before and after the report stays.
+              const [before] = issue.body.split(start);
+              const after = issue.body.split(end).slice(1).join(end);
+              const current = before + report + after;
+              // It was fixed, but a version from a later day still crashes there.
+              const back = issue.state === "closed" && issue.state_reason === "completed"
+                && built_on > issue.closed_at.slice(0, 10);
+              const place = { owner, repo, issue_number: issue.number };
+              if (back) {
+                await github.rest.issues.createComment({ ...place, body: `This still happens in ${version}.` });
+              }
+              if (back || current !== issue.body) {
+                await github.rest.issues.update({ ...place, body: current, ...(back && { state: "open" }) });
+              }
+            }
