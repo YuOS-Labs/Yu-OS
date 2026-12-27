@@ -974,7 +974,8 @@ fn select_style(t: &Theme) -> button::Style {
 
 fn wake_view(wake: &crate::wake::WakeState) -> Element<'_, AppMessage> {
     let p = styles::active();
-    let enrolling = wake.is_enrolling();
+    let enrollment = wake.enrollment();
+    let enrolling = enrollment.is_some();
     let mut name_input = text_field(fl!("wake-name"), &wake.draft).width(Length::Fixed(220.0));
     if !enrolling {
         name_input = name_input
@@ -1009,36 +1010,56 @@ fn wake_view(wake: &crate::wake::WakeState) -> Element<'_, AppMessage> {
         .push(hrule())
         .push(listen_row);
 
-    if let Some((step, prompt)) = wake.prompt() {
-        let total = crate::wake::ENROLL_STEPS;
-        let mut dots = Row::new().spacing(6);
-        for index in 1..=total {
-            let color = if index < step { p.primary } else { p.border };
-            dots = dots.push(
-                container(widget::Space::new())
-                    .width(Length::Fixed(8.0))
-                    .height(Length::Fixed(8.0))
-                    .class(style(move |_| container::Style {
-                        background: Some(Background::Color(color)),
-                        border: Border { radius: 999.0.into(), ..Default::default() },
-                        ..Default::default()
-                    })),
-            );
-        }
-        let mut prompt_view = Column::new()
-            .spacing(12)
+    let total = crate::wake::ENROLL_STEPS;
+    if let (Some(enrollment), Some((step, prompt))) = (enrollment, wake.prompt()) {
+        let listening = enrollment.ready && enrollment.captured < total;
+        let mut panel = Column::new()
+            .spacing(10)
             .align_x(Alignment::Center)
             .width(Length::Fill)
             .padding([8, 0])
-            .push(muted(fl!("wake-say"), 12.5))
-            .push(text(fl!("quoted", text = prompt)).size(20.0).font(semibold()));
-        if step == 1 {
-            prompt_view = prompt_view.push(muted(fl!("wake-say-hint"), 12.5));
+            .push(crate::agent_mark::wake_enrollment(
+                listening.then_some(enrollment.level),
+                enrollment.captured,
+                total,
+                enrollment.captured_at,
+                false,
+                140.0,
+            ));
+        if enrollment.captured < total {
+            let missed = enrollment
+                .missed_at
+                .is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(2500));
+            let status = if missed {
+                colored(fl!("wake-missed"), 12.5, p.destructive)
+            } else if step == 1 {
+                muted(fl!("wake-say-hint"), 12.5)
+            } else {
+                muted(" ", 12.5)
+            };
+            let (say, ink) = if enrollment.ready {
+                (fl!("wake-say"), p.foreground)
+            } else {
+                (" ".into(), p.muted_foreground)
+            };
+            panel = panel
+                .push(muted(say, 12.5))
+                .push(colored(fl!("quoted", text = prompt), 20.0, ink).font(semibold()))
+                .push(status);
         }
         card = card.push(hrule()).push(
-            prompt_view
-                .push(dots)
-                .push(sm_button(None, fl!("cancel"), Btn::Ghost, Some(AppMessage::WakeCancel))),
+            panel.push(sm_button(None, fl!("cancel"), Btn::Ghost, Some(AppMessage::WakeCancel))),
+        );
+    } else if wake.finished {
+        card = card.push(hrule()).push(
+            Column::new()
+                .spacing(14)
+                .align_x(Alignment::Center)
+                .width(Length::Fill)
+                .padding([8, 0])
+                .push(crate::agent_mark::wake_enrollment(None, total, total, None, true, 140.0))
+                .push(text(fl!("wake-ready", name = wake.draft.trim())).size(18.0).font(semibold()))
+                .push(sm_button(None, fl!("done"), Btn::Primary, Some(AppMessage::WakeDone))),
         );
     } else if wake.is_enrolled() {
         card = card.push(hrule()).push(

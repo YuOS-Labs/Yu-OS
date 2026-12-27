@@ -259,6 +259,7 @@ pub enum Message {
     WakeEnabled(bool),
     WakeEnroll,
     WakeCancel,
+    WakeDone,
     SetVoiceHudDuration(Option<u64>),
     AttachFile,
     FileAttached(Result<Option<std::path::PathBuf>, String>),
@@ -1296,15 +1297,12 @@ impl Application for App {
                     play_system_sound("agent", "0.80");
                     self.start_live_voice()
                 }
-                wake::Event::Heard {
-                    embedding,
-                    pronunciation,
-                } => {
-                    self.wake.heard(embedding, pronunciation);
-                    Task::none()
-                }
                 wake::Event::Failed(error) => {
                     self.wake.failed(error);
+                    Task::none()
+                }
+                event => {
+                    self.wake.enrollment_event(event);
                     Task::none()
                 }
             },
@@ -1322,6 +1320,10 @@ impl Application for App {
             }
             Message::WakeCancel => {
                 self.wake.cancel_enrollment();
+                Task::none()
+            }
+            Message::WakeDone => {
+                self.wake.dismiss_finished();
                 Task::none()
             }
             Message::SetAgentAvatar(avatar) => {

@@ -767,6 +767,179 @@ pub(crate) fn dictation_mic<'a, Message: 'a>(energy: Option<f32>, size: f32) -> 
         .into()
 }
 
+/// Voice-wake enrollment mark: a microphone whose halo follows the voice
+/// (`level`), ringed by one segment per enrollment phrase. A captured phrase
+/// fills its segment and briefly turns the microphone into a check; an arc
+/// goes round while the microphone opens or the last phrases are processed
+/// (`level` is `None`).
+struct WakeEnrollment {
+    level: Option<f32>,
+    captured: usize,
+    total: usize,
+    captured_at: Option<Instant>,
+    done: bool,
+}
+
+const WAKE_CHECK: Duration = Duration::from_millis(900);
+const WAKE_FILL: Duration = Duration::from_millis(400);
+
+fn arc_path(center: Point, radius: f32, from: f32, sweep: f32) -> Path {
+    Path::new(|b| {
+        for i in 0..=32 {
+            let angle = from + sweep * (i as f32 / 32.0);
+            let point = Point::new(center.x + angle.cos() * radius, center.y + angle.sin() * radius);
+            if i == 0 { b.move_to(point) } else { b.line_to(point) }
+        }
+    })
+}
+
+impl<Message> canvas::Program<Message, Theme, Renderer> for WakeEnrollment {
+    type State = DictationMicState;
+
+    fn update(
+        &self,
+        state: &mut Self::State,
+        event: &Event,
+        _bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Option<canvas::Action<Message>> {
+        match event {
+            Event::Window(window::Event::RedrawRequested(now)) if !self.done => {
+                let target = self.level.map_or(0.0, |e| e.clamp(0.0, 1.0).powf(0.6));
+                state.smoothed_energy += (target - state.smoothed_energy) * 0.3;
+                Some(canvas::Action::request_redraw_at(*now + VOICE_FRAME_INTERVAL))
+            }
+            _ => None,
+        }
+    }
+
+    fn draw(
+        &self,
+        state: &Self::State,
+        renderer: &Renderer,
+        theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry<Renderer>> {
+        use std::f32::consts::{FRAC_PI_2, TAU};
+        let mut frame = Frame::new(renderer, bounds.size());
+        let t = EPOCH.elapsed().as_secs_f32();
+        let e = state.smoothed_energy;
+        let s = bounds.width.min(bounds.height) / 140.0;
+        let c = Point::new(bounds.width / 2.0, bounds.height / 2.0);
+        let r = 34.0 * s;
+        let dark = theme.cosmic().is_dark;
+        let accent = if dark { SKY_ACCENT } else { BRAND_BLUE };
+        let since_capture = self.captured_at.map(|at| at.elapsed());
+
+        let ring = 63.0 * s;
+        let gap = 0.16;
+        let segment = TAU / self.total as f32 - gap;
+        let track = if dark {
+            Color::from_rgba8(0xff, 0xff, 0xff, 0.12)
+        } else {
+            Color::from_rgba8(0x11, 0x15, 0x21, 0.10)
+        };
+        let stroke = Stroke::default().with_width(5.0 * s).with_line_cap(LineCap::Round);
+        for index in 0..self.total {
+            let from = -FRAC_PI_2 + gap / 2.0 + index as f32 * (segment + gap);
+            frame.stroke(&arc_path(c, ring, from, segment), stroke.with_color(track));
+            if index >= self.captured {
+                continue;
+            }
+            let fill = match since_capture {
+                Some(elapsed) if index + 1 == self.captured && elapsed < WAKE_FILL => {
+                    let x = elapsed.as_secs_f32() / WAKE_FILL.as_secs_f32();
+                    1.0 - (1.0 - x).powi(3)
+                }
+                _ => 1.0,
+            };
+            frame.stroke(&arc_path(c, ring, from, segment * fill), stroke.with_color(accent));
+        }
+
+        if self.level.is_some() && !self.done {
+            for offset in [0.0, 0.5] {
+                let rip = (t * 0.9 + offset).fract();
+                frame.stroke(
+                    &Path::circle(c, r + rip * (6.0 + e * 16.0) * s),
+                    Stroke::default()
+                        .with_color(Color { a: (1.0 - rip) * (0.25 + e * 0.5), ..BRAND_BLUE })
+                        .with_width(1.6 * s),
+                );
+            }
+            frame.fill(
+                &Path::circle(c, r + (3.0 + e * 13.0) * s),
+                Color { a: 0.18 + e * 0.22, ..BRAND_BLUE },
+            );
+        }
+
+        let checking = since_capture.is_some_and(|elapsed| elapsed < WAKE_CHECK);
+        let disk = if self.done || checking {
+            BRAND_BLUE
+        } else {
+            Color::from_rgba8(0x11, 0x15, 0x21, 0.92)
+        };
+        frame.fill(&Path::circle(c, r), disk);
+
+        if self.level.is_none() && !self.done {
+            frame.stroke(
+                &arc_path(c, r, t * 5.2, std::f32::consts::PI * 0.7),
+                Stroke::default().with_color(SKY_ACCENT).with_width(2.4 * s).with_line_cap(LineCap::Round),
+            );
+        }
+
+        let ink = Stroke::default().with_color(Color::WHITE).with_line_cap(LineCap::Round);
+        if self.done || checking {
+            let pop = since_capture
+                .filter(|_| !self.done)
+                .map_or(1.0, |elapsed| (elapsed.as_secs_f32() / 0.18).min(1.0));
+            let k = s * (0.6 + 0.4 * pop);
+            let at = |x: f32, y: f32| Point::new(c.x + x * k, c.y + y * k);
+            let check = Path::new(|b| {
+                b.move_to(at(-12.0, 1.0));
+                b.line_to(at(-3.5, 9.5));
+                b.line_to(at(13.0, -8.0));
+            });
+            frame.stroke(&check, ink.with_width(4.2 * k).with_line_join(canvas::LineJoin::Round));
+        } else {
+            let at = |x: f32, y: f32| Point::new(c.x + x * s, c.y + y * s);
+            frame.stroke(&Path::line(at(0.0, -9.0), at(0.0, 1.0)), ink.with_width(9.0 * s));
+            let cup = Path::new(|b| {
+                for i in 0..=20 {
+                    let a = std::f32::consts::PI * (i as f32 / 20.0);
+                    let pt = at(-a.cos() * 11.0, -1.0 + a.sin() * 10.0);
+                    if i == 0 { b.move_to(pt) } else { b.line_to(pt) }
+                }
+            });
+            frame.stroke(&cup, ink.with_width(2.2 * s));
+            frame.stroke(&Path::line(at(0.0, 9.0), at(0.0, 14.0)), ink.with_width(2.2 * s));
+            frame.stroke(&Path::line(at(-5.0, 14.0), at(5.0, 14.0)), ink.with_width(2.2 * s));
+        }
+
+        vec![frame.into_geometry()]
+    }
+}
+
+pub(crate) fn wake_enrollment<'a, Message: 'a>(
+    level: Option<f32>,
+    captured: usize,
+    total: usize,
+    captured_at: Option<Instant>,
+    done: bool,
+    size: f32,
+) -> Element<'a, Message> {
+    Canvas::new(WakeEnrollment {
+        level,
+        captured,
+        total,
+        captured_at,
+        done,
+    })
+    .width(Length::Fixed(size))
+    .height(Length::Fixed(size))
+    .into()
+}
+
 #[derive(Clone, Copy)]
 enum AxisMode {
     FixedStart,
