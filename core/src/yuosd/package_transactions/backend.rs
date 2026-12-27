@@ -17,9 +17,33 @@ use crate::provenance::runtime::PackageRef;
 use super::Operation;
 
 mod protection;
-pub(in crate::yuosd) use protection::check_components;
+pub(in crate::yuosd) use protection::{check_components, retire_request};
 
 const HOOK: &str = "/usr/lib/yuos/bin/yuos-app-apt-hook";
+
+/// Records the component packages `plan` installs. Returns `false` if it installs none.
+/// Any error forbids dispatch, and the record may already have changed.
+///
+/// The caller holds `PUBLICATION`, `apt::TRANSACTION` and the `DeliveryLock`, and has
+/// already called `check_prepared`. This takes none of those locks.
+pub(super) async fn begin_components(id: &str, plan: &Plan) -> Result<bool, String> {
+    protection::begin_components(id, plan).await
+}
+
+/// Ends what `begin_components` recorded for `id`, under the same publication and
+/// transaction locks, once the controller has verified the outcome. After an error the
+/// caller must read the record again.
+pub(super) fn finish_components(id: &str) -> Result<(), String> {
+    protection::finish_components(id)
+}
+
+/// Ends what `begin_components` recorded for `id` if it is still unfinished, for a recovery
+/// that holds the same publication and transaction locks. Returns `false`, without writing,
+/// if nothing is. `verified_unchanged` must be true only if it is proven that nothing was
+/// dispatched. After an error the caller must read the record again.
+pub(super) fn settle_components(id: &str, verified_unchanged: bool) -> Result<bool, String> {
+    protection::settle_components(id, verified_unchanged)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -70,6 +94,21 @@ struct AppBaseline {
 impl Plan {
     pub(super) fn payload_effects(&self) -> bool {
         !self.actions.is_empty()
+    }
+
+    /// Whether this plan installs, upgrades or reinstalls a system component package.
+    pub(super) fn installs_components(&self) -> bool {
+        protection::installs_components(&self.actions)
+    }
+
+    /// Whether `capture_apps` ran, which it does only right before dispatch.
+    pub(super) fn apps_captured(&self) -> bool {
+        self.baseline.is_some()
+    }
+
+    /// Undoes `capture_apps` for a plan that was never dispatched and never will be.
+    pub(super) fn forget_apps(&mut self) {
+        self.baseline = None;
     }
 
     pub(super) fn summary(&self) -> Value {
@@ -396,18 +435,15 @@ pub(super) async fn prepare(
     owner: u32, id: &str, operation: &Operation, official_store: bool,
 ) -> Result<Plan, String> {
     let _transaction = apt::TRANSACTION.lock().await;
+    // Read-only, and before anything is written: an unfinished installation is
+    // refused for every operation, uninstalling included, and never repaired here.
+    apt::require_finished_packages().await?;
     app_store::initialize()?;
     let directory = apt::directory(id)?;
     app_store::secure_directory(&directory, 0o755)?;
     let archives = cache(id)?;
     app_store::secure_directory(&archives, 0o700)?;
     app_store::secure_directory(&archives.join("partial"), 0o700)?;
-    // Uninstalling is also how a package whose setup keeps failing is repaired.
-    if operation.removes() {
-        apt::finish_packages().await?;
-    } else {
-        apt::require_finished_packages().await?;
-    }
     let before = apt::status_digest()?;
     if let Operation::InstallRelease { package, version } = operation {
         let current = crate::yuosd::packages::query_package_state(package).await?;

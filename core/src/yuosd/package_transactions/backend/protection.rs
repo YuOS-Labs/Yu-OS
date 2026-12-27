@@ -1,8 +1,10 @@
 //! Built-in packages that no package transaction may remove.
 
 mod expectations;
+mod installs;
 mod inventory;
 mod manifest;
+mod plan;
 mod profile;
 mod profile_store;
 mod reconcile;
@@ -11,6 +13,11 @@ mod source;
 mod startup;
 
 use super::Action;
+use profile_store::Store;
+pub(super) use installs::{begin_components, finish_components};
+#[expect(unused_imports, reason = "Pending integration with the full package plan")]
+pub(super) use plan::check_plan;
+pub(in crate::yuosd) use source::retire_request;
 pub(in crate::yuosd) use startup::check_components;
 
 /// Every member of `CORE` in `yuos-sdk/rust/src/packages.rs`, then the desktop roots.
@@ -23,6 +30,20 @@ const BUILT_IN: &[&str] = &[
 
 fn name(package: &str) -> &str {
     package.split_once(':').map_or(package, |(name, _)| name)
+}
+
+/// Whether `actions` install, upgrade or reinstall a package `begin_components` records.
+/// Decided from the saved plan alone, so it still holds after the archives are deleted.
+pub(super) fn installs_components(actions: &[Action]) -> bool {
+    actions
+        .iter()
+        .filter(|action| action.version.is_some() || action.architecture.is_some())
+        .any(|action| expectations::component_of(name(&action.package)).is_ok())
+}
+
+/// Recovery's counterpart of `finish_components`: see `Store::finish_if_pending`.
+pub(super) fn settle_components(id: &str, verified_unchanged: bool) -> Result<bool, String> {
+    Store::system().finish_if_pending(id, verified_unchanged)
 }
 
 /// `targets` are the packages the operation itself asked to remove. They only choose

@@ -346,6 +346,12 @@ impl Profile {
         })
     }
 
+    /// Replaces the whole entry of `component` with the one in `other`. Both profiles are
+    /// valid and entries are checked one by one, so the result is valid too.
+    pub(super) fn replace_entry(&mut self, component: Component, other: &Self) {
+        *self.entry_mut(component) = other.entry(component).clone();
+    }
+
     pub(crate) fn encode(&self) -> Result<Vec<u8>, String> {
         let data = serde_json::to_vec(&self.0)
             .map_err(|error| format!("Cannot encode component expectations: {error}"))?;
@@ -398,7 +404,7 @@ impl Profile {
     }
 
     /// The components in which `transaction` is unfinished.
-    fn pending_for(&self, transaction: &str) -> Vec<Component> {
+    pub(super) fn pending_for(&self, transaction: &str) -> Vec<Component> {
         COMPONENTS
             .into_iter()
             .filter(|component| {
@@ -489,7 +495,7 @@ impl Record {
 }
 
 /// Must match packaging/deb/stage-component.sh.
-fn component_of(package: &str) -> Result<Component, String> {
+pub(super) fn component_of(package: &str) -> Result<Component, String> {
     match package {
         "yuos-core" => Ok(Component::Core),
         "yuos-base" => Ok(Component::Base),
@@ -522,7 +528,7 @@ fn check_dependencies<'a>(
     Ok(())
 }
 
-fn check_transaction(id: &str) -> Result<(), String> {
+pub(super) fn check_transaction(id: &str) -> Result<(), String> {
     let valid = id.len() == 32
         && id
             .bytes()

@@ -762,6 +762,14 @@ fn dispatch_with_stdin_impl(
         return Ok(Some(value.to_string()));
     }
 
+    if name == "lifecycle" {
+        // Closed here, valid or not: never offered to an App of the same name, never retried.
+        let request = crate::yuosd::wire::requests::ComponentRetire::from_cli(&args[1..])?;
+        let params = serde_json::to_value(&request).map_err(|error| error.to_string())?;
+        let value = request_wire_yuosd(Command::SystemComponentRetire, params)?;
+        return Ok(Some(value.to_string()));
+    }
+
     if name == "__package_intent" {
         let value = crate::yuosd::packages::intent::cli(&args[1..])?;
         return Ok(Some(value.to_string()));

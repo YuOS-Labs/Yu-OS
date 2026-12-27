@@ -81,9 +81,38 @@ pub enum Status {
 pub fn rollback(sid: &SessionId) -> Result<Vec<Outcome>, SessionError> {
     rollback_with_package_restore(
         sid,
-        &mut crate::yuosd::packages::restore_package_state,
+        &mut crate::yuosd::packages::restore_package_state_typed,
         &mut crate::yuosd::packages::inverse_completion,
     )
+}
+
+/// Why a package inverse was not accepted.
+#[derive(Debug)]
+pub(crate) enum PackageRestoreError {
+    /// Root refused the inverse because its background component check was running, before
+    /// it spent, recorded or dispatched anything. The same rollback may be requested again.
+    ComponentCheckBusy,
+    /// Anything else, including a lost response and an error with the same text as the
+    /// refusal above. The inverse may have been dispatched and is never sent again.
+    Uncertain(String),
+}
+
+impl From<String> for PackageRestoreError {
+    fn from(error: String) -> Self {
+        Self::Uncertain(error)
+    }
+}
+
+impl std::fmt::Display for PackageRestoreError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ComponentCheckBusy => formatter.write_str(
+                "the system components are being checked; this inverse was not dispatched. \
+                 Request the rollback again shortly",
+            ),
+            Self::Uncertain(error) => formatter.write_str(error),
+        }
+    }
 }
 
 pub(crate) fn rollback_with_package_restore(
@@ -94,7 +123,7 @@ pub(crate) fn rollback_with_package_restore(
         &str,
         Option<&str>,
         bool,
-    ) -> Result<serde_json::Value, String>,
+    ) -> Result<serde_json::Value, PackageRestoreError>,
     package_completion: &mut dyn FnMut(
         &SessionId,
         u64,
@@ -165,6 +194,7 @@ pub(crate) fn rollback_with_package_restore(
             continue;
         }
         save_uncertain(sid, seq)?;
+        let mut not_dispatched = false;
         let outcome = match rec.mutation {
             Mutation::FsWrite { path, prev_blob } => {
                 // Replaying an `fs.write` inverse touches the same
@@ -325,12 +355,22 @@ pub(crate) fn rollback_with_package_restore(
                         detail: format!("{package}: Root accepted inverse {}; query package-transactions; not restored",
                             receipt.get("request_id").and_then(serde_json::Value::as_str).unwrap_or("unconfirmed")),
                     },
-                    Err(error) => Outcome {
-                        seq,
-                        verb: "sys.package",
-                        status: Status::Failed,
-                        detail: format!("{package}: {error}"),
-                    },
+                    Err(error) => {
+                        // Only the typed refusal proves that this inverse was never dispatched.
+                        not_dispatched = matches!(error, PackageRestoreError::ComponentCheckBusy);
+                        Outcome {
+                            seq,
+                            verb: "sys.package",
+                            status: Status::Failed,
+                            // A caller may show this as it is. The hint to request the
+                            // rollback again is fixed text and names no package.
+                            detail: if not_dispatched {
+                                error.to_string()
+                            } else {
+                                format!("{package}: {error}")
+                            },
+                        }
+                    }
                 },
                 Err(denial) => Outcome {
                     seq,
@@ -350,12 +390,16 @@ pub(crate) fn rollback_with_package_restore(
             done.insert(seq);
             save_rolled_back(sid, &done)?;
             clear_uncertain(sid)?;
-        } else if outcome.status == Status::Skipped {
+        } else if outcome.status == Status::Skipped || not_dispatched {
+            // The marker written above for this entry is the only one: an older one
+            // would have ended this pass before the loop.
             clear_uncertain(sid)?;
         }
-        let pending = outcome.status == Status::Pending;
+        // A failed inverse of any kind may have taken effect in part. Its marker stays, and
+        // nothing older is replayed, so that no later entry replaces or clears it.
+        let stop = matches!(outcome.status, Status::Pending | Status::Failed);
         out.push(outcome);
-        if pending {
+        if stop {
             break;
         }
     }
@@ -652,5 +696,21 @@ mod tests {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/test/unit/session/rollback.rs"
+    ));
+}
+
+#[cfg(test)]
+mod observation_inverse_tests {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test/unit/session/rollback/observation_inverse.rs"
+    ));
+}
+
+#[cfg(test)]
+mod observation_mixed_tests {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test/unit/session/rollback/observation_mixed.rs"
     ));
 }

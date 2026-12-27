@@ -9,8 +9,8 @@ use std::io::{ErrorKind, Read};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-use super::expectations::Profile;
-use crate::agent::util::{atomic_write_with_fsync, ensure_durable_private_dir};
+use super::expectations::{check_transaction, Profile};
+use crate::agent::util::{atomic_write_with_fsync, ensure_durable_private_dir, sync_dir};
 
 const RECORD: &str = "profile.json";
 /// Written after the first record, so a record that is missing later is known to be lost.
@@ -154,6 +154,33 @@ impl Store {
         )
     }
 
+    /// Ends the batch that `begin_install` recorded for `transaction`, if it is still
+    /// unfinished, and returns whether it was. Otherwise nothing is written, whatever other
+    /// transaction is unfinished. For recovery, which cannot know whether an earlier attempt
+    /// already ended the batch. Everything else is as for `finish_install`.
+    ///
+    /// `Ok` in either case means the batch is durably over, so the caller may then drop its
+    /// own evidence of it. After an error the caller must keep that evidence.
+    pub(crate) fn finish_if_pending(
+        &self,
+        transaction: &str,
+        verified_unchanged: bool,
+    ) -> Result<bool, String> {
+        // Checked before anything is read.
+        check_transaction(transaction)?;
+        if self.load_ready()?.pending_for(transaction).is_empty() {
+            // An earlier save may have failed after its rename, and then a power loss could
+            // still bring the batch back. File contents are synced before every rename, so
+            // syncing the directory makes the record that was just read durable.
+            sync_dir(&self.directory).map_err(|_| {
+                "Cannot confirm the component expectations; read them again before continuing"
+            })?;
+            return Ok(false);
+        }
+        self.finish_install(transaction, verified_unchanged)?;
+        Ok(true)
+    }
+
     /// Loads once, and saves once only if the saved record is `Ready` and `change`
     /// succeeds. The errors are fixed text: the underlying ones name paths and input.
     fn change(
@@ -161,7 +188,16 @@ impl Store {
         refused: &str,
         change: impl FnOnce(&mut Profile) -> Result<(), String>,
     ) -> Result<(), String> {
-        let (mut profile, origin) = self
+        let mut profile = self.load_ready()?;
+        change(&mut profile).map_err(|_| refused)?;
+        self.save(&profile).map_err(|_| {
+            "Cannot save the component expectations; read them again before continuing".into()
+        })
+    }
+
+    /// Its errors are fixed text, as for `change`.
+    fn load_ready(&self) -> Result<Profile, String> {
+        let (profile, origin) = self
             .load()
             .map_err(|_| "Cannot read the component expectations")?;
         if origin != Origin::Ready {
@@ -169,10 +205,7 @@ impl Store {
                 "The component expectations are not ready for a package installation".into(),
             );
         }
-        change(&mut profile).map_err(|_| refused)?;
-        self.save(&profile).map_err(|_| {
-            "Cannot save the component expectations; read them again before continuing".into()
-        })
+        Ok(profile)
     }
 
     /// Copies the damaged record, which itself stays untouched until it is replaced.
@@ -281,5 +314,12 @@ mod tests {
 mod installation_tests {
     include!(
         "../../../../../test/unit/yuosd/package_transactions/backend/protection/installation.rs"
+    );
+}
+
+#[cfg(test)]
+mod settlement_tests {
+    include!(
+        "../../../../../test/unit/yuosd/package_transactions/backend/protection/settlement.rs"
     );
 }

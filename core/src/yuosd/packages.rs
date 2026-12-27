@@ -5,10 +5,11 @@ use std::time::Duration;
 
 use crate::caps::{Cap, Scope, Verb};
 use crate::proc::SessionInfo;
-use crate::session::{Mutation, MutationRecord, SessionId};
+use crate::session::{Mutation, MutationRecord, PackageRestoreError, SessionId};
 
 use super::authority::{Authorized, Decision};
 use super::client_identity::ClientIdentity;
+use super::app_store::Refused;
 
 const PACKAGE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
@@ -29,15 +30,74 @@ pub struct PackageState {
     pub held: bool,
 }
 
+/// The message a caller of the original `String` entry points gets. Those callers cannot
+/// tell a refusal for the background component check from another failure; the routes and
+/// the rollback engine use the typed entry points below for that.
+fn legacy_message(refused: Refused) -> String {
+    super::protocol::BrokerError::from(refused).message
+}
+
 pub async fn install(
     state: &super::state::DaemonState,
     params: Value,
     client: &ClientIdentity,
     authority: &Decision,
 ) -> Result<Value, String> {
+    install_typed(state, params, client, authority)
+        .await
+        .map_err(legacy_message)
+}
+
+pub async fn control(
+    state: &super::state::DaemonState,
+    params: Value,
+    client: &ClientIdentity,
+    authority: &Decision,
+) -> Result<Value, String> {
+    control_typed(state, params, client, authority)
+        .await
+        .map_err(legacy_message)
+}
+
+pub async fn restore(
+    state: &super::state::DaemonState,
+    params: Value,
+    client: &ClientIdentity,
+    authority: &Decision,
+) -> Result<Value, String> {
+    restore_typed(state, params, client, authority)
+        .await
+        .map_err(legacy_message)
+}
+
+/// `restore_package_state_typed` for a caller of the original signature, which cannot
+/// tell whether the inverse was dispatched.
+pub fn restore_package_state(
+    mutation_session: &SessionId,
+    mutation_seq: u64,
+    package: &str,
+    previous_version: Option<&str>,
+    was_held: bool,
+) -> Result<Value, String> {
+    restore_package_state_typed(
+        mutation_session,
+        mutation_seq,
+        package,
+        previous_version,
+        was_held,
+    )
+    .map_err(|error| error.to_string())
+}
+
+pub(crate) async fn install_typed(
+    state: &super::state::DaemonState,
+    params: Value,
+    client: &ClientIdentity,
+    authority: &Decision,
+) -> Result<Value, Refused> {
     let mut params = params;
     params["action"] = Value::String("install".to_string());
-    control(state, params, client, authority).await
+    control_typed(state, params, client, authority).await
 }
 
 pub(crate) async fn host_package_intent(
@@ -75,12 +135,24 @@ pub(crate) async fn host_package_intent(
             .ok_or_else(|| BrokerError::unavailable("invalid retained package projection"))?;
         if !records.is_empty() {
             if request.mode == intent::Mode::Recover {
-                let params = json!({"request_id": records[0]["request_id"]});
-                let client = client.clone();
-                let context = crate::paths::RoutedPathContext::capture();
-                tokio::spawn(context.scope(async move {
-                    let _ = transaction_recover(params, &client).await;
-                }));
+                let id = records[0]["request_id"]
+                    .as_str()
+                    .ok_or_else(|| BrokerError::unavailable("invalid retained package projection"))?
+                    .to_string();
+                // A refusal for the background component check is this request's answer.
+                // Nothing is started for it, and nothing for a request that is still active.
+                let admission =
+                    super::package_transactions::admit_detached_recovery(&id, client).await?;
+                if let Some(admission) = admission {
+                    let client = client.clone();
+                    let context = crate::paths::RoutedPathContext::capture();
+                    tokio::spawn(context.scope(async move {
+                        let _ = super::package_transactions::recover_admitted(
+                            &id, &client, admission,
+                        )
+                        .await;
+                    }));
+                }
             }
             return Ok(json!({
                 "version": 1,
@@ -96,6 +168,8 @@ pub(crate) async fn host_package_intent(
                 "status": "permission_ready",
             }));
         }
+        // Before the host authority is resolved: a refusal leaves it untouched.
+        let admission = super::package_transactions::admit(&operation)?;
         let flatpak_plan = if let super::package_transactions::Operation::Flatpak {
             install,
             target,
@@ -123,9 +197,10 @@ pub(crate) async fn host_package_intent(
             operation,
             request.invocation_id.as_str(),
             flatpak_plan,
+            admission,
         )
         .await
-        .map_err(BrokerError::authorization)?;
+        .map_err(|refused| refused.or(BrokerError::authorization))?;
         Ok(json!({
             "version": 1,
             "invocation_id": request.invocation_id.as_str(),
@@ -135,22 +210,22 @@ pub(crate) async fn host_package_intent(
     }
 }
 
-pub async fn control(
+pub(crate) async fn control_typed(
     state: &super::state::DaemonState,
     params: Value,
     client: &ClientIdentity,
     authority: &Decision,
-) -> Result<Value, String> {
+) -> Result<Value, Refused> {
     #[cfg(not(target_os = "linux"))]
     {
         let _ = (state, params, authority);
-        return Err("system package control requires Linux".to_string());
+        return Err("system package control requires Linux".into());
     }
 
     #[cfg(target_os = "linux")]
     {
         if unsafe { libc::geteuid() } != 0 {
-            return Err("system package control requires root yuosd".to_string());
+            return Err("system package control requires root yuosd".into());
         }
         let uid = client.require_uid()?;
         let home = client.require_home_dir()?;
@@ -203,6 +278,10 @@ pub async fn control(
             )
             .await;
         }
+        // Before the administrator confirms and before the capability is spent, so a refusal
+        // costs neither, and before the wait for the APT lock, which the background
+        // component check must not make longer.
+        let _admission = super::app_store::admit_package_request()?;
         if action != "update-index" {
             super::administrator::authorize(uid, super::administrator::Change::Software).await?;
         }
@@ -242,7 +321,7 @@ pub async fn control(
             Some(package) => match query_package_state(package).await {
                 Ok(state) => Some(state),
                 Err(error) => {
-                    return Err(format!("Package metadata outcome is unconfirmed: {error}; do not replay automatically"));
+                    return Err(format!("Package metadata outcome is unconfirmed: {error}; do not replay automatically").into());
                 }
             },
             None => None,
@@ -262,22 +341,22 @@ pub async fn control(
     }
 }
 
-pub async fn restore(
+pub(crate) async fn restore_typed(
     state: &super::state::DaemonState,
     params: Value,
     client: &ClientIdentity,
     authority: &Decision,
-) -> Result<Value, String> {
+) -> Result<Value, Refused> {
     #[cfg(not(target_os = "linux"))]
     {
         let _ = (state, params, client, authority);
-        return Err("system package restore requires Linux".to_string());
+        return Err("system package restore requires Linux".into());
     }
 
     #[cfg(target_os = "linux")]
     {
         if unsafe { libc::geteuid() } != 0 {
-            return Err("system package restore requires root yuosd".to_string());
+            return Err("system package restore requires root yuosd".into());
         }
         client.require_uid()?;
         let mutation_session = required_string(&params, "mutation_session")?;
@@ -316,13 +395,16 @@ pub async fn restore(
     }
 }
 
-pub fn restore_package_state(
+/// Asks Root for the inverse of one recorded package change. Only Root's typed refusal is
+/// reported as `ComponentCheckBusy`; a transport failure or any other answer leaves the
+/// outcome uncertain, whatever its text.
+pub(crate) fn restore_package_state_typed(
     mutation_session: &SessionId,
     mutation_seq: u64,
     package: &str,
     previous_version: Option<&str>,
     was_held: bool,
-) -> Result<Value, String> {
+) -> Result<Value, PackageRestoreError> {
     validate_package_name(package)?;
     if let Some(version) = previous_version {
         validate_version(version)?;
@@ -347,24 +429,31 @@ pub fn restore_package_state(
                     )[..32].to_string(),
                 }),
             ),
-        )?;
+        )
+        .map_err(|error| error.to_string())?;
         if response.ok {
             let receipt = response
                 .result
-                .ok_or("Root package acceptance receipt is missing")?;
+                .ok_or_else(|| "Root package acceptance receipt is missing".to_string())?;
             require_acceptance(&receipt)?;
             Ok(receipt)
         } else {
-            Err(response
-                .error
+            let error = response.error;
+            if error.as_ref().is_some_and(|error| {
+                super::app_store::is_component_check_refusal(&error.code, error.data.as_ref())
+            }) {
+                return Err(PackageRestoreError::ComponentCheckBusy);
+            }
+            Err(error
                 .map(|error| error.message)
-                .unwrap_or_else(|| "yuosd package restore failed".to_string()))
+                .unwrap_or_else(|| "yuosd package restore failed".to_string())
+                .into())
         }
     }
     #[cfg(not(target_os = "linux"))]
     {
         let _ = (mutation_session, mutation_seq, previous_version, was_held);
-        Err("system package restore requires Linux".to_string())
+        Err("system package restore requires Linux".to_string().into())
     }
 }
 
@@ -503,7 +592,7 @@ pub(crate) fn restore_in_process(
     package: &str,
     previous_version: Option<&str>,
     was_held: bool,
-) -> Result<Value, String> {
+) -> Result<Value, PackageRestoreError> {
     #[cfg(target_os = "linux")]
     {
         validate_restore_record(
@@ -525,6 +614,11 @@ pub(crate) fn restore_in_process(
                 mutation_seq,
             },
         )
+        .map_err(|refused| match refused {
+            // Root refused before it spent, recorded or dispatched anything.
+            Refused::ComponentCheck(_) => PackageRestoreError::ComponentCheckBusy,
+            Refused::Failed(message) => message.into(),
+        })
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -538,7 +632,7 @@ pub(crate) fn restore_in_process(
             previous_version,
             was_held,
         );
-        Err("Package rollback requires Linux".into())
+        Err(String::from("Package rollback requires Linux").into())
     }
 }
 
@@ -572,6 +666,30 @@ pub async fn transaction_recover(
         let _ = (params, client);
         Err(super::protocol::BrokerError::unavailable(
             "Package transactions require Linux",
+        ))
+    }
+}
+
+/// Marks a system component that is already removed as retired. It changes no package.
+///
+/// The request names only the component. The caller comes from the verified identity, and
+/// `package_transactions::retire_component` checks it before it confirms, locks or reads.
+pub(crate) async fn retire_component(
+    params: Value,
+    client: &ClientIdentity,
+) -> Result<Value, super::protocol::BrokerError> {
+    #[cfg(target_os = "linux")]
+    {
+        let request: super::wire::requests::ComponentRetire = serde_json::from_value(params)
+            .map_err(|_| super::protocol::BrokerError::execution("Invalid component request"))?;
+        super::package_transactions::retire_component(client, request.component()).await?;
+        Ok(json!({"component": request.component(), "retired": true}))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (params, client);
+        Err(super::protocol::BrokerError::unavailable(
+            "Retiring a system component requires Linux",
         ))
     }
 }

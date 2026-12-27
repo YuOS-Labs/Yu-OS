@@ -208,11 +208,18 @@ fn rollback_scoped(
                 session_id.as_str()
             ))
         })?;
+    // Set only by Root's typed refusal of an inverse, never by an error's text.
+    let component_check_busy = std::cell::Cell::new(false);
     let mut restore = |session: &SessionId, seq, package: &str, version: Option<&str>, held| {
         let authority = package_authority.map_err(|error| error.clone())?;
         super::packages::restore_in_process(
             state, client, authority, session, seq, package, version, held,
         )
+        .inspect_err(|error| {
+            if matches!(error, session::PackageRestoreError::ComponentCheckBusy) {
+                component_check_busy.set(true);
+            }
+        })
     };
     let mut completion = |session: &SessionId, seq, package: &str, version: Option<&str>, held| {
         super::packages::inverse_completion_in_process(client, session, seq, package, version, held)
@@ -254,6 +261,14 @@ fn rollback_scoped(
         })
         .map(|entry| format!("{}#{}: {}", entry.verb, entry.seq, entry.detail))
         .collect::<Vec<_>>();
+    if !incomplete.is_empty() && component_check_busy.get() {
+        // The pass ended at an inverse Root never dispatched. Entries undone before it stay
+        // recorded as undone, and the transaction stays open as after any failed pass.
+        let restored = state
+            .insert_transaction(handle)
+            .map_err(BrokerError::from);
+        return Err(finish_busy_rollback(&rolled_back, restored));
+    }
     if !incomplete.is_empty() {
         return Err(restore_handle_after_error(
             state,
@@ -285,6 +300,57 @@ fn fail_new_session(session_id: &SessionId, stage: &str, error: String) -> Strin
     match session::end(session_id, SessionStatus::Failed) {
         Ok(()) => format!("{stage}: {error}"),
         Err(cleanup) => format!("{stage}: {error}; marking session failed: {cleanup}"),
+    }
+}
+
+/// The reply for a pass that Root's typed refusal ended. Call it only with that evidence.
+///
+/// The messages are fixed: an entry's detail can quote a package, a path or a provider
+/// error. Only a pass whose single unfinished entry is that package inverse may be
+/// requested again as it is; entries undone before it stay undone.
+fn rollback_busy_error(entries: &[RollbackOutcome]) -> BrokerError {
+    use crate::session::RollbackStatus::{AlreadyDone, Failed, Restored};
+
+    let unfinished = entries
+        .iter()
+        .filter(|entry| !matches!(entry.status, Restored | AlreadyDone))
+        .collect::<Vec<_>>();
+    if let [entry] = unfinished.as_slice() {
+        if entry.status == Failed && entry.verb == "sys.package" {
+            return BrokerError::unavailable(
+                "The system components are being checked, so one package change was not \
+                 undone and its inverse was not sent. Request the rollback again shortly",
+            );
+        }
+    }
+    BrokerError::execution(
+        "Transaction rollback is incomplete: one package inverse was not sent while the \
+         system components were being checked, and other entries were not undone. \
+         Inspect the transaction before another rollback",
+    )
+}
+
+/// The final reply for a pass that Root's typed refusal ended, given the result of putting
+/// the transaction handle back, which the caller does exactly once.
+///
+/// Only a restored handle allows the reply that may suggest another rollback. Otherwise
+/// the transaction's state is unconfirmed: the reply keeps the kind and audit class of
+/// the restoring error, replaces its message with fixed text, drops its data and suggests
+/// no retry.
+fn finish_busy_rollback(
+    entries: &[RollbackOutcome],
+    restored: Result<(), BrokerError>,
+) -> BrokerError {
+    match restored {
+        Ok(()) => rollback_busy_error(entries),
+        Err(mut error) => {
+            error.message = "Transaction rollback is incomplete. The transaction handle could \
+                             not be restored. Check the transaction status before taking \
+                             further action."
+                .into();
+            error.data = None;
+            error
+        }
     }
 }
 
@@ -333,4 +399,12 @@ fn required_string(params: &Value, key: &str) -> Result<String, String> {
         .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned)
         .ok_or_else(|| format!("missing required string parameter: {key}"))
+}
+
+#[cfg(test)]
+mod rollback_busy_tests {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test/unit/yuosd/rollback_busy.rs"
+    ));
 }

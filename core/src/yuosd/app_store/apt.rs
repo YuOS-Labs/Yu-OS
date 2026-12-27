@@ -13,7 +13,6 @@ use serde_json::{json, Value};
 
 use crate::approvals::system_review::{self as reviews, DeliveryPackage, DeliveryReview};
 use crate::apps::{debian, store};
-use crate::i18n::tr;
 use crate::provenance::runtime::PackageRef;
 
 use super::{apps_root, root, secure_directory, MutationFence, Prepared};
@@ -234,11 +233,18 @@ pub(crate) async fn run_bounded(
     .map_err(|error| error.to_string())?
 }
 
+/// One `name TAB state LF` row for every package dpkg knows.
+const PACKAGE_STATES: &str = "--showformat=${Package}\\t${db:Status-Status}\\n";
+
+/// The one reply for every unfinished or unreadable package state. It names no
+/// package or path.
+const REPAIR_REQUIRED: &str = "REPAIR_REQUIRED: Software on this computer has not finished \
+    installing. Open Settings, choose Check for Updates, then try again.";
+
 /// Packages an interrupted installation left half set up.
 pub(crate) async fn half_installed_packages() -> Result<Vec<String>, String> {
-    let format = "--showformat=${Package}\\t${db:Status-Status}\\n";
     let packages =
-        run("/usr/bin/dpkg-query", vec!["--show".into(), format.into()], None, None).await?;
+        run("/usr/bin/dpkg-query", vec!["--show".into(), PACKAGE_STATES.into()], None, None).await?;
     Ok(packages
         .stdout_string()
         .lines()
@@ -248,45 +254,41 @@ pub(crate) async fn half_installed_packages() -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// Finishes what an interrupted installation left half set up. Returns the
-/// packages that still cannot be set up.
-pub(crate) async fn finish_packages() -> Result<Vec<String>, String> {
-    let unfinished = half_installed_packages().await?;
-    // dpkg leaves its unsaved changes here when it is cut off.
-    let cut_off = std::fs::read_dir("/var/lib/dpkg/updates")
-        .is_ok_and(|mut unsaved| unsaved.next().is_some());
-    if unfinished.is_empty() && !cut_off {
-        return Ok(unfinished);
+/// Decides from one observation whether more software may be set up. Anything
+/// unfinished, unknown or unreadable is refused; nothing is repaired.
+fn check_package_readiness(
+    rows: Result<&[u8], String>,
+    pending_updates: Result<bool, String>,
+) -> Result<(), String> {
+    let refuse = || REPAIR_REQUIRED.to_string();
+    // dpkg leaves its unsaved changes behind when it is cut off.
+    if pending_updates.map_err(|_| refuse())? {
+        return Err(refuse());
     }
-    let mut command = ["/usr/bin/dpkg", "--configure", "-a"].map(String::from).to_vec();
-    if unfinished.iter().any(|name| name == "yuos-core") {
-        // Setting it up restarts yuosd, which would cut dpkg off again. Services
-        // instead change at the next start, as after a system update.
-        command.insert(0, "SYSTEMD_OFFLINE=1".into());
+    let rows = std::str::from_utf8(rows.map_err(|_| refuse())?).map_err(|_| refuse())?;
+    let rows = rows.strip_suffix('\n').ok_or_else(refuse)?;
+    for row in rows.split('\n') {
+        let (name, state) = row.split_once('\t').ok_or_else(refuse)?;
+        if name.is_empty() || !matches!(state, "installed" | "config-files" | "not-installed") {
+            return Err(refuse());
+        }
     }
-    // One failing package fails the command after the others are set up.
-    let _ = run("/usr/bin/env", command, None, None).await;
-    half_installed_packages().await
+    Ok(())
 }
 
-/// Refuses more software while some of it is half set up.
+/// Refuses more software while some of it is half set up. Reads only; finishing
+/// an interrupted installation is left to Check for Updates.
 pub(crate) async fn require_finished_packages() -> Result<(), String> {
-    let unfinished = finish_packages().await?;
-    if unfinished.is_empty() {
-        return Ok(());
-    }
-    if unfinished.iter().any(|name| name.starts_with("yuos-") && !store::app_package_name(name)) {
-        return Err(tr(
-            "Yu OS has not finished updating. Try again later, or update it in Settings.",
-            "Yu OS 还没有更新完成。请稍后重试，或在“设置”中更新。",
-        )
-        .into());
-    }
-    let names = unfinished.join(", ");
-    Err(tr(
-        format!("{names} has not finished installing. Try again later, or uninstall it."),
-        format!("{names} 还没有安装完成。请稍后重试，或将其卸载。"),
-    ))
+    let pending_updates = std::fs::read_dir("/var/lib/dpkg/updates")
+        .and_then(|mut unsaved| unsaved.next().transpose())
+        .map(|unsaved| unsaved.is_some())
+        .map_err(|error| error.to_string());
+    let packages =
+        run("/usr/bin/dpkg-query", vec!["--show".into(), PACKAGE_STATES.into()], None, None).await;
+    check_package_readiness(
+        packages.as_ref().map(|output| output.stdout.as_slice()).map_err(String::clone),
+        pending_updates,
+    )
 }
 
 fn arguments(cache: &Path, selected: &store::AptPackage, install: bool) -> Vec<String> {
@@ -465,6 +467,7 @@ pub(super) async fn prepare(
     let _transaction = TRANSACTION
         .try_lock()
         .map_err(|_| "Another App package transaction is active")?;
+    require_finished_packages().await?;
     let selected = catalog.apt_package(record)?;
     let current = super::super::packages::query_package_state(&selected.package).await?;
     if let Some(version) = current.version.as_deref() {
@@ -478,7 +481,6 @@ pub(super) async fn prepare(
     let cache = root.join("archives");
     secure_directory(&cache, 0o700)?;
     secure_directory(&cache.join("partial"), 0o700)?;
-    require_finished_packages().await?;
     let before = status_digest()?;
     let mut planning = arguments(&cache, selected, false);
     planning.insert(0, "--print-uris".into());
@@ -924,5 +926,13 @@ mod tests {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/test/unit/yuosd/app_store/apt.rs"
+    ));
+}
+
+#[cfg(test)]
+mod readiness_tests {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test/unit/yuosd/app_store/unfinished.rs"
     ));
 }

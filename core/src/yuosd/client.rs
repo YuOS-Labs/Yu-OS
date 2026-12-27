@@ -90,7 +90,10 @@ fn transport_error(fault: Fault) -> String {
 fn requires_root_peer(command: super::routes::Command) -> bool {
     matches!(command,
         super::routes::Command::SystemPackageStatus
+        // Its refusal lets a rollback send an inverse again, so it must come from Root.
+        | super::routes::Command::SystemPackageRestore
         | super::routes::Command::SystemPackageRecover
+        | super::routes::Command::SystemComponentRetire
         | super::routes::Command::AppStoreAptHook)
         || command == super::routes::Command::AppSessionRegister
         || command == super::routes::Command::AppSessionCheckLive
@@ -392,5 +395,21 @@ mod tests {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/test/unit/yuosd/client.rs"
+    ));
+}
+
+#[cfg(test)]
+mod retire_route_tests {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test/unit/yuosd/retire_route.rs"
+    ));
+}
+
+#[cfg(test)]
+mod restore_peer_tests {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test/unit/yuosd/restore_peer.rs"
     ));
 }
