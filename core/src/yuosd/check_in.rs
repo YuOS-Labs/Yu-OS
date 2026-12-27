@@ -152,7 +152,7 @@ fn save(path: &Path, state: &State) -> Result<(), String> {
     crate::agent::util::atomic_write_with_fsync(path, &bytes).map_err(|error| error.to_string())
 }
 
-fn system() -> &'static str {
+pub(super) fn system() -> &'static str {
     let release = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
     match crate::sysinfo::parse_os_release(&release).get("ID").map(String::as_str) {
         Some("yuos") => "yuos",
@@ -162,7 +162,7 @@ fn system() -> &'static str {
     }
 }
 
-async fn environment() -> Result<&'static str, String> {
+pub(super) async fn environment() -> Result<&'static str, String> {
     let container = detect_virt("--container").await?;
     Ok(match container.as_str() {
         "none" if detect_virt("--vm").await? == "none" => "physical",
@@ -182,7 +182,7 @@ async fn detect_virt(kind: &str) -> Result<String, String> {
 }
 
 /// `0.1.0+r20261227.01` for a release, `0.1.0` for a build from source.
-fn version() -> &'static str {
+pub(super) fn version() -> &'static str {
     match crate::BUILD_VERSION.split_once(':') {
         Some((_epoch, version)) if version.contains("+r") => version,
         _ => env!("CARGO_PKG_VERSION"),

@@ -55,7 +55,8 @@ Surface firmware without a timed Unlimited mode reports 100% from the saved
 policy; `yuosd` enforces it by releasing the Smart Charging hold.
 The check-in switch (`check-in-status`, `enable-check-in` and
 `disable-check-in`) uses the same route to create or remove
-`/etc/yuos/no-check-in`.
+`/etc/yuos/no-check-in`, and the crash report switch (`crash-reports-status`,
+`enable-crash-reports` and `disable-crash-reports`) `/etc/yuos/crash-reports`.
 The Users list authenticates Debian's system bus by the kernel credentials of
 the connected socket. It still checks the exact Root-owned AccountsService
 owner for account details.

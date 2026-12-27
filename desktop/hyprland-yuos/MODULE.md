@@ -229,8 +229,10 @@ its normal graphics backend.
 Before greetd starts, the OS hides the text cursor on its configured graphics
 VT only. Mode changes can still briefly blank the display; the login PAM path
 and the ordinary text consoles keep their normal behavior.
-The local flow is Language, Keyboard, Network, Models, Account, Time zone and
-Appearance, then Required drivers if the desktop cannot start without one. It
+The local flow is Language, Keyboard, Network, Models, Account, Time zone, Crash
+reports and Appearance, then Required drivers if the desktop cannot start without one.
+Crash reports has no choice made in advance; "Send" creates `/etc/yuos/crash-reports`
+for [`yuosd`](../../core/src/yuosd/crash_reports.rs). It
 omits Network if already connected on entry; Required drivers can still open it.
 Continuing from Keyboard with another
 layout restarts Cage once through `yuos-greeter`, because Cage reads the layout
@@ -246,6 +248,7 @@ passes it in `LANGUAGE`, or the language chosen for that App in Settings
 (`~/.config/yuos/app-languages.json`), so an App changes when it is opened again.
 The rest of the desktop changes at the next sign-in, which also hands the language
 to the user's service manager and session bus: they outlive a sign-in.
+What an App prints goes to the journal under its ID, such as `journalctl -t yuos-settings`.
 `yuos-app-launch` also passes [`desktop-session.env`](session/desktop-session.env), which makes GTK and Qt
 Apps open files with Yu OS's own picker instead of the one built into their toolkit.
 The Dock, Launchpad and shortcuts start signed Apps without `yu app`, so it also gives them

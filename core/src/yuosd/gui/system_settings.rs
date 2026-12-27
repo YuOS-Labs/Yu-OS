@@ -11,6 +11,7 @@ use crate::i18n::{current_locale, tr, translate, LocalizedStr};
 use crate::notifications::NotificationService;
 use crate::yuosd::protocol::BrokerError;
 use crate::yuosd::wire::requests::{SystemSettings, SystemSettingsAction};
+use crate::yuosd::{check_in, crash_reports};
 
 static CHANGE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -158,23 +159,29 @@ pub(super) async fn request(params: Value, owner: u32) -> Result<Value, BrokerEr
                 "无法读取电池充电设置",
             )));
     }
-    if matches!(
-        action,
-        SystemSettingsAction::CheckInStatus
-            | SystemSettingsAction::EnableCheckIn
-            | SystemSettingsAction::DisableCheckIn
-    ) {
+    type Switch = (fn() -> bool, fn(bool) -> std::io::Result<()>);
+    const CHECK_IN: Switch = (check_in::enabled, check_in::set_enabled);
+    const CRASH_REPORTS: Switch = (crash_reports::enabled, crash_reports::set_enabled);
+    let switch = match action {
+        SystemSettingsAction::CheckInStatus => Some((CHECK_IN, None)),
+        SystemSettingsAction::EnableCheckIn => Some((CHECK_IN, Some(true))),
+        SystemSettingsAction::DisableCheckIn => Some((CHECK_IN, Some(false))),
+        SystemSettingsAction::CrashReportsStatus => Some((CRASH_REPORTS, None)),
+        SystemSettingsAction::EnableCrashReports => Some((CRASH_REPORTS, Some(true))),
+        SystemSettingsAction::DisableCrashReports => Some((CRASH_REPORTS, Some(false))),
+        _ => None,
+    };
+    if let Some(((enabled, set_enabled), change)) = switch {
         if request.account.is_some()
             || request.decision_model.is_some()
             || request.monthly_units.is_some()
             || request.notification_preferences.is_some()
             || request.model_id.is_some()
         {
-            return Err(BrokerError::execution("Invalid check-in settings request"));
+            return Err(BrokerError::execution("Invalid switch request"));
         }
-        if !matches!(action, SystemSettingsAction::CheckInStatus) {
-            let enable = matches!(action, SystemSettingsAction::EnableCheckIn);
-            crate::yuosd::check_in::set_enabled(enable).map_err(|error| {
+        if let Some(on) = change {
+            set_enabled(on).map_err(|error| {
                 BrokerError::execution(tr(
                     format!("Could not save the setting: {error}"),
                     format!("无法存储此设置：{error}"),
@@ -185,7 +192,7 @@ pub(super) async fn request(params: Value, owner: u32) -> Result<Value, BrokerEr
                 serde_json::json!({"owner_uid": owner, "action": action}),
             );
         }
-        return Ok(json!({ "enabled": crate::yuosd::check_in::enabled() }));
+        return Ok(json!({ "enabled": enabled() }));
     }
     if matches!(
         action,

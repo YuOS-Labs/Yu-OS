@@ -142,6 +142,9 @@ pub enum SystemSettingsAction {
     CheckInStatus,
     EnableCheckIn,
     DisableCheckIn,
+    CrashReportsStatus,
+    EnableCrashReports,
+    DisableCrashReports,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -1627,6 +1627,16 @@ impl AppServiceManager {
     }
 }
 
+/// Keeps what an App prints in the journal under its ID, as `yuos-app-launch` does.
+fn journal(app_id: &str) -> std::io::Result<std::process::Stdio> {
+    use std::io::Write;
+
+    let mut stream = std::os::unix::net::UnixStream::connect("/run/systemd/journal/stdout")?;
+    // As sd_journal_stream_fd(3): no unit, priority 6, plain lines, no forwarding.
+    stream.write_all(format!("{app_id}\n\n6\n0\n0\n0\n0\n").as_bytes())?;
+    Ok(std::os::fd::OwnedFd::from(stream).into())
+}
+
 async fn spawn_official_app_native(
     app: &crate::apps::App,
     owner_uid: u32,
@@ -1680,7 +1690,7 @@ async fn spawn_official_app_native(
         .current_dir(&app.dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(journal(app_id).unwrap_or_else(|_| Stdio::null()))
         .envs(&desktop_env)
         .env("HOME", &owner.home)
         .env("USER", &owner.username)

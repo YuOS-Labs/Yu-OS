@@ -198,6 +198,7 @@ pub async fn run(options: ServerOptions) -> Result<(), DaemonError> {
         super::battery_charge::spawn_maintenance();
         super::log_index::spawn();
         super::check_in::spawn();
+        super::crash_reports::spawn();
     }
     spawn_heartbeat();
     let serve = async move {

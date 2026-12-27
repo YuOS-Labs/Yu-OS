@@ -47,6 +47,7 @@ pub mod config;
 pub mod context;
 pub mod context_events;
 pub mod conversations;
+pub(crate) mod crash_reports;
 pub mod credentials;
 pub mod desktop;
 pub mod widgets;
