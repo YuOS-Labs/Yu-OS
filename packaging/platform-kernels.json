@@ -266,14 +266,19 @@
       "source": "https://gitlab.freedesktop.org/libfprint/libfprint/-/tree/6f9479c3d55f847c1b3769f28ceb99227f9858cf"
     },
     "nvidia-modules": {
-      "url": "https://download.nvidia.com/XFree86/NVIDIA-kernel-module-source/NVIDIA-kernel-module-source-615.78.08.tar.xz",
-      "sha256": "17b4f3d195a5ab1fad9aa1f195c9d3a4ad03aceda18bb9fb68a8bd33d7a000f6",
+      "url": "https://download.nvidia.com/XFree86/NVIDIA-kernel-module-source/NVIDIA-kernel-module-source-620.85.02.tar.xz",
+      "sha256": "536c6c2d7c85c18b6c763f35a4e8070713b39b45cd5d0c911613b1985f9bd9b8",
       "source": "https://download.nvidia.com/XFree86/NVIDIA-kernel-module-source/"
     },
     "nvidia-userspace": {
-      "url": "https://download.nvidia.com/XFree86/Linux-aarch64/615.78.08/NVIDIA-Linux-aarch64-615.78.08.run",
-      "sha256": "5076011350181e81a031f0fd012fe35fe4be37c7820d651fb7aaa894af447a37",
-      "source": "https://download.nvidia.com/XFree86/Linux-aarch64/615.78.08/"
+      "url": "https://download.nvidia.com/XFree86/Linux-aarch64/620.85.02/NVIDIA-Linux-aarch64-620.85.02.run",
+      "sha256": "877d18c040c4a02246ef0a58df343dc606a3593adb9fc342bc49e6fd36f8bdf2",
+      "source": "https://download.nvidia.com/XFree86/Linux-aarch64/620.85.02/"
+    },
+    "nvidia-recipes": {
+      "url": "https://codeload.github.com/omacom/omarchy-pkgs/tar.gz/4e35fb8966ddc323ce94e00d20d825cbee208d7b",
+      "sha256": "115ab61eef6e14976955e33b2a7a4f52fc48a3ced0a604ef7e6b31d52d8ca5fa",
+      "source": "https://github.com/omacom/omarchy-pkgs/tree/4e35fb8966ddc323ce94e00d20d825cbee208d7b/pkgbuilds/linux-omarchy-aarch64-modules"
     },
     "n1x-proart-p14-audio": {
       "url": "https://dlcdnets.asus.com/pub/ASUS/nb/Image/Driver/Audio/49783/Audio_Driver_ARM_Cirrus_Z_V1.0.678.52824Sub3_49783.exe",
@@ -333,7 +338,7 @@
                          "n1x-surface-laptop-ultra-keyboard.patch", "n1x-surface-laptop-ultra-jack.patch",
                          "n1x-surface-laptop-ultra-power-button.patch", "n1x-surface-laptop-ultra-sleep.patch",
                          "n1x-surface-laptop-ultra-wifi.patch", "n1x-surface-laptop-ultra-dock.patch"],
-      "gpu": ["nvidia-modules", "nvidia-userspace"],
+      "gpu": ["nvidia-modules", "nvidia-userspace", "nvidia-recipes"],
       "nvidia_carveout": true,
       "speaker_firmware": "n1x-proart-p14-audio"
     },
@@ -341,7 +346,7 @@
       "arch": "arm64",
       "release": "7.3.0-72-yuos",
       "dtbs": true,
-      "gpu": ["nvidia-modules", "nvidia-userspace"]
+      "gpu": ["nvidia-modules", "nvidia-userspace", "nvidia-recipes"]
     }
   }
 }

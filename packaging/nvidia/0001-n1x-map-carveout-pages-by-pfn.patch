@@ -95,7 +95,7 @@ From: Teo Casares, https://gist.github.com/teo-casares/8b64949638e1952602a7f435b
  #if defined(NVCPU_X86_64)
      if (unencrypted)
 @@ -1229,12 +1228,54 @@
-         prot = cached ? PAGE_KERNEL : NV_PGPROT_UNCACHED(PAGE_KERNEL);
+         prot = cached ? PAGE_KERNEL : pgprot_noncached(PAGE_KERNEL);
      }
  #endif
 -    ptr = vmap(pages, page_count, VM_MAP, prot);

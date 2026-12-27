@@ -20,11 +20,12 @@ LIBRARIES = (
 OWN = Path(__file__).resolve().parents[1] / "packaging/nvidia"
 
 
-def build_nvidia_modules(archive, version, release, tree, work, stage, *, carveout=False):
+def build_nvidia_modules(archive, recipes, version, release, tree, work, stage, *, carveout=False):
     driver = work / "nvidia-source"
     extract(archive, driver)
-    recipe = work / "pkgbuilds/linux-omarchy-aarch64"
-    fixes = sorted(recipe.glob("nvidia-*.patch"))
+    prefix = "pkgbuilds/linux-omarchy-aarch64-modules/"
+    extract(recipes, work / "nvidia-recipes", prefixes=(prefix + "nvidia-",))
+    fixes = sorted((work / "nvidia-recipes" / prefix).glob("nvidia-*.patch"))
     if not fixes:
         raise ValueError("the pinned ARM recipe is missing its NVIDIA driver fixes")
     for path in fixes + sorted(OWN.glob("*.patch")):

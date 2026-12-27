@@ -11,21 +11,20 @@ its receiver in sync for the first time.
 ---
 --- a/src/common/displayport/src/dp_configcaps.cpp
 +++ b/src/common/displayport/src/dp_configcaps.cpp
-@@ -239,8 +239,16 @@
-         if (isDpInTunnelingSupported() && bOverrideDpcdRevFromDia)
+@@ -224,8 +224,16 @@
+         if (AuxRetry::ack == status)
          {
              NvU32 diaDpcdRev = bus.getDirect()->getDpTunnelingDownstreamDpcdRev();
 +            NvU8 mstmCap = 0;
- 
--            if ((DRF_VAL(_DPCD, _REV, _MAJOR, diaDpcdRev) == NV_DPCD_REV_MAJOR_1) &&
++
 +            //
 +            // MST needs DP 1.2, so an MST hub is no DP 1.1 sink. Taken for one,
 +            // it is sent MST but its own MST mode is never turned on.
 +            //
 +            bus.read(NV_DPCD_MSTM, &mstmCap, sizeof mstmCap);
-+
-+            if (FLD_TEST_DRF(_DPCD, _MSTM, _CAP, _NO, mstmCap) &&
-+                (DRF_VAL(_DPCD, _REV, _MAJOR, diaDpcdRev) == NV_DPCD_REV_MAJOR_1) &&
-                 (DRF_VAL(_DPCD, _REV, _MINOR, diaDpcdRev) == NV_DPCD_REV_MINOR_1))
-             {
-                 DP_PRINTF(DP_NOTICE,
+ 
+             bDpTunDiaReportsDp11 =
++                FLD_TEST_DRF(_DPCD, _MSTM, _CAP, _NO, mstmCap) &&
+                 (DRF_VAL(_DPCD, _REV, _MAJOR, diaDpcdRev) == NV_DPCD_REV_MAJOR_1) &&
+                 (DRF_VAL(_DPCD, _REV, _MINOR, diaDpcdRev) == NV_DPCD_REV_MINOR_1);
+         }

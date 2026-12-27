@@ -329,10 +329,11 @@ def nvidia_package(profile, source, provenance, work, out, kernel_version):
     from nvidia_platform import build_nvidia_modules, stage_nvidia_userspace
 
     release = profile["release"]
-    version = "615.78.08"
+    version = "620.85.02"
     stage = work / "nvidia"
     carveout = profile.get("nvidia_carveout", False)
-    build_nvidia_modules(source["nvidia-modules"], version, release, work / "linux", work, stage, carveout=carveout)
+    build_nvidia_modules(source["nvidia-modules"], source["nvidia-recipes"], version, release, work / "linux", work,
+                         stage, carveout=carveout)
     stage_nvidia_userspace(source["nvidia-userspace"], version, work, stage)
     options = stage / "usr/lib/modprobe.d/90-yuos-nvidia.conf"
     options.parent.mkdir(parents=True)
@@ -346,7 +347,7 @@ def nvidia_package(profile, source, provenance, work, out, kernel_version):
     grub.parent.mkdir(parents=True)
     grub.write_text(f'GRUB_TOP_LEVEL="/boot/vmlinuz-{release}"\n', encoding="utf-8")
     package(
-        stage, out, "yuos-nvidia-platform", version + "+yuos5" + profile.get("revision", ""), profile["arch"],
+        stage, out, "yuos-nvidia-platform", version + "+yuos1" + profile.get("revision", ""), profile["arch"],
         f"linux-image-{release.lower()} (= {kernel_version}), libglvnd0, libegl1, libgl1, libgbm1, libx11-6, libxext6, libvulkan1, "
         "libnvidia-egl-gbm1, libnvidia-egl-wayland1",
         "Matched NVIDIA platform kernel modules and driver libraries", provenance,
