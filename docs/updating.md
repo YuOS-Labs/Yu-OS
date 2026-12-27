@@ -1026,9 +1026,11 @@ a signed GUI an exact read, without opening a broader filesystem grant.
 On matched `yuos-core`, Desktop and Settings builds, **System & accounts → System
 Updates** checks the configured signed Yu OS APT channel. It lists installed
 Yu OS packages with newer versions, including any administrator holds.
-**Download and prepare** asks a standard account for an administrator's password, downloads the
-checked versions, and schedules installation at the next restart. Use
-**Restart and install** after saving your work, or **Cancel scheduled install**.
+**Download update** asks a standard account for an administrator's password, downloads the
+checked versions with a progress bar, and schedules installation at the next restart.
+Nothing is installed or restarted while the desktop runs: a restart, from Settings,
+the power menu or the restart reminder, installs it before sign-in. Use
+**Restart and install** after saving your work, or **Cancel**.
 The restart allows the authenticated requester, but not other signed-in
 sessions, and still respects systemd-logind inhibitors.
 The offline service runs before sign-in, verifies the result, and reboots
@@ -1050,7 +1052,10 @@ This installs newer `yuos-core`, `yuos-base` and `yuos-desktop`
 packages, and on NVIDIA N1x computers [the kernel and drivers](#kernel-and-drivers-on-nvidia-n1x).
 Desktop includes its selected Desktop Shell. The controller
 refuses removals other than the retired `yuos-framework`, `yuos-agent` and `yuos-agent-desktop` and old N1x kernels, held packages
-and plans that require installing or changing other packages. Coordinated App dependency changes may require an
+and plans that remove or replace other packages. New dependencies of the checked packages
+come from the archives in `/etc/apt/sources.list`, which APT verifies with the distribution keyring
+(a source marked `trusted=` is left out); they are downloaded and hash-verified with the update and
+install with it. Other App dependency changes may require an
 administrator APT transaction and logout; independently published Apps still
 use their existing App update path. Debian security updates are unchanged.
 Installation still goes through the release security floor and its
