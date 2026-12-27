@@ -931,6 +931,7 @@ end
 -- Genie minimize. The window stays where it is until the Shell's overlay shows a snapshot of it there and
 -- calls yuos_genie_covered. Hiding it any earlier leaves a gap before the animation.
 local yuos_genie_waiting = {}
+-- Minimized windows, each with the display it was on.
 local yuos_minimized_windows = {}
 
 local function yuos_genie_enabled()
@@ -946,6 +947,9 @@ end
 
 local function yuos_minimize(win)
     yuos_genie_waiting[win.stable_id] = nil
+    if win.workspace and win.workspace.addressable_name ~= "special:minimized" then
+        yuos_minimized_windows[win.stable_id] = win.monitor and win.monitor.name
+    end
     hl.dispatch(hl.dsp.window.move({ workspace = "special:minimized", follow = false, window = win }))
 end
 
@@ -996,8 +1000,10 @@ hl.on("window.close", function(win)
     yuos_minimized_windows[win.stable_id] = nil
 end)
 
+-- A window comes back on the display it was minimized on, or here once that display is gone.
 local function yuos_restore(win)
-    local ws = hl.get_active_workspace()
+    local display = yuos_minimized_windows[win.stable_id]
+    local ws = type(display) == "string" and hl.get_active_workspace(display) or hl.get_active_workspace()
     if not ws then
         return
     end
@@ -1008,6 +1014,7 @@ local function yuos_restore(win)
         window = win,
     }))
 end
+_G.yuos_restore = yuos_restore
 
 -- App lock. The windows of a locked App stay minimized, and out of every picture of the screen, until
 -- the Shell has asked for the owner's password. The Shell says which Apps are locked, by window class;
@@ -1095,7 +1102,7 @@ hl.on("window.class", yuos_catch_locked)
 
 hl.on("window.move_to_workspace", function(win, ws)
     if ws.addressable_name == "special:minimized" then
-        yuos_minimized_windows[win.stable_id] = true
+        yuos_minimized_windows[win.stable_id] = yuos_minimized_windows[win.stable_id] or true
         return
     end
     if yuos_minimized_windows[win.stable_id] then

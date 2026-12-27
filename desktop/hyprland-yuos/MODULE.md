@@ -357,7 +357,9 @@ Minimizing is a request: clients, the compositor title bar and the Dock raise
 The window stays on screen until the overlay shows its snapshot in the same
 place and calls `yuos_genie_covered`; only then does it move to
 `special:minimized`. The config minimizes it directly when Genie is off, or
-after one second if the Shell does not answer.
+after one second if the Shell does not answer. A window on a display without a
+Dock goes to the Dock of the main display without the animation. Every way back
+goes through `yuos_restore`, which returns a window to the display it was on.
 The windows of a locked App also stay in `special:minimized`, however it was
 started or activated. The Shell's
 [`AppLock.qml`](../desktop-shell/native/caelestia/services/AppLock.qml) decides
