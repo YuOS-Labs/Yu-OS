@@ -105,6 +105,7 @@ Scope {
                         opacity: win.shown ? 1 : 0
 
                         sourceComponent: Wallpaper {
+                            display: screenScope.modelData.name
                             onReadyChanged: {
                                 if (ready)
                                     win.shown = true;

@@ -21,21 +21,50 @@ Searcher {
     readonly property string systemWallpaper: "/usr/share/backgrounds/yuos/yuos-default.jpg"
 
     property bool showPreview: false
-    property int activeWorkspaceId: 1
+    property int lastWorkspaceId: 1
+    readonly property int activeWorkspaceId: workspaceOn(Quiet.primaryDisplayName)
+    // By desktop, and by display for those with a picture of their own.
     property var spaceWallpapers: ({})
     property bool pathChangedByWatch: false
-    readonly property string current: showPreview ? previewPath : forWorkspace(activeWorkspaceId)
+    readonly property string current: showPreview ? previewPath : pictureOn(Quiet.primaryDisplayName, activeWorkspaceId)
     property string previewPath
     property string actualCurrent
     property bool previewColourLock
     property bool pendingPreviewClear
 
+    // The name of a display changes with its port, so its picture is kept by model, left to right.
+    function displayKey(display: string): string {
+        const model = Quickshell.screens.find(screen => screen.name === display)?.model;
+        const same = Quickshell.screens.filter(screen => screen.model === model).sort((a, b) => a.x - b.x || a.y - b.y);
+        return `${model} ${same.findIndex(screen => screen.name === display) + 1}`;
+    }
+
+    // Until the compositor answers, the desktop shown last.
+    function workspaceOn(display: string): int {
+        return Hypr.monitors.values.find(output => output.name === display)?.activeWorkspace?.id ?? lastWorkspaceId;
+    }
+
+    function pictureOn(display: string, wsId: int): string {
+        return spaceWallpapers[displayKey(display)] || spaceWallpapers[wsId] || actualCurrent || systemWallpaper;
+    }
+
     function forWorkspace(wsId: int): string {
-        const key = String(wsId > 0 ? wsId : 1);
-        const mapped = spaceWallpapers ? spaceWallpapers[key] : "";
-        if (typeof mapped === "string" && mapped.length > 0)
-            return mapped;
-        return actualCurrent || systemWallpaper;
+        const workspace = Hypr.workspaces.values.find(ws => ws.id === wsId);
+        return pictureOn(workspace?.monitor?.name ?? Quiet.primaryDisplayName, wsId);
+    }
+
+    // Changes only this display: what the others show is first saved as their own.
+    // The main display has a picture for every desktop instead of one of its own.
+    function setWallpaperForDisplay(display: string, path: string): void {
+        const next = Object.assign({}, spaceWallpapers);
+        for (const screen of Quickshell.screens) {
+            if (screen.name !== Quiet.primaryDisplayName)
+                next[displayKey(screen.name)] = pictureOn(screen.name, workspaceOn(screen.name));
+        }
+        const key = displayKey(display);
+        next[key in next ? key : activeWorkspaceId] = path;
+        spaceWallpapers = next;
+        spaceWallpapersFile.setText(JSON.stringify(next));
     }
 
     function isVideo(path: string): bool {
@@ -105,7 +134,7 @@ Searcher {
     }
 
     function setWallpaper(path: string): void {
-        setWallpaperForWorkspace(activeWorkspaceId, path);
+        setWallpaperForDisplay(Quiet.primaryDisplayName, path);
         actualCurrent = path;
         Quickshell.execDetached(["caelestia", "wallpaper", "-f", path, ...smartArg]);
     }
@@ -147,6 +176,17 @@ Searcher {
             root.setWallpaper(path);
         }
 
+        function getForDisplay(display: string): string {
+            return root.pictureOn(display, root.workspaceOn(display));
+        }
+
+        function setForDisplay(display: string, path: string): void {
+            root.setWallpaperForDisplay(display, path);
+            // The sign-in screen shows this one.
+            if (display === Quiet.primaryDisplayName)
+                pathFile.setText(path);
+        }
+
         function setForWorkspace(wsId: int, path: string): void {
             root.setWallpaperForWorkspace(wsId, path);
         }
@@ -171,7 +211,7 @@ Searcher {
         onLoaded: {
             const n = parseInt(text().trim(), 10);
             if (!isNaN(n) && n >= 1)
-                root.activeWorkspaceId = n;
+                root.lastWorkspaceId = n;
         }
     }
 
@@ -228,6 +268,8 @@ Searcher {
     }
 
     FileView {
+        id: pathFile
+
         path: root.currentNamePath
         watchChanges: true
         printErrors: false
@@ -249,8 +291,8 @@ Searcher {
                 });
             } else if (wall) {
                 if (userChanged) {
-                    // Apply wallpaper changes from Settings to the currently active desktop space.
-                    root.setWallpaperForWorkspace(root.activeWorkspaceId, wall);
+                    // Another App chose a picture.
+                    root.setWallpaperForDisplay(Quiet.primaryDisplayName, wall);
                 } else {
                     root.actualCurrent = wall;
                 }

@@ -91,6 +91,10 @@ as its default wallpaper, shared with the boot and login screens. The common
 Host exposes it read-only under `/usr`. The Shell migrates only the exact
 saved path to its retired bundled default; custom selections still take
 precedence. The wallpaper fills each display with an aspect-preserving crop.
+The main display has a picture for each desktop and every other display one of
+its own, both in `~/.cache/yuos/space-wallpapers.json`. Settings sets them with
+the `wallpaper setForDisplay` IPC call. An App that writes `path.txt` changes the
+main display, whose picture that file always holds.
 Mission Control and Launchpad draw a video wallpaper as the frame it starts on,
 which `first_frame.py` saves in `~/.cache/yuos/first-frames` when it is chosen.
 
