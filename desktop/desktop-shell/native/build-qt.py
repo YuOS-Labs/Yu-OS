@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import fcntl
 import hashlib
 import json
+import lzma
 import os
 from pathlib import Path
 import re
@@ -144,6 +145,29 @@ def build(cache, jobs):
     return prefix
 
 
+def strip(path):
+    """Strip an ELF file but keep its function names, compressed as MiniDebugInfo.
+
+    systemd-coredump reads them, so a crash record says where the Shell failed.
+    """
+    def symbols(*options):
+        listing = run("nm", "--format=posix", "--defined-only", *options, path, capture=True)
+        return re.findall(r"^(\S+) ([A-Za-z]) ", listing, re.MULTILINE)
+
+    exported = {name for name, _ in symbols("--dynamic")}
+    functions = {name for name, kind in symbols() if kind in "Tt"} - exported
+    with tempfile.TemporaryDirectory() as work:
+        keep, debug, names, section = (Path(work) / name for name in ("keep", "debug", "names", "section"))
+        if functions:
+            keep.write_text("\n".join(sorted(functions)) + "\n")
+            run("objcopy", "--only-keep-debug", path, debug)
+            run("objcopy", "--strip-all", f"--keep-symbols={keep}", debug, names)
+            section.write_bytes(lzma.compress(names.read_bytes()))
+        run("strip", "--strip-unneeded", path)
+        if functions:
+            run("objcopy", f"--add-section=.gnu_debugdata={section}", path)
+
+
 def stage(prefix, destination):
     lock = json.loads(LOCK.read_bytes())
     base = destination / INSTALL_DIR
@@ -209,7 +233,7 @@ def stage(prefix, destination):
     def finalize_elf(item):
         resource, rpath = item
         run("patchelf", "--set-rpath", rpath, resource)
-        run("strip", "--strip-unneeded", resource)
+        strip(resource)
 
     if elf_tasks:
         with ThreadPoolExecutor(max_workers=min(os.cpu_count() or 4, len(elf_tasks))) as pool:
@@ -218,7 +242,7 @@ def stage(prefix, destination):
     binary = destination / "usr/bin/yuos-desktop-shell"
     run("patchelf", "--set-rpath",
         "$ORIGIN/../resources/usr/share/yuos-desktop-shell/qt/lib", binary)
-    run("strip", "--strip-unneeded", binary)
+    strip(binary)
 
 
 def main():
