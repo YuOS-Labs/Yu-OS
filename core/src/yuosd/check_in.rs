@@ -1,15 +1,17 @@
-//! Tells Yu OS once a week that this computer is in use, so the project knows
-//! how many there are.
+//! Tells Yu OS that this computer is in use when a week or month starts, so the
+//! project knows how many there are.
 //!
-//! The server adds one to a weekly total. Nothing that identifies the computer
-//! is sent: the id is random, changes every week and only keeps a retry from
-//! counting twice. `/etc/yuos/no-check-in` turns it off; Settings creates and
-//! removes that file.
+//! The server adds one to the totals of that week, month and year. The computer
+//! itself says which of them it was not counted in yet, so nothing that
+//! identifies it is sent: the id is random, new for each check-in and only keeps
+//! a retry from counting twice. `/etc/yuos/no-check-in` turns it off; Settings
+//! creates and removes that file.
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
+use chrono::Datelike;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -17,14 +19,34 @@ use serde_json::json;
 /// never counted.
 const SERVER: &str = "YUOS_CHECK_IN_URL";
 
+/// UTC, so a trip to another time zone changes nothing.
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+struct Periods {
+    /// Weeks start on Monday, like the first day of the common era.
+    week: i32,
+    month: u32,
+    year: i32,
+}
+
+impl Periods {
+    fn now() -> Self {
+        let today = chrono::Utc::now().date_naive();
+        Self {
+            week: (today.num_days_from_ce() - 1) / 7,
+            month: today.month(),
+            year: today.year(),
+        }
+    }
+}
+
 #[derive(Default, Serialize, Deserialize)]
 struct State {
-    /// The week in which this computer was first counted.
-    first_week: Option<u64>,
-    /// The latest week, its id and whether the server has counted it.
-    week: u64,
-    id: String,
-    counted: bool,
+    /// The week of the first check-in.
+    first_week: Option<i32>,
+    /// When the server last counted this computer.
+    counted: Option<Periods>,
+    /// The check-in it has not confirmed yet, with its id.
+    pending: Option<(Periods, String)>,
 }
 
 pub fn spawn() {
@@ -42,7 +64,7 @@ pub fn spawn() {
             tokio::time::sleep(wait).await;
             wait = Duration::from_secs(10 * 60);
             if let Err(error) = check_in(&server).await {
-                tracing::debug!(%error, "weekly check-in failed");
+                tracing::debug!(%error, "check-in failed");
             }
         }
     });
@@ -75,27 +97,41 @@ async fn check_in(server: &str) -> Result<(), String> {
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default();
-    let week = this_week();
-    if state.week == week && state.counted {
+    let now = Periods::now();
+    if state.counted == Some(now) {
         return Ok(());
     }
-    if state.week != week {
-        state.week = week;
-        state.id = uuid::Uuid::new_v4().simple().to_string();
-        state.counted = false;
-        // Saved before it is sent, so a restart repeats the same id.
-        save(&path, &state)?;
-    }
-    let first_week = *state.first_week.get_or_insert(week);
+    let id = match &state.pending {
+        Some((periods, id)) if *periods == now => id.clone(),
+        _ => {
+            let id = uuid::Uuid::new_v4().simple().to_string();
+            // Saved before it is sent, so a restart repeats the same id.
+            state.pending = Some((now, id.clone()));
+            save(&path, &state)?;
+            id
+        }
+    };
+    let new_year = state.counted.is_none_or(|last| last.year != now.year);
+    let first_in: Vec<&str> = [
+        ("week", state.counted.is_none_or(|last| last.week != now.week)),
+        ("month", new_year || state.counted.is_none_or(|last| last.month != now.month)),
+        ("year", new_year),
+    ]
+    .into_iter()
+    .filter_map(|(period, first)| first.then_some(period))
+    .collect();
+    // 0 only for the very first check-in. Four weeks are enough to see how many
+    // computers stay in use.
+    let age = state.first_week.map_or(0, |first| (now.week - first).clamp(1, 5));
     reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
         .build()
         .map_err(|error| error.to_string())?
         .post(server)
         .json(&json!({
-            "id": state.id,
-            // Four weeks are enough to see how many computers stay in use.
-            "age": week.saturating_sub(first_week).min(5),
+            "id": id,
+            "first_in": first_in,
+            "age": age,
             "system": system(),
             "environment": environment().await?,
             "arch": std::env::consts::ARCH,
@@ -105,23 +141,15 @@ async fn check_in(server: &str) -> Result<(), String> {
         .await
         .and_then(reqwest::Response::error_for_status)
         .map_err(|error| error.to_string())?;
-    state.counted = true;
+    state.first_week.get_or_insert(now.week);
+    state.counted = Some(now);
+    state.pending = None;
     save(&path, &state)
 }
 
 fn save(path: &Path, state: &State) -> Result<(), String> {
     let bytes = serde_json::to_vec(state).map_err(|error| error.to_string())?;
     crate::agent::util::atomic_write_with_fsync(path, &bytes).map_err(|error| error.to_string())
-}
-
-/// Weeks start on Monday, UTC. 1970-01-01 was a Thursday.
-fn this_week() -> u64 {
-    let days = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
-        / (24 * 60 * 60);
-    (days + 3) / 7
 }
 
 fn system() -> &'static str {

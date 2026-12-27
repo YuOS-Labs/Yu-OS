@@ -309,12 +309,13 @@ yu agent chat  # interactive REPL with cross-app memory
 
 ## How we count installations
 
-Once a week `yuosd` tells `api.yuos.io` that the computer is in use, and our
-server adds one to a total. The [request](core/src/yuosd/check_in.rs) has the
-system, whether it is a physical or virtual machine, a container or WSL, the
-processor type, the Yu OS version, how many weeks ago the computer was first
-counted (up to five) and a random id that changes every week. We don't store the
-IP address and can't tell one computer from another.
+When a week or month starts, `yuosd` tells `api.yuos.io` that the computer is in
+use, and our server adds one to its totals. The
+[request](core/src/yuosd/check_in.rs) has the system, whether it is a physical or
+virtual machine, a container or WSL, the processor type, the Yu OS version, whether
+it is the computer's first check-in of the week, month or year, how many weeks ago
+it was first counted (up to five) and a random id that is used once. We don't store
+the IP address and can't tell one computer from another.
 
 To turn it off, use **Settings › Privacy & Security** or run
 `sudo touch /etc/yuos/no-check-in`.

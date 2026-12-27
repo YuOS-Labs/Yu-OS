@@ -45,9 +45,9 @@ Environment=YUOSD_AGENTD_LEASE_SECS=900
 # external systemd .timer is needed. Set YUOSD_HEARTBEAT=off to disable.
 Environment=YUOSD_HEARTBEAT=on
 Environment=YUOSD_HEARTBEAT_INTERVAL_SECS=60
-# Once a week, tell Yu OS that this computer is in use, so the project knows how
-# many there are. Nothing that identifies it is sent. To turn it off, use
-# Settings › Privacy & Security or `touch /etc/yuos/no-check-in`.
+# When a week or month starts, tell Yu OS that this computer is in use, so the
+# project knows how many there are. Nothing that identifies it is sent. To turn it
+# off, use Settings › Privacy & Security or `touch /etc/yuos/no-check-in`.
 Environment=YUOS_CHECK_IN_URL=https://api.yuos.io/v1/checkins
 RuntimeDirectory=yuos
 RuntimeDirectoryMode=0751

@@ -53,7 +53,7 @@ the same route to read and persist hardware charge policy across standard Linux
 `power_supply` thresholds and Microsoft Surface SSAM Smart Charging.
 Surface firmware without a timed Unlimited mode reports 100% from the saved
 policy; `yuosd` enforces it by releasing the Smart Charging hold.
-The weekly check-in switch (`check-in-status`, `enable-check-in` and
+The check-in switch (`check-in-status`, `enable-check-in` and
 `disable-check-in`) uses the same route to create or remove
 `/etc/yuos/no-check-in`.
 The Users list authenticates Debian's system bus by the kernel credentials of
