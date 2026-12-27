@@ -179,7 +179,8 @@ While a desktop action is in flight, only the latest absolute window or
 workspace focus request waits to be sent. Clicking the still-active workspace
 during a switch requests a return to it. Relative navigation, toggles, close and
 other mutations are not queued. The Shell does not retry sent requests.
-Right-clicking an App pins it in the Shell's private data.
+Right-clicking an App pins it in the Shell's private data. The default pins are in
+`Quiet.qml` only. Launchpad is always in the Dock: it can be moved, not unpinned.
 `services/AppProgress.qml` draws how far a copy or a download is round the App's
 icon. Apps report it with the session bus signal
 `com.canonical.Unity.LauncherEntry.Update`, which other Linux docks read too.

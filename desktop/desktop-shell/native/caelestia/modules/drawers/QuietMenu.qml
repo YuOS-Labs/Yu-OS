@@ -3146,6 +3146,7 @@ StyledWindow {
                     }
 
                     PinMenuItem {
+                        visible: root.pinId !== DesktopMenu.launchpad
                         label: Quiet.pins.includes(root.pinId)
                             ? Tr.tr("Unpin from panel")
                             : Tr.tr("Pin to panel")

@@ -311,7 +311,12 @@ Singleton {
             .filter(id => typeof id === "string" && id.trim().length > 0 && id.length <= 255)
             .map(id => dockId(id) || id);
         const deduped = [...new Set(valid)].slice(0, 24);
-        return deduped.length > 0 ? deduped : defaultPins;
+        if (deduped.length === 0)
+            return defaultPins;
+        // Launchpad is always in the Dock, also for pins saved before it existed.
+        if (!deduped.includes(DesktopMenu.launchpad))
+            deduped.splice(1, 0, DesktopMenu.launchpad);
+        return deduped;
     }
     readonly property var byDesktopId: new Map(DesktopEntries.applications.values
         .map(entry => [entry.id, entry]))
@@ -750,14 +755,14 @@ Singleton {
         const normalized = dockId(id) || id;
         if (pins.includes(normalized))
             preferences.pins = pins.filter(pin => pin !== normalized);
-        else if (pins.length < 24 && (normalized === DesktopMenu.launchpad || desktopEntry(normalized) || dockRows.has(normalized)))
+        else if (pins.length < 24 && (desktopEntry(normalized) || dockRows.has(normalized)))
             preferences.pins = [...pins, normalized];
     }
 
     // Pin (or move) an app to a dock position; a negative index appends.
     function pinAt(id: string, dockIndex: int): void {
         const normalized = dockId(id) || id;
-        if (normalized !== DesktopMenu.launchpad && !desktopEntry(normalized) && !dockRows.has(normalized))
+        if (!desktopEntry(normalized) && !dockRows.has(normalized))
             return;
         const pinnedSet = new Set(pins);
         pinnedSet.delete(normalized);

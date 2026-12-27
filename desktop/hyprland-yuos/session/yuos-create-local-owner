@@ -179,13 +179,6 @@ def initialize_home(account, data):
         quiet_prefs = json.dumps({
             "appearance": "light" if data["light"] else "dark",
             "themePreset": "daylight" if data["light"] else "obsidian",
-            "pins": [
-                "com.yuos.Files",
-                "com.yuos.Browser",
-                "com.yuos.Term",
-                "com.yuos.Store",
-                "com.yuos.Launcher",
-            ],
         }) + "\n"
         write(home / ".local/share/yuos/apps/desktop-shell/desktop-shell/quiet-desktop.json", quiet_prefs)
         write(home / ".local/share/yuos/apps/desktop-shell/quiet-desktop.json", quiet_prefs)
