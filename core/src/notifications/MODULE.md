@@ -32,7 +32,7 @@ source bound use a deterministic `app:sha256:<digest>` encoding.
 The delivery App and native presenter use separate `app:notify` and
 `app:yuos-notifications` source IDs.
 The service stores display-only sender, theme
-icon, popup timeout and transient metadata, never caller-provided authority.
+icon, popup timeout, transient metadata and the text of a Copy button, never caller-provided authority.
 The additive SQLite v1 → v2 upgrade preserves every existing record and
 preference; the wire notification schema remains backwards-compatible v1.
 Owner and source are immutable and jointly partition deduplication.

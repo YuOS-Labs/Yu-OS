@@ -40,6 +40,7 @@ fn validate(request: AppNotificationRequest) -> Result<Intent, BrokerError> {
             expire_ms,
             transient,
             dedupe_key,
+            copy,
         } => {
             let mut draft = NotificationDraft::new(
                 SOURCE_NAMESPACE,
@@ -57,6 +58,7 @@ fn validate(request: AppNotificationRequest) -> Result<Intent, BrokerError> {
                 icon: icon.as_str().into(),
                 expire_ms,
                 transient,
+                copy: copy.map(|text| text.as_str().to_owned()),
             });
             draft.dedupe_key = dedupe_key.map(|key| key.as_str().to_owned());
             draft.validate().map_err(service_error)?;
@@ -97,6 +99,7 @@ fn validate(request: AppNotificationRequest) -> Result<Intent, BrokerError> {
                 icon: "com.yuos.Notifications".into(),
                 expire_ms: -1,
                 transient: false,
+                copy: None,
             });
             draft.validate().map_err(service_error)?;
             Ok(Intent::Send(draft))

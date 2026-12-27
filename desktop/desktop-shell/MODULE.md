@@ -204,7 +204,8 @@ ordinary Linux apps the Shell is also the session's
 and popups, live only as long as the Shell and never reach the broker. Popups
 open where the bar's menus do and pile up under the latest one; pointing at
 them fans them out. Clicking one runs the app's default action, or focuses the
-app if it has none. Dragging or swiping one off the edge of the screen
+app if it has none. One whose app gave it something to copy, such as a sign-in
+code, has a Copy button. Dragging or swiping one off the edge of the screen
 dismisses it, here and in the drawer.
 The drawer's History page also shows dismissed notifications. It reads the
 Host's records with `yu __notification-history` when opened; closed

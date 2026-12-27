@@ -2807,6 +2807,10 @@ msgstr "给植物浇水"
 msgid "Options"
 msgstr "选项"
 
+#: services/NotifData.qml
+msgid "Copy"
+msgstr "复制"
+
 #: modules/drawers/NotificationEntry.qml
 msgid "Report a bug"
 msgstr "报告问题"

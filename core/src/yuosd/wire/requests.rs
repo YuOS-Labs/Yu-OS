@@ -1238,6 +1238,9 @@ pub enum AppNotificationRequest {
         transient: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         dedupe_key: Option<Name<128>>,
+        /// What the notification's Copy button puts on the clipboard.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        copy: Option<Text<1024>>,
     },
     Close {
         id: Token<64>,

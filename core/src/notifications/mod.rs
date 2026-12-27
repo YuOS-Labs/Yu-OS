@@ -216,6 +216,9 @@ pub struct NotificationPresentation {
     pub icon: String,
     pub expire_ms: i32,
     pub transient: bool,
+    /// What the Copy button puts on the clipboard, such as a sign-in code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy: Option<String>,
 }
 
 impl NotificationPresentation {
@@ -235,6 +238,9 @@ impl NotificationPresentation {
             return Err(NotificationError::Invalid(
                 "expire_ms must be -1, 0, or a positive signed 32-bit integer".into(),
             ));
+        }
+        if let Some(copy) = &self.copy {
+            validate_text("copy", copy, 256, false)?;
         }
         Ok(())
     }

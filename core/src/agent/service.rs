@@ -3323,6 +3323,7 @@ fn task_notification_draft(
             icon: "com.yuos.Agent".to_string(),
             expire_ms: 10_000,
             transient: false,
+            copy: None,
         });
     }
     if activity_id.is_some() {

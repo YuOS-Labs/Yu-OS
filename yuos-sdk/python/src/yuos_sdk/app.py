@@ -174,8 +174,11 @@ def data_dir() -> Path:
     return path
 
 
-def notify(summary: str, body: str = "") -> Dict[str, Any]:
-    """Post a system notification from this App (`ui.notify`)."""
+def notify(summary: str, body: str = "", copy: str = "") -> Dict[str, Any]:
+    """Post a system notification from this App (`ui.notify`).
+
+    `copy` gives it a Copy button for that text, such as a sign-in code.
+    """
     if not isinstance(summary, str) or not summary.strip():
         raise ValueError("notify: summary must be a non-empty string")
     if not os.environ.get("YUOS_SESSION"):
@@ -189,6 +192,8 @@ def notify(summary: str, body: str = "") -> Dict[str, Any]:
         "expire_ms": 0,
         "transient": False,
     }
+    if copy:
+        payload["copy"] = copy
     deadline = time.time_ns() // 1_000_000 + 10_000
     return call_json_with_stdin_binary(
         os.environ.get("YUOS_KERNEL_BIN", "/usr/local/bin/yu"),

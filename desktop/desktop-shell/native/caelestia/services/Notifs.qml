@@ -145,6 +145,7 @@ Singleton {
                 urgency: command.urgency,
                 expireTimeout: command.expire_ms,
                 ephemeral: command.transient,
+                copy: command.copy ?? "",
                 popup
             });
             list = [entry, ...list];

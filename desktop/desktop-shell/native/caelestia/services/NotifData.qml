@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Services.Notifications
 import Caelestia.Config
+import Caelestia.I18n
 
 QtObject {
     id: notif
@@ -23,13 +24,16 @@ QtObject {
     readonly property string appId: remote ? remote.desktopEntry : source.replace(/^app:/, "")
     readonly property string picture: remote?.image ?? ""
     property string sessionId
+    // Offered with a Copy button, such as a sign-in code.
+    property string copy
     property int urgency: remote?.urgency ?? NotificationUrgency.Normal
     property int expireTimeout: urgency === NotificationUrgency.Critical ? 0 : remote?.expireTimeout ?? -1
     // Rings until it is stopped, so the lock screen offers its buttons too.
     readonly property bool alarm: remote?.hints["category"] === "x-yuos.alarm"
     // Its App is locked, so what it says is not shown.
     readonly property bool hidden: !alarm && AppLock.hides(appId, appName)
-    readonly property list<var> actions: remote ? [...remote.actions].filter(a => a.identifier !== "default" && a.text) : []
+    readonly property list<var> actions: remote ? [...remote.actions].filter(a => a.identifier !== "default" && a.text)
+        : copy ? [{ text: Tr.tr("Copy"), invoke: () => copyText() }] : []
 
     readonly property double time: Date.now()
 
@@ -105,6 +109,11 @@ QtObject {
             Notifs.feedback(notif, "activated", { action: "default" });
         }
         popup = false;
+    }
+
+    function copyText(): void {
+        Quickshell.clipboardText = copy;
+        close();
     }
 
     function close(): void {
