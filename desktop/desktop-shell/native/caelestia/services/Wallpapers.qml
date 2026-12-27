@@ -180,11 +180,13 @@ Searcher {
             return root.pictureOn(display, root.workspaceOn(display));
         }
 
-        function setForDisplay(display: string, path: string): void {
+        // True tells the caller apart from a Shell without this call, which exits with 0 as well.
+        function setForDisplay(display: string, path: string): bool {
             root.setWallpaperForDisplay(display, path);
             // The sign-in screen shows this one.
             if (display === Quiet.primaryDisplayName)
                 pathFile.setText(path);
+            return true;
         }
 
         function setForWorkspace(wsId: int, path: string): void {
