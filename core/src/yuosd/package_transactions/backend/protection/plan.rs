@@ -5,7 +5,10 @@
 //! known direct dependencies.
 //!
 //! It is a pure function of its arguments. It reads, saves and solves nothing, and an `Ok`
-//! replaces neither the authorization of the request nor any later check.
+//! replaces neither the authorization of the request nor any later check. `check_with` makes
+//! the one observation a plan with removals needs and saves nothing either.
+
+use std::future::Future;
 
 use super::manifest::Component;
 use super::profile::Health;
@@ -56,6 +59,26 @@ pub(in super::super) fn check_plan(
         .collect();
     check_roots(&judged, targets)?;
     snapshot.check_removals(&removed)
+}
+
+/// `check_plan` over the state `read` observes now, for the complete plan of one simulation.
+///
+/// A plan that removes nothing passes without a read. Otherwise `read` runs exactly once,
+/// and a failed read is the unknown state: its error can quote what it read, so it is
+/// dropped. Nothing is saved and no lock is taken.
+pub(in super::super) async fn check_with<Read>(
+    actions: &[Action],
+    targets: &[&str],
+    read: impl FnOnce() -> Read,
+) -> Result<(), String>
+where
+    Read: Future<Output = Result<Snapshot, String>>,
+{
+    if actions.iter().all(|action| action.version.is_some()) {
+        return Ok(());
+    }
+    let snapshot = read().await.ok();
+    check_plan(snapshot.as_ref(), actions, targets)
 }
 
 /// Whether `action` only purges the configuration left by a retired component, and nothing

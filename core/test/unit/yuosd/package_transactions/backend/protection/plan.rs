@@ -179,3 +179,5 @@ fn plan_unknown_only_blocks_removals() {
         check_plan(evidence, &[], &[]).unwrap();
     }
 }
+
+include!("current_plan.rs");

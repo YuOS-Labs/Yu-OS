@@ -15,8 +15,8 @@ mod startup;
 use super::Action;
 use profile_store::Store;
 pub(super) use installs::{begin_components, finish_components};
-#[expect(unused_imports, reason = "Pending integration with the full package plan")]
-pub(super) use plan::check_plan;
+pub(super) use plan::check_with;
+pub(super) use source::current;
 pub(in crate::yuosd) use source::retire_request;
 pub(in crate::yuosd) use startup::check_components;
 

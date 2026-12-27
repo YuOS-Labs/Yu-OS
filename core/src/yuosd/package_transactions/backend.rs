@@ -493,7 +493,7 @@ pub(super) async fn prepare(
         )
         .await?
     };
-    protection::check_roots(&actions, &removal_targets(operation))?;
+    protection::check_with(&actions, &removal_targets(operation), protection::current).await?;
     if official_store {
         for action in &actions {
             let Some(version) = &action.version else {

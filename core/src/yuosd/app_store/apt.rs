@@ -525,6 +525,7 @@ pub(super) async fn prepare(
     if status_digest()? != before {
         return Err("Installed packages changed during preparation; prepare the App again".into());
     }
+    with_staging(&root, async {
     secure_directory(&root, 0o755)?;
     let cache = root.join("archives");
     secure_directory(&cache, 0o700)?;
@@ -554,6 +555,62 @@ pub(super) async fn prepare(
         return Err("APT did not prepare a bounded concrete package transaction".into());
     }
     prepare_packages(owner, id, Some(record), catalog, before, files, DeliveryContext::WebStore).await
+    })
+    .await
+}
+
+/// Starts every reply for a request directory that could not be created or
+/// could not be removed again. It names no path.
+const STAGING_UNAVAILABLE: &str = "App Store request staging is unavailable";
+
+/// Whether `prepare` failed in the request directory itself rather than in the
+/// work done inside it. Such a failure is a service fault, not a refusal.
+pub(super) fn staging_unavailable(error: &str) -> bool {
+    error.starts_with(STAGING_UNAVAILABLE)
+}
+
+/// The failure reason with the request directory and its request name taken
+/// out, so a reply locates nothing in protected state.
+fn without_staging_path(root: &Path, error: &str) -> String {
+    let mut reason = error.to_string();
+    let hidden = [
+        (Some(root.to_string_lossy()), "<staging>"),
+        (root.file_name().map(|name| name.to_string_lossy()), "<request>"),
+    ];
+    for (text, label) in hidden {
+        if let Some(text) = text.filter(|text| !text.is_empty()) {
+            reason = reason.replace(text.as_ref(), label);
+        }
+    }
+    reason
+}
+
+/// Runs `work` inside a request directory made by this call alone. Anything
+/// already at `root`, a symbolic link included, is refused untouched and `work`
+/// never starts. A failure of `work` removes the directory again; success keeps
+/// it for review. A removal that fails is reported together with the failure
+/// that caused it.
+async fn with_staging<T>(
+    root: &Path,
+    work: impl std::future::Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    use std::os::unix::fs::DirBuilderExt;
+    // `mkdir` neither follows a final symbolic link nor adopts an existing object.
+    std::fs::DirBuilder::new()
+        .mode(0o755)
+        .create(root)
+        .map_err(|error| format!("{STAGING_UNAVAILABLE}: {}", error.kind()))?;
+    let error = match work.await {
+        Ok(value) => return Ok(value),
+        Err(error) => without_staging_path(root, &error),
+    };
+    match std::fs::remove_dir_all(root) {
+        Ok(()) => Err(error),
+        Err(cleanup) => Err(format!(
+            "{STAGING_UNAVAILABLE}: {error}; cleanup failed: {}",
+            cleanup.kind()
+        )),
+    }
 }
 
 pub(crate) async fn prepare_packages(
@@ -981,6 +1038,14 @@ mod simulation_tests {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/test/unit/yuosd/app_store/simulate.rs"
+    ));
+}
+
+#[cfg(test)]
+mod staging_tests {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test/unit/yuosd/app_store/staging.rs"
     ));
 }
 

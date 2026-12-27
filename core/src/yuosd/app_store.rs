@@ -537,16 +537,14 @@ pub async fn prepare(params: Value, client: &ClientIdentity) -> Result<Value, Br
     // `apt::prepare` uses the APT transaction lock. Nothing is staged yet.
     let _admission = admit_package_request()?;
     let request_id = uuid::Uuid::new_v4().simple().to_string();
-    let directory = root().join("staging").join(&request_id);
-    secure_directory(&directory, 0o755).map_err(BrokerError::unavailable)?;
+    // It makes the request directory itself, after its read-only checks pass,
+    // and removes it again when the preparation it then starts fails.
     let plan = match apt::prepare(owner_uid, &request_id, &record, &catalog).await {
         Ok(plan) => plan,
-        Err(error) => {
-            std::fs::remove_dir_all(&directory).map_err(|cleanup| {
-                BrokerError::unavailable(format!("{error}; cleanup failed: {cleanup}"))
-            })?;
-            return Err(BrokerError::authorization(error));
+        Err(error) if apt::staging_unavailable(&error) => {
+            return Err(BrokerError::unavailable(error));
         }
+        Err(error) => return Err(BrokerError::authorization(error)),
     };
     let review_id = plan.reviews.iter().find(|review| review.app_id == app_id)
         .ok_or_else(|| BrokerError::authorization("APT plan has no selected App review"))?

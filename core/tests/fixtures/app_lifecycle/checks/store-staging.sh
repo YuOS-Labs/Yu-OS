@@ -25,7 +25,14 @@ block = after(prepare, 'let root = directory(id)?;')
 end = 'let cache = root.join("archives");'
 after(block, end)
 (out / 'parser.rs').write_text(parser)
-(out / 'preflight.rs').write_text('{' + block.split(end)[0] + '\n}\n')
+prefix = block.split(end)[0]
+if 'with_staging(' in prefix:
+    marker = 'with_staging(&root, async {'
+    assert prefix.count(marker) == 1
+    work = after(prefix, marker)
+    assert 'secure_directory(&root, 0o755)?;' in work
+    prefix = prefix.split(marker)[0] + 'secure_directory(&root, 0o755)?;'
+(out / 'preflight.rs').write_text('{' + prefix + '\n}\n')
 PY
 
 cat > "$out/test.rs" <<'RS'
