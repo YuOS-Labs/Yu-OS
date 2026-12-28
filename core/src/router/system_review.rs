@@ -68,6 +68,15 @@ fn present(review: &SystemReview) -> Result<(), String> {
 
 /// Prints the open reviews for the Shell, one line whenever they change.
 fn watch() -> Result<Option<String>, String> {
+    // Exit with the Shell: a watch left behind keeps a yuosd request in
+    // flight forever and uses up the owner's request slots.
+    let parent = std::os::unix::process::parent_id();
+    if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM, 0, 0, 0) } != 0 {
+        return Err(format!("watch parent: {}", std::io::Error::last_os_error()));
+    }
+    if std::os::unix::process::parent_id() != parent {
+        return Ok(None);
+    }
     let mut seen = None;
     let mut shown = String::new();
     loop {
