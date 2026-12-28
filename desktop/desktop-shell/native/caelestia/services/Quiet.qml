@@ -554,41 +554,18 @@ Singleton {
     }
 
     function icon(desktopId: string): url {
-        if (desktopId === DesktopMenu.files)
-            return Quickshell.shellPath("assets/dock/files.svg");
         if (desktopId === DesktopMenu.browser)
             return Quickshell.shellPath("assets/dock/browser.svg");
-        if (desktopId === DesktopMenu.terminal)
-            return Quickshell.shellPath("assets/dock/terminal.svg");
-        if (desktopId === DesktopMenu.store)
-            return Quickshell.shellPath("assets/dock/store.svg");
         if (desktopId === DesktopMenu.launchpad)
             return Quickshell.shellPath("assets/dock/launchpad.svg");
-        if (desktopId === DesktopMenu.launcher)
-            return Quickshell.shellPath("assets/dock/launcher.svg");
-        if (desktopId === "com.yuos.Settings")
-            return Quickshell.shellPath("assets/dock/settings.svg");
-        if (desktopId === "com.yuos.Edit")
-            return Quickshell.shellPath("assets/dock/edit.svg");
-        if (desktopId === "com.yuos.Screenshot")
-            return Quickshell.shellPath("assets/dock/screenshot.svg");
-        if (desktopId === "com.yuos.Player")
-            return Quickshell.shellPath("assets/dock/player.svg");
         if (desktopId === "com.yuos.Office")
             return Quickshell.shellPath("assets/dock/office.svg");
-        if (desktopId === "com.yuos.Calendar" || desktopId === "com.yuos.PanelCalendarButton")
-            return Quickshell.shellPath("assets/dock/calendar.svg");
-        if (desktopId === "com.yuos.Mail" || desktopId === "thunderbird" || desktopId === "org.mozilla.Thunderbird")
-            return Quickshell.shellPath("assets/dock/mail.svg");
-        if (desktopId === "com.yuos.Workspace")
-            return Quickshell.shellPath("assets/dock/workspace.svg");
         const entry = desktopEntry(desktopId);
         if (entry?.icon) {
-            if (entry.icon.startsWith("/"))
-                return "file://" + entry.icon;
-            const entryIcon = Quickshell.iconPath(entry.icon, true);
+            const entryIcon = entry.icon.startsWith("/") ? "file://" + entry.icon : Quickshell.iconPath(entry.icon, true);
+            // An update of the app may have replaced the icon under the same name.
             if (entryIcon)
-                return entryIcon;
+                return `${entryIcon}?revision=${entry.revision}`;
         }
         const direct = Quickshell.iconPath(desktopId, true);
         if (direct)

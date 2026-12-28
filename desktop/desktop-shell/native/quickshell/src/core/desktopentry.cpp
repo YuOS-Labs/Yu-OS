@@ -216,6 +216,7 @@ void DesktopEntry::updateState(const ParsedDesktopEntryData& newState) {
 	this->bNoDisplay = newState.noDisplay;
 	this->bComment = newState.comment;
 	this->bIcon = newState.icon;
+	this->bRevision = newState.revision;
 	this->bExecString = newState.execString;
 	this->bCommand = newState.command;
 	this->bWorkingDirectory = newState.workingDirectory;
@@ -399,6 +400,7 @@ void DesktopEntryScanner::scanDirectory(
 			auto content = QString::fromUtf8(file.readAll());
 
 			auto data = DesktopEntry::parseText(id, content);
+			data.revision = entry.metadataChangeTime().toMSecsSinceEpoch();
 			entries.append(std::move(data));
 		}
 	}

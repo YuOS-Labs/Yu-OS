@@ -446,7 +446,8 @@ fn sync_desktop_assets(
     let mut launcher_cmds = BTreeSet::new();
 
     if share_src.is_dir() {
-        for subdir in ["applications", "icons/hicolor", "metainfo"] {
+        // The desktop reads an App's icon again when its desktop entry changes, so that comes last.
+        for subdir in ["icons/hicolor", "metainfo", "applications"] {
             let src = share_src.join(subdir);
             if !src.is_dir() {
                 continue;

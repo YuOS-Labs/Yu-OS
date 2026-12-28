@@ -117,12 +117,12 @@ card uses.
 QML's JavaScript has no time zone database, so `world_zones.py` supplies a year
 of UTC offsets once at startup.
 
-The top Dock reads public desktop entries for labels and artwork. Selected
-entries use transparent SVG overrides in the Shell's private `assets/dock/`
-resources, including the Browser's blue compass. These overrides do not
-change the installed App icons. The Shell uses Adwaita for themed icons,
-including the generic executable icon, with application artwork available
-through the hicolor fallback.
+The top Dock reads public desktop entries for labels and artwork, and shows an
+App's new icon as soon as an update has installed it. Only the Browser's blue
+compass, Launchpad and Office have artwork of their own in the Shell's private
+`assets/dock/`; `files.svg` there is the folder of the file picker. The Shell
+uses Adwaita for themed icons, including the generic executable icon, with
+application artwork available through the hicolor fallback.
 Website shortcuts that a Chromium-family browser saves with its logo badge get
 the website's own icon: the Shell downloads the largest icon the site publishes
 and points the shortcut's `Icon=` at it.

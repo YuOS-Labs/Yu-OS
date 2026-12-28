@@ -76,17 +76,17 @@ Scope {
 
     function iconSourceFor(kind: string, iconName: string): url {
         if (kind === "store")
-            return Quickshell.shellPath("assets/dock/store.svg");
+            return Quiet.icon(DesktopMenu.store);
         if (kind === "files")
-            return Quickshell.shellPath("assets/dock/files.svg");
+            return Quiet.icon(DesktopMenu.files);
         if (kind === "terminal")
-            return Quickshell.shellPath("assets/dock/terminal.svg");
+            return Quiet.icon(DesktopMenu.terminal);
         if (iconName) {
             const resolved = Quickshell.iconPath(iconName, true);
             if (resolved)
                 return resolved;
         }
-        return Quickshell.shellPath("assets/dock/settings.svg");
+        return Quiet.icon("com.yuos.Settings");
     }
 
     Process {
