@@ -243,6 +243,10 @@ void CSeatManager::setKeyboardFocus(SP<CWLSurfaceResource> surf) {
     if (m_state.keyboardFocus == surf)
         return;
 
+    // Whoever asks, the keyboard stays with the lock screen, or a password typed there ends up in a window.
+    if (surf && g_pSessionLockManager->isSessionLocked() && !g_pSessionLockManager->isSurfaceSessionLock(surf))
+        return;
+
     if (!g_pInputManager->anyHidHasCap(HID_INPUT_CAPABILITY_KEYBOARD)) {
         LOG(Log::ERR, "BUG THIS: setKeyboardFocus without a valid keyboard capability");
         return;
