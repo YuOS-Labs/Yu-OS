@@ -675,6 +675,7 @@ impl SessionState {
                     .filter(|row| row.role != "system")
                     .map(Self::history_message)
                     .collect();
+                Self::attach_results(&mut messages);
                 if response.task_bindings_complete {
                     Self::restore_task_presentations(
                         &mut messages,
@@ -778,6 +779,27 @@ impl SessionState {
             message.refresh_markdown();
         }
         message
+    }
+
+    /// A stored tool result has no name of its own. It follows its call, in the same order
+    /// when there are several, so each is shown with the call it answers.
+    fn attach_results(messages: &mut [ChatMessage]) {
+        let (mut asked, mut answered) = (0, 0);
+        for index in 0..messages.len() {
+            for mut result in std::mem::take(&mut messages[index].tool_results) {
+                let Some(call) = messages[asked].tool_calls.get_mut(answered) else {
+                    continue;
+                };
+                call.id = format!("{asked}-{answered}");
+                result.id.clone_from(&call.id);
+                result.name.clone_from(&call.name);
+                messages[asked].tool_results.push(result);
+                answered += 1;
+            }
+            if !messages[index].tool_calls.is_empty() {
+                (asked, answered) = (index, 0);
+            }
+        }
     }
 
     fn restore_task_presentations(

@@ -90,7 +90,12 @@ model's underlying voice or pronunciation quality.
 
 The broker runs speech-to-text and local LLMs on the first Vulkan device that
 the active `llama-cpp` engine lists, and on the CPU if starting there fails.
-Embedding always runs on the CPU and does not load the GPU driver.
+Embedding always runs on the CPU and does not load the GPU driver. The published
+`wemm-embedding-omni-0.9b` file keeps most weights as BF16, for which `llama.cpp`
+has no fast code on ARM. Before the broker loads it, `llama-quantize` of the
+engine makes a copy with all of them as Q8_0 in `~/.cache/yuos/embedding-q8`. That
+takes two seconds once and gives the same vectors 15 times as fast, in a third
+less memory. Without the tool or the space, the published file is used.
 
 The Agent model catalog reports a model as installed when all catalog files
 exist either in the system model root or the active owner's default user model

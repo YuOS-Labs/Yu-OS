@@ -18,7 +18,7 @@ Scope {
         ...alarms, ...(quiet ? [] : Notifs.notClosed.filter(n => !n.alarm && n.time >= ScreenLock.since
             && Quiet.notificationsMutedUntil(n.appName) === 0))
     ].slice(0, 50).map(n => {
-        const shown = visibility === NotifsLockScreen.Full || n.alarm;
+        const shown = visibility === NotifsLockScreen.Full && !n.hidden || n.alarm;
         return {
             icon: `${Quiet.appIcon(n.appId, n.appName)}`, time: n.time,
             title: shown && plain(n.summary) || n.appName, body: shown ? plain(n.body) : "",

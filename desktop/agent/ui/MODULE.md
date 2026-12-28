@@ -31,8 +31,8 @@ session lifetime, not a Yu-desktop prerequisite.
 | `src/bridge_state.rs` | Bridge connection, model availability, failure, and reconnect state |
 | `src/effects.rs` | Async bridge, history, new/existing Job streams, durable follow-up, cancellation, and pipelined voice reply (synthesize the next sentence while the current one plays, recording each fully played sentence) effects that emit typed UI messages |
 | `src/voice.rs` | Live chunk transcription for Agent voice, whole-recording cursor dictation, processing lifecycle, and stale completion rejection |
-| `src/live_voice.rs` | Hands-free Live Voice: always-on capture from the echo-cancelled `yuos-echo-cancel-source` (Desktop PipeWire config), Pipecat turn detection, and barge-in: the spoken reply waits while the user speaks, but the task goes on. What they say reaches the running task at its next step (`task.say`) and the model decides what it changes; only "stop" ends it, and "mm-hm" is ignored; "clear it" removes what the Agent drew on the desktop without a model turn. "Open <App> and …" opens the App while the user is still speaking |
-| `src/wake/` | "Hey <name>" voice wake: the first Settings enrollment recording teaches the name's pronunciation from speech, all five wake phrases produce CAM++ speaker embeddings in owner-only `~/.config/yuos/agent-wake.json`, and the resident overlay's always-on listener spots the learned phrase with sherpa-onnx zh-en KWS, verifies the owner (mean cosine ≥ 0.45) and opens Live Voice; models vendored in `resources/wake/` (see its NOTICE), run through the sherpa-onnx engine's C API |
+| `src/live_voice.rs` | Hands-free Live Voice: always-on capture from the echo-cancelled `yuos-echo-cancel-source` (Desktop PipeWire config), Pipecat turn detection, and barge-in: the spoken reply waits while the user speaks, but the task goes on. What they say reaches the running task at its next step (`task.say`) and the model decides what it changes; only "stop" ends it, and "mm-hm" is ignored; "clear it" removes what the Agent drew on the desktop without a model turn. "Open <App> and …" opens the App while the user is still speaking, and a sentence that only says "open <App>" opens it as soon as it ends, without a task; the Agent is told with the next message. What is said asks the model for little thought (`quick`); what is typed does not |
+| `src/wake/` | "Hey <name>" voice wake: Settings enrollment keeps one microphone session for five phrases, ends each where the user pauses (streaming recognizer endpointing), takes "Hey <name>" from it to learn the name's pronunciations and computes its CAM++ speaker embedding on a worker thread while the next phrase is recorded; owner-only `~/.config/yuos/agent-wake.json`; the resident overlay's always-on listener spots the learned phrase with sherpa-onnx zh-en KWS, verifies the owner (mean cosine ≥ 0.45) and opens Live Voice; models vendored in `resources/wake/` (see its NOTICE), run through the sherpa-onnx engine's C API |
 | `src/dictation.rs` | Unicode cursor insertion through the desktop clipboard and `ydotool` paste chord; no Agent submission |
 | `src/memory_center.rs` | Generation-safe fetched memory sources, checked note drafts and explicit learned-entry forgetting; no local memory store or authority |
 | `src/workspace_share.rs` | Validates and encodes the App-to-Workspaces-page path hand-off (`workspace_share` Ask Yu intent and the private `workspace-share` control line); suggestions only pre-fill the sharing form, with no authority, broker call or persistence |
@@ -40,6 +40,7 @@ session lifetime, not a Yu-desktop prerequisite.
 | `src/presented.rs` | Replays `yu_clarify` question cards and `yu_todo` task lists from transcript tool inputs: the pending question, its answering prompt, the docked list and per-message task changes; no tool execution or persistence |
 | `src/queue_panel.rs` | Fetched per-Job follow-up cards with steer, edit, reorder, delete and Send all actions, individual cancellation and exact selected-list confirmation; no local queue or cancellation authority |
 | `src/overlay.rs` | Deferred context submission, file-picker focus, and layer-surface lifecycle; activation type is owned by `yuos-runtime` |
+| `src/live_stage.rs` | Live Voice with a chosen character: a transparent layer over the whole screen that takes input only around the character, so the desktop stays usable. The user drags the character anywhere (saved as `live_avatar_x`/`live_avatar_y` screen fractions in `~/.config/yuos/agent-ui.json`) and clicks it to pause or resume listening; what it hears, its working step and its answer show in a bubble beside it, which fades 20 seconds after the reply |
 | `src/views.rs` | Read-only widget composition for reasoning summaries, cumulative usage, collaboration tool cards and agent mail, nested session navigation, safe tool status/metrics, selected-image metadata, and other presentation state |
 | `src/styles.rs` | Presentation styles |
 | `src/localize.rs`, `i18n/` | `fl!` and the English and Simplified Chinese texts; the window follows the system language and has no language setting |
@@ -55,9 +56,13 @@ Agent Settings covers Appearance, Voice wake, Archived and About. Model provider
 model downloads are configured in the system Settings App.
 
 Voice wake names the Agent and opens Live Voice when the owner says "Hey
-<name>" (English "Hey" or 嘿). The first of five enrollment recordings learns
-the pronunciation from the spoken phrase, so the name can be arbitrary and
-does not need a dictionary entry. All five recordings build the voice profile.
+<name>" (English "Hey" or 嘿). Like "Hey Siri", enrollment asks for "Hey
+<name>" and then four "Hey <name>, <request>" phrases. A phrase counts once
+the user pauses after it; a ring around the microphone fills one segment per
+phrase, and a phrase without "Hey <name>" asks the user to say it again. The
+first phrase sets how the name is pronounced, so the name can be arbitrary
+and needs no dictionary entry; later phrases that sound close to it add
+pronunciation variants, and all five build the voice profile.
 Changing the displayed name turns wake off until it is enrolled
 again. While on, the resident overlay keeps the
 echo-cancelled microphone open except when voice input already uses it.

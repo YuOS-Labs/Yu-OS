@@ -1,0 +1,6 @@
+[Unit]
+Description=Yu OS clipboard history, once its App is installed
+PartOf=yuos-desktop-session.target
+
+[Path]
+PathExists=/usr/lib/yuos/apps/yuos-clipboard-history/bin/yuos-clipboard-history

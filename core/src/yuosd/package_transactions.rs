@@ -18,7 +18,10 @@ use super::state::DaemonState;
 
 mod backend;
 mod impact;
+mod retention;
+pub(super) use retention::maintain_history;
 pub(super) use backend::{check_components, retire_request as retire_component};
+pub(super) use backend::{Roots, built_in, removal_roots};
 #[cfg(test)]
 pub(crate) use backend::check_hook_fixture;
 #[cfg(test)]
@@ -217,6 +220,12 @@ impl Operation {
         self.removes() && self.packages().into_iter().all(crate::apps::store::app_package_name)
     }
 
+    /// Uninstalls at least one App, so an installed snapshot may be the target.
+    fn removes_any_app(&self) -> bool {
+        self.removes()
+            && self.packages().into_iter().any(crate::apps::store::app_package_name)
+    }
+
     fn packages(&self) -> Vec<&str> {
         match self {
             Self::InstallPackages { packages } | Self::EnsurePackages { packages } | Self::RemovePackages { packages }
@@ -376,7 +385,17 @@ fn records() -> Result<Vec<Record>, String> {
         if file != path(id)? {
             return Err("Unexpected file in protected package transaction state".into());
         }
-        result.push(read(id)?);
+        match read(id) {
+            Ok(record) => result.push(record),
+            Err(error) => {
+                // read_json erases the I/O error kind. Only skip an entry that
+                // disappeared during enumeration, never a broken record still present.
+                if matches!(std::fs::symlink_metadata(&file), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+                    continue;
+                }
+                return Err(error);
+            }
+        }
     }
     Ok(result)
 }
@@ -404,24 +423,6 @@ pub(crate) fn pending(app: &str) -> Result<bool, String> {
         }
     }
     Ok(false)
-}
-
-/// Drops the oldest finished requests, except those whose component record may be
-/// unfinished: recovering the request is the only way to finish it. Decided from the
-/// request files alone, because this runs for every kind of request.
-fn prune(mut records: Vec<Record>) -> Result<(), String> {
-    let running = running()?;
-    records.retain(|record| !running.contains(&record.request_id));
-    records.sort_by(|a, b| b.accepted_at.cmp(&a.accepted_at));
-    for record in records.iter().skip(HISTORY) {
-        // `records` was read before `running`, so a controller may have saved more and
-        // ended in between. It ends only after its last save, so this read is complete.
-        if reached_components(&read(&record.request_id)?) {
-            continue;
-        }
-        std::fs::remove_file(path(&record.request_id)?).map_err(|error| error.to_string())?;
-    }
-    Ok(())
 }
 
 pub(crate) fn owns(id: &str) -> Result<bool, String> {
@@ -795,7 +796,7 @@ fn accept_locked(
         Some(admission) => Some(admission),
         None => admit(&operation)?,
     };
-    prune(retained)?;
+    drop(retained);
     let authorized = authority.require_all(&operation.required_caps())?;
     let id = uuid::Uuid::new_v4().simple().to_string();
     let record = Record {
@@ -890,12 +891,11 @@ fn record_failure(
         Phase::NotApplied
     } else if current.phase == Phase::Dispatching
         && before_dispatch(attempted)
-        && reached_components(current)
-        && no_dispatch_evidence(current)
+        && (snapshot_request(current) || (reached_components(current) && no_dispatch_evidence(current)))
     {
         // Saving `Dispatching` failed after it became visible. This controller stopped
         // there, so APT was never started and the component marks can be restored.
-        // Plans without components keep the unknown outcome.
+        // A snapshot writer also stops here, before touching the installation.
         Phase::NotApplied
     } else if matches!(current.phase, Phase::Dispatching | Phase::Indeterminate) {
         Phase::Indeterminate
@@ -945,6 +945,33 @@ async fn prepare_dispatch(
     Ok(recorded)
 }
 
+fn snapshot_request(record: &Record) -> bool {
+    record.plan.is_none()
+        && (matches!(record.operation, Operation::InstallRelease { .. })
+            || record.operation.removes_any_app())
+}
+
+fn dispatch_snapshot(
+    record: &mut Record,
+    persist: impl FnOnce(&Record) -> Result<(), String>,
+) -> Result<(), String> {
+    if record.phase == Phase::Dispatching {
+        return Ok(());
+    }
+    let previous = std::mem::replace(&mut record.phase, Phase::Dispatching);
+    if let Err(error) = persist(record) {
+        record.phase = previous;
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn begin_planning(record: &mut Record) -> Result<(), String> {
+    backend::check_direct(&record.operation)?;
+    record.phase = Phase::Planning;
+    save(record)
+}
+
 async fn execute(
     state: &DaemonState,
     client: &ClientIdentity,
@@ -970,45 +997,30 @@ async fn execute(
         record.error = None;
         return save(record);
     }
-    if let Operation::InstallRelease { package, version } = record.operation.clone() {
-        record.phase = Phase::Planning;
-        save(record)?;
-        let completion = app_store::snapshot::install_release(
-            state,
-            &record.request_id,
-            &package,
-            &version,
-        )
-        .await?;
+    begin_planning(record)?;
+    let snapshot = match record.operation.clone() {
+        Operation::InstallRelease { package, version } => {
+            let id = record.request_id.clone();
+            Some(app_store::snapshot::install_release(
+                state, &id, &package, &version, || dispatch_snapshot(record, save),
+            ).await?)
+        }
+        operation if operation.removes_any_app() => {
+            app_store::snapshot::remove_packages(
+                state, &operation.packages(),
+                matches!(operation, Operation::Purge { .. } | Operation::PurgePackages { .. }),
+                || dispatch_snapshot(record, save),
+            ).await?
+        }
+        _ => None,
+    };
+    if let Some(completion) = snapshot {
         record.cleanup_confirmed = true;
         record.completion = Some(completion);
         record.phase = Phase::Applied;
         record.error = None;
         return save(record);
     }
-    if matches!(
-        record.operation,
-        Operation::Remove { .. }
-            | Operation::RemovePackages { .. }
-            | Operation::Purge { .. }
-            | Operation::PurgePackages { .. }
-    ) {
-        let packages: Vec<String> = record
-            .operation
-            .packages()
-            .into_iter()
-            .map(str::to_string)
-            .collect();
-        if let Some(completion) = app_store::snapshot::remove_packages(state, &packages).await? {
-            record.cleanup_confirmed = true;
-            record.completion = Some(completion);
-            record.phase = Phase::Applied;
-            record.error = None;
-            return save(record);
-        }
-    }
-    record.phase = Phase::Planning;
-    save(record)?;
     let prepared =
         backend::prepare(record.owner_uid, &record.request_id, &record.operation, official_store).await?;
     record.plan = Some(prepared);
@@ -1020,6 +1032,11 @@ async fn execute(
     let transaction = app_store::apt::TRANSACTION.lock().await;
     backend::check_prepared(record.plan.as_ref().unwrap())?;
     let payload = record.plan.as_ref().unwrap().payload_effects();
+    let removed = record.plan.as_ref().unwrap().actions.iter()
+        .filter(|action| action.version.is_none() && crate::apps::store::app_package_name(&action.package))
+        .map(|action| action.package.clone())
+        .collect();
+    let overlays = app_store::snapshot::plan_overlays(&record.request_id, removed).await?;
     let mut rollback = Vec::new();
     for package in record.operation.packages() {
         let before = super::packages::query_package_state(package).await?;
@@ -1117,7 +1134,8 @@ async fn execute(
     *record = read(&record.request_id)?;
     completed_children(record)?;
     backend::remove_leftovers(record.plan.as_ref().unwrap())?;
-    let completion = backend::verify(&record.operation, record.plan.as_ref().unwrap()).await?;
+    let verified = backend::verify(&record.operation, record.plan.as_ref().unwrap()).await;
+    let completion = app_store::snapshot::finish_overlays(verified, overlays).await?;
     if recorded {
         backend::finish_components(&record.request_id)?;
     }
@@ -1267,6 +1285,27 @@ pub(crate) async fn admit_detached_recovery(
     Ok(begin_recovery(id, owner).await?.1)
 }
 
+/// Snapshots have no child or atomic batch receipt to verify after interruption.
+fn recover_snapshot(record: &mut Record) -> bool {
+    if !snapshot_request(record) {
+        return false;
+    }
+    let (phase, message) = match record.phase {
+        Phase::Accepted | Phase::Planning => (
+            Phase::NotApplied,
+            "Snapshot preparation ended before publication; no effect was replayed",
+        ),
+        Phase::Dispatching | Phase::Indeterminate => (
+            Phase::Indeterminate,
+            "Snapshot outcome is unconfirmed. Refresh the App list before trying again.",
+        ),
+        _ => return false,
+    };
+    record.phase = phase;
+    record.error.get_or_insert_with(|| message.into());
+    true
+}
+
 /// Recovers a request that was not active when `admission` was taken. It waits for the
 /// package locks and then reads the request again.
 pub(crate) async fn recover_admitted(
@@ -1280,6 +1319,10 @@ pub(crate) async fn recover_admitted(
     let _transaction = app_store::apt::TRANSACTION.lock().await;
     // Another recovery may have finished this request while this one waited.
     let mut record = owner_record(id, owner)?;
+    if recover_snapshot(&mut record) {
+        save(&record).map_err(BrokerError::indeterminate)?;
+        return Ok(projection(&record));
+    }
     match record.phase {
         Phase::Applied => {}
         Phase::NotApplied => {
@@ -1322,17 +1365,6 @@ pub(crate) async fn recover_admitted(
                 record.completion = Some(super::packages::flatpak::verify(
                     owner, &client.require_home_dir().map_err(BrokerError::authorization)?, target, plan,
                 ).await.map_err(BrokerError::indeterminate)?);
-                record.phase = Phase::Applied;
-                record.error = None;
-                save(&record).map_err(BrokerError::indeterminate)?;
-                return Ok(projection(&record));
-            }
-            if let Operation::InstallRelease { package, version } = &record.operation {
-                record.completion = Some(
-                    app_store::snapshot::verify_installed(package, version)
-                        .await
-                        .map_err(BrokerError::indeterminate)?,
-                );
                 record.phase = Phase::Applied;
                 record.error = None;
                 save(&record).map_err(BrokerError::indeterminate)?;

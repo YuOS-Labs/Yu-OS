@@ -1,8 +1,9 @@
 //! Pre-LLM router. It runs before the first cloud LLM call:
 //! 1. **App launch**: a request that says nothing but "open" and the exact name
-//!    of an installed App ("打开终端", "open terminal") runs `yu_open_app` at
-//!    once. This is a text comparison; similarity never starts an App.
-//!    Live Voice asks the same of half a sentence (`yu open --heard`), so the App
+//!    of an installed App ("打开终端", "打开我的终端", "open terminal") runs
+//!    `yu_open_app` at once. This is a text comparison; similarity never starts an App.
+//!    Live Voice asks the same before it starts a task: of a whole sentence
+//!    (`yu open --asked`), and of half a sentence (`yu open --heard`), so the App
 //!    is there before the user stops speaking.
 //! 2. **Deferred MCP tool pre-routing**: the resident embedding model
 //!    ranks visible deferred App MCP tools against the user prompt (under 0.1 s)
@@ -12,12 +13,11 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::agent::tools::exposure::ToolExposureContext;
+use crate::agent::tools::exposure::{ExecutionHost, ToolExposureContext};
 use crate::agent::tools::progressive::CatalogEntry;
 use crate::agent::tools::registry::{ToolProjection, ToolRegistry};
 use crate::apps::desktop_index::{self, DesktopAppEntry};
@@ -32,10 +32,7 @@ const SKILL_TRIGGER_BOOST: f32 = 0.12;
 const MAX_PREROUTED_TOOLS: usize = 3;
 const MAX_PREROUTED_SCHEMA_CHARS: usize = 1200;
 const MAX_PREROUTED_SKILL_CHARS: usize = 2000;
-const SYNC_WARMUP_MAX_ITEMS: usize = 24;
-const EMBED_CHUNK_SIZE: usize = 16;
-
-static BACKGROUND_WARMING: AtomicBool = AtomicBool::new(false);
+const EMBED_CHUNK_SIZE: usize = 32;
 
 pub(crate) enum RouteDecision {
     OpenApp {
@@ -106,78 +103,69 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
     a.iter().zip(b.iter()).map(|(x, y)| x * y).sum()
 }
 
-/// Ensure all `(key, text)` items have up-to-date embeddings in `cache`.
-/// Small deltas (`<= 24`, e.g. a newly installed App's tools) warm inline;
-/// large cold caches (e.g. 300+ MCP tools on first boot) warm in a background
-/// task so Turn 1 is never stalled.
-async fn ensure_cached(cache: &mut RouterVectorCache, items: &[(String, String)]) -> bool {
-    let mut missing: Vec<(String, String, String)> = Vec::new();
-    for (key, text) in items {
-        let h = hash_text(text);
-        let hit = cache
-            .vectors
+impl RouterVectorCache {
+    fn has(&self, key: &str, text: &str) -> bool {
+        self.vectors
             .get(key)
-            .is_some_and(|(saved_h, vec)| saved_h == &h && vec.len() == HIDDEN_SIZE);
-        if !hit {
-            missing.push((key.clone(), h, text.clone()));
-        }
+            .is_some_and(|(hash, vector)| *hash == hash_text(text) && vector.len() == HIDDEN_SIZE)
     }
-    if missing.is_empty() {
-        return true;
-    }
-    if missing.len() > SYNC_WARMUP_MAX_ITEMS {
-        if BACKGROUND_WARMING
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
-            .is_ok()
-        {
-            tokio::spawn(async move {
-                let mut bg_cache = load_cache();
-                for chunk in missing.chunks(EMBED_CHUNK_SIZE) {
-                    let texts: Vec<String> = chunk.iter().map(|(_, _, t)| t.clone()).collect();
-                    let Some(vecs) = embed_resident_fast(&texts).await else {
-                        break;
-                    };
-                    for ((key, h, _), vec) in chunk.iter().zip(vecs) {
-                        bg_cache.vectors.insert(key.clone(), (h.clone(), vec));
-                    }
-                    // Persist per chunk so short-lived per-task workers make
-                    // durable warm-up progress even if they exit before all
-                    // 300+ tools finish embedding.
-                    save_cache(&bg_cache);
-                }
-                BACKGROUND_WARMING.store(false, Ordering::Release);
-            });
-        }
-        return items.iter().any(|(k, _)| cache.vectors.contains_key(k));
-    }
-    let mut changed = false;
-    for chunk in missing.chunks(EMBED_CHUNK_SIZE) {
-        let texts: Vec<String> = chunk.iter().map(|(_, _, t)| t.clone()).collect();
-        let Some(vecs) = embed_resident_fast(&texts).await else {
-            if changed {
-                save_cache(cache);
-            }
-            return false;
-        };
-        for ((key, h, _), vec) in chunk.iter().zip(vecs) {
-            cache.vectors.insert(key.clone(), (h.clone(), vec));
-            changed = true;
-        }
-    }
-    if changed {
-        save_cache(cache);
-    }
-    true
 }
 
-/// The App name in a request that only asks to open one App.
-fn launch_target(prompt: &str) -> Option<String> {
+/// Has the vectors of new and changed texts made for later requests; this one goes on with those
+/// there are. The hundreds of tools of all Apps take most of a minute, which a worker of `yuosd`
+/// gets after its answer. What a shorter process has saved by its end is kept.
+fn prepare_vectors(
+    cache: &RouterVectorCache,
+    mut items: Vec<(String, String)>,
+    host: ExecutionHost,
+) {
+    items.retain(|(key, text)| !cache.has(key, text));
+    if items.is_empty() {
+        return;
+    }
+    let work = async move {
+        let lock = cache_path().with_extension("lock");
+        if let Some(dir) = lock.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let Ok(lock) = std::fs::File::create(lock) else {
+            return;
+        };
+        if lock.try_lock().is_err() {
+            return; // Another task is making them.
+        }
+        let mut cache = load_cache();
+        items.retain(|(key, text)| !cache.has(key, text));
+        for chunk in items.chunks(EMBED_CHUNK_SIZE) {
+            let texts: Vec<String> = chunk.iter().map(|(_, text)| text.clone()).collect();
+            let Some(vectors) = embed_resident_fast(&texts).await else {
+                return;
+            };
+            for ((key, text), vector) in chunk.iter().zip(vectors) {
+                cache.vectors.insert(key.clone(), (hash_text(text), vector));
+            }
+            save_cache(&cache);
+        }
+    };
+    let work = crate::paths::RoutedPathContext::capture().scope(work);
+    if host == ExecutionHost::AgentWorker {
+        super::background::spawn(work);
+    } else {
+        tokio::spawn(work);
+    }
+}
+
+/// What a request that only asks to open one App calls it: first as it was said, then without
+/// the words people put around a name, because an App's own name may have one of them.
+fn launch_names(prompt: &str) -> Vec<String> {
     const POLITE: &[&str] = &[
-        "请", "帮我", "给我", "麻烦", "please ", "can you ", "could you ",
+        "请", "你", "帮我", "给我", "麻烦", "please ", "can you ", "could you ",
     ];
     const OPEN: &[&str] = &[
         "打开", "启动", "运行", "open ", "launch ", "start ", "run ",
     ];
+    const BEFORE: &[&str] = &["一下", "我的", "我", "这个", "那个", "the ", "my "];
+    const AFTER: &[&str] = &["一下", "吧", " please"];
     let strip = |text: &str, prefixes: &[&str]| {
         prefixes
             .iter()
@@ -193,15 +181,49 @@ fn launch_target(prompt: &str) -> Option<String> {
     while let Some(rest) = strip(&text, POLITE) {
         text = rest;
     }
-    let app = strip(&text, OPEN)?;
-    let app = strip(&app, &["一下", "the ", "my "]).unwrap_or(app);
-    (!app.is_empty()).then_some(app)
+    if let Some(name) = text.strip_prefix('把').and_then(|rest| rest.strip_suffix("打开")) {
+        text = format!("打开{name}");
+    }
+    let mut names = Vec::new();
+    let mut name = strip(&text, OPEN);
+    while let Some(said) = name.filter(|said| !said.is_empty()) {
+        name = strip(&said, BEFORE).or_else(|| {
+            AFTER
+                .iter()
+                .find_map(|word| said.strip_suffix(word))
+                .map(|rest| rest.trim().to_string())
+        });
+        names.push(said);
+    }
+    names
+}
+
+/// The App a request asks to open, when it asks for nothing else.
+fn named_app(prompt: &str) -> Option<DesktopAppEntry> {
+    let names = launch_names(prompt);
+    if names.is_empty() {
+        return None;
+    }
+    let apps = desktop_index::load_index();
+    names
+        .iter()
+        .find_map(|name| desktop_index::find_by_name(&apps, name))
+        .cloned()
+}
+
+pub(crate) fn asked_app(prompt: &str) -> Option<String> {
+    named_app(prompt).map(|app| app.app_id)
 }
 
 /// The App a request starts by opening, heard while the user is still speaking. Its name
 /// must be complete, so there has to be more after it: "打开微信，给…" but not "打开微信读…".
 pub(crate) fn heard_app(speech: &str) -> Option<String> {
-    app_before_more(&desktop_index::load_index(), &launch_target(speech)?)
+    let names = launch_names(speech);
+    if names.is_empty() {
+        return None;
+    }
+    let apps = desktop_index::load_index();
+    names.iter().find_map(|heard| app_before_more(&apps, heard))
 }
 
 fn app_before_more(apps: &[DesktopAppEntry], heard: &str) -> Option<String> {
@@ -221,6 +243,10 @@ fn app_before_more(apps: &[DesktopAppEntry], heard: &str) -> Option<String> {
         .max_by_key(|(name, _)| name.len())
         .and_then(|(name, _)| desktop_index::find_by_name(apps, &name))
         .map(|app| app.app_id.clone())
+}
+
+fn tool_key(entry: &CatalogEntry) -> String {
+    format!("tool:{}", entry.descriptor.name)
 }
 
 fn tool_descriptor_text(entry: &CatalogEntry) -> String {
@@ -251,14 +277,11 @@ pub(crate) async fn route(
     }
 
     if tools.get_for(exposure, "yu_open_app").is_some() {
-        if let Some(target) = launch_target(prompt) {
-            let apps = desktop_index::load_index();
-            if let Some(entry) = desktop_index::find_by_name(&apps, &target) {
-                return RouteDecision::OpenApp {
-                    app_id: entry.app_id.clone(),
-                    display_name: preferred_app_display(entry, prompt),
-                };
-            }
+        if let Some(entry) = named_app(prompt) {
+            return RouteDecision::OpenApp {
+                display_name: preferred_app_display(&entry, prompt),
+                app_id: entry.app_id,
+            };
         }
     }
 
@@ -269,67 +292,68 @@ pub(crate) async fn route(
         return RouteDecision::PassThrough;
     };
 
-    let mut cache = load_cache();
+    let cache = load_cache();
+    let cards = collect_routable_skill_cards();
+    let deferred = projection.deferred_entries();
+    prepare_vectors(
+        &cache,
+        cards
+            .iter()
+            .map(|card| (card.key.clone(), card.descriptor.clone()))
+            .chain(
+                deferred
+                    .iter()
+                    .map(|entry| (tool_key(entry), tool_descriptor_text(entry))),
+            )
+            .collect(),
+        exposure.host(),
+    );
 
     // Deferred App MCP tool pre-routing + Skill / App-card pre-routing
     // (both reuse `prompt_vec` — 0 extra embedding calls!)
     let mut sections: Vec<String> = Vec::new();
 
-    if let Some(skill_text) = match_skill_card(&mut cache, prompt, &prompt_vec).await {
+    if let Some(skill_text) = match_skill_card(&cache, &cards, prompt, &prompt_vec) {
         sections.push(skill_text);
     }
 
-    let deferred = projection.deferred_entries();
-    if !deferred.is_empty() {
-        let tool_items: Vec<(String, String)> = deferred
-            .iter()
-            .map(|entry| {
-                (
-                    format!("tool:{}", entry.descriptor.name),
-                    tool_descriptor_text(entry),
-                )
-            })
-            .collect();
-        if ensure_cached(&mut cache, &tool_items).await {
-            let mut ranked: Vec<(f32, &CatalogEntry)> = deferred
-                .iter()
-                .filter_map(|entry| {
-                    cache
-                        .vectors
-                        .get(&format!("tool:{}", entry.descriptor.name))
-                        .map(|(_, v)| (dot(&prompt_vec, v), entry))
-                })
-                .filter(|(score, _)| *score >= TOOL_MATCH_THRESHOLD)
-                .collect();
-            ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
-            ranked.truncate(MAX_PREROUTED_TOOLS);
+    let mut ranked: Vec<(f32, &CatalogEntry)> = deferred
+        .iter()
+        .filter_map(|entry| {
+            cache
+                .vectors
+                .get(&tool_key(entry))
+                .map(|(_, v)| (dot(&prompt_vec, v), entry))
+        })
+        .filter(|(score, _)| *score >= TOOL_MATCH_THRESHOLD)
+        .collect();
+    ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+    ranked.truncate(MAX_PREROUTED_TOOLS);
 
-            if !ranked.is_empty() {
-                let mut rendered = Vec::with_capacity(ranked.len());
-                for (score, entry) in &ranked {
-                    let schema_str =
-                        serde_json::to_string(&entry.descriptor.input_schema).unwrap_or_default();
-                    let schema_val: Value = if schema_str.len() <= MAX_PREROUTED_SCHEMA_CHARS {
-                        entry.descriptor.input_schema.clone()
-                    } else {
-                        json!({"note": "schema omitted for size; call yu_tool_describe if needed"})
-                    };
-                    let desc: String = entry.descriptor.description.chars().take(200).collect();
-                    rendered.push(json!({
-                        "name": entry.descriptor.name,
-                        "score": ((score * 1000.0).round() / 1000.0),
-                        "description": desc,
-                        "input_schema": schema_val,
-                    }));
-                }
-                let payload = serde_json::to_string_pretty(&rendered).unwrap_or_default();
-                sections.push(format!(
-                    "Pre-matched deferred App tools from local semantic router (invoke directly via \
-                     `yu_tool_call` with `name` and `arguments` on Turn 1 without calling `yu_tool_search` \
-                     or `yu_tool_describe` first if one fits; ignore if none fit):\n{payload}"
-                ));
-            }
+    if !ranked.is_empty() {
+        let mut rendered = Vec::with_capacity(ranked.len());
+        for (score, entry) in &ranked {
+            let schema_str =
+                serde_json::to_string(&entry.descriptor.input_schema).unwrap_or_default();
+            let schema_val: Value = if schema_str.len() <= MAX_PREROUTED_SCHEMA_CHARS {
+                entry.descriptor.input_schema.clone()
+            } else {
+                json!({"note": "schema omitted for size; call yu_tool_describe if needed"})
+            };
+            let desc: String = entry.descriptor.description.chars().take(200).collect();
+            rendered.push(json!({
+                "name": entry.descriptor.name,
+                "score": ((score * 1000.0).round() / 1000.0),
+                "description": desc,
+                "input_schema": schema_val,
+            }));
         }
+        let payload = serde_json::to_string_pretty(&rendered).unwrap_or_default();
+        sections.push(format!(
+            "Pre-matched deferred App tools from local semantic router (invoke directly via \
+             `yu_tool_call` with `name` and `arguments` on Turn 1 without calling `yu_tool_search` \
+             or `yu_tool_describe` first if one fits; ignore if none fit):\n{payload}"
+        ));
     }
 
     if sections.is_empty() {
@@ -414,22 +438,12 @@ fn collect_routable_skill_cards() -> Vec<RoutableSkillCard> {
     cards
 }
 
-async fn match_skill_card(
-    cache: &mut RouterVectorCache,
+fn match_skill_card(
+    cache: &RouterVectorCache,
+    cards: &[RoutableSkillCard],
     prompt: &str,
     prompt_vec: &[f32],
 ) -> Option<String> {
-    let cards = collect_routable_skill_cards();
-    if cards.is_empty() {
-        return None;
-    }
-    let items: Vec<(String, String)> = cards
-        .iter()
-        .map(|c| (c.key.clone(), c.descriptor.clone()))
-        .collect();
-    if !ensure_cached(cache, &items).await {
-        return None;
-    }
     let prompt_lower = prompt.to_lowercase();
     let best = cards
         .iter()

@@ -33,9 +33,6 @@ impl Phase {
     }
 }
 
-/// The avatar that stands in for the Live Voice capsule.
-pub(crate) const LIVE_SIZE: f32 = 48.0;
-
 static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
 static SCALE: LazyLock<AtomicU32> =
     LazyLock::new(|| AtomicU32::new(crate::overlay::monitor_scale().to_bits()));

@@ -46,6 +46,7 @@ engine and private Qt runtime; they must not depend on a distribution
 | `native/caelestia/modules/theme/ThemeReveal.qml` | Changes light and dark behind a picture of the desktop, which then opens in a circle from the pointer. While the appearance in Settings is automatic, it is light from sunrise to sunset (07:00 to 19:00 without weather) |
 | `native/caelestia/modules/background/WidgetCanvas.qml` | Per-display layout, editing and Unified Widget Gallery for Desktop widget cards |
 | `native/caelestia/modules/background/widgets/` | `WidgetCard` and one face per widget, shared by the desktop, the gallery and the clock editor |
+| `native/caelestia/services/AppLock.qml` | Apps that open only with the sign-in password: which ones, when they lock again, and asking. Previews, notifications and widgets ask it what to hide. An App asks for a lock with `X-YuOS-Locked` in its desktop entry's `Categories`; the owner's choices are in `~/.config/yuos/app-locks.json`. The compositor config keeps their windows hidden |
 | `native/caelestia/services/WorldClock.qml`, `utils/scripts/world_zones.py` | Cities, UTC offsets, styles and colours of the clock widgets |
 | `native/caelestia/plugin/` | Original native C++ QML extensions |
 | `native/caelestia/plugin/src/Caelestia/I18n/` | `Tr` translation service; UI text is English source strings in `Tr.*` calls, with Simplified Chinese in `trs/zh_CN.po` |
@@ -90,6 +91,10 @@ as its default wallpaper, shared with the boot and login screens. The common
 Host exposes it read-only under `/usr`. The Shell migrates only the exact
 saved path to its retired bundled default; custom selections still take
 precedence. The wallpaper fills each display with an aspect-preserving crop.
+The main display has a picture for each desktop and every other display one of
+its own, both in `~/.cache/yuos/space-wallpapers.json`. Settings sets them with
+the `wallpaper setForDisplay` IPC call. An App that writes `path.txt` changes the
+main display, whose picture that file always holds.
 Mission Control and Launchpad draw a video wallpaper as the frame it starts on,
 which `first_frame.py` saves in `~/.cache/yuos/first-frames` when it is chosen.
 
@@ -112,12 +117,12 @@ card uses.
 QML's JavaScript has no time zone database, so `world_zones.py` supplies a year
 of UTC offsets once at startup.
 
-The top Dock reads public desktop entries for labels and artwork. Selected
-entries use transparent SVG overrides in the Shell's private `assets/dock/`
-resources, including the Browser's blue compass. These overrides do not
-change the installed App icons. The Shell uses Adwaita for themed icons,
-including the generic executable icon, with application artwork available
-through the hicolor fallback.
+The top Dock reads public desktop entries for labels and artwork, and shows an
+App's new icon as soon as an update has installed it. Only the Browser's blue
+compass, Launchpad and Office have artwork of their own in the Shell's private
+`assets/dock/`; `files.svg` there is the folder of the file picker. The Shell
+uses Adwaita for themed icons, including the generic executable icon, with
+application artwork available through the hicolor fallback.
 Website shortcuts that a Chromium-family browser saves with its logo badge get
 the website's own icon: the Shell downloads the largest icon the site publishes
 and points the shortcut's `Icon=` at it.
@@ -174,7 +179,8 @@ While a desktop action is in flight, only the latest absolute window or
 workspace focus request waits to be sent. Clicking the still-active workspace
 during a switch requests a return to it. Relative navigation, toggles, close and
 other mutations are not queued. The Shell does not retry sent requests.
-Right-clicking an App pins it in the Shell's private data.
+Right-clicking an App pins it in the Shell's private data. The default pins are in
+`Quiet.qml` only. Launchpad is always in the Dock: it can be moved, not unpinned.
 `services/AppProgress.qml` draws how far a copy or a download is round the App's
 icon. Apps report it with the session bus signal
 `com.canonical.Unity.LauncherEntry.Update`, which other Linux docks read too.
@@ -198,7 +204,8 @@ ordinary Linux apps the Shell is also the session's
 and popups, live only as long as the Shell and never reach the broker. Popups
 open where the bar's menus do and pile up under the latest one; pointing at
 them fans them out. Clicking one runs the app's default action, or focuses the
-app if it has none. Dragging or swiping one off the edge of the screen
+app if it has none. One whose app gave it something to copy, such as a sign-in
+code, has a Copy button. Dragging or swiping one off the edge of the screen
 dismisses it, here and in the drawer.
 The drawer's History page also shows dismissed notifications. It reads the
 Host's records with `yu __notification-history` when opened; closed

@@ -19,6 +19,8 @@ use super::protocol::BrokerError;
 #[cfg(target_os = "linux")]
 pub(crate) mod apt;
 #[cfg(target_os = "linux")]
+pub(crate) mod overlay;
+#[cfg(target_os = "linux")]
 pub(crate) mod snapshot;
 
 const STORE_ROOT: &str = "/var/lib/yuos/app-store";
@@ -763,6 +765,24 @@ pub(crate) async fn retire_for_owner(
     retire_scoped(state, app, Some(owner), fence).await
 }
 
+#[cfg(target_os = "linux")]
+fn custody_owners() -> Result<Vec<u32>, String> {
+    let mut owners = Vec::new();
+    match std::fs::read_dir("/run/yuos/caps") {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("enumerate Root App owners: {error}")),
+        Ok(entries) => for entry in entries {
+            let entry = entry.map_err(|error| error.to_string())?;
+            if entry.file_type().map_err(|error| error.to_string())?.is_dir() {
+                let owner = entry.file_name().to_str().and_then(|value| value.parse::<u32>().ok())
+                    .ok_or("unexpected owner in Root capability state")?;
+                owners.push(owner);
+            }
+        },
+    }
+    Ok(owners)
+}
+
 async fn retire_scoped<F: Send + Sync + 'static>(
     state: &super::state::DaemonState, app: &str, owner_filter: Option<u32>, fence: std::sync::Arc<F>,
 ) -> Result<(), String> {
@@ -787,20 +807,7 @@ async fn retire_scoped<F: Send + Sync + 'static>(
                 Some(owner) => super::app_execution::retire_app_for_owner(&app_id, Some(owner), deadline)?,
                 None => super::app_execution::retire_app(&app_id, deadline)?,
             });
-            let mut owners = Vec::new();
-            match std::fs::read_dir("/run/yuos/caps") {
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(format!("enumerate Root App owners: {error}")),
-                Ok(entries) => for entry in entries {
-                    let entry = entry.map_err(|error| error.to_string())?;
-                    if entry.file_type().map_err(|error| error.to_string())?.is_dir() {
-                        let owner = entry.file_name().to_str().and_then(|value| value.parse::<u32>().ok())
-                            .ok_or("unexpected owner in Root capability state")?;
-                        if owner_filter.is_none_or(|selected| selected == owner) { owners.push(owner); }
-                    }
-                },
-            }
-            for owner in owners {
+            for owner in custody_owners()?.into_iter().filter(|uid| owner_filter.is_none_or(|selected| selected == *uid)) {
                 super::authority::authority().revoke_app(owner, &app_id);
                 let rows = crate::proc::try_registry_sessions_for_owner(owner)?;
                 let instances = crate::provenance::runtime::running_instances(owner)?;

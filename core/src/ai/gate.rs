@@ -924,25 +924,29 @@ pub fn build_system_provider(
 ) -> llm::Result<Arc<dyn LlmProvider>> {
     build_system_provider_with_observer(
         cfg,
+        &system_provider_context()?,
         Arc::new(crate::agent::llm::attempt_observer::NoopProviderAttemptObserver),
     )
 }
 
+/// The model transport: HTTP client, streaming parser and credential
+/// resolution. This is where it enters a process, and only the unprivileged
+/// agent worker may have it.
+pub(crate) fn system_provider_context() -> llm::Result<llm::construction::ProviderBuildContext> {
+    crate::agentd::guard::ensure_agent_runtime_allowed("model provider construction")
+        .map_err(llm::LlmError::NotConfigured)?;
+    llm::construction::ProviderBuildContext::from_process()
+}
+
 pub fn build_system_provider_with_observer(
     cfg: &crate::config::AgentConfig,
+    context: &llm::construction::ProviderBuildContext,
     extension_observer: Arc<dyn llm::attempt_observer::ProviderAttemptObserver>,
 ) -> llm::Result<Arc<dyn LlmProvider>> {
     use crate::agent::llm::attempt_observer::{
         AuditProviderAttemptObserver, CompositeProviderAttemptObserver, RequestMetadata,
     };
 
-    // Provider construction is where the model transport (HTTP client,
-    // streaming parser, credential resolution) enters a process. It is
-    // reachable only from the unprivileged agent worker.
-    crate::agentd::guard::ensure_agent_runtime_allowed("model provider construction")
-        .map_err(llm::LlmError::NotConfigured)?;
-
-    let context = llm::construction::ProviderBuildContext::from_process()?;
     let observer = Arc::new(CompositeProviderAttemptObserver::new(vec![
         Arc::new(AuditProviderAttemptObserver::new(
             crate::paths::agent_audit_log_path(),
@@ -950,7 +954,7 @@ pub fn build_system_provider_with_observer(
         )),
         extension_observer,
     ]));
-    build_system_provider_with_context(cfg, &context, observer)
+    build_system_provider_with_context(cfg, context, observer)
 }
 
 pub fn build_system_provider_with_context(

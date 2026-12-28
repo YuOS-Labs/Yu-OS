@@ -59,6 +59,13 @@ pub struct DesktopLock {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct GuiOwnerConfirm {
+    pub session: Token,
+    pub reason: Text<256>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct UnlockDevices {
     pub action: Token<32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -132,6 +139,12 @@ pub enum SystemSettingsAction {
     BatteryChargeFull,
     BatteryChargeAdaptive,
     BatteryChargeLimit80,
+    CheckInStatus,
+    EnableCheckIn,
+    DisableCheckIn,
+    CrashReportsStatus,
+    EnableCrashReports,
+    DisableCrashReports,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1225,6 +1238,9 @@ pub enum AppNotificationRequest {
         transient: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         dedupe_key: Option<Name<128>>,
+        /// What the notification's Copy button puts on the clipboard.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        copy: Option<Text<1024>>,
     },
     Close {
         id: Token<64>,
@@ -1909,6 +1925,8 @@ pub struct PackageQuery {
     pub limit: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub catalog: Option<PackageCatalogPage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub packages: Option<Vec<Name>>,
 }
 
 pub(crate) type PackageIntent = crate::yuosd::packages::intent::Request;

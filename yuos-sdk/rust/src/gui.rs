@@ -198,6 +198,26 @@ pub fn select_folder(title: &str) -> Result<Option<String>, String> {
     run_picker("folder", title, "YUOS_DEV_SELECT_FOLDER", None)
 }
 
+/// Ask whoever is at the computer to confirm that they are its owner, before
+/// showing or doing something that only the owner should.
+///
+/// Yu OS shows its own prompt with the App's name and `reason`, one short
+/// sentence in the App's language of at most 256 bytes. It takes the sign-in
+/// password itself, so the App never sees it. `false` when they cancel or don't
+/// answer. Yu OS asks every time; the App decides how long an answer counts.
+/// Needs no permission.
+pub fn confirm_owner(reason: &str) -> Result<bool, String> {
+    let request = serde_json::json!({ "reason": reason }).to_string();
+    let answer = crate::yu_call_json_with_stdin(
+        "__gui-confirm-owner",
+        "ask",
+        ["__gui-confirm-owner", "--request-stdin"],
+        request.as_bytes(),
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(answer["confirmed"] == true)
+}
+
 #[derive(Debug, Clone)]
 pub struct Context {
     /// The kernel-assigned app identity (`YUOS_APP_ID`).

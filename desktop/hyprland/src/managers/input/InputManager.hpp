@@ -142,8 +142,9 @@ class CInputManager {
         SP<CWLSurfaceResource>  surface;
         Vector2D                local;
     };
-    // What a mouse at this point would be over, without moving the physical one.
-    SVisualHit         visualHitAt(const Vector2D& point);
+    // What a mouse at this point would be over, without moving the physical one. The Agent's mouse
+    // goes through the Agent's own interface.
+    SVisualHit         visualHitAt(const Vector2D& point, bool agent = false);
 
     bool               anyHidHasCap(eHIDCapabilityType type);
 
@@ -295,7 +296,7 @@ class CInputManager {
     uint32_t           m_capabilities = 0;
 
     void mouseMoveUnified(uint32_t, bool refocus = false, bool mouse = false, std::optional<Vector2D> overridePos = std::nullopt,
-                          bool pointerOnly = false, SVisualHit* visualHit = nullptr);
+                          bool pointerOnly = false, SVisualHit* visualHit = nullptr, bool agent = false);
     void               recheckMouseWarpOnMouseInput();
 
     SP<CTabletTool>    ensureTabletToolPresent(SP<Aquamarine::ITabletTool>);

@@ -579,15 +579,6 @@ impl OwnerFiles {
                 .and_then(|val| val.as_object().cloned())
                 .unwrap_or_default();
             obj.insert("barPosition".into(), serde_json::Value::String(pos.into()));
-            obj.entry("pins").or_insert_with(|| {
-                serde_json::json!([
-                    "com.yuos.Files",
-                    "com.yuos.Browser",
-                    "com.yuos.Term",
-                    "com.yuos.Store",
-                    "com.yuos.Launcher"
-                ])
-            });
             if let Some(parent) = path.parent() {
                 let _ = std::fs::create_dir_all(parent);
                 if let Ok(serialized) = serde_json::to_string(&serde_json::Value::Object(obj)) {
@@ -613,15 +604,6 @@ impl OwnerFiles {
                 .unwrap_or_default();
             obj.insert("appearance".into(), serde_json::Value::String(appearance.into()));
             obj.insert("themePreset".into(), serde_json::Value::String(preset.into()));
-            obj.entry("pins").or_insert_with(|| {
-                serde_json::json!([
-                    "com.yuos.Files",
-                    "com.yuos.Browser",
-                    "com.yuos.Term",
-                    "com.yuos.Store",
-                    "com.yuos.Launcher"
-                ])
-            });
             if let Some(parent) = path.parent() {
                 let _ = std::fs::create_dir_all(parent);
                 if let Ok(serialized) = serde_json::to_string(&serde_json::Value::Object(obj)) {

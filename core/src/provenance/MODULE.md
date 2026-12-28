@@ -42,22 +42,21 @@ tree snapshot; it cannot produce an extension-host publisher receipt. See the
 
 ## Dependencies
 
-Depends on `crypto` (canonical/envelope SHA-256), the already-declared `sha2`
-backend (file-body SHA-256), `ed25519-dalek`, `paths` and
+Depends on `crypto` (canonical/envelope SHA-256), `ring` (file-body SHA-256),
+`ed25519-dalek`, `paths` and
 `audit`. It must not depend on `apps`, `agent` or `yuosd`: those are
 consumers. Trust roots are compiled-in absolute paths plus the passwd
 home of the effective uid — never environment-derived, so no caller can
 widen trust by setting a variable.
 
-File-body hashing uses the existing CPU-dispatched SHA-256 implementation.
+Every process verifies the Apps it finds from the files, and an Agent task is a
+new process, so this time is part of every answer. File bodies are hashed by
+`ring`, which uses the SHA-256 instructions of ARM and x86 processors (the `sha2`
+crate only those of x86), while they are read, without keeping a file in memory.
+`apps::discover_all` verifies several Apps at once.
 Every fresh verification still reads and hashes the entire selected package,
 checks its signature and exact inventory, and rejects permission/type changes.
 No hash/stat cache or cached authorization verdict is introduced.
-
-The workspace development profile optimizes the existing `sha2` package, also
-inherited by test builds. This avoids unoptimized full-payload hashing without
-changing dependencies, CPU dispatch, debug checks or fresh verification.
-Release compilation remains unchanged.
 
 App rollback is a consumer-owned lifecycle operation, not local provenance
 publication. The public router uses the read-only, signature-only retained

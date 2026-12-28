@@ -252,6 +252,7 @@ fn app_notification_contract_is_closed_and_validated_before_effects() {
         ("icon", json!("file:///private/icon.svg")),
         ("app_name", json!("name\nspoof")),
         ("dedupe_key", json!("")),
+        ("copy", json!("")),
     ] {
         let mut bad = request();
         bad[field] = value;

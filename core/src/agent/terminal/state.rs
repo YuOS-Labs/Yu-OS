@@ -1209,8 +1209,11 @@ impl App {
         self.side_parent_id.is_some()
     }
 
+    /// What was said in Live Voice was quick; what is typed here is not.
     pub fn restore_reasoning_effort(&mut self, effort: Option<&str>) {
-        self.task_reasoning_effort = effort.map(str::to_string);
+        self.task_reasoning_effort = effort
+            .filter(|effort| *effort != "quick")
+            .map(str::to_string);
     }
 
     pub fn restore_plan_mode(&mut self, plan_only: bool) {

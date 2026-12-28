@@ -65,8 +65,9 @@ enters the Debian dispatch path.
 - An App that a request stops or changes cannot start until that request ends.
   However it ends, the App can start again and later requests are accepted.
   The publication reservation runs one request's effects at a time.
-- The newest 200 requests stay listed. A request's downloads are deleted when
-  it ends.
+- The newest 200 settled requests by acceptance time stay listed. Running and
+  unsettled requests stay listed without counting toward that limit. The list
+  can grow between maintenance rounds. Downloads are deleted when a request ends.
 - The tracked Root helper checks APT v3 install/configure/removal actions,
   exact archive bytes, fresh authenticated sources, current App-channel
   inventory and one-use App delivery confirmations before dpkg.
@@ -99,6 +100,94 @@ completion or interrupted checked cleanup merely because processes or local
 registry rows disappeared. Such records keep their unknown outcome and hold
 nothing back. A stop before any cleanup/dispatch can be reported as not-applied
 from the durable phase evidence.
+
+### Snapshot publication and removal
+
+Root checks explicit removal targets against the built-in package list before
+choosing snapshot or APT removal. Snapshot downloads and validation stay in
+planning. After retirement, the first writer saves Dispatching before changing
+permissions or files. An interrupted batch then stays indeterminate without
+replay or rollback. The owner can refresh the list and try a new request.
+
+For a Debian package with snapshot launchers, Root records their identities
+in memory under the publication lock. Only verified APT success permits
+cleanup. It checks dpkg ownership again, removes the receipt last and reports
+changed files or cleanup failures in completion without reversing the verified
+package result. Recovery has no cleanup list and never regenerates one.
+
+### Component expectations
+
+A plan that installs, upgrades or reinstalls `yuos-core`, `yuos-base`,
+`yuos-desktop` or `yuos-desktop-ubuntu` also updates the component record in
+`/var/lib/yuos/lifecycle`:
+
+- Under the publication, APT and dpkg locks, `execute` saves the request with
+  its App baseline, checks the plan a last time, records the components as
+  expected and only then saves `Dispatching`. If any step fails, APT is not
+  started. Other plans never read or write the component record.
+- After the child, hook receipt and outcome checks pass, the component entry is
+  finished with its protection kept. If that fails, the request becomes
+  `Indeterminate`, not `Applied`.
+- Recovery decides from the request re-read under the locks and finishes only the
+  entry with the same request ID, at most once. It restores the earlier marks
+  only if the saved phase proves that APT was never started. After a dispatch it
+  first repeats the full completion check and always keeps the protection.
+- A request that failed before dispatch is `NotApplied`, but its component entry
+  can still be unfinished. Recovering that request finishes it and removes the
+  App baseline from its saved plan, which marks it as settled.
+- Recovery saves a request as settled or `Applied` only after the component
+  record is durable. If the entry is already gone, it still syncs the component
+  directory first, because an earlier save can be visible but not yet durable. If
+  that sync fails, the request stays as it was and can be recovered again.
+- History pruning runs independently of acceptance on the Root system service,
+  first after ten minutes and then about every ten minutes. It skips busy rounds
+  and excludes recovery while it runs. New package requests that need admission
+  are refused immediately with the same retry-later response as during a
+  component check. Flatpak requests do not need admission.
+  Only `Applied` or `NotApplied` requests
+  with no cleanup in flight and no possible unfinished component entry count
+  as settled. Maintenance rechecks each candidate from its saved request file
+  before deletion without reading the component record.
+
+### Retiring a component
+
+After the packages of a component are removed, its protection stays until an
+administrator ends it with `yu lifecycle retire-component <core|base|desktop>`.
+The command sends one `system.component.retire` request to the Root broker. It
+only marks the component as retired: it removes no package or file. A valid
+saved record keeps the entries of the other components exactly as they were,
+including unfinished transactions; the background check updates those. If the
+record is new or damaged, the complete result of the check is saved instead.
+
+- The route accepts a direct local peer. Requests from an App, including an
+  official one, or through a delegated host are refused before the confirmation,
+  the locks and any read. The peer uid proves an account, not a program or a
+  person.
+- `administrator::authorize` with `Change::Software` then decides once, as for a
+  hold: a standard account needs an administrator's password, while Root, an
+  administrator account and an installation without desktop accounts are not
+  asked again.
+- The publication, APT and dpkg locks are taken without waiting and held while
+  the state is read, checked and saved. A component that is present,
+  half-installed, in an unfinished transaction or never installed is refused.
+- Success returns `component` and `retired`. A refused confirmation is
+  `not_authorized`. A lock that cannot be held or a state that cannot be read is
+  `unavailable`, and a component that does not qualify is `execution_failed`;
+  none of these saved anything.
+- `indeterminate` means that saving failed, possibly after the new record was
+  written. The same applies when the client loses the connection after sending.
+  Do not repeat the command blindly: the component may already be retired.
+  The message is fixed, also when the journal cannot record the unknown result;
+  the operation ID and storage errors are not returned.
+
+Remaining limits: a dispatched request without complete child, hook and outcome
+evidence stays unknown and listed. Its components stay expected, and its entry
+refuses later installations of the same components, until a checked way to
+resolve it exists.
+If the component record is not ready, recovery of a request that needs it fails
+and changes nothing; the check at service start rebuilds the record. Store,
+Flatpak and App snapshot installs do not use this record, and complete plan
+checking is not part of it.
 
 Index update and hold/unhold remain synchronous metadata operations. A
 payload-capable inverse always uses this controller, even when its concrete

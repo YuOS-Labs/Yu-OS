@@ -111,7 +111,10 @@ Agent presses elsewhere. Drag and drop, and moving or resizing a window, follow
 the mouse that pressed: `CWLDataDeviceProtocol::agentDndMotion` and the
 `agentWindowDrag` event never involve the physical pointer. A request without a
 window is about a whole output, drawn by `renderVisualMonitor`; what
-`hiddenFromAgent` names is left out there and refuses presses and keys. Cursor
+`hiddenFromAgent` names is left out there. Permission, password and screen
+sharing dialogs also refuse presses and keys. The Agent's own interface
+(`agentUi`: its window, the Live Voice panel and the island) does not: the
+Agent's mouse goes through it to what the picture shows behind it. Cursor
 images a client sets in answer to the Agent's mouse are ignored, so the user's
 cursor keeps its shape. Without a named window, keys go where the Agent clicked
 last or to the window that click brought up. Frames, activity and user
@@ -166,6 +169,10 @@ outside them and erasing internal disks ask even an administrator; a standard
 account's desktop asks for an administrator's password for all of these.
 [`49-yuos-desktop.rules`](session/49-yuos-desktop.rules) is the only file that
 removes such prompts, and actions it does not list keep their upstream default.
+An App can also ask whether it is the owner who sits there
+(`org.yuos.desktop.confirm-owner`): everyone, administrators too, then enters
+their own sign-in password, each time. The action is the same for every App; the
+prompt shows the App's name and icon and what the App says it is for.
 Debian also blocks changing the language and keyboard layout on D-Bus, before
 polkit is asked; [`org.yuos.desktop.locale.conf`](session/org.yuos.desktop.locale.conf)
 lifts that for `SetLocale` and `SetX11Keyboard` only. localed saves the layout in
@@ -222,8 +229,10 @@ its normal graphics backend.
 Before greetd starts, the OS hides the text cursor on its configured graphics
 VT only. Mode changes can still briefly blank the display; the login PAM path
 and the ordinary text consoles keep their normal behavior.
-The local flow is Language, Keyboard, Network, Models, Account, Time zone and
-Appearance, then Required drivers if the desktop cannot start without one. It
+The local flow is Language, Keyboard, Network, Models, Account, Time zone, Crash
+reports and Appearance, then Required drivers if the desktop cannot start without one.
+Crash reports has no choice made in advance; "Send" creates `/etc/yuos/crash-reports`
+for [`yuosd`](../../core/src/yuosd/crash_reports.rs). It
 omits Network if already connected on entry; Required drivers can still open it.
 Continuing from Keyboard with another
 layout restarts Cage once through `yuos-greeter`, because Cage reads the layout
@@ -239,8 +248,12 @@ passes it in `LANGUAGE`, or the language chosen for that App in Settings
 (`~/.config/yuos/app-languages.json`), so an App changes when it is opened again.
 The rest of the desktop changes at the next sign-in, which also hands the language
 to the user's service manager and session bus: they outlive a sign-in.
+What an App prints goes to the journal under its ID, such as `journalctl -t yuos-settings`.
 `yuos-app-launch` also passes [`desktop-session.env`](session/desktop-session.env), which makes GTK and Qt
 Apps open files with Yu OS's own picker instead of the one built into their toolkit.
+The Dock, Launchpad and shortcuts start signed Apps without `yu app`, so it also gives them
+`YUOS_OWNER_HOME` and `YUOS_APP_MANIFEST`, except Terminal, which would pass them on to
+the owner's shells.
 `yuos-desktop-locales` generates the locale data of the twelve regions whose date
 and number formats Settings offers. The regional
 controls preview installed XKB layouts, offer bundled Fcitx5 methods when present,
@@ -347,7 +360,17 @@ Minimizing is a request: clients, the compositor title bar and the Dock raise
 The window stays on screen until the overlay shows its snapshot in the same
 place and calls `yuos_genie_covered`; only then does it move to
 `special:minimized`. The config minimizes it directly when Genie is off, or
-after one second if the Shell does not answer.
+after one second if the Shell does not answer. A window on a display without a
+Dock goes to the Dock of the main display without the animation. Every way back
+goes through `yuos_restore`, which returns a window to the display it was on.
+The windows of a locked App also stay in `special:minimized`, however it was
+started or activated. The Shell's
+[`AppLock.qml`](../desktop-shell/native/caelestia/services/AppLock.qml) decides
+which Apps are locked and names their window classes to `yuos_lock_apps`. The
+`yuos-locked` rule keeps such a window transparent and out of screen captures, and
+when something opens or restores it, the config puts it back and sends
+`yuos-lock:<class>`, on which the Shell asks for the sign-in password.
+`~/.cache/yuos/locked-apps` keeps the list over a reload and until the Shell starts.
 Pressing left Ctrl + left Alt once starts cursor dictation through the Agent
 UI's shared recorder/STT transport; pressing the chord again stops it. Each
 completed transcript chunk is inserted immediately, with only the unprocessed

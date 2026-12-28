@@ -129,6 +129,16 @@ impl Profile {
             .any(|dependencies| dependencies.contains(name))
     }
 
+    /// Every direct dependency `requires` answers for, sorted, each once.
+    pub(super) fn recorded(&self, component: Component) -> Vec<String> {
+        let entry = self.entry(component);
+        let names: BTreeSet<&String> = std::iter::once(&entry.current)
+            .chain(entry.pending.as_ref().map(|pending| &pending.original))
+            .flat_map(|record| record.packages.values().flatten())
+            .collect();
+        names.into_iter().cloned().collect()
+    }
+
     /// Applies a complete, verified snapshot of every package that provides `component`:
     /// its name, the last field of its dpkg status and its direct dependencies. An empty
     /// snapshot means dpkg knows none of them, so a failed read must not be passed as one.

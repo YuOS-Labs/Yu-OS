@@ -19,8 +19,7 @@ pub(crate) enum Step {
     TreeScan,
     DirectoryInventory,
     FileOpen,
-    FileRead,
-    FileHash,
+    FileDigest,
     TreeCompare,
     RetainedBinding,
     RetainedAfter,
@@ -30,7 +29,7 @@ pub(crate) enum Step {
     CeilingPolicy,
 }
 
-const STEPS: [&str; 22] = [
+const STEPS: [&str; 21] = [
     "needs",
     "runtime_before",
     "fresh_trust",
@@ -44,8 +43,7 @@ const STEPS: [&str; 22] = [
     "tree_scan",
     "directory_inventory",
     "file_open",
-    "file_read",
-    "file_hash",
+    "file_digest",
     "tree_compare",
     "retained_binding",
     "retained_after",

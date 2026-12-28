@@ -265,6 +265,7 @@ struct NativeServiceSlot {
     lifecycle: McpLifecycle,
     last_used: Instant,
     runtime: Option<NativeServiceRuntime>,
+    retiring: bool,
 }
 
 impl NativeServiceSlot {
@@ -273,15 +274,36 @@ impl NativeServiceSlot {
             lifecycle,
             last_used: Instant::now(),
             runtime: None,
+            retiring: false,
         }
     }
 
-    async fn retire(&mut self) {
-        if let Some(mut runtime) = self.runtime.take() {
-            drop(runtime.client);
-            let _ = runtime.child.start_kill();
-            let _ = runtime.child.wait().await;
+    fn serves(&mut self, package: &PackageRef) -> bool {
+        !self.retiring && self.runtime.as_mut().is_some_and(|runtime| {
+            &runtime.package == package && matches!(runtime.child.try_wait(), Ok(None))
+        })
+    }
+
+    async fn stop_after_call(&mut self, error: BrokerError) -> BrokerError {
+        match self.retire().await {
+            Ok(()) => error,
+            Err(reason) => BrokerError::indeterminate(format!("{}; {reason}", error.message)),
         }
+    }
+
+    // Only the directly launched child is supervised, not its descendants.
+    async fn retire(&mut self) -> Result<(), String> {
+        if let Some(runtime) = self.runtime.as_mut() {
+            // Keep custody and close reuse even if the wait is cancelled.
+            self.retiring = true;
+            if runtime.child.try_wait().map_err(|_| "native service exit unknown")?.is_none() {
+                runtime.child.start_kill().map_err(|_| "native service stop failed")?;
+                runtime.child.wait().await.map_err(|_| "native service exit unconfirmed")?;
+            }
+        }
+        self.runtime = None;
+        self.retiring = false;
+        Ok(())
     }
 }
 
@@ -1107,7 +1129,9 @@ impl AppServiceManager {
                 continue;
             }
             if require_current_trust(owner_uid, &spec.app_id, &spec.package).is_err() {
-                let _ = slot.retire().await;
+                if slot.retire().await.is_err() {
+                    tracing::error!(app = %spec.app_id, "untrusted App service retirement incomplete");
+                }
                 continue;
             }
             let warm = match slot
@@ -1288,8 +1312,10 @@ impl AppServiceManager {
                     exited || idle || app_stopped || background_off || package_changed || language_changed
                 }
             };
-            if should_retire {
-                slot.retire().await;
+            if slot.retiring || should_retire {
+                if let Err(error) = slot.retire().await {
+                    tracing::error!(app = %key.app_id, %error, "native service retirement incomplete");
+                }
             }
         }
         for owner_uid in owners {
@@ -1305,8 +1331,11 @@ impl AppServiceManager {
             .values()
             .cloned()
             .collect::<Vec<_>>();
+        let mut errors = Vec::new();
         for slot in native_slots {
-            slot.lock().await.retire().await;
+            if let Err(error) = slot.lock().await.retire().await {
+                errors.push(error);
+            }
         }
         let slots = self
             .slots
@@ -1315,7 +1344,6 @@ impl AppServiceManager {
             .values()
             .cloned()
             .collect::<Vec<_>>();
-        let mut errors = Vec::new();
         for slot in slots {
             let mut slot = slot.lock().await;
             if let Err(error) = slot.retire().await {
@@ -1338,32 +1366,56 @@ impl AppServiceManager {
     pub(crate) async fn retire_app_for_owner(
         &self, app: &str, owner: Option<u32>, deadline: Instant,
     ) -> Result<Vec<(u32, String)>, String> {
+        use futures_util::future::join_all;
+        use tokio::time::timeout_at;
+
+        let deadline = tokio::time::Instant::from_std(deadline);
+        let matches = |key: &ServiceKey| {
+            key.app_id == app && owner.is_none_or(|owner| key.owner_uid == owner)
+        };
         let native_slots: Vec<_> = self.native_slots.lock().await.iter()
-            .filter(|(key, _)| key.app_id == app && owner.is_none_or(|owner| key.owner_uid == owner))
+            .filter(|(key, _)| matches(key))
             .map(|(_, slot)| slot.clone()).collect();
-        for slot in native_slots {
-            let mut slot = tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), slot.lock())
-                .await.map_err(|_| "App service calls have not drained before package mutation")?;
-            slot.retire().await;
-        }
         let slots: Vec<_> = self.slots.lock().await.iter()
-            .filter(|(key, _)| key.app_id == app && owner.is_none_or(|owner| key.owner_uid == owner))
+            .filter(|(key, _)| matches(key))
             .map(|(key, slot)| (key.owner_uid, slot.clone())).collect();
-        let mut completed = Vec::new();
-        for (owner, slot) in slots {
-            let mut slot = tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), slot.lock())
-                .await.map_err(|_| "App service calls have not drained before package mutation")?;
-            if let Some(runtime) = &slot.runtime {
-                for session in crate::proc::try_registry_sessions_for_owner(owner)? {
-                    if session.parent.as_deref() == Some(runtime.host_session_id.as_str()) && session.app_id.as_deref() == Some(app) {
-                        completed.push((owner, session.session_id));
+
+        // Give every slot a chance to stop within the same absolute deadline.
+        let native = join_all(native_slots.into_iter().map(|slot| async move {
+            timeout_at(deadline, async { slot.lock().await.retire().await })
+                .await.map_err(|_| "native service cleanup remains pending")?
+        }));
+        let hosted = join_all(slots.into_iter().map(|(owner, slot)| async move {
+            let mut slot = timeout_at(deadline, slot.lock()).await
+                .map_err(|_| "App service calls have not drained before package mutation")?;
+            let mut completed = Vec::new();
+            let registry = if let Some(runtime) = &slot.runtime {
+                crate::proc::try_registry_sessions_for_owner(owner).map(|sessions| {
+                    for session in sessions {
+                        if session.parent.as_deref() == Some(runtime.host_session_id.as_str())
+                            && session.app_id.as_deref() == Some(app)
+                        {
+                            completed.push((owner, session.session_id));
+                        }
                     }
-                }
+                })
+            } else {
+                Ok(())
+            };
+            timeout_at(deadline, slot.retire()).await
+                .map_err(|_| "App service cleanup remains pending before package mutation")??;
+            registry.map(|()| completed)
+        }));
+        let (native, hosted) = tokio::join!(native, hosted);
+        let mut errors: Vec<_> = native.into_iter().filter_map(Result::err).collect();
+        let mut completed = Vec::new();
+        for result in hosted {
+            match result {
+                Ok(sessions) => completed.extend(sessions),
+                Err(error) => errors.push(error),
             }
-            tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), slot.retire())
-                .await.map_err(|_| "App service cleanup remains pending before package mutation")??;
         }
-        Ok(completed)
+        if errors.is_empty() { Ok(completed) } else { Err(errors.join("; ")) }
     }
 
     pub(crate) async fn retained_trust_bindings(
@@ -1576,15 +1628,8 @@ impl AppServiceManager {
         };
         let mut slot = slot.lock().await;
         slot.lifecycle = prepared.lifecycle;
-        let needs_respawn = match slot.runtime.as_mut() {
-            None => true,
-            Some(runtime) => {
-                runtime.package != prepared.package
-                    || !matches!(runtime.child.try_wait(), Ok(None))
-            }
-        };
-        if needs_respawn {
-            slot.retire().await;
+        if !slot.serves(&prepared.package) {
+            slot.retire().await.map_err(BrokerError::unavailable)?;
             let timeout = prepared
                 .context
                 .remaining(Duration::from_secs(60))
@@ -1612,19 +1657,28 @@ impl AppServiceManager {
         match outcome {
             Ok(Ok(result)) => Ok(result),
             Ok(Err(error)) => {
+                let failure = BrokerError::execution(format!("official App MCP tool call failed: {error}"));
                 if matches!(error, ClientError::Transport(_) | ClientError::ConnectionClosed | ClientError::Timeout(_)) {
-                    slot.retire().await;
+                    return Err(slot.stop_after_call(failure).await);
                 }
-                Err(BrokerError::execution(format!(
-                    "official App MCP tool call failed: {error}"
-                )))
+                Err(failure)
             }
             Err(_) => {
-                slot.retire().await;
-                Err(BrokerError::unavailable("official App MCP tool call timed out"))
+                let failure = BrokerError::unavailable("official App MCP tool call timed out");
+                Err(slot.stop_after_call(failure).await)
             }
         }
     }
+}
+
+/// Keeps what an App prints in the journal under its ID, as `yuos-app-launch` does.
+fn journal(app_id: &str) -> std::io::Result<std::process::Stdio> {
+    use std::io::Write;
+
+    let mut stream = std::os::unix::net::UnixStream::connect("/run/systemd/journal/stdout")?;
+    // As sd_journal_stream_fd(3): no unit, priority 6, plain lines, no forwarding.
+    stream.write_all(format!("{app_id}\n\n6\n0\n0\n0\n0\n").as_bytes())?;
+    Ok(std::os::fd::OwnedFd::from(stream).into())
 }
 
 async fn spawn_official_app_native(
@@ -1680,7 +1734,7 @@ async fn spawn_official_app_native(
         .current_dir(&app.dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(journal(app_id).unwrap_or_else(|_| Stdio::null()))
         .envs(&desktop_env)
         .env("HOME", &owner.home)
         .env("USER", &owner.username)
@@ -1841,5 +1895,13 @@ mod tests {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/test/unit/yuosd/app_services.rs"
+    ));
+}
+
+#[cfg(test)]
+mod custody_tests {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test/unit/yuosd/app_services/custody.rs"
     ));
 }

@@ -1,4 +1,5 @@
 #include "ViewHitTester.hpp"
+#include "../../../../hyprland-yuos/Hyprland.hpp"
 #include "FocusState.hpp"
 #include "ViewStateTracker.hpp"
 #include "../view/LayerSurface.hpp"
@@ -23,7 +24,7 @@
 using namespace Desktop;
 using namespace Desktop::View;
 
-CViewHitTester::CViewHitTester(const IViewStateTracker& tracker) : m_tracker(tracker) {
+CViewHitTester::CViewHitTester(const IViewStateTracker& tracker, bool agent) : m_tracker(tracker), m_agent(agent) {
     ;
 }
 
@@ -54,6 +55,7 @@ PHLWINDOW CViewHitTester::windowAtInternal(const Vector2D& pos, uint16_t propert
     const auto& WINDOWS               = m_tracker.windows();
 
     const auto  isShadowedByModal = [](PHLWINDOW w) -> bool { return *PMODALPARENTBLOCKING && w->backend().traits().hasModalChild; };
+    const auto  isIgnored         = [&](PHLWINDOW w) -> bool { return w == ignoreWindow || (m_agent && YuOs::agentUi(w)); };
 
     // pinned windows on top of floating regardless
     if (properties & ALLOW_FLOATING) {
@@ -62,7 +64,7 @@ PHLWINDOW CViewHitTester::windowAtInternal(const Vector2D& pos, uint16_t propert
                 continue;
 
             if (w->isFloating() && w->mapped() && w->acceptsInput() && !w->shouldntFocus() && (w->m_state & WINDOW_STATE_PINNED) &&
-                !w->m_ruleApplicator->noFocus().valueOrDefault() && w != ignoreWindow && !isShadowedByModal(w)) {
+                !w->m_ruleApplicator->noFocus().valueOrDefault() && !isIgnored(w) && !isShadowedByModal(w)) {
                 const auto BB  = w->getWindowBoxUnified(properties);
                 CBox       box = BB.copy().expand(!w->backend().traits().overrideRedirect ? BORDER_GRAB_AREA : 0);
                 if (HITBOX_SHRINK > 0 && w != LASTFOCUSED)
@@ -102,7 +104,7 @@ PHLWINDOW CViewHitTester::windowAtInternal(const Vector2D& pos, uint16_t propert
 
                 const bool ON_WORKSPACE = workspace ? w->m_workspace == workspace : w->m_workspace->visible();
                 if (w->isFloating() && w->mapped() && ON_WORKSPACE && w->acceptsInput() && !(w->m_state & WINDOW_STATE_PINNED) &&
-                    !w->m_ruleApplicator->noFocus().valueOrDefault() && w != ignoreWindow && (!aboveFullscreen || w->isAllowedOverFullscreen()) && !isShadowedByModal(w)) {
+                    !w->m_ruleApplicator->noFocus().valueOrDefault() && !isIgnored(w) && (!aboveFullscreen || w->isAllowedOverFullscreen()) && !isShadowedByModal(w)) {
                     // OR windows should add focus to parent
                     if (w->shouldntFocus() && !w->backend().traits().overrideRedirect)
                         continue;
@@ -175,7 +177,7 @@ PHLWINDOW CViewHitTester::windowAtInternal(const Vector2D& pos, uint16_t propert
                 continue;
 
             if (!w->backend().isX11() && !w->isFloating() && w->mapped() && w->m_workspace == PWORKSPACE && w->acceptsInput() && !w->shouldntFocus() &&
-                !w->m_ruleApplicator->noFocus().valueOrDefault() && w != ignoreWindow && !isShadowedByModal(w)) {
+                !w->m_ruleApplicator->noFocus().valueOrDefault() && !isIgnored(w) && !isShadowedByModal(w)) {
                 if (w->hasPopupAt(pos))
                     return w;
             }
@@ -192,7 +194,7 @@ PHLWINDOW CViewHitTester::windowAtInternal(const Vector2D& pos, uint16_t propert
                 continue;
 
             if (!w->isFloating() && w->mapped() && w->m_workspace == PWORKSPACE && w->acceptsInput() && !w->shouldntFocus() && !w->m_ruleApplicator->noFocus().valueOrDefault() &&
-                w != ignoreWindow && !isShadowedByModal(w)) {
+                !isIgnored(w) && !isShadowedByModal(w)) {
                 CBox box = (properties & USE_PROP_TILED) ? w->getWindowBoxUnified(properties) : w->layoutBox();
                 if ((properties & INPUT_EXTENTS) && BORDER_GRAB_AREA > 0 && !w->backend().traits().overrideRedirect) {
                     const auto WORKAREA                    = PWORKSPACE->space()->workArea();
@@ -326,7 +328,7 @@ Vector2D CViewHitTester::surfaceLocalAt(const Vector2D& pos, PHLWINDOW window, S
 SP<CWLSurfaceResource> CViewHitTester::layerPopupSurfaceAt(const Vector2D& pos, PHLMONITOR monitor, Vector2D* surfaceCoords, PHLLS* layerFound) const {
     for (auto const& lsl : monitor->m_layerSurfaceLayers | std::views::reverse) {
         for (auto const& ls : lsl | std::views::reverse) {
-            if (!ls->mapped() || !ls->acceptsInput())
+            if (!ls->mapped() || !ls->acceptsInput() || (m_agent && YuOs::agentUi(ls.lock())))
                 continue;
 
             auto SURFACEAT = ls->popupHead()->at(pos, true);
@@ -345,7 +347,7 @@ SP<CWLSurfaceResource> CViewHitTester::layerPopupSurfaceAt(const Vector2D& pos, 
 SP<CWLSurfaceResource> CViewHitTester::layerSurfaceAt(const Vector2D& pos, std::vector<PHLLSREF>* layerSurfaces, Vector2D* surfaceCoords, PHLLS* layerFound,
                                                       bool aboveLockscreen) const {
     for (auto const& ls : *layerSurfaces | std::views::reverse) {
-        if (!ls->mapped() || !ls->acceptsInput() || (aboveLockscreen && ls->m_ruleApplicator->aboveLock().valueOrDefault() != 2))
+        if (!ls->mapped() || !ls->acceptsInput() || (aboveLockscreen && ls->m_ruleApplicator->aboveLock().valueOrDefault() != 2) || (m_agent && YuOs::agentUi(ls.lock())))
             continue;
 
         auto [surf, local] = ls->m_layerSurface->m_surface->at(pos - ls->m_geometry.pos(), true);

@@ -91,6 +91,7 @@ editing additional surfaces.
 | Debian/APT package | `packaging/deb/`, `packaging/apt-repo/` | `release.yml` publishes `yuos-core`/`yuos-base`/`yuos-desktop` together, `scripts/ci/`, rootfs package-install features |
 | Update downgrade protection | `core/src/update/`, `packaging/release-security/policy.json` | `packaging/deb/common/`, maintainer scripts, `packaging/apt-repo/verify-release-security.sh`, `docs/updating.md` |
 | Website | `web/index.html`, `web/install/index.html`, `web/MODULE.md` | `web/stage.sh`, `assets/brand/`, `.github/workflows/publish-website.yml`, `scripts/ci/pages_files.py` |
+| Apps locked behind the sign-in password | `desktop/desktop-shell/native/caelestia/services/AppLock.qml`, `desktop/hyprland-yuos/session/hyprland.lua` | [App guide](docs/app-development.md#locking-the-whole-app), Settings in `yuos-app`, Dock/switcher previews, notifications and widgets, `core/src/yuosd/gui/owner.rs`, and `core/src/yuosd/gui/app_lock.rs` for Yu; which Apps are locked never depends on an App ID in OS code |
 | Desktop component | `desktop/README.md`, `desktop/PROVENANCE.md`, component README | `desktop/hyprland-yuos/` native staging and login; OS-owned `desktop/desktop-shell/`; standalone native Apps are built in `yuos-app` |
 | Hyprland/Quickshell desktop replacement | `desktop/hyprland-yuos/MODULE.md`, `crates/yuos-display-registry/MODULE.md` | Full native compositor and OS Shell source, existing Root display/GUI authority, `core/src/update/system_desktop.rs`, `core/src/yuosd/desktop/windows.rs`; source presence never authorizes activation |
 | Migrated App / shared-capability source | [`yuos-app`](https://github.com/YuOS-Labs/yuos-app), `packaging/apps.lock.json` | Product UI/business/MCP/native source and explicitly kinded capability clients live there; `scripts/app_sources.py` resolves main and stages one immutable build snapshot |
@@ -217,7 +218,10 @@ Documentation-only changes do not require code tests.
 - Yu OS is built on the system Agent. It has its owner's full trust: add no
   approval, password or opt-in switch for what it does on its own. Limits are
   for third-party Apps and extensions, and a way to misuse the Agent is a bug to
-  fix, not a reason to restrict it.
+  fix, not a reason to restrict it. The one exception, decided by the owner, is an
+  App they keep locked: in a conversation, Yu's calls to it wait for the sign-in
+  password, because whoever sits at the computer could ask. Work that starts by
+  itself, such as a schedule, is not held up.
 - Privileged or model-visible behavior must remain capability-gated and
   reconstructable from session/audit logs.
 - Reuse the service-definition/provider/consumer seam documented in

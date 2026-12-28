@@ -966,8 +966,11 @@ pub(crate) async fn prepare_app_service_call(
         .iter()
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect();
+    let app = installed_app(&app_id)?;
+    #[cfg(target_os = "linux")]
+    super::gui::app_lock::admit(uid, &home, &app, &extension.lease_id).await?;
     finalize_prepared_app_service_call(
-        &installed_app(&app_id)?,
+        &app,
         &tool,
         &supplied,
         &delegation,

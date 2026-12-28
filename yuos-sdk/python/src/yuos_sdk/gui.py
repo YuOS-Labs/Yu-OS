@@ -60,6 +60,7 @@ from typing import Any, List, Optional
 
 from . import ai, tools
 from . import generated
+from ._transport import WIRE_ARG, decode_response
 from .kernel import call_json_with_stdin_binary
 
 ASK_YU_LAUNCHER = "/usr/local/bin/yuos-ask-launcher"
@@ -261,6 +262,26 @@ def save_file(
 def select_folder(title: str = "Select folder") -> Optional[str]:
     """Open the system folder picker and return the selected directory path, or ``None`` if cancelled."""
     return _run_picker("folder", title, "YUOS_DEV_SELECT_FOLDER")
+
+
+def confirm_owner(reason: str) -> bool:
+    """Ask whoever is at the computer to confirm that they are its owner, before
+    showing or doing something that only the owner should.
+
+    Yu OS shows its own prompt with the App's name and ``reason``, one short
+    sentence in the App's language of at most 256 bytes. It takes the sign-in
+    password itself, so the App never sees it. ``False`` when they cancel or don't
+    answer. Yu OS asks every time; the App decides how long an answer counts.
+    Needs no permission.
+    """
+    process = subprocess.run(
+        [os.environ.get("YUOS_KERNEL_BIN", "/usr/local/bin/yu"), WIRE_ARG, "__gui-confirm-owner", "--request-stdin"],
+        input=generated.encode_wire_json({"reason": reason}).encode("utf-8"),
+        capture_output=True,
+        check=False,
+    )
+    answer = decode_response(process.stdout.decode("utf-8"), process.returncode, "confirm_owner")
+    return answer.get("confirmed") is True
 
 
 def context(files: Optional[List[str]] = None) -> GuiContext:

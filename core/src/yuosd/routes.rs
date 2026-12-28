@@ -2311,6 +2311,16 @@ routes! {
         body: body::NoBody,
         run: |c| super::notifications::gui::wait(c.client).await,
     }
+    GuiOwnerConfirm {
+        name: "gui.owner.confirm",
+        access: Access::User,
+        kind: Kind::Query,
+        budget: Budget::query(),
+        authority: peer(Audience::GuiResource),
+        body: body::GuiOwnerConfirm,
+        audit: &[("session", FieldRule::Token)],
+        run: |c| super::gui::host_confirm_owner(c.params, c.client).await,
+    }
     NotificationPresentationControl {
         name: "notification.presentation.control",
         access: Access::User,
@@ -2568,11 +2578,13 @@ routes! {
             (
                 "action",
                 FieldRule::Enum(&["search", "show", "installed", "available", "catalog", "updates",
-                    "store", "refresh", "flatpak-refresh", "flatpak-catalog", "flatpak-installed", "flatpak-updates"]),
+                    "store", "refresh", "flatpak-refresh", "flatpak-catalog", "flatpak-installed", "flatpak-updates",
+                    "removable"]),
             ),
             ("name", FieldRule::Identifier),
             ("query", FieldRule::Size),
             ("limit", FieldRule::Count),
+            ("packages", FieldRule::Size),
         ],
         run: |c| {
             let authority = c.authority()?;

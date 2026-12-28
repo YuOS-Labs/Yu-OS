@@ -25,6 +25,8 @@ shared build helpers.
 | `ci/test-boundaries.sh` | App bind, App APT delivery, nearby transport, capture portal, extension/owner-memory isolation and authenticated display checks; invoked as separate visible CI steps |
 | `ci/prepare-release.sh` | Freeze the release's UTC day and daily sequence from Actions run metadata and prepare authenticated App inputs |
 | `ci/stamp-sdk-version.py` | Synchronize SDK versions and the root, native Agent and headless display fixture Cargo locks before SDK publication |
+| `ci/check-sdk-quickstart.py` | Run the stamped tutorial against the candidate SDK packages and same-checkout CLI |
+| `ci/test-sdk-quickstart.py` | Exercise Quickstart failure cases offline using the actual HTML |
 | `ci/import-signing-key.sh` | Require the configured signing identity and export its exact verification keyring through `GITHUB_ENV` |
 | `ci/pages_files.py` | Record and preserve exact published website and APT files; require the archive key's signature before restoring APT |
 | `ci/verify-package.sh` | Check package identity, payload-free OS ownership, authenticated App APT inputs and signed release manifest before upload or images |
@@ -74,6 +76,41 @@ python3 -m pytest -q packaging/deb/tests/test_app_sources.py
 ```
 
 Also run the narrowest consuming target/package command.
+
+### SDK Quickstart
+
+From the repository root, run `python -B scripts/ci/test-sdk-quickstart.py`
+with Python 3.11+ on Windows or Linux. This needs only the standard library.
+
+For the full check, use a disposable Linux amd64 or arm64 checkout with
+Python 3.11+ including venv and build, Node.js 18+ with npm, Go 1.21+,
+stable Rust, a C toolchain, PAM development headers, dpkg and file.
+Use the stamped checkout and candidate directory from the SDK workflow,
+or build local candidates from the versions already in the checkout.
+
+```bash
+set -euo pipefail
+dist="$(mktemp -d)"
+python3 -m build --wheel --outdir "$dist" yuos-sdk/python
+npm ci --prefix yuos-sdk/node
+npm run build --prefix yuos-sdk/node
+tgz="$(npm pack ./yuos-sdk/node --silent --pack-destination "$dist")"
+version="$(python3 -c 'import tomllib; print(tomllib.load(open("yuos-sdk/python/pyproject.toml", "rb"))["project"]["version"])')"
+mv "$dist/$tgz" "$dist/yuos-sdk-node-$version.tgz"
+cargo build --locked -p yu --bin yu
+python3 scripts/ci/check-sdk-quickstart.py --yu "$PWD/target/debug/yu" --dist "$dist"
+```
+
+The check needs registry access for third-party npm and Cargo dependencies.
+It installs the local wheel, serves the npm candidate on loopback, and uses
+Go replace and Rust path dependencies from this checkout. Only a loopback
+model and `yu app submit --dir` are used. After publication, separately
+verify the public Quickstart version and repeat the installs in fresh
+directories using its actual Release asset URLs, Go module version and Rust
+Git tag. Record the tested versions, architecture and results for those
+downloads and rerun dev, packaging and local submission.
+
+### App source and package checks
 
 Production package/release/rootfs paths consume `app_packages.py`, not
 `app_sources.py`. Saved APT evidence is signature/freshness/hash checked again,

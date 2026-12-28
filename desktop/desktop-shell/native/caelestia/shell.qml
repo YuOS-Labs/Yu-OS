@@ -3,6 +3,8 @@
 //@ pragma DefaultEnv QS_DROP_EXPENSIVE_FONTS=1
 //@ pragma DefaultEnv QSG_RENDER_LOOP=threaded
 //@ pragma DefaultEnv QT_QUICK_FLICKABLE_WHEEL_DECELERATION=10000
+// Closing a video wallpaper can hang the shell for good in NVIDIA's decoder.
+//@ pragma DefaultEnv QT_GSTREAMER_DISABLE_NVCODEC=1
 //@ pragma IconTheme Adwaita
 //@ pragma NativeTextRendering
 
@@ -32,6 +34,7 @@ ShellRoot {
 
     Component.onCompleted: {
         // Force certain singletons to load on shell init instead of lazily
+        AppLock;
         Notifs;
         Players;
         Privacy;

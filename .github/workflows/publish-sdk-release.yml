@@ -123,6 +123,27 @@ jobs:
           cargo package -p yuos-sdk --allow-dirty
           cp "target/package/yuos-sdk-$SEMVER_VERSION.crate" "dist/yuos-sdk-$DISPLAY_VERSION.crate"
 
+      - name: Set up the Quickstart minimum Python version
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up the Quickstart minimum Node.js version
+        uses: actions/setup-node@v4
+        with:
+          node-version: "18"
+
+      - name: Verify the Quickstart against the release candidates
+        run: |
+          set -euo pipefail
+          python3 -B scripts/ci/test-sdk-quickstart.py
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpam0g-dev file
+          cargo build --locked -p yu --bin yu
+          python3 scripts/ci/check-sdk-quickstart.py --yu "$GITHUB_WORKSPACE/target/debug/yu" --dist "$GITHUB_WORKSPACE/dist"
+
+      - name: Commit the SDK version and archive the sources
+        run: |
           git config user.name "Xiaoyu"
           git config user.email "zxiaoyu.work@gmail.com"
           git add yuos-sdk/python/pyproject.toml yuos-sdk/python/src/yuos_sdk/__init__.py yuos-sdk/node/package.json yuos-sdk/node/package-lock.json yuos-sdk/rust/Cargo.toml Cargo.lock desktop/agent/Cargo.lock yuos-sdk/quickstart.html yuos-sdk/api.html yuos-sdk/reference.html yuos-sdk/linux-app-integration.html yuos-sdk/README.md yuos-sdk/llms.txt yuos-sdk/python/README.md yuos-sdk/node/README.md yuos-sdk/go/README.md yuos-sdk/rust/README.md

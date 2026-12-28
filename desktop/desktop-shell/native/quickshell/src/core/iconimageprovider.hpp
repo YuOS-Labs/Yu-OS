@@ -1,7 +1,9 @@
 #pragma once
 
+#include <qhash.h>
 #include <qpixmap.h>
 #include <qquickimageprovider.h>
+#include <qstring.h>
 
 class IconImageProvider: public QQuickImageProvider {
 public:
@@ -16,4 +18,7 @@ public:
 	    const QString& path = QString(),
 	    const QString& fallback = QString()
 	);
+
+private:
+	QHash<QString, QString> revisions;
 };

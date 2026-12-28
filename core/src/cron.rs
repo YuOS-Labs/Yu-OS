@@ -920,6 +920,7 @@ fn execute_notify_job(
         icon: "com.yuos.Agent".to_string(),
         expire_ms: 15_000,
         transient: false,
+        copy: None,
     });
     if let Err(error) = crate::yuosd::notifications::publish_for_owner(owner_uid, draft) {
         return failed_run(started_at, start, &format!("publish reminder notification: {error}"));
@@ -2800,6 +2801,7 @@ fn publish_cron_result(job: &CronJob, result: &CronRunResult) {
         icon: "com.yuos.Agent".to_string(),
         expire_ms: 10_000,
         transient: false,
+        copy: None,
     });
     draft.job_id = Some(job.id.clone());
     draft

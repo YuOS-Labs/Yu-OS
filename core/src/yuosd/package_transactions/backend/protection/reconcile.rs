@@ -5,14 +5,14 @@
 //! the whole result, so the caller treats the protection state as unknown instead of
 //! taking a failure for an absent component.
 //!
-//! `Snapshot::check_removals` adds one rule to the built-in root check.
-//! A component that is missing or
+//! `Snapshot::check_removals` adds one rule to the built-in root check, from
+//! `docs/app-lifecycle-architecture.md` 4.5.1 and 7.2: a component that is missing or
 //! damaged keeps its known direct dependencies, and an unknown component pauses every
 //! removal. It solves nothing and is not the complete plan check.
 //!
 //! `Snapshot::retired_residual` answers one narrower question from the same observation:
 //! whether a providing package is only the configuration left behind by a component that
-//! was retired. The answer is evidence for a later decision about purging that
+//! was retired (AL-035). The answer is evidence for a later decision about purging that
 //! configuration. It permits nothing, and no purge reads it yet.
 
 use super::expectations::Profile;

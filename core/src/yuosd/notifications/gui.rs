@@ -838,7 +838,8 @@ fn present(handle: u32, entry: &Entry) -> Value {
         "urgency":match record.severity { notifications::Severity::Critical | notifications::Severity::Error => 2,
             notifications::Severity::Warning => 1, _ => 0 },
         "expire_ms":presentation.map_or(if record.severity == notifications::Severity::Critical {0} else {-1}, |value| value.expire_ms),
-        "transient":presentation.is_some_and(|value| value.transient)})
+        "transient":presentation.is_some_and(|value| value.transient),
+        "copy":presentation.and_then(|value| value.copy.as_deref())})
 }
 
 static HOST_PRESENTERS: OnceLock<Mutex<HashMap<u32, (String, Arc<Mutex<State>>)>>> =

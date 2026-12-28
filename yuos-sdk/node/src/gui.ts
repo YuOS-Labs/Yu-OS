@@ -266,6 +266,22 @@ export function selectFolder(title = "Select folder"): string | null {
   return runPicker("folder", title, "YUOS_DEV_SELECT_FOLDER");
 }
 
+/**
+ * Ask whoever is at the computer to confirm that they are its owner, before
+ * showing or doing something that only the owner should.
+ *
+ * Yu OS shows its own prompt with the App's name and `reason`, one short
+ * sentence in the App's language of at most 256 bytes. It takes the sign-in
+ * password itself, so the App never sees it. `false` when they cancel or don't
+ * answer. Yu OS asks every time; the App decides how long an answer counts.
+ * Needs no permission.
+ */
+export function confirmOwner(reason: string): boolean {
+  const answer = yuCallJson("confirmOwner", ["__gui-confirm-owner", "--request-stdin"],
+    0, stringifyWireJson({ reason })) as Record<string, unknown>;
+  return answer.confirmed === true;
+}
+
 export function context(files?: string[]): GuiContext {
   const appId = process.env.YUOS_APP_ID;
   if (!appId) throw new Error("YUOS_APP_ID is required for a GUI launch");

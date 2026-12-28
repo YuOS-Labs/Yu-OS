@@ -9,6 +9,7 @@ mod profile;
 mod profile_store;
 mod reconcile;
 mod rollback;
+mod roots;
 mod source;
 mod startup;
 
@@ -16,7 +17,9 @@ use super::Action;
 use profile_store::Store;
 pub(super) use installs::{begin_components, finish_components};
 pub(super) use plan::check_with;
+pub(super) use reconcile::Snapshot;
 pub(super) use source::current;
+pub(in crate::yuosd) use roots::{Roots, built_in, removal_roots};
 pub(in crate::yuosd) use source::retire_request;
 pub(in crate::yuosd) use startup::check_components;
 
@@ -49,10 +52,16 @@ pub(super) fn settle_components(id: &str, verified_unchanged: bool) -> Result<bo
 /// `targets` are the packages the operation itself asked to remove. They only choose
 /// the reason: a built-in package stays whether it was named or would go with another.
 pub(super) fn check_roots(actions: &[Action], targets: &[&str]) -> Result<(), String> {
-    let blocked = actions
-        .iter()
-        .filter(|action| action.version.is_none())
-        .map(|action| name(&action.package))
+    let removed = actions.iter().filter(|a| a.version.is_none()).map(|a| a.package.as_str());
+    check_removed(removed, targets)
+}
+
+pub(super) fn check_removed<'a>(
+    removed: impl Iterator<Item = &'a str>,
+    targets: &[&str],
+) -> Result<(), String> {
+    let blocked = removed
+        .map(name)
         .filter(|package| BUILT_IN.contains(package))
         .map(|package| (!targets.iter().any(|target| name(target) == package), package))
         // Named packages first, then by name, whatever order APT listed them in.

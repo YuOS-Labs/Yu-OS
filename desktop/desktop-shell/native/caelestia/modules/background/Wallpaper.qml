@@ -13,6 +13,7 @@ import qs.utils
 Item {
     id: root
 
+    required property string display
     property bool completed
     readonly property bool ready: impl.ready || (completed && !impl.source)
 
@@ -88,6 +89,7 @@ Item {
         id: impl
 
         anchors.fill: parent
-        audible: QsWindow.window?.screen?.name === Quiet.primaryDisplayName
+        display: root.display
+        audible: display === Quiet.primaryDisplayName
     }
 }

@@ -29,6 +29,7 @@ struct DesktopActionData {
 
 struct ParsedDesktopEntryData {
 	QString id;
+	qint64 revision = 0;
 	QString name;
 	QString genericName;
 	QString startupClass;
@@ -64,6 +65,9 @@ class DesktopEntry: public QObject {
 	Q_PROPERTY(QString comment READ default WRITE default NOTIFY commentChanged BINDABLE bindableComment);
 	/// Name of the icon associated with this application. May be empty.
 	Q_PROPERTY(QString icon READ default WRITE default NOTIFY iconChanged BINDABLE bindableIcon);
+	/// Changes when the entry's file is written again, as an update of the application does.
+	/// Append it to an icon's url as `?revision=` to see an icon that was replaced under its name.
+	Q_PROPERTY(qint64 revision READ default WRITE default NOTIFY revisionChanged BINDABLE bindableRevision);
 	/// The raw `Exec` string from the desktop entry.
 	///
 	/// > [!WARNING] This cannot be reliably run as a command. See @@command for one you can run.
@@ -116,6 +120,7 @@ public:
 	[[nodiscard]] QBindable<bool> bindableNoDisplay() const { return &this->bNoDisplay; }
 	[[nodiscard]] QBindable<QString> bindableComment() const { return &this->bComment; }
 	[[nodiscard]] QBindable<QString> bindableIcon() const { return &this->bIcon; }
+	[[nodiscard]] QBindable<qint64> bindableRevision() const { return &this->bRevision; }
 	[[nodiscard]] QBindable<QString> bindableExecString() const { return &this->bExecString; }
 	[[nodiscard]] QBindable<QVector<QString>> bindableCommand() const { return &this->bCommand; }
 	[[nodiscard]] QBindable<QString> bindableWorkingDirectory() const {
@@ -138,6 +143,7 @@ signals:
 	void noDisplayChanged();
 	void commentChanged();
 	void iconChanged();
+	void revisionChanged();
 	void execStringChanged();
 	void commandChanged();
 	void workingDirectoryChanged();
@@ -155,6 +161,7 @@ public:
 	Q_OBJECT_BINDABLE_PROPERTY(DesktopEntry, bool, bNoDisplay, &DesktopEntry::noDisplayChanged);
 	Q_OBJECT_BINDABLE_PROPERTY(DesktopEntry, QString, bComment, &DesktopEntry::commentChanged);
 	Q_OBJECT_BINDABLE_PROPERTY(DesktopEntry, QString, bIcon, &DesktopEntry::iconChanged);
+	Q_OBJECT_BINDABLE_PROPERTY(DesktopEntry, qint64, bRevision, &DesktopEntry::revisionChanged);
 	Q_OBJECT_BINDABLE_PROPERTY(DesktopEntry, QString, bExecString, &DesktopEntry::execStringChanged);
 	Q_OBJECT_BINDABLE_PROPERTY(DesktopEntry, QVector<QString>, bCommand, &DesktopEntry::commandChanged);
 	Q_OBJECT_BINDABLE_PROPERTY(DesktopEntry, QString, bWorkingDirectory, &DesktopEntry::workingDirectoryChanged);

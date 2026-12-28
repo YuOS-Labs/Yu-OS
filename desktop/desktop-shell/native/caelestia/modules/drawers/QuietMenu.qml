@@ -2797,6 +2797,7 @@ StyledWindow {
                             required property var modelData
                             required property int index
                             readonly property date time: new Date(modelData.time)
+                            readonly property bool hidden: AppLock.hides(modelData.appId ?? "", modelData.appName)
 
                             Layout.fillWidth: true
                             spacing: 8
@@ -2806,8 +2807,8 @@ StyledWindow {
                                 Layout.fillWidth: true
                                 appName: past.modelData.appName
                                 icon: Quiet.appIcon(past.modelData.appId ?? "", past.modelData.appName)
-                                summary: past.modelData.summary
-                                body: past.modelData.body
+                                summary: past.hidden ? past.modelData.appName : past.modelData.summary
+                                body: past.hidden ? "" : past.modelData.body
                                 time: (past.time.toDateString() === Time.date.toDateString() ? ""
                                     : Tr.formatDateTime(past.time, "M/d ")) + Time.time(past.time)
                             }
@@ -3145,6 +3146,7 @@ StyledWindow {
                     }
 
                     PinMenuItem {
+                        visible: root.pinId !== DesktopMenu.launchpad
                         label: Quiet.pins.includes(root.pinId)
                             ? Tr.tr("Unpin from panel")
                             : Tr.tr("Pin to panel")

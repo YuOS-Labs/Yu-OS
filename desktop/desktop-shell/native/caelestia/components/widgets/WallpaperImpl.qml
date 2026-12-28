@@ -13,6 +13,8 @@ Item {
     // A new picture makes an entrance. Another desktop only fades to the picture it has.
     property bool entrance: false
     property int desktop: -1
+    required property string display
+    readonly property int workspace: Wallpapers.workspaceOn(display)
     readonly property transitionShader shader: {
         CUtils.dependency(Config.background.wallpaperTransition);
         if (!entrance)
@@ -25,7 +27,7 @@ Item {
         return Shaders[transition] ?? Shaders.crossfade;
     }
 
-    property string source: Wallpapers.current
+    property string source: Wallpapers.showPreview ? Wallpapers.previewPath : Wallpapers.pictureOn(display, workspace)
     readonly property bool ready: live.ready
     property bool audible
     property ShaderEffectSource currentCapture: capture1
@@ -47,14 +49,14 @@ Item {
 
     Component.onCompleted: {
         live.source = source;
-        desktop = Wallpapers.activeWorkspaceId;
+        desktop = workspace;
     }
 
     function changeFrom(capture: ShaderEffectSource): void {
         capture.visible = false;
         transition.from = capture;
-        entrance = Wallpapers.activeWorkspaceId === desktop;
-        desktop = Wallpapers.activeWorkspaceId;
+        entrance = workspace === desktop;
+        desktop = workspace;
         transitionProgress = 0;
         live.source = source;
         if (live.ready)

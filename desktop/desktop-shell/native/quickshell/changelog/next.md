@@ -1,5 +1,6 @@
 ## Other Changes
 
+- Added `DesktopEntry.revision`, which icon urls take as `?revision=` to show an icon that was replaced.
 - `SystemTrayItem.activate()` now forwards Wayland activation tokens to applications.
 
 ## Bug Fixes

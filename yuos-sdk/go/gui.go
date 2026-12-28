@@ -18,6 +18,7 @@ package yuossdk
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/hex"
@@ -148,6 +149,26 @@ func SelectFolder(title string) (string, error) {
 		title = "Select folder"
 	}
 	return runPicker("folder", title, "YUOS_DEV_SELECT_FOLDER", "")
+}
+
+// ConfirmOwner asks whoever is at the computer to confirm that they are its
+// owner, before showing or doing something that only the owner should.
+//
+// Yu OS shows its own prompt with the App's name and reason, one short sentence
+// in the App's language of at most 256 bytes. It takes the sign-in password
+// itself, so the App never sees it. False when they cancel or don't answer. Yu OS
+// asks every time; the App decides how long an answer counts. Needs no permission.
+func ConfirmOwner(reason string) (bool, error) {
+	input, err := json.Marshal(map[string]any{"reason": reason})
+	if err != nil {
+		return false, err
+	}
+	answer, err := yuCallJSONTimeout(context.Background(), 0, "ConfirmOwner",
+		[]string{"__gui-confirm-owner", "--request-stdin"}, input)
+	if err != nil {
+		return false, err
+	}
+	return asBool(asMap(answer.Data)["confirmed"]), nil
 }
 
 func Context(files []string) (*GuiContext, error) {

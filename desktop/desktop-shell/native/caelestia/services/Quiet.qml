@@ -311,7 +311,12 @@ Singleton {
             .filter(id => typeof id === "string" && id.trim().length > 0 && id.length <= 255)
             .map(id => dockId(id) || id);
         const deduped = [...new Set(valid)].slice(0, 24);
-        return deduped.length > 0 ? deduped : defaultPins;
+        if (deduped.length === 0)
+            return defaultPins;
+        // Launchpad is always in the Dock, also for pins saved before it existed.
+        if (!deduped.includes(DesktopMenu.launchpad))
+            deduped.splice(1, 0, DesktopMenu.launchpad);
+        return deduped;
     }
     readonly property var byDesktopId: new Map(DesktopEntries.applications.values
         .map(entry => [entry.id, entry]))
@@ -549,41 +554,18 @@ Singleton {
     }
 
     function icon(desktopId: string): url {
-        if (desktopId === DesktopMenu.files)
-            return Quickshell.shellPath("assets/dock/files.svg");
         if (desktopId === DesktopMenu.browser)
             return Quickshell.shellPath("assets/dock/browser.svg");
-        if (desktopId === DesktopMenu.terminal)
-            return Quickshell.shellPath("assets/dock/terminal.svg");
-        if (desktopId === DesktopMenu.store)
-            return Quickshell.shellPath("assets/dock/store.svg");
         if (desktopId === DesktopMenu.launchpad)
             return Quickshell.shellPath("assets/dock/launchpad.svg");
-        if (desktopId === DesktopMenu.launcher)
-            return Quickshell.shellPath("assets/dock/launcher.svg");
-        if (desktopId === "com.yuos.Settings")
-            return Quickshell.shellPath("assets/dock/settings.svg");
-        if (desktopId === "com.yuos.Edit")
-            return Quickshell.shellPath("assets/dock/edit.svg");
-        if (desktopId === "com.yuos.Screenshot")
-            return Quickshell.shellPath("assets/dock/screenshot.svg");
-        if (desktopId === "com.yuos.Player")
-            return Quickshell.shellPath("assets/dock/player.svg");
         if (desktopId === "com.yuos.Office")
             return Quickshell.shellPath("assets/dock/office.svg");
-        if (desktopId === "com.yuos.Calendar" || desktopId === "com.yuos.PanelCalendarButton")
-            return Quickshell.shellPath("assets/dock/calendar.svg");
-        if (desktopId === "com.yuos.Mail" || desktopId === "thunderbird" || desktopId === "org.mozilla.Thunderbird")
-            return Quickshell.shellPath("assets/dock/mail.svg");
-        if (desktopId === "com.yuos.Workspace")
-            return Quickshell.shellPath("assets/dock/workspace.svg");
         const entry = desktopEntry(desktopId);
         if (entry?.icon) {
-            if (entry.icon.startsWith("/"))
-                return "file://" + entry.icon;
-            const entryIcon = Quickshell.iconPath(entry.icon, true);
+            const entryIcon = entry.icon.startsWith("/") ? "file://" + entry.icon : Quickshell.iconPath(entry.icon, true);
+            // An update of the app may have replaced the icon under the same name.
             if (entryIcon)
-                return entryIcon;
+                return `${entryIcon}?revision=${entry.revision}`;
         }
         const direct = Quickshell.iconPath(desktopId, true);
         if (direct)
@@ -612,7 +594,8 @@ Singleton {
             "files": "com.yuos.files",
             "yuos-agent": "com.yuos.agent",
             "yuos-settings": "com.yuos.settings",
-            "yuos-term": "com.yuos.terminal"
+            "yuos-term": "com.yuos.terminal",
+            "yuos-browser": "helium"
         };
         const rawId = (appId || "").trim().toLowerCase().replace(/\.desktop$/i, "");
         const id = aliases[rawId] ?? rawId;
@@ -718,6 +701,10 @@ Singleton {
             return;
         }
         const normalized = dockId(desktopId) || desktopId;
+        if (AppLock.isLocked(normalized)) {
+            AppLock.ask(normalized);
+            return;
+        }
         const tl = dockWindows.get(normalized);
         if (tl && (typeof tl.activate === "function" || tl._hyprId))
             activateToplevel(tl, normalized);
@@ -745,14 +732,14 @@ Singleton {
         const normalized = dockId(id) || id;
         if (pins.includes(normalized))
             preferences.pins = pins.filter(pin => pin !== normalized);
-        else if (pins.length < 24 && (normalized === DesktopMenu.launchpad || desktopEntry(normalized) || dockRows.has(normalized)))
+        else if (pins.length < 24 && (desktopEntry(normalized) || dockRows.has(normalized)))
             preferences.pins = [...pins, normalized];
     }
 
     // Pin (or move) an app to a dock position; a negative index appends.
     function pinAt(id: string, dockIndex: int): void {
         const normalized = dockId(id) || id;
-        if (normalized !== DesktopMenu.launchpad && !desktopEntry(normalized) && !dockRows.has(normalized))
+        if (!desktopEntry(normalized) && !dockRows.has(normalized))
             return;
         const pinnedSet = new Set(pins);
         pinnedSet.delete(normalized);

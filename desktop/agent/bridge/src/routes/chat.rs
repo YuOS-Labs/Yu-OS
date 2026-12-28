@@ -84,6 +84,9 @@ fn task_submit_params(
     if let Some(spoken) = request.spoken_reply.as_ref().filter(|_| !request.temporary) {
         params["spoken_reply"] = json!({ "task_id": spoken.task_id, "text": spoken.text });
     }
+    if let Some(effort) = &request.reasoning_effort {
+        params["reasoning_effort"] = json!(effort);
+    }
     if request.temporary {
         params["temporary"] = Value::Bool(true);
         params["use_memory"] = Value::Bool(false);

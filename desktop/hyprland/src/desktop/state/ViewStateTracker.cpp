@@ -8,6 +8,6 @@ CViewQuery IViewStateTracker::query() const {
     return CViewQuery{*this};
 }
 
-CViewHitTester IViewStateTracker::hitTest() const {
-    return CViewHitTester{*this};
+CViewHitTester IViewStateTracker::hitTest(bool agent) const {
+    return CViewHitTester{*this, agent};
 }

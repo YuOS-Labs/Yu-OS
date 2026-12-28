@@ -2,6 +2,115 @@ use super::{Operation, Phase, Record, SCHEMA, record_failure};
 use serde_json::json;
 use std::cell::Cell;
 
+#[test]
+fn protected_snapshot_refuses_the_whole_batch_before_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("launcher");
+    std::fs::write(&file, "original").unwrap();
+    let packages = vec!["yuos-app-demo".into(), "yuos-app-browser".into()];
+    for operation in [
+        Operation::RemovePackages { packages: packages.clone() },
+        Operation::PurgePackages { packages },
+        Operation::Remove { package: "yuos-app-browser:amd64".into() },
+        Operation::Purge { package: "yuos-app-browser".into() },
+    ] {
+        let mut record = sample(Phase::Accepted);
+        record.request_id.clear(); // Never write system state if the guard regresses.
+        record.operation = operation;
+        let result = super::begin_planning(&mut record)
+            .and_then(|()| std::fs::remove_file(&file).map_err(|error| error.to_string()));
+        assert_eq!(record.phase, Phase::Accepted);
+        assert_eq!(result.unwrap_err(),
+            "PROTECTED_DIRECT: yuos-app-browser is part of Yu OS and cannot be removed");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "original");
+    }
+}
+
+#[test]
+fn snapshot_interruption_depends_on_saved_dispatch_only() {
+    for operation in [
+        Operation::InstallRelease { package: "yuos-app-demo".into(), version: "1".into() },
+        Operation::Remove { package: "yuos-app-demo".into() },
+        Operation::RemovePackages { packages: vec!["hello".into(), "yuos-app-demo".into()] },
+    ] {
+        for (phase, expected) in [
+            (Phase::Planning, Phase::NotApplied),
+            (Phase::Dispatching, Phase::Indeterminate),
+            (Phase::Indeterminate, Phase::Indeterminate),
+        ] {
+            let mut r = sample(phase);
+            r.operation = operation.clone();
+            assert!(super::recover_snapshot(&mut r));
+            assert_eq!(r.phase, expected);
+            assert!(r.completion.is_none());
+            assert!(r.error.is_some());
+            r.phase = phase;
+            r.error = Some("receipt removal failed".into());
+            assert!(super::recover_snapshot(&mut r));
+            assert_eq!(r.error.as_deref(), Some("receipt removal failed"));
+        }
+    }
+}
+
+#[test]
+fn one_app_in_a_batch_is_enough_to_look_for_its_snapshot() {
+    let batch = |names: &[&str]| Operation::RemovePackages {
+        packages: names.iter().map(|name| name.to_string()).collect(),
+    };
+    assert!(batch(&["hello", "yuos-app-demo"]).removes_any_app());
+    assert!(!batch(&["hello", "yuos-app-demo"]).removes_apps());
+    assert!(batch(&["yuos-app-demo:amd64"]).removes_any_app());
+    assert!(!batch(&["hello"]).removes_any_app());
+    let mut r = sample(Phase::Planning);
+    r.operation = batch(&["hello"]);
+    assert!(!super::recover_snapshot(&mut r));
+}
+
+#[test]
+fn failed_snapshot_save_prevents_mutation_even_if_record_became_visible() {
+    let mut r = sample(Phase::Planning);
+    r.operation = Operation::Remove { package: "yuos-app-demo".into() };
+    let mut visible = None;
+    let result = super::dispatch_snapshot(&mut r, |saved| {
+        visible = Some(serde_json::to_vec(saved).unwrap());
+        Err("sync failed".into())
+    });
+    assert_eq!(result.unwrap_err(), "sync failed");
+    assert_eq!(r.phase, Phase::Planning);
+    let mut current: Record = serde_json::from_slice(&visible.unwrap()).unwrap();
+    assert_eq!(current.phase, Phase::Dispatching);
+    record_failure(&mut current, r.phase, "sync failed".into(), |_| Ok(())).unwrap();
+    assert_eq!(current.phase, Phase::NotApplied);
+}
+
+#[test]
+fn second_snapshot_failure_keeps_first_change_and_marks_batch_unknown() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("first");
+    let second = dir.path().join("second");
+    std::fs::write(&first, "launcher").unwrap();
+    std::fs::create_dir(&second).unwrap();
+    let mut r = sample(Phase::Planning);
+    r.operation = Operation::RemovePackages {
+        packages: vec!["yuos-app-first".into(), "yuos-app-second".into()],
+    };
+    let mut writes = 0;
+    let result = [&first, &second].into_iter().try_for_each(|file| {
+        super::dispatch_snapshot(&mut r, |saved| {
+            assert_eq!(saved.phase, Phase::Dispatching);
+            writes += 1;
+            Ok(())
+        })?;
+        std::fs::remove_file(file).map_err(|error| error.to_string())
+    });
+    assert_eq!(writes, 1);
+    assert!(!first.exists() && second.exists());
+    let attempted = r.phase;
+    record_failure(&mut r, attempted, result.unwrap_err(), |_| Ok(())).unwrap();
+    assert_eq!(r.phase, Phase::Indeterminate);
+    assert!(r.completion.is_none());
+}
+
 pub(super) fn sample(phase: Phase) -> Record {
     Record {
         schema_version: SCHEMA,

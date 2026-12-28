@@ -181,3 +181,4 @@ fn plan_unknown_only_blocks_removals() {
 }
 
 include!("current_plan.rs");
+include!("hook_plan.rs");

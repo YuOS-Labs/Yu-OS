@@ -134,16 +134,39 @@ body {
 }
 
 .lang-tab {
-  appearance: none;
-  border: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: transparent;
   color: var(--muted);
   font-size: 13px;
   font-weight: 600;
+  line-height: normal;
   padding: 5px 13px;
   border-radius: 6px;
   cursor: pointer;
   transition: all 0.15s ease;
+}
+
+/* The radio button covers its label, so clicks, focus and screen readers all reach it. */
+.lang-tab input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.lang-tab:focus-within {
+  z-index: 1;
+}
+
+.lang-tab:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .lang-tab:hover {

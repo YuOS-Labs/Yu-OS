@@ -740,16 +740,15 @@ impl LaunchBinding {
 }
 
 fn digest_bytes(data: &[u8]) -> String {
-    use sha2::Digest;
-    format!("sha256:{:x}", sha2::Sha256::digest(data))
+    format!("sha256:{}", hex::encode(ring::digest::digest(&ring::digest::SHA256, data)))
 }
 
 #[cfg(unix)]
 fn digest_fd(fd: &fsec::VerifiedFd) -> Result<String, String> {
-    let bytes = fd
-        .read_bounded(MAX_PACKAGE_BYTES)
+    let (_, digest) = fd
+        .digest_bounded(MAX_PACKAGE_BYTES)
         .map_err(|e| e.to_string())?;
-    Ok(digest_bytes(&bytes))
+    Ok(digest)
 }
 
 /// Options that let each extension kind apply its own constraints
@@ -1477,27 +1476,23 @@ fn scan_tree(
             #[cfg(test)]
             drop(_file_open);
             #[cfg(test)]
-            let _file_read = Span::new(Step::FileRead);
-            let bytes = fd
-                .read_bounded(max_bytes)
+            let _file_digest = Span::new(Step::FileDigest);
+            let (size, digest) = fd
+                .digest_bounded(max_bytes)
                 .map_err(|e| ProvenanceError::TreeMismatch {
                     path: dir.join(&child),
                     reason: e.to_string(),
                 })?;
             #[cfg(test)]
-            drop(_file_read);
+            drop(_file_digest);
             #[cfg(test)]
-            test_profile::file(bytes.len() as u64);
+            test_profile::file(size);
             files.push(FileEntry {
                 path: child,
                 kind: NodeKind::File,
                 mode: meta.mode,
-                size: bytes.len() as u64,
-                digest: {
-                    #[cfg(test)]
-                    let _file_hash = Span::new(Step::FileHash);
-                    digest_bytes(&bytes)
-                },
+                size,
+                digest,
             });
         }
     }
@@ -1589,6 +1584,9 @@ fn pin_vendor_digest(
     id: &str,
     digest: &str,
 ) -> Result<(), ProvenanceError> {
+    // Several packages are verified at once, and all of them share this file.
+    static PINS: Mutex<()> = Mutex::new(());
+    let _pins = PINS.lock().unwrap_or_else(|p| p.into_inner());
     let path = crate::paths::vendor_pin_path();
     let key = format!("{}:{}:{}", kind.as_str(), id, dir.display());
     let mut pins: VendorPins = std::fs::read_to_string(&path)

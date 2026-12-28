@@ -241,6 +241,7 @@ Glass {
         required property bool live
         required property Glide highlight
 
+        readonly property bool locked: AppLock.isLocked(app)
         readonly property size shape: {
             const window = Hypr.toplevels.values.find(w => w.title === modelData.title && w.lastIpcObject.class === modelData.appId);
             const [w, h] = view.hasContent ? [view.sourceSize.width, view.sourceSize.height] : window?.lastIpcObject.size ?? [16, 9];
@@ -286,7 +287,7 @@ Glass {
             anchors.right: hover.hovered ? close.left : parent.right
             anchors.rightMargin: hover.hovered ? 2 : 10
             anchors.verticalCenter: icon.verticalCenter
-            text: card.modelData.title || Quiet.title(card.app)
+            text: !card.locked && card.modelData.title || Quiet.title(card.app)
             textFormat: Text.PlainText
             color: Quiet.ink
             font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
@@ -368,7 +369,7 @@ Glass {
                     id: view
 
                     anchors.fill: parent
-                    captureSource: card.modelData
+                    captureSource: card.locked ? null : card.modelData
                     live: card.live
                     paintCursor: false
                 }

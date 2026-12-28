@@ -30,6 +30,8 @@ ShellRoot {
     // Set by yuos-greeter, which restarts this screen with the chosen layout.
     property var resume: local ? JSON.parse(Quickshell.env("YUOS_SETUP_RESUME") || "null") : null
     property string zone: ""
+    // Nothing is chosen for the owner: the reports stay off until they say otherwise.
+    property string reports: ""
     property bool light: true
     property var state: ({
         networkState: "checking", wifiState: "idle", wifiName: "", hasWifi: false, networks: [],
@@ -47,7 +49,7 @@ ShellRoot {
         ...(local ? ["language", "keyboard"] : []),
         ...(showsNetwork ? ["network"] : []),
         "models",
-        ...(local ? ["account", "location", "appearance"] : []),
+        ...(local ? ["account", "location", "reports", "appearance"] : []),
         ...(showsDrivers ? ["drivers"] : [])
     ]
     readonly property int index: steps.indexOf(current)
@@ -67,11 +69,11 @@ ShellRoot {
     readonly property var titles: ({
         language: I18n.tr("Language"), keyboard: I18n.tr("Keyboard"), network: I18n.tr("Network"),
         models: I18n.tr("Models"), account: I18n.tr("Account"), location: I18n.tr("Time zone"),
-        appearance: I18n.tr("Appearance"), drivers: I18n.tr("Required drivers")
+        reports: I18n.tr("Crash reports"), appearance: I18n.tr("Appearance"), drivers: I18n.tr("Required drivers")
     })
     readonly property var components: ({
         language: languagePage, keyboard: keyboardPage, network: wifiPage, models: modelPage,
-        account: accountPage, location: locationPage, appearance: appearancePage, drivers: updatePage
+        account: accountPage, location: locationPage, reports: reportsPage, appearance: appearancePage, drivers: updatePage
     })
     readonly property var languageChoices: [
         {id: "en_US.utf8", title: "English", meta: ""},
@@ -249,7 +251,8 @@ ShellRoot {
         const ime = state.inputMethods.includes(keyboard);
         send("finish", {
             username: username, password: password, avatar: avatar, locale: language,
-            keyboard: ime ? "us" : keyboard, inputMethod: ime ? keyboard : "", zone: zone, light: light
+            keyboard: ime ? "us" : keyboard, inputMethod: ime ? keyboard : "", zone: zone, light: light,
+            crashReports: reports === "send"
         });
     }
     function clearError() {
@@ -581,6 +584,7 @@ ShellRoot {
                         && (setup.current !== "models" || (!setup.oauthBusy && setup.state.agentState !== "loading"))
                         && (setup.current !== "account" || setup.validAccount)
                         && (setup.current !== "location" || !!setup.zone)
+                        && (setup.current !== "reports" || !!setup.reports)
                         && (!setup.finishHere || (setup.canFinish && (!setup.local || setup.validAccount))))
                     text: setup.phase === "signIn" ? I18n.tr("Go to sign-in")
                         : setup.state.agentState === "saving" ? I18n.tr("Saving…")
@@ -681,6 +685,13 @@ ShellRoot {
             localTime: setup.localTime
             formatTime: offset => setup.formatZoneTime(offset)
             onChoose: value => { setup.zone = value; setup.send("zone", {zone: value}); }
+        }
+    }
+    Component {
+        id: reportsPage
+        SetupReports {
+            selected: setup.reports
+            onChoose: value => setup.reports = value
         }
     }
     Component {

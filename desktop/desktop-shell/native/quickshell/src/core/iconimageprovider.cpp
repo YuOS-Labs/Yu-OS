@@ -10,7 +10,18 @@
 #include <qstring.h>
 
 QPixmap
-IconImageProvider::requestPixmap(const QString& id, QSize* size, const QSize& requestedSize) {
+IconImageProvider::requestPixmap(const QString& request, QSize* size, const QSize& requestedSize) {
+	auto id = request;
+
+	// See DesktopEntry.revision. The theme keeps every icon it has read until it is set again.
+	if (auto revisionIdx = request.indexOf("?revision="); revisionIdx != -1) {
+		id = request.first(revisionIdx);
+		const auto revision = request.sliced(revisionIdx);
+		auto& last = this->revisions[id];
+		if (!last.isEmpty() && last != revision) QIcon::setThemeSearchPaths(QIcon::themeSearchPaths());
+		last = revision;
+	}
+
 	QString iconName;
 	QString fallbackName;
 	QString path;

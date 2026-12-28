@@ -776,6 +776,44 @@ can ask in advance with `app.check_permission`.
 Managing the computer itself, such as accounts, packages, services or the
 firewall, is for official Yu OS Apps. A third-party App cannot declare it.
 
+### Making sure it's the owner
+
+Before showing or doing something only the owner should, such as revealing a
+saved password, a desktop App can have Yu OS ask for the sign-in password:
+
+```python
+from yuos_sdk import gui
+
+if gui.confirm_owner("Enter your sign-in password to see your saved passwords."):
+    show_password()
+```
+
+Every App can do this without a permission. Yu OS shows its own prompt with the
+App's name and icon and the reason you pass, at most 256 bytes, and only tells
+the App whether the password was right. It asks each time, so your App decides
+how long an answer counts.
+
+### Locking the whole App
+
+If everything your App shows is private, have Yu OS ask before it opens. Add
+`X-YuOS-Locked` to the categories in `app.json`, or to `Categories` in a desktop
+entry of your own:
+
+```json
+"desktop": { "categories": ["Utility", "X-YuOS-Locked"] }
+```
+
+However the App is started, its windows then stay hidden, also in previews and
+screenshots, until the sign-in password is right. Meanwhile its notifications
+only say that there is one, and its widgets that it is locked. It locks again
+when its last window closes, after five minutes out of sight or without input,
+and with the screen. In a conversation, Yu also needs the password before it
+calls your App's tools; schedules and triggers go on without it. There is nothing
+to do in code. This keeps the App from other people at the computer; it does not
+encrypt its files.
+
+People can lock any other App themselves, in **Settings > Applications > App Lock**.
+
 ### Approving in a terminal
 
 A `yu` command waiting in a terminal shows each request and asks for the

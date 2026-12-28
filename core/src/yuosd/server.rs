@@ -163,6 +163,8 @@ pub async fn run(options: ServerOptions) -> Result<(), DaemonError> {
     #[cfg(target_os = "linux")]
     let _component_watch =
         super::package_transactions::check_components(&options.socket_path).await;
+    #[cfg(target_os = "linux")]
+    let _history = super::package_transactions::maintain_history(&options.socket_path);
     spawn_authority_sweep();
     #[cfg(target_os = "linux")]
     if unsafe { libc::geteuid() } == 0 {
@@ -202,6 +204,8 @@ pub async fn run(options: ServerOptions) -> Result<(), DaemonError> {
     if unsafe { libc::geteuid() } == 0 {
         super::battery_charge::spawn_maintenance();
         super::log_index::spawn();
+        super::check_in::spawn();
+        super::crash_reports::spawn();
     }
     spawn_heartbeat();
     let serve = async move {

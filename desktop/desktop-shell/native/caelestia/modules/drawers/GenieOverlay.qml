@@ -96,6 +96,15 @@ StyledWindow {
         return null;
     }
 
+    // No picture of an App stays here once it is locked.
+    Connections {
+        target: AppLock
+
+        function onLockedChanged(): void {
+            root.snapCache = root.snapCache.filter(snap => !AppLock.isLocked(snap.desktopId));
+        }
+    }
+
     // Exact Lucent cubic-bezier solver (genie.rs: bezier)
     function bezier(x1: real, y1: real, x2: real, y2: real, x: real): real {
         if (x <= 0.0)
@@ -179,19 +188,34 @@ StyledWindow {
             return;
         if (!cachedEntry && !tl)
             return;
-        // Only animate windows on this monitor
         const monX = screen.x ?? 0;
         const monY = screen.y ?? 0;
         const monW = screen.width || 1280;
         const monH = screen.height || 800;
         const wCx = winRect.x + winRect.width * 0.5;
         const wCy = winRect.y + winRect.height * 0.5;
-        if (wCx < monX - 40 || wCx > monX + monW + 40 || wCy < monY - 40 || wCy > monY + monH + 40)
+        const elsewhere = wCx < monX - 40 || wCx > monX + monW + 40 || wCy < monY - 40 || wCy > monY + monH + 40;
+        // With a Dock on every display, the one by the window animates it.
+        if (elsewhere && !isRestore && Quiet.barShowAllDisplays)
             return;
 
         stopAnim();
         activeKey = key;
         activeDesktopId = desktopId;
+        restoring = isRestore;
+        restoreCommitted = false;
+        pendingMinimizeKey = isRestore ? "" : key;
+        pendingRestoreHyprId = restoreHyprId || "";
+        pendingRestoreToplevel = isRestore ? tl : null;
+        // The funnel cannot reach another display, so a window there goes and comes back without it.
+        if (elsewhere) {
+            if (isRestore)
+                commitPendingRestore();
+            else
+                commitMinimize();
+            return;
+        }
+
         winL = winRect.x - monX;
         winT = winRect.y - monY;
         winR = winL + Math.max(40, winRect.width);
@@ -207,18 +231,13 @@ StyledWindow {
         iconB = iCy + tipHalf;
 
         horizFunnel = Quiet.barVertical;
-        restoring = isRestore;
         elapsedMs = 0;
         holdElapsedMs = 0;
         fadeElapsedMs = 0;
         holdingRestore = false;
         fadingOut = false;
-        restoreCommitted = false;
         overlayOpacity = isRestore ? 0.0 : 1.0;
-        pendingMinimizeKey = isRestore ? "" : key;
         coverSwaps = 0;
-        pendingRestoreHyprId = restoreHyprId || "";
-        pendingRestoreToplevel = isRestore ? tl : null;
         updateFunnelShape(isRestore ? 1.0 : 0.0);
 
         if (cachedEntry && cachedEntry.result && cachedEntry.result.url) {
@@ -362,10 +381,10 @@ StyledWindow {
     // keeps the real window hidden in special:minimized while the Genie funnel pours out
     // from the pointed Dock icon tip using the cached GPU snapshot, then maps the real window on landing.
     function restoreDesktopApp(desktopId: string, iconRect: var): bool {
-        if (!Quiet.barGenie)
+        const norm = Quiet.dockId(desktopId) || desktopId;
+        if (!Quiet.barGenie || AppLock.isLocked(norm))
             return false;
         const hyprList = Hypr.toplevels?.values ?? [];
-        const norm = Quiet.dockId(desktopId) || desktopId;
         const minWin = hyprList.find(w => {
             const cls = w?.lastIpcObject?.class ?? "";
             const wid = cls ? Quiet.dockId(cls) : (w?.title ? Quiet.dockId(w.title) : "");

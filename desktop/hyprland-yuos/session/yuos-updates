@@ -1,6 +1,7 @@
 #!/usr/bin/python3 -I
 """Prepare and install only authenticated Yu OS packages, before user login."""
 
+import contextlib
 from datetime import datetime, timezone
 import fcntl
 import hashlib
@@ -14,6 +15,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 
 PACKAGES = ("yuos-core", "yuos-base", "yuos-desktop", "yuos-desktop-ubuntu")
@@ -35,6 +37,8 @@ ROLLBACK_STAGED = ROOT / "rollback-staged"
 OFFLINE = Path("/system-update")
 OFFLINE_STARTED = Path("/run/yuos-offline-updating")
 SOURCE = Path("/etc/apt/sources.list.d/yuos.list")
+# New dependencies of the Yu OS packages come from the system's own archive.
+DISTRO = Path("/etc/apt/sources.list")
 KEY = "/usr/share/keyrings/yuos-archive-keyring.gpg"
 ENV = {"PATH": "/usr/sbin:/usr/bin", "LANG": "C", "DEBIAN_FRONTEND": "noninteractive"}
 JOBS = ("yuos-update-check.service", "yuos-update-prepare.service",
@@ -128,6 +132,11 @@ def apt_options():
     lines = [f"deb [signed-by={KEY} check-valid-until=yes] {uri} {suite} main"]
     if N1X.is_file():
         lines.append(f"deb [signed-by={KEY}] {DRIVER_SOURCE}")
+    if DISTRO.is_file():
+        # APT verifies these with the distribution keyring; a source that overrides that is left out.
+        override = re.compile(r"\b(trusted|allow-[a-z-]+)=", re.IGNORECASE)
+        lines += [line.strip() for line in DISTRO.read_text().splitlines()
+                  if re.match(r"deb\s", line) and not override.search(line)]
     source.write_text("\n".join(lines) + "\n")
     source.chmod(0o644)
     (ROOT / "archives").mkdir(exist_ok=True)
@@ -196,15 +205,16 @@ def refresh(options):
     update = ("/usr/bin/apt-get", *options, "-o", "Acquire::Retries=1",
               "-o", "APT::Update::Error-Mode=any", "update")
     try:
-        run(*update, timeout=180)
+        run(*update, timeout=900)
     except subprocess.SubprocessError:
         source = ROOT / "channel.list"
-        channel, *drivers = source.read_text().splitlines()
-        if not drivers:
+        lines = source.read_text().splitlines()
+        rest = [line for line in lines if DRIVER_SOURCE not in line]
+        if rest == lines:
             raise
         # An unreachable driver source must not hold back Yu OS updates.
-        source.write_text(channel + "\n")
-        run(*update, timeout=180)
+        source.write_text("\n".join(rest) + "\n")
+        run(*update, timeout=900)
 
 
 def driver_kernel(options, version):
@@ -217,6 +227,7 @@ def driver_kernel(options, version):
 def check(state, options):
     state.update(phase="checking", packages=[])
     state.pop("error", None)
+    state.pop("progress", None)
     write(STATE, state)
     finish_packages()
     refresh(options)
@@ -272,23 +283,28 @@ def plan(state, options):
     args = ("--no-install-recommends", "install",
             *(f"{name}={version}" for name, version in expected.items()),
             *(f"{name}-" for name in old_kernels))
-    simulation = run("/usr/bin/apt-get", *options, "--simulate", *args, capture=True)
+    simulation = run("/usr/bin/apt-get", *options, "--simulate", *args, capture=True).splitlines()
     unpack = {}
-    for line in simulation.splitlines():
+    for line in simulation:
         if line.startswith("Inst "):
-            match = re.match(r"Inst (\S+) (?:\[[^\]]+\] )?\((\S+) ", line)
+            # APT shows the installed version in brackets when it replaces a package.
+            match = re.match(r"Inst (\S+) (\[[^\]]+\] )?\((\S+) ", line)
             if not match:
                 raise ValueError("This update needs a separate administrator APT transaction")
-            unpack[match[1]] = match[2]
-        elif line.startswith("Remv ") and line.split()[1] in (*OBSOLETE, *old_kernels):
+            # Besides the checked packages, only dependencies that are not installed yet may come.
+            if match[2] and match[1] not in expected:
+                raise ValueError("The APT plan changes packages outside the checked Yu OS release")
+            unpack[match[1]] = match[3]
+    for line in simulation:
+        if line.startswith("Remv ") and line.split()[1] in (*OBSOLETE, *old_kernels):
             continue
-        elif line.startswith(("Remv ", "Purg ")) or (
-            line.startswith("Conf ") and line.split()[1] not in expected
+        if line.startswith(("Remv ", "Purg ")) or (
+            line.startswith("Conf ") and line.split()[1] not in unpack
         ):
             raise ValueError("This update needs a separate administrator APT transaction")
-    if unpack != expected:
+    if any(unpack.get(name) != version for name, version in expected.items()):
         raise ValueError("The APT plan changes packages outside the checked Yu OS release")
-    return args, expected
+    return args, expected, unpack
 
 
 def clear_dir_debs(directory):
@@ -322,19 +338,41 @@ def verify_archive(file, name, size, digest):
         raise ValueError(f"Cached archive does not match the signed APT index: {name}")
 
 
-def download_to(options, expected, destination):
+def downloaded(directory):
+    size = 0
+    for file in Path(directory).rglob("*"):
+        # APT moves a finished archive out of partial/ while this counts.
+        with contextlib.suppress(OSError):
+            if file.is_file():
+                size += file.stat().st_size
+    return size
+
+
+def download_to(options, expected, destination, report=None):
     hashes = archive_hashes(options, expected)
+    total = sum(size for size, _ in hashes.values())
     apt = pwd.getpwnam("_apt")
     destination.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="download-", dir=ROOT) as directory:
         os.chown(directory, apt.pw_uid, apt.pw_gid)
         # Unlike install --download-only, download also copies file: archives.
-        subprocess.run(
-            ["/usr/bin/apt-get", *options, "download",
-             *(f"{name}={version}" for name, version in expected.items())],
-            stdin=subprocess.DEVNULL, env=ENV, cwd=directory, check=True, timeout=3600,
-            user=apt.pw_uid, group=apt.pw_gid, extra_groups=(),
-        )
+        command = ["/usr/bin/apt-get", *options, "download",
+                   *(f"{name}={version}" for name, version in expected.items())]
+        started = time.monotonic()
+        with subprocess.Popen(command, stdin=subprocess.DEVNULL, env=ENV, cwd=directory,
+                              user=apt.pw_uid, group=apt.pw_gid, extra_groups=()) as process:
+            while True:
+                try:
+                    process.wait(timeout=1)
+                    break
+                except subprocess.TimeoutExpired:
+                    if time.monotonic() - started > 3600:
+                        process.kill()
+                        raise
+                    if report:
+                        report(min(100, downloaded(directory) * 100 // total))
+        if process.returncode:
+            raise subprocess.CalledProcessError(process.returncode, command)
         clear_dir_debs(destination)
         for name, (size, digest) in hashes.items():
             source = os.open(Path(directory) / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -352,8 +390,8 @@ def download_to(options, expected, destination):
     return hashes
 
 
-def download(options, expected):
-    return download_to(options, expected, ROOT / "archives")
+def download(options, expected, report=None):
+    return download_to(options, expected, ROOT / "archives", report)
 
 
 def stage_rollback(options, state):
@@ -425,15 +463,22 @@ def prepare_rollback(state):
 def prepare(state, options):
     if os.path.lexists(OFFLINE):
         raise ValueError("An offline update is already scheduled")
-    _, expected = plan(state, options)
-    state.update(phase="downloading")
+    _, _, unpack = plan(state, options)
+    state.update(phase="downloading", progress=0)
     state.pop("error", None)
     state.pop("rollback_pending", None)
     write(STATE, state)
-    download(options, expected)
+
+    def report(percent):
+        if percent != state["progress"]:
+            state["progress"] = percent
+            write(STATE, state)
+
+    download(options, unpack, report)
     staged = stage_rollback(options, state)
     plan(state, options)
     state["phase"] = "ready"
+    state.pop("progress", None)
     if staged:
         state["rollback_staged"] = staged
     else:
@@ -522,8 +567,8 @@ def offline(state, options):
         write(STATE, state)
         return
     state["attempted"] = versions(state["packages"])
-    args, expected = plan(state, options)
-    for name, (size, digest) in archive_hashes(options, expected).items():
+    args, expected, unpack = plan(state, options)
+    for name, (size, digest) in archive_hashes(options, unpack).items():
         with (ROOT / "archives" / name).open("rb") as archive:
             verify_archive(archive, name, size, digest)
     state["phase"] = "installing"
@@ -612,6 +657,7 @@ def main(action, argument=None):
                                     for item in versions(state["packages"]))):
                         prepare(state, options)
             except (OSError, ValueError, subprocess.SubprocessError) as error:
+                state.pop("progress", None)
                 state.update(phase="install-failed" if action == "offline" else "failed",
                              error=str(error) if isinstance(error, ValueError)
                              else "See the Yu OS update service journal for details")

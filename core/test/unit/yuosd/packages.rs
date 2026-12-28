@@ -161,6 +161,8 @@ fn package_queries_require_live_read_scopes_not_a_product_name_or_package_mutati
         for (body, scope) in [
             (json!({"session": "fixture", "action": "installed"}), "packages"),
             (json!({"session": "fixture", "action": "updates"}), "packages"),
+            (json!({"session": "fixture", "action": "removable",
+                "packages": ["helium-bin", "fixture-one:amd64"]}), "packages"),
             (json!({"session": "fixture", "action": "catalog", "catalog": {}}), "packages"),
             (json!({"session": "fixture", "action": "search", "query": "editor", "limit": 25}), "packages"),
             (json!({"session": "fixture", "action": "show", "name": "fixture-one:amd64"}), "fixture-one:amd64"),
@@ -239,6 +241,77 @@ fn package_query_wire_rejects_authority_paths_mutation_actions_and_unbounded_sea
         "session": "fixture", "action": "caller-selected-private-value",
     }));
     assert_eq!(unknown.params["action"], crate::audit_policy::OTHER);
+}
+
+#[test]
+fn removable_queries_take_1_to_512_valid_names_and_no_other_field() {
+    let route = crate::yuosd::routes::Command::SystemPackageQuery.route();
+    let parse = |value| -> Result<Cap, String> {
+        let value = (route.decode)(value).map_err(|_| "invalid typed package query".to_string())?;
+        let request = serde_json::from_value(value).map_err(|_| "invalid package query".to_string())?;
+        super::query::required_cap(&request)
+    };
+    let named = |names: Vec<String>| json!({"session": "fixture", "action": "removable", "packages": names});
+    let many = |count: usize| named((0..count).map(|index| format!("fixture-{index}")).collect());
+    // The same name may be asked twice.
+    let body = named(vec!["helium-bin".into(), "fixture-one:amd64".into(), "helium-bin".into()]);
+    assert!(parse(body.clone()).is_ok());
+    assert!(parse(many(1)).is_ok());
+    assert!(parse(many(512)).is_ok());
+    assert!(parse(many(0)).is_err());
+    assert!(parse(many(513)).is_err());
+    assert!(parse(json!({"session": "fixture", "action": "removable"})).is_err());
+    for (field, value) in [
+        ("name", json!("fixture-one")), ("query", json!("editor")),
+        ("limit", json!(5)), ("catalog", json!({})), ("packages", json!("helium-bin")),
+        ("approved", json!(true)),
+    ] {
+        let mut invalid = body.clone();
+        invalid[field] = value;
+        assert!(parse(invalid).is_err(), "{field}");
+    }
+    for name in ["", "-oHook=id", "../fixture", "/local.deb", "*", "fixture one", "fixture:"] {
+        assert!(parse(named(vec!["fixture-one".into(), name.into()])).is_err(), "{name:?}");
+    }
+    for other in [
+        json!({"session": "fixture", "action": "installed"}),
+        json!({"session": "fixture", "action": "show", "name": "fixture-one"}),
+        json!({"session": "fixture", "action": "catalog", "catalog": {}}),
+        json!({"session": "fixture", "action": "search", "query": "editor", "limit": 25}),
+    ] {
+        assert!(parse(other.clone()).is_ok());
+        let mut invalid = other;
+        invalid["packages"] = json!(["fixture-one"]);
+        assert!(parse(invalid).is_err());
+    }
+}
+
+#[test]
+fn removable_cli_sends_the_names_in_the_order_given() {
+    let args = |values: &[&str]| values.iter().map(|value| value.to_string()).collect::<Vec<_>>();
+    let body = super::query::cli(&args(&["removable", "helium-bin", "fixture-one:amd64", "helium-bin"])).unwrap();
+    assert_eq!(body["action"], "removable");
+    assert_eq!(body["packages"], json!(["helium-bin", "fixture-one:amd64", "helium-bin"]));
+    assert_eq!(body.as_object().unwrap().len(), 3);
+    assert!(super::query::cli(&args(&["removable"])).is_err());
+    assert!(super::query::cli(&args(&["removable", "-oHook=id"])).is_err());
+    assert!(super::query::cli(&args(&["installed", "helium-bin"])).is_err());
+    let mut many = args(&["removable"]);
+    many.extend((0..513).map(|index| format!("fixture-{index}")));
+    assert!(super::query::cli(&many).is_err());
+    many.pop();
+    assert_eq!(super::query::cli(&many).unwrap()["packages"].as_array().unwrap().len(), 512);
+}
+
+#[test]
+fn removable_audit_records_only_how_many_packages_were_named() {
+    let facts = crate::audit_policy::request_facts("system.package.query", &json!({
+        "session": "fixture", "action": "removable",
+        "packages": ["helium-bin", "private-package-name"],
+    }));
+    assert_eq!(facts.params["action"], "removable");
+    assert_eq!(facts.params["packages"], json!({"type": "array", "len": 2}));
+    assert!(!serde_json::to_string(&facts.params).unwrap().contains("private-package-name"));
 }
 
 #[test]
@@ -794,5 +867,113 @@ fn p0_removal_bounds() {
         versioned["version"] = json!("1.0-1");
         let request: Request = serde_json::from_value(versioned).unwrap();
         assert!(request.operation().is_err(), "{action} must reject a version");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn coverage_both_channels_parse_the_same_removal() {
+    use super::intent::Request;
+    use crate::yuosd::package_transactions::Operation;
+    use crate::yuosd::routes::Command;
+    use crate::yuosd::wire::requests::PackageControl;
+
+    let session = "p0-removal-session";
+    let invocation_id = "0123456789abcdef0123456789abcdef";
+    let gui_route = Command::GuiPackageIntent.route();
+    let public_route = Command::SystemPackageControl.route();
+    for package in ["helium-bin", "yuos-desktop"] {
+        for (action, operation) in [
+            (
+                "remove",
+                Operation::Remove {
+                    package: package.to_string(),
+                },
+            ),
+            (
+                "purge",
+                Operation::Purge {
+                    package: package.to_string(),
+                },
+            ),
+        ] {
+            let case = format!("{action} {package}");
+            let intent = p0_removal_body(session, invocation_id, "submit", action, &[package]);
+            let public = json!({
+                "session": session,
+                "invocation_id": invocation_id,
+                "action": action,
+                "package": package,
+            });
+
+            // The GUI intent: the body the route admits, then what `host_package_intent`
+            // parses from it.
+            let admitted = (gui_route.decode)(intent.clone()).unwrap();
+            let gui = serde_json::from_value::<Request>(admitted)
+                .unwrap()
+                .operation()
+                .unwrap();
+            assert_eq!(gui, operation, "{case}");
+
+            // The public channel: the body the route admits, then the steps of
+            // `control_typed` up to the operation it hands to `accept`.
+            let params = (public_route.decode)(public.clone()).unwrap();
+            let _: PackageControl = serde_json::from_value(params.clone()).unwrap();
+            let name = required_string(&params, "action").unwrap();
+            let single = optional_string(&params, "package").unwrap();
+            let version = optional_string(&params, "version").unwrap();
+            validate_action(&name, single.as_deref(), version.as_deref()).unwrap();
+            let shared = Operation::from_action(&name, single.as_deref(), version.as_deref())
+                .unwrap();
+            assert_eq!(shared, operation, "{case}");
+            assert_eq!(gui, shared, "{case}");
+
+            for field in ["protected", "unprotect", "force", "allow_protected"] {
+                for value in [json!(true), json!(false), json!(package), json!("")] {
+                    let claim = format!("{case} {field}={value}");
+                    let mut claimed = intent.clone();
+                    claimed[field] = value.clone();
+                    assert!(
+                        (gui_route.decode)(claimed.clone()).is_err(),
+                        "GUI intent accepts {claim}"
+                    );
+                    assert!(
+                        serde_json::from_value::<Request>(claimed.clone()).is_err(),
+                        "GUI intent accepts {claim}"
+                    );
+                    // The same body without exactly that field parses: the field is why.
+                    claimed.as_object_mut().unwrap().remove(field);
+                    assert!(
+                        (gui_route.decode)(claimed.clone()).is_ok(),
+                        "GUI intent without {claim}"
+                    );
+                    assert_eq!(
+                        serde_json::from_value::<Request>(claimed)
+                            .unwrap()
+                            .operation()
+                            .unwrap(),
+                        operation,
+                        "GUI intent without {claim}"
+                    );
+
+                    let mut claimed = public.clone();
+                    claimed[field] = value;
+                    assert!(
+                        (public_route.decode)(claimed.clone()).is_err(),
+                        "public channel accepts {claim}"
+                    );
+                    assert!(
+                        serde_json::from_value::<PackageControl>(claimed.clone()).is_err(),
+                        "public channel accepts {claim}"
+                    );
+                    claimed.as_object_mut().unwrap().remove(field);
+                    assert!(
+                        (public_route.decode)(claimed.clone()).is_ok(),
+                        "public channel without {claim}"
+                    );
+                    let _: PackageControl = serde_json::from_value(claimed).unwrap();
+                }
+            }
+        }
     }
 }

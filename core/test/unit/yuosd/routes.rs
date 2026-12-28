@@ -12,6 +12,7 @@ const EXPECTED_USER_COMMANDS: &[&str] = &[
     "gui.file.picker",
     "gui.notification.exchange",
     "gui.notification.wait",
+    "gui.owner.confirm",
     "gui.desktop.events",
     "gui.desktop.launch",
     "gui.desktop.lock",

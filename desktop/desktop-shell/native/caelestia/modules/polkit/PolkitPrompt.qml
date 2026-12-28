@@ -60,6 +60,7 @@ Scope {
         "Remove": Tr.tr("Remove"),
         "Allow": Tr.tr("Allow"),
         "Unlock": Tr.tr("Unlock"),
+        "OK": Tr.tr("OK"),
         "Password": Tr.tr("Password"),
         "Incorrect password.": Tr.tr("Incorrect password.")
     })
@@ -75,17 +76,17 @@ Scope {
 
     function iconSourceFor(kind: string, iconName: string): url {
         if (kind === "store")
-            return Quickshell.shellPath("assets/dock/store.svg");
+            return Quiet.icon(DesktopMenu.store);
         if (kind === "files")
-            return Quickshell.shellPath("assets/dock/files.svg");
+            return Quiet.icon(DesktopMenu.files);
         if (kind === "terminal")
-            return Quickshell.shellPath("assets/dock/terminal.svg");
+            return Quiet.icon(DesktopMenu.terminal);
         if (iconName) {
             const resolved = Quickshell.iconPath(iconName, true);
             if (resolved)
                 return resolved;
         }
-        return Quickshell.shellPath("assets/dock/settings.svg");
+        return Quiet.icon("com.yuos.Settings");
     }
 
     Process {
@@ -98,6 +99,10 @@ Scope {
             onRead: line => {
                 try {
                     const next = JSON.parse(line);
+                    if (next.confirmed) {
+                        AppLock.open(next.confirmed);
+                        return;
+                    }
                     const cookieChanged = (next.cookie ?? "") !== root.lastCookie;
                     if (cookieChanged) {
                         root.lastCookie = next.cookie ?? "";
@@ -148,6 +153,8 @@ Scope {
 
         readonly property var users: root.asked?.users ?? []
         readonly property int userAt: users.findIndex(u => u.uid === root.asked?.selectedUid)
+        // The desktop asks for an App that is locked.
+        readonly property string lockedApp: root.asked?.app === "desktop-shell" ? AppLock.asking : ""
         readonly property string failure: !root.retyped && root.asked?.error ? root.translated(root.asked.error) : ""
 
         function submit(): void {
@@ -162,9 +169,11 @@ Scope {
         name: "yuos-polkit"
         shown: root.active
         cardWidth: 280
-        picture: root.iconSourceFor(root.asked?.iconKind ?? "", root.asked?.iconName ?? "")
+        picture: lockedApp ? Quiet.icon(lockedApp)
+            : root.asked?.app ? Quiet.appIcon(root.asked.app, root.asked.title)
+            : root.iconSourceFor(root.asked?.iconKind ?? "", root.asked?.iconName ?? "")
         badge: "M4.6 7.4 H11.4 V12.6 H4.6 Z M6 7.4 V5.6 A2 2 0 0 1 10 5.6 V7.4"
-        title: root.asked?.title ? root.translated(root.asked.title) : Tr.tr("Authentication")
+        title: lockedApp ? Quiet.title(lockedApp) : root.asked?.title ? root.translated(root.asked.title) : Tr.tr("Authentication")
         message: root.translated(root.asked?.subtitle ?? "", root.asked?.subtitleArgs ?? [])
         onShownChanged: {
             input.text = "";

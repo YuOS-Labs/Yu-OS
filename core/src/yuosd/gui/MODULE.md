@@ -53,6 +53,10 @@ the same route to read and persist hardware charge policy across standard Linux
 `power_supply` thresholds and Microsoft Surface SSAM Smart Charging.
 Surface firmware without a timed Unlimited mode reports 100% from the saved
 policy; `yuosd` enforces it by releasing the Smart Charging hold.
+The check-in switch (`check-in-status`, `enable-check-in` and
+`disable-check-in`) uses the same route to create or remove
+`/etc/yuos/no-check-in`, and the crash report switch (`crash-reports-status`,
+`enable-crash-reports` and `disable-crash-reports`) `/etc/yuos/crash-reports`.
 The Users list authenticates Debian's system bus by the kernel credentials of
 the connected socket. It still checks the exact Root-owned AccountsService
 owner for account details.
@@ -234,6 +238,23 @@ descriptor or a sibling path. Every snapshot read checks the live instance
 cgroup and the exact Root-held file lease. The snapshot does not change the
 window's rights.
 
+### Owner confirmation
+
+`gui.owner.confirm` asks whoever is at the computer for their sign-in password,
+on behalf of any App, and answers whether they gave it. It needs no permission,
+grants nothing, and an App that wants it needs no change to the OS. Root names
+the App from its package: the instance's own on a private endpoint, or the
+installed App whose program the caller descends from. The reason comes from the
+App, as text. polkit and PAM check the password, which the App never receives;
+an answer is never kept for the next question.
+
+The desktop Shell uses it to open an App that is locked, and shows that App in the
+prompt. `app_lock.rs` asks the same way when Yu calls a tool of an App that is locked
+on the desktop. The password then counts for five minutes, and the Shell opens the App
+as well, so its window does not ask again. The compositor's
+`~/.cache/yuos/locked-apps` says what is locked. Schedules, triggers and automatic
+Activity work are not asked about.
+
 ### Display lease
 
 The Root [display registry](../../../../crates/yuos-display-registry/MODULE.md) supplies the
@@ -264,8 +285,10 @@ identity, the App grant and the owner's App permissions.
 | `manager.rs` | Reservation, exact launcher ownership, results and checked retirement barriers |
 | `supervision.rs` | Sandbox/cgroup preparation, binding, creator installation and cleanup |
 | `file_picker.rs`, `file_picker_open.rs` | The OS file chooser and the read-only snapshot of a selected file |
+| `owner.rs` | The owner's answer to an App that asks whether it is them |
 | `desktop_review.rs`, `desktop_events.rs`, `system_settings.rs` | One-shot desktop effects, the window/workspace event stream and closed machine settings |
 | `broker.rs` | Instance-local authenticated provider relay into ordinary broker authorization |
+| `package_audit.rs` | Records private GUI package requests in the broker audit log and system journal using the public route's audit fields |
 | `../capture/gui.rs`, `../capture/portal/interactive.rs` | One correlated interactive request, live screen spend and checked OS portal/helper retirement |
 | `transport.rs` | Kernel syscall notification handling and the fixed connection targets |
 | `proxy.rs` | Per-segment kernel writer/cgroup checks, bounded bytes/connections/descriptors |

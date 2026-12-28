@@ -694,7 +694,7 @@ Signed-By: /usr/share/keyrings/yuos-archive-keyring.gpg
 ```
 
 The run number becomes `YUOS_DRIVER_REVISION`, the last part of both versions
-(`7.3.0-72.7-yuos`, `615.78.08+yuos5.7`). Every run is therefore an update, and
+(`7.3.0-72.7-yuos`, `620.85.02+yuos1.7`). Every run is therefore an update, and
 its kernel installs beside the running one. The index names only the newest
 packages; older files stay on the prerelease.
 

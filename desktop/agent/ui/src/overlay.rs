@@ -11,13 +11,14 @@ use cosmic::iced::platform_specific::runtime::wayland::layer_surface::{
 use cosmic::iced::platform_specific::shell::commands::layer_surface::{
     Anchor, KeyboardInteractivity, Layer, destroy_layer_surface, get_layer_surface,
 };
-use cosmic::iced::{Limits, Size, Subscription};
+use cosmic::iced::{Limits, Point, Size, Subscription};
 use cosmic::iced::window::{self, Id as SurfaceId};
 use smithay_client_toolkit::reexports::client::protocol::wl_output::WlOutput;
 use tokio::io::AsyncReadExt;
 use tokio::net::UnixListener;
 
 use crate::Message;
+use crate::live_stage::{self, LiveStage};
 pub(crate) use yuos_sdk::ask_yu::Activation as OverlayActivation;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -201,6 +202,28 @@ impl Default for VoicePrefs {
 
 fn agent_ui_prefs_path() -> Option<PathBuf> {
     std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config/yuos/agent-ui.json"))
+}
+
+pub(crate) fn read_agent_ui_prefs() -> Option<serde_json::Value> {
+    let raw = std::fs::read_to_string(agent_ui_prefs_path()?).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+/// Changes some Agent UI preferences, keeping the others.
+pub(crate) fn update_agent_ui_prefs(change: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>)) {
+    let Some(path) = agent_ui_prefs_path() else {
+        return;
+    };
+    let mut prefs = read_agent_ui_prefs()
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default();
+    change(&mut prefs);
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(serialized) = serde_json::to_string(&serde_json::Value::Object(prefs)) {
+        let _ = std::fs::write(&path, format!("{serialized}\n"));
+    }
 }
 
 pub(crate) fn load_voice_prefs() -> VoicePrefs {
@@ -879,8 +902,8 @@ pub(crate) struct OverlayState {
     hud_font_size: f32,
     voice_margin: IcedMargin,
     live_sheet_expanded: bool,
-    /// Live Voice shows the chosen avatar instead of the capsule.
-    persona: bool,
+    /// Live Voice with a chosen character: the character alone on a full-screen stage.
+    stage: Option<LiveStage>,
 }
 
 impl OverlayState {
@@ -901,7 +924,7 @@ impl OverlayState {
             hud_font_size: load_voice_hud_font_size(),
             voice_margin: IcedMargin::default(),
             live_sheet_expanded: false,
-            persona: false,
+            stage: None,
         }
     }
 
@@ -983,12 +1006,7 @@ impl OverlayState {
 
     fn live_voice_dimensions(&self, size: VoiceHudSize, expanded: bool) -> (u32, u32) {
         if !expanded {
-            return if self.persona {
-                let size = crate::avatar::LIVE_SIZE as u32;
-                (size + 56, size + 48)
-            } else {
-                (448, 98)
-            };
+            return (448, 98);
         }
         let (usable_w, usable_h) = screen_workarea(self.panel_anchor);
         let max_w = (usable_w - 24).max(400) as u32;
@@ -1042,6 +1060,9 @@ impl OverlayState {
     pub(crate) fn open_live_voice(&mut self, expanded: bool) -> Task<Message> {
         self.live_sheet_expanded = expanded;
         if self.visible && self.kind == Some(OverlayKind::LiveVoice) && self.surface_id.is_some() {
+            if self.stage.is_some() {
+                return Task::none();
+            }
             let (w, h) = self.live_voice_dimensions(self.hud_size, expanded);
             return resize_layer_surface(self.surface_id.unwrap(), w, h);
         }
@@ -1059,8 +1080,63 @@ impl OverlayState {
         let Some(id) = self.surface_id else {
             return Task::none();
         };
+        if self.stage.is_some() {
+            return Task::none();
+        }
         let (w, h) = self.live_voice_dimensions(self.hud_size, expanded);
         resize_layer_surface(id, w, h)
+    }
+
+    pub(crate) fn stage(&self) -> Option<&LiveStage> {
+        self.stage.as_ref()
+    }
+
+    /// The stage surface got its size from the compositor.
+    pub(crate) fn stage_sized(&mut self, id: SurfaceId, size: Size) -> Task<Message> {
+        if self.surface_id != Some(id) {
+            return Task::none();
+        }
+        let Some(stage) = self.stage.as_mut() else {
+            return Task::none();
+        };
+        stage.set_size(size);
+        live_stage::input_zone(id, Some(stage.zone()))
+    }
+
+    pub(crate) fn stage_pointer(&mut self, position: Point) {
+        if let Some(stage) = self.stage.as_mut() {
+            stage.pointer(position);
+        }
+    }
+
+    pub(crate) fn stage_left(&mut self) {
+        if let Some(stage) = self.stage.as_mut() {
+            stage.left();
+        }
+    }
+
+    /// While the character is held, the whole stage takes input so the drag
+    /// follows the pointer anywhere.
+    pub(crate) fn stage_press(&mut self) -> Task<Message> {
+        let (Some(stage), Some(id)) = (self.stage.as_mut(), self.surface_id) else {
+            return Task::none();
+        };
+        if stage.press() {
+            live_stage::input_zone(id, None)
+        } else {
+            Task::none()
+        }
+    }
+
+    /// Ends a press on the character: true when it was a click, not a drag.
+    pub(crate) fn stage_release(&mut self) -> (bool, Task<Message>) {
+        let (Some(stage), Some(id)) = (self.stage.as_mut(), self.surface_id) else {
+            return (false, Task::none());
+        };
+        match stage.release() {
+            Some(moved) => (!moved, live_stage::input_zone(id, Some(stage.zone()))),
+            None => (false, Task::none()),
+        }
     }
 
     pub(crate) fn report_panel_voice(&mut self, phase: &'static str, peak: f32) {
@@ -1182,11 +1258,15 @@ impl OverlayState {
         self.surface_id = Some(id);
         self.kind = Some(kind);
         self.visible = true;
+        self.stage = None;
         if matches!(kind, OverlayKind::Voice | OverlayKind::LiveVoice) {
             self.hud_size = load_voice_hud_size();
             self.hud_font_size = load_voice_hud_font_size();
-            self.persona = kind == OverlayKind::LiveVoice && load_voice_prefs().avatar.is_some();
             crate::avatar::set_scale(monitor_scale());
+        }
+        if kind == OverlayKind::LiveVoice && load_voice_prefs().avatar.is_some() {
+            tasks.push(self.open_stage(id));
+            return Task::batch(tasks);
         }
         let (mut width, mut height, anchor, margin) = if kind == OverlayKind::LiveVoice {
             let top = match self.panel_anchor {
@@ -1298,6 +1378,32 @@ impl OverlayState {
         Task::batch(tasks)
     }
 
+    /// The character's stage covers the panel's screen; the compositor sizes it.
+    fn open_stage(&mut self, id: SurfaceId) -> Task<Message> {
+        let (width, height) = screen_workarea(self.panel_anchor);
+        let stage = LiveStage::new(Size::new(width as f32, height as f32));
+        let zone = stage.zone();
+        self.stage = Some(stage);
+        let output = self
+            .panel
+            .take_output_handle()
+            .map(IcedOutput::Output)
+            .unwrap_or_default();
+        get_layer_surface(SctkLayerSurfaceSettings {
+            id,
+            layer: Layer::Overlay,
+            keyboard_interactivity: KeyboardInteractivity::OnDemand,
+            input_zone: Some(vec![zone]),
+            anchor: Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT,
+            output,
+            namespace: "yuos-agent".into(),
+            margin: IcedMargin::default(),
+            size: None,
+            exclusive_zone: 0,
+            size_limits: Limits::NONE,
+        })
+    }
+
     pub(crate) fn close_surface(&mut self) -> Task<Message> {
         let old_id = self.surface_id.take();
         if !self.visible && old_id.is_none() {
@@ -1325,6 +1431,7 @@ impl OverlayState {
         self.visible = false;
         self.surface_id = None;
         self.kind = None;
+        self.stage = None;
         self.activation_generation = self.activation_generation.wrapping_add(1);
         self.auto_submit = false;
         self.deferred_submit = None;

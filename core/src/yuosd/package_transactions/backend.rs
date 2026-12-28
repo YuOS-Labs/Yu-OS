@@ -18,6 +18,7 @@ use super::Operation;
 
 mod protection;
 pub(in crate::yuosd) use protection::{check_components, retire_request};
+pub(in crate::yuosd) use protection::{Roots, built_in, removal_roots};
 
 const HOOK: &str = "/usr/lib/yuos/bin/yuos-app-apt-hook";
 
@@ -269,6 +270,12 @@ fn operation_arguments(
         args.extend(operation.packages().into_iter().map(str::to_string));
     }
     Ok(args)
+}
+
+/// Check direct targets before snapshot removal can bypass APT planning.
+pub(super) fn check_direct(operation: &Operation) -> Result<(), String> {
+    let targets = removal_targets(operation);
+    protection::check_removed(targets.iter().copied(), &targets)
 }
 
 /// Packages this operation itself asks APT to remove.
@@ -809,25 +816,19 @@ fn same_effect(left: &Action, right: &Action) -> bool {
         && left.architecture == right.architecture
 }
 
-pub(super) async fn gate(
-    owner: u32,
-    id: &str,
-    plan: &mut Plan,
-    lines: &[String],
-) -> Result<(), String> {
-    check_prepared(plan)?;
+fn match_hook(plan: &Plan, lines: &[String], archives: &Path) -> Result<(), String> {
     let actual = hook_actions(lines)?;
-    let effects: Vec<_> = actual.iter().map(|(action, _)| action.clone()).collect();
-    protection::check_roots(&effects, &[])?;
-    let archives = cache(id)?;
     let mut unpacked = BTreeSet::new();
     let mut removed = BTreeSet::new();
     for (action, target) in actual {
-        let index = plan
+        let Some(index) = plan
             .actions
             .iter()
             .position(|expected| same_effect(expected, &action))
-            .ok_or("APT changed the reviewed dependency/removal plan")?;
+        else {
+            protection::check_roots(&[action], &[])?;
+            return Err("APT changed the reviewed dependency/removal plan".into());
+        };
         if target == "**REMOVE**" {
             if action.version.is_some() || !removed.insert(index) {
                 return Err("APT supplied an unreviewed or duplicate removal".into());
@@ -868,6 +869,32 @@ pub(super) async fn gate(
     {
         return Err("APT omitted a concrete reviewed package effect".into());
     }
+    Ok(())
+}
+
+pub(super) async fn check_hook<Read>(
+    plan: &Plan,
+    lines: &[String],
+    archives: &Path,
+    read: impl FnOnce() -> Read,
+) -> Result<(), String>
+where
+    Read: std::future::Future<Output = Result<protection::Snapshot, String>>,
+{
+    match_hook(plan, lines, archives)?;
+    // Only the approved actions retain the purge intent and architecture-qualified query.
+    protection::check_with(&plan.actions, &[], read).await
+}
+
+pub(super) async fn gate(
+    owner: u32,
+    id: &str,
+    plan: &mut Plan,
+    lines: &[String],
+) -> Result<(), String> {
+    check_prepared(plan)?;
+    check_hook(plan, lines, &cache(id)?, protection::current).await?;
+    check_prepared(plan)?;
     let sources = if plan.delivery.packages.is_empty() {
         Vec::new()
     } else {

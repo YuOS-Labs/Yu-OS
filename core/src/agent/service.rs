@@ -3323,6 +3323,7 @@ fn task_notification_draft(
             icon: "com.yuos.Agent".to_string(),
             expire_ms: 10_000,
             transient: false,
+            copy: None,
         });
     }
     if activity_id.is_some() {
@@ -4153,11 +4154,12 @@ fn job_config(
         config.model = model.clone();
     }
     if let Some(effort) = &job.requested_reasoning_effort {
-        if configured.provider != "copilot"
-            || configured
-                .provider_fallbacks
-                .iter()
-                .any(|fallback| fallback.provider != "copilot")
+        if effort != "quick"
+            && (configured.provider != "copilot"
+                || configured
+                    .provider_fallbacks
+                    .iter()
+                    .any(|fallback| fallback.provider != "copilot"))
         {
             return Err(
                 "per-task reasoning effort requires Copilot with no non-Copilot fallback"
@@ -4249,6 +4251,11 @@ pub(crate) async fn execute_job_with_worker_tools(
             );
         }
     };
+    // Signing in takes about as long as making the tools ready, so both happen at once.
+    let provider_context = crate::ai::gate::system_provider_context();
+    if let Ok(context) = &provider_context {
+        crate::agent::llm::registry::connect_ahead(&cfg, context);
+    }
     let mut guardrails = loop_::guardrails_from_cfg(&cfg);
     if !job.use_memory {
         guardrails = guardrails
@@ -4366,10 +4373,13 @@ pub(crate) async fn execute_job_with_worker_tools(
         hooks,
     )
     .await;
-    let provider = match crate::ai::gate::build_system_provider_with_observer(
-        &cfg,
-        extension_runtime.attempt_observer(),
-    ) {
+    let provider = match provider_context.and_then(|context| {
+        crate::ai::gate::build_system_provider_with_observer(
+            &cfg,
+            &context,
+            extension_runtime.attempt_observer(),
+        )
+    }) {
         Ok(provider) => provider,
         Err(error) => {
             let message = loop_::AgentError::llm_user_message(&error);

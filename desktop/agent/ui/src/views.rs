@@ -1060,6 +1060,9 @@ impl App {
     }
 
     fn skydive_live_overlay(&self) -> Element<'_, Message> {
+        if let Some(stage) = self.overlay.stage() {
+            return self.live_stage_view(stage);
+        }
         let p = styles::active();
         let hud_size = self.overlay.hud_size();
         let font_size = self.overlay.hud_font_size();
@@ -1210,23 +1213,11 @@ impl App {
             .align_y(Alignment::Center)
             .class(theme::Container::custom(styles::skydive_pill(active_ring)));
 
-        // With an avatar chosen, the avatar alone stands in for the capsule: no
-        // background or border, it listens, thinks and speaks with the conversation.
-        let head: Element<'_, Message> = match self.voice_prefs.avatar.and_then(crate::avatar::find) {
-            Some(avatar) => widget::mouse_area(crate::avatar::view(
-                avatar,
-                self.voice_phase().0,
-                crate::avatar::LIVE_SIZE,
-            ))
-            .on_press(Message::ToggleLiveVoice)
-            .into(),
-            None => pill.into(),
-        };
         let mut column = Column::new()
             .align_x(Alignment::Center)
             .spacing(8)
             .width(Length::Fill)
-            .push(head);
+            .push(pill);
 
         if sheet_visible {
             let sheet_w = hud_size.width.max(380.0);
@@ -1583,6 +1574,169 @@ impl App {
     }
 
     /// A voice reply as Markdown, with clickable links, at the voice card's text size.
+    /// Live Voice with a character: the character alone on the transparent
+    /// full-screen stage, and what it says or hears in a bubble beside it.
+    fn live_stage_view<'a>(&'a self, stage: &crate::live_stage::LiveStage) -> Element<'a, Message> {
+        use cosmic::iced::Padding;
+
+        let p = styles::active();
+        let font_size = self.overlay.hud_font_size();
+        let font_ratio = font_size / crate::overlay::DEFAULT_HUD_FONT_SIZE;
+        let size = stage.size();
+        let avatar = stage.avatar();
+        let zone = stage.zone();
+
+        let character: Element<'_, Message> =
+            match self.voice_prefs.avatar.and_then(crate::avatar::find) {
+                Some(sprite) => crate::avatar::view(
+                    sprite,
+                    self.voice_phase().0,
+                    crate::live_stage::AVATAR_SIZE,
+                ),
+                None => widget::Space::new().into(),
+            };
+        let mut holder = cosmic::iced::widget::stack![container(character).center(Length::Fill)];
+        if stage.hovered() && !stage.dragging() {
+            holder = holder.push(
+                container(
+                    button::custom(container(lucide(icons::X, 10)).center(Length::Fill))
+                        .width(Length::Fixed(20.0))
+                        .height(Length::Fixed(20.0))
+                        .padding(0)
+                        .class(styles::skydive_action_circle())
+                        .on_press(Message::DismissVoiceHud),
+                )
+                .align_right(Length::Fill)
+                .align_top(Length::Fill),
+            );
+        }
+        let character_layer = container(
+            container(holder)
+                .width(Length::Fixed(zone.width))
+                .height(Length::Fixed(zone.height)),
+        )
+        .padding(Padding {
+            top: zone.y,
+            right: 0.0,
+            bottom: 0.0,
+            left: zone.x,
+        })
+        .width(Length::Fill)
+        .height(Length::Fill);
+
+        let msg = self.voice_hud_message();
+        let preview = self.live_voice.preview_text().trim();
+        let error = self
+            .error
+            .as_deref()
+            .or_else(|| msg.and_then(|m| m.error.as_deref()));
+        let recent = self.live_reply_running()
+            || stage.hovered()
+            || self
+                .live_replied_at
+                .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(20));
+        let mut speech = Column::new().spacing(6);
+        let mut has_speech = false;
+        if self.live_voice.is_listening() && !preview.is_empty() {
+            speech = speech.push(
+                text(preview)
+                    .size(font_size)
+                    .wrapping(Wrapping::WordOrGlyph)
+                    .class(theme::Text::Color(p.muted_foreground)),
+            );
+            has_speech = true;
+        } else if let Some(err) = error {
+            speech = speech.push(
+                text(err)
+                    .size(font_size)
+                    .wrapping(Wrapping::WordOrGlyph)
+                    .class(theme::Text::Color(p.destructive)),
+            );
+            has_speech = true;
+        } else if recent && let Some(m) = msg {
+            if !self.voice_hud.reply_markdown.is_empty() {
+                speech = speech.push(
+                    scrollable(self.voice_reply_markdown(
+                        &self.voice_hud.reply_markdown,
+                        font_size,
+                        font_ratio,
+                    ))
+                    .id(VOICE_SCROLL_ID.clone())
+                    .anchor_bottom(),
+                );
+                has_speech = true;
+            }
+            let working = m.in_progress
+                && !m.tool_calls.is_empty()
+                && (m.content.trim().is_empty()
+                    || self.stream.awaiting_text_after_tool()
+                    || m.tool_calls.iter().any(tool_call_active));
+            if working {
+                let (activity, status) = voice_activity(&m.tool_calls);
+                speech = speech.push(
+                    Row::new()
+                        .push(agent_mark::orb(activity, 20.0))
+                        .push(
+                            text(status)
+                                .size((font_size - 1.5).max(9.0))
+                                .font(medium())
+                                .wrapping(Wrapping::None)
+                                .class(theme::Text::Color(p.muted_foreground)),
+                        )
+                        .spacing(8)
+                        .align_y(Alignment::Center),
+                );
+                has_speech = true;
+            }
+        }
+
+        let mut stage_layers = cosmic::iced::widget::stack![];
+        if has_speech {
+            const GAP: f32 = 10.0;
+            const MARGIN: f32 = 16.0;
+            let bubble = container(speech)
+                .max_width(340.0)
+                .max_height((size.height * 0.45).clamp(120.0, 420.0))
+                .padding([10, 14])
+                .class(theme::Container::custom(styles::skydive_sheet));
+            // The bubble opens toward the middle of the screen.
+            let right = avatar.center_x() < size.width / 2.0;
+            let below = avatar.center_y() < size.height / 2.0;
+            let padding = Padding {
+                top: if below { avatar.y } else { MARGIN },
+                bottom: if below { MARGIN } else { size.height - avatar.y - avatar.height },
+                left: if right { avatar.x + avatar.width + GAP } else { MARGIN },
+                right: if right { MARGIN } else { size.width - avatar.x + GAP },
+            };
+            stage_layers = stage_layers.push(
+                container(bubble)
+                    .padding(padding)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .align_x(if right { Alignment::Start } else { Alignment::End })
+                    .align_y(if below { Alignment::Start } else { Alignment::End }),
+            );
+        }
+        stage_layers = stage_layers.push(character_layer);
+
+        let grab = if stage.dragging() {
+            cosmic::iced::mouse::Interaction::Grabbing
+        } else {
+            cosmic::iced::mouse::Interaction::Grab
+        };
+        container(
+            widget::mouse_area(stage_layers)
+                .on_move(Message::LiveStagePointer)
+                .on_press(Message::LiveStagePress)
+                .on_release(Message::LiveStageRelease)
+                .interaction(grab),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .class(theme::Container::custom(styles::transparent))
+        .into()
+    }
+
     fn voice_reply_markdown<'a>(
         &self,
         items: &'a [widget::markdown::Item],

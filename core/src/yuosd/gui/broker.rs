@@ -424,14 +424,24 @@ async fn serve(
                     Ok(value) => Response::ok(request.id, value),
                     Err(error) => Response::handler_error(request.id, error),
                 }
-            } else if request.command == Command::GuiPackageIntent {
-                let bound = endpoint.process.get().expect("authenticated bound GUI process");
-                match crate::yuosd::packages::gui::request(
-                    &daemon, endpoint.package_intents.clone(), &bound.process, &client, request.params,
-                ).await {
+            } else if request.command == Command::GuiOwnerConfirm {
+                let result = tokio::select! {
+                    _ = shutdown.changed() => return,
+                    result = Box::pin(super::owner::confirm(
+                        request.params, endpoint.registration.owner(), endpoint.registration.launch.app_id()
+                    )) => result,
+                };
+                match result {
                     Ok(value) => Response::ok(request.id, value),
                     Err(error) => Response::handler_error(request.id, error),
                 }
+            } else if request.command == Command::GuiPackageIntent {
+                let bound = endpoint.process.get().expect("authenticated bound GUI process");
+                super::package_audit::recorded(request.id, request.params, &client, |params| {
+                    crate::yuosd::packages::gui::request(
+                        &daemon, endpoint.package_intents.clone(), &bound.process, &client, params,
+                    )
+                }).await
             } else if request.command == Command::GuiDesktopLaunch {
                 let id = request.id;
                 let selection = serde_json::from_value::<DesktopMenuLaunch>(request.params)

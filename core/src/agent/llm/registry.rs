@@ -133,6 +133,27 @@ pub fn build_with_context(
     }
 }
 
+/// Signs in to Copilot ahead of the first request. A worker serves one task, so each
+/// starts without a token, the list of models and a connection.
+pub(crate) fn connect_ahead(agent_cfg: &AgentConfig, context: &ProviderBuildContext) {
+    if agent_cfg.provider != "copilot" {
+        return;
+    }
+    let Ok(config) = openai_config(
+        "copilot",
+        &agent_cfg.model,
+        agent_cfg,
+        context.typed_credentials(),
+    ) else {
+        return;
+    };
+    let provider = providers::openai_compat::OpenAICompatProvider::new_with_transport(
+        config,
+        context.transport(),
+    );
+    tokio::spawn(async move { provider.connect().await });
+}
+
 pub(crate) fn openai_config(
     alias: &str,
     model: &str,

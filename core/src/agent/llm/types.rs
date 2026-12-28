@@ -140,6 +140,11 @@ pub struct ChatRequest {
 }
 
 impl ChatRequest {
+    /// Whether an answer soon is worth more than much thought: Live Voice asks for that.
+    pub(crate) fn quick(&self) -> bool {
+        self.extra["__yuos_reasoning_effort"] == "quick"
+    }
+
     /// Provider-owned extras that are safe to merge into an external wire body.
     ///
     /// Serializers must use this iterator instead of reading [`Self::extra`]

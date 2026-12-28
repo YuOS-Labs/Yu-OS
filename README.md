@@ -307,6 +307,36 @@ yu agent ask "why did my last app crash?"
 yu agent chat  # interactive REPL with cross-app memory
 ```
 
+## How we count installations
+
+When a week or month starts, `yuosd` tells `api.yuos.io` that the computer is in
+use, and our server adds one to its totals. The
+[request](core/src/yuosd/check_in.rs) has the system, whether it is a physical or
+virtual machine, a container or WSL, the processor type, the Yu OS version, whether
+it is the computer's first check-in of the week, month or year, how many weeks ago
+it was first counted (up to five) and a random id that is used once. We don't store
+the IP address and can't tell one computer from another.
+
+To turn it off, use **Settings › Privacy & Security** or run
+`sudo touch /etc/yuos/no-check-in`.
+
+## Crash reports
+
+Setup asks whether to send crash reports. If you agree and a program that comes with
+Yu OS crashes, panics or stops responding, `yuosd`
+[tells](core/src/yuosd/crash_reports.rs) `api.yuos.io` where, and a GitHub issue opens
+by itself: [here](https://github.com/YuOS-Labs/Yu-OS/issues?q=label%3Acrash) for the
+system, in [yuos-app](https://github.com/YuOS-Labs/yuos-app/issues?q=label%3Acrash) for
+Apps. A report has the program and its version, the functions it was in, the versions
+of the system libraries among them, how often it happened, and the computer's model,
+graphics, processor type, kernel and Yu OS version. All of it is public. It never has
+memory contents, error messages, files, names or anything that identifies the computer,
+and we don't store the IP address. Crashes of system services that run as root can be
+security holes, so those reach only us.
+
+Change it in **Settings › Privacy & Security**. Without a desktop, run
+`sudo touch /etc/yuos/crash-reports` to turn it on and delete that file to turn it off.
+
 ## License
 
 Apache-2.0 for original Yu OS components. See the [`NOTICE`](NOTICE) for

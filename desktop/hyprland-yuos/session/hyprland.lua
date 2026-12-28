@@ -256,7 +256,7 @@ hl.bind("SUPER + T", hl.dsp.exec_cmd("/usr/libexec/yuos-app-launch -- /usr/lib/y
 hl.bind("SUPER + Return", hl.dsp.exec_cmd("/usr/libexec/yuos-app-launch -- /usr/lib/yuos/apps/yuos-term/bin/yuos-term"))
 hl.bind("SUPER + I", hl.dsp.exec_cmd("/usr/libexec/yuos-app-launch -- /usr/lib/yuos/apps/yuos-settings/bin/yuos-settings --gui"))
 hl.bind("SUPER + Space", hl.dsp.exec_cmd("/usr/libexec/yuos-app-launch -- /usr/bin/yuos-launcher"))
-hl.bind("SUPER + V", hl.dsp.exec_cmd("/usr/libexec/yuos-app-launch -- /usr/bin/yuos-clipboard-history"))
+hl.bind("SUPER + V", hl.dsp.exec_cmd("/usr/libexec/yuos-app-launch -- /usr/local/bin/yu app yuos-clipboard-history --gui"))
 local agent_ui = "/usr/local/bin/yuos-agent-ui"
 local function yuos_mono_ms()
     local f = io.open("/proc/uptime", "r")
@@ -316,19 +316,14 @@ _G.__yuos_ptt_key_handler = function(keycode, time_ms, state)
     if type(time_ms) == "number" then
         _G.__yuos_last_key_ms = time_ms
     end
-    if keycode == 50 then
+    if keycode == 50 or keycode == 62 then
+        local field = keycode == 50 and "__yuos_lshift_down_ms" or "__yuos_rshift_down_ms"
         if state == 1 then
-            if not _G.__yuos_lshift_down_ms then
-                _G.__yuos_lshift_down_ms = time_ms or 0
+            if not _G[field] then
+                _G[field] = time_ms or 0
             end
         elseif state == 0 then
-            _G.__yuos_lshift_down_ms = nil
-        end
-    elseif keycode == 62 then
-        if state == 1 then
-            _G.__yuos_rshift_down = true
-        elseif state == 0 then
-            _G.__yuos_rshift_down = false
+            _G[field] = nil
         end
     elseif state == 1
         and keycode ~= 201 and keycode ~= 591
@@ -361,8 +356,12 @@ hl.bind("SUPER + A", hl.dsp.exec_cmd(agent_ui .. " --open-app"))
 hl.bind("SUPER + SHIFT + A", function() _G.__yuos_ptt_start_fn(38, false) end)
 hl.bind("SUPER + SHIFT + code:201", function()
     local now = _G.__yuos_last_key_ms or 0
-    local lshift_held_before = _G.__yuos_lshift_down_ms and (now - _G.__yuos_lshift_down_ms) >= 50
-    local is_temp = (_G.__yuos_rshift_down == true) or (lshift_held_before == true)
+    -- The Copilot key itself sends Shift (left or right) with F23; only a Shift held
+    -- before it asks for a temporary chat.
+    local function held_before(down_ms)
+        return down_ms ~= nil and (now - down_ms) >= 50
+    end
+    local is_temp = held_before(_G.__yuos_lshift_down_ms) or held_before(_G.__yuos_rshift_down_ms)
     _G.__yuos_ptt_start_fn(201, is_temp)
 end)
 hl.bind("XF86Assistant", function() _G.__yuos_ptt_start_fn(591, false) end)
@@ -619,7 +618,7 @@ hl.bind("XF86KbdBrightnessDown", hl.dsp.exec_cmd(yuos_system.KeyboardBrightnessD
 hl.bind("XF86KbdLightOnOff",     hl.dsp.exec_cmd("brightnessctl -d '*kbd_backlight*' set 25%+ || true"), { locked = true })
 hl.bind("XF86RFKill",            hl.dsp.exec_cmd("if [ \"$(nmcli radio wifi)\" = \"enabled\" ]; then nmcli radio wifi off; else nmcli radio wifi on; fi"), { locked = true })
 hl.bind("XF86WLAN",              hl.dsp.exec_cmd("if [ \"$(nmcli radio wifi)\" = \"enabled\" ]; then nmcli radio wifi off; else nmcli radio wifi on; fi"), { locked = true })
-hl.bind("XF86Calculator",        hl.dsp.exec_cmd("/usr/libexec/yuos-app-launch -- /usr/bin/yuos-calculator"))
+hl.bind("XF86Calculator",        hl.dsp.exec_cmd("/usr/libexec/yuos-app-launch -- /usr/local/bin/yu app yuos-calculator --gui"))
 hl.bind("SUPER + Z", hl.dsp.layout("snap menu"))
 hl.bind("SUPER + SHIFT + left",  hl.dsp.layout("snap left"))
 hl.bind("SUPER + SHIFT + right", hl.dsp.layout("snap right"))
@@ -932,6 +931,7 @@ end
 -- Genie minimize. The window stays where it is until the Shell's overlay shows a snapshot of it there and
 -- calls yuos_genie_covered. Hiding it any earlier leaves a gap before the animation.
 local yuos_genie_waiting = {}
+-- Minimized windows, each with the display it was on.
 local yuos_minimized_windows = {}
 
 local function yuos_genie_enabled()
@@ -947,6 +947,9 @@ end
 
 local function yuos_minimize(win)
     yuos_genie_waiting[win.stable_id] = nil
+    if win.workspace and win.workspace.addressable_name ~= "special:minimized" then
+        yuos_minimized_windows[win.stable_id] = win.monitor and win.monitor.name
+    end
     hl.dispatch(hl.dsp.window.move({ workspace = "special:minimized", follow = false, window = win }))
 end
 
@@ -997,23 +1000,10 @@ hl.on("window.close", function(win)
     yuos_minimized_windows[win.stable_id] = nil
 end)
 
-hl.on("window.move_to_workspace", function(win, ws)
-    if ws.addressable_name == "special:minimized" then
-        yuos_minimized_windows[win.stable_id] = true
-    elseif yuos_minimized_windows[win.stable_id] then
-        yuos_minimized_windows[win.stable_id] = nil
-        yuos_genie_event("res", win)
-    end
-end)
-
--- Unminimize windows activated from the dock/toplevel switcher instead of leaving
--- them trapped on an open special:minimized overlay.
-hl.on("window.active", function(win)
-    local win_ws = win and win.workspace
-    if not win_ws or win_ws.addressable_name ~= "special:minimized" then
-        return
-    end
-    local ws = hl.get_active_workspace()
+-- A window comes back on the display it was minimized on, or here once that display is gone.
+local function yuos_restore(win)
+    local display = yuos_minimized_windows[win.stable_id]
+    local ws = type(display) == "string" and hl.get_active_workspace(display) or hl.get_active_workspace()
     if not ws then
         return
     end
@@ -1023,6 +1013,112 @@ hl.on("window.active", function(win)
         follow = true,
         window = win,
     }))
+end
+_G.yuos_restore = yuos_restore
+
+-- App lock. The windows of a locked App stay minimized, and out of every picture of the screen, until
+-- the Shell has asked for the owner's password. The Shell says which Apps are locked, by window class;
+-- a file keeps that over a reload and until the Shell runs again.
+local yuos_locked_file = mc_dir .. "/locked-apps"
+local yuos_locked = {}
+local yuos_lock_rule = hl.window_rule({
+    name = "yuos-locked",
+    enabled = false,
+    match = { class = "" },
+    workspace = "special:minimized silent",
+    opacity = "0",
+    no_anim = true,
+    no_screen_share = true,
+})
+
+local function yuos_use_locks(classes)
+    local quoted = {}
+    yuos_locked = {}
+    for _, class in ipairs(classes) do
+        yuos_locked[class:lower()] = true
+        table.insert(quoted, "\\Q" .. class .. "\\E")
+    end
+    hl.window_rule({ name = "yuos-locked", match = { class = "(?i)" .. table.concat(quoted, "|") } })
+    yuos_lock_rule:set_enabled(#classes > 0)
+end
+
+do
+    local classes = {}
+    local f = io.open(yuos_locked_file, "r")
+    if f then
+        for class in f:lines() do
+            table.insert(classes, class)
+        end
+        f:close()
+    end
+    yuos_use_locks(classes)
+end
+
+local function yuos_is_locked(win)
+    return yuos_locked[(win.class or ""):lower()]
+end
+
+-- Something opened or restored this window: if its App is locked, it goes back and the Shell asks.
+local function yuos_catch_locked(win)
+    if not yuos_is_locked(win) then
+        return
+    end
+    local before = hl.get_active_window()
+    hl.dispatch(hl.dsp.event("yuos-lock:" .. win.class))
+    hl.timer(function()
+        if not win.mapped or not yuos_is_locked(win) then
+            return
+        end
+        if before and before.mapped and hl.get_active_window() == win then
+            hl.dispatch(hl.dsp.focus({ window = before }))
+        end
+        yuos_minimize(win)
+    end, { timeout = 1, type = "oneshot" })
+end
+
+-- Locks these classes and no others, and brings the windows of an App back that was just unlocked.
+_G.yuos_lock_apps = function(classes, unlocked)
+    yuos_use_locks(classes)
+    local f = io.open(yuos_locked_file, "w")
+    if f then
+        f:write(table.concat(classes, "\n"))
+        f:close()
+    end
+    local back = {}
+    for _, class in ipairs(unlocked) do
+        back[class:lower()] = true
+    end
+    for _, win in ipairs(hl.get_windows()) do
+        if yuos_is_locked(win) then
+            yuos_minimize(win)
+        elseif back[(win.class or ""):lower()] then
+            yuos_restore(win)
+        end
+    end
+end
+
+hl.on("window.open", yuos_catch_locked)
+hl.on("window.class", yuos_catch_locked)
+
+hl.on("window.move_to_workspace", function(win, ws)
+    if ws.addressable_name == "special:minimized" then
+        yuos_minimized_windows[win.stable_id] = yuos_minimized_windows[win.stable_id] or true
+        return
+    end
+    if yuos_minimized_windows[win.stable_id] then
+        yuos_minimized_windows[win.stable_id] = nil
+        yuos_genie_event("res", win)
+    end
+    yuos_catch_locked(win)
+end)
+
+-- Unminimize windows activated from the dock/toplevel switcher instead of leaving
+-- them trapped on an open special:minimized overlay.
+hl.on("window.active", function(win)
+    local win_ws = win and win.workspace
+    if win_ws and win_ws.addressable_name == "special:minimized" then
+        yuos_restore(win)
+    end
 end)
 
 -- Read user keyboard, mouse and trackpad preferences from ~/.config/cosmic/com.yuos.Comp/v1

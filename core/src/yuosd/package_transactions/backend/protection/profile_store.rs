@@ -43,7 +43,7 @@ impl Store {
         Self::at(PathBuf::from("/var/lib/yuos/lifecycle"), 0)
     }
 
-    fn at(directory: PathBuf, uid: u32) -> Self {
+    pub(super) fn at(directory: PathBuf, uid: u32) -> Self {
         Self { directory, uid }
     }
 

@@ -15,6 +15,7 @@ const PACKAGE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 pub(crate) mod intent;
 pub(crate) mod query;
+mod removable;
 #[cfg(target_os = "linux")]
 pub(crate) mod gui;
 pub(crate) mod flatpak;
