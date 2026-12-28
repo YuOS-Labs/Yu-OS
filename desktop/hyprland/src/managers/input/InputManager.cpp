@@ -347,7 +347,8 @@ void CInputManager::mouseMoveUnified(uint32_t time, bool refocus, bool mouse, st
             foundSurface = Desktop::viewState()->hitTest().windowSurfaceAt(mouseCoords, pFoundWindow, surfaceCoords);
     }
 
-    if (!foundSurface && g_pSessionLockManager->isSessionLocked()) {
+    // The Agent's mouse works on what is behind the lock screen.
+    if (!foundSurface && g_pSessionLockManager->isSessionLocked() && !visualHit) {
 
         // set keyboard focus on session lock surface regardless of layers
         const auto PSESSIONLOCKSURFACE = g_pSessionLockManager->getSessionLockSurfaceForMonitor(PMONITOR->m_id);
@@ -2056,7 +2057,7 @@ bool CInputManager::hasHeldButtons() {
 
 CInputManager::SVisualHit CInputManager::visualHitAt(const Vector2D& point, bool agent) {
     SVisualHit hit;
-    if (!g_pSessionLockManager->isSessionLocked() && !isLocked())
+    if (!isLocked())
         mouseMoveUnified(Time::millis(Time::steadyNow()), false, false, point, true, &hit, agent);
     return hit;
 }

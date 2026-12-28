@@ -104,8 +104,10 @@ void CFocusState::rawWindowFocus(PHLWINDOW pWindow, eFocusReason reason, SP<CWLS
         return;
 
     if (!pWindow || !pWindow->priorityFocus()) {
-        if (g_pSessionLockManager->isSessionLocked()) {
-            LOG(Log::DEBUG, "Refusing a keyboard focus to a window because of a sessionlock");
+        // Windows behind the lock screen still take turns being the active one, for the Agent that works there.
+        // Only the keyboard stays with the lock screen, which rawSurfaceFocus sees to.
+        if (g_pSessionLockManager->isSessionLocked() && !validMapped(pWindow)) {
+            LOG(Log::DEBUG, "Refusing to take the keyboard focus from the sessionlock");
             return;
         }
 

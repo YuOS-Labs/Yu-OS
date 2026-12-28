@@ -142,6 +142,8 @@ mod linux {
         output: String,
         /// The windows there were at the last picture.
         windows: Vec<String>,
+        /// The screen only shows the lock screen; this works on the desktop behind it.
+        locked: bool,
     }
 
     struct Tree {
@@ -172,6 +174,9 @@ mod linux {
         user_x: Option<i32>,
         #[serde(default)]
         user_y: Option<i32>,
+        /// Nobody sees these windows, so they had stopped drawing until this request.
+        #[serde(default)]
+        stale: bool,
     }
 
     impl WindowSession {
@@ -187,6 +192,7 @@ mod linux {
                 sees: false,
                 output: String::new(),
                 windows: Vec::new(),
+                locked: false,
             }
         }
 
@@ -527,24 +533,17 @@ mod linux {
             self.observed = None;
             let observation = uuid::Uuid::new_v4().simple().to_string();
             live(store, job)?;
-            let frame: Frame = serde_json::from_value(
-                exchange(
-                    &self.display,
-                    Command::VisualCapture {
-                        identifier: native,
-                        output: if native == SCREEN { self.output.clone() } else { String::new() },
-                        observation: observation.clone(),
-                        region,
-                    },
-                )
-                .await?,
-            )
-            .map_err(|_| "The compositor returned an invalid window image")?;
+            let output = if native == SCREEN { self.output.clone() } else { String::new() };
+            let mut frame = self.capture(native, &output, &observation, region).await?;
+            if frame.stale {
+                tokio::time::sleep(RESULT_SETTLE).await;
+                frame = self.capture(native, &output, &observation, region).await?;
+            }
             live(store, job)?;
             self.authorized(job, native)?;
             let (bytes, sha256) = frame.validate(region)?;
             let expires = Instant::now() + Duration::from_millis(VISUAL_FRAME_TTL_MS);
-            let value = json!({
+            let mut value = json!({
                 "window": window,
                 "observation_id": observation.clone(),
                 "width": frame.width, "height": frame.height,
@@ -552,6 +551,9 @@ mod linux {
                 "origin_x": frame.origin_x, "origin_y": frame.origin_y,
                 "user_pointer": frame.user_x.zip(frame.user_y).filter(|(x, _)| *x >= 0),
             });
+            if self.locked {
+                value["locked"] = json!(true);
+            }
             record(
                 store,
                 job,
@@ -574,6 +576,23 @@ mod linux {
                 value,
                 image: Image(frame.image),
             })
+        }
+
+        async fn capture(
+            &self,
+            native: u64,
+            output: &str,
+            observation: &str,
+            region: Option<PixelRegion>,
+        ) -> Result<Frame, String> {
+            let command = Command::VisualCapture {
+                identifier: native,
+                output: output.into(),
+                observation: observation.into(),
+                region,
+            };
+            serde_json::from_value(exchange(&self.display, command).await?)
+                .map_err(|_| "The compositor returned an invalid window image".into())
         }
 
         async fn snapshot(
@@ -872,10 +891,11 @@ mod linux {
                         .cloned()
                 })
             };
+            let snapshot = self.current().await?;
+            // Behind the lock screen keys reach a window that is not the active one, too.
+            let needs_focus = keyboard && !self.locked;
             let usable =
-                |window: &Value| has_state(window, "visual-ready") && (!keyboard || active(window));
-            let snapshot = window_snapshot(&self.display, false).await?;
-            current(&snapshot)?;
+                |window: &Value| has_state(window, "visual-ready") && (!needs_focus || active(window));
             let mut target = find(&snapshot)
                 .ok_or("The window is unavailable; list windows and choose one")?;
             if !usable(&target) {
@@ -916,7 +936,7 @@ mod linux {
 
         /// Binds the session to the whole screen: every window, the bar, menus and the desktop.
         async fn look_at_screen(&mut self, store: &Store, job: &Job) -> Result<String, String> {
-            current(&window_snapshot(&self.display, false).await?)?;
+            self.current().await?;
             let screen = self.label(SCREEN);
             crate::workspaces::boundary::task_capability(job, &capability(&screen))?;
             if self.access != Some(SCREEN) {
@@ -926,6 +946,16 @@ mod linux {
                 self.access = Some(SCREEN);
             }
             Ok(screen)
+        }
+
+        /// The desktop now. The compositor keeps running through an update until the user signs out.
+        async fn current(&mut self) -> Result<Value, String> {
+            let snapshot = window_snapshot(&self.display, false).await?;
+            if snapshot["agent_mouse"] != true {
+                return Err("Desktop control needs a new sign-in to finish the last update; tell the user".into());
+            }
+            self.locked = snapshot["locked"] == true;
+            Ok(snapshot)
         }
 
         fn label(&self, window: u64) -> String {
@@ -1083,14 +1113,6 @@ mod linux {
             }
             Ok((image.len(), crate::crypto::sha256_hex(&image)))
         }
-    }
-
-    /// The compositor keeps running through an update until the user signs out.
-    fn current(snapshot: &Value) -> Result<(), String> {
-        if snapshot["agent_mouse"] == true {
-            return Ok(());
-        }
-        Err("Desktop control needs a new sign-in to finish the last update; tell the user".into())
     }
 
     fn active(window: &Value) -> bool {

@@ -587,14 +587,11 @@ void CWLDataDeviceProtocol::setSelection(SP<IDataSource> source) {
     sendSelectionToDevice(DESTDEVICE, source);
 }
 
-void CWLDataDeviceProtocol::updateSelection() {
-    if (!g_pSeatManager->m_state.keyboardFocusResource)
-        return;
-
-    auto DESTDEVICE = dataDeviceForClient(g_pSeatManager->m_state.keyboardFocusResource->client());
+void CWLDataDeviceProtocol::updateSelection(wl_client* client) {
+    auto DESTDEVICE = dataDeviceForClient(client);
 
     if (!DESTDEVICE) {
-        LOG(Log::DEBUG, "CWLDataDeviceProtocol::onKeyboardFocus: cannot send selection to a client without a data_device");
+        LOG(Log::DEBUG, "CWLDataDeviceProtocol::updateSelection: cannot send selection to a client without a data_device");
         return;
     }
 
@@ -608,7 +605,8 @@ void CWLDataDeviceProtocol::onKeyboardFocus() {
         o->m_dead = true;
     }
 
-    updateSelection();
+    if (g_pSeatManager->m_state.keyboardFocusResource)
+        updateSelection(g_pSeatManager->m_state.keyboardFocusResource->client());
 }
 
 void CWLDataDeviceProtocol::onDndPointerFocus() {

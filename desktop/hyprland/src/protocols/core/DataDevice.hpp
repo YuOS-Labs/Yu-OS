@@ -185,7 +185,7 @@ class CWLDataDeviceProtocol : public IWaylandProtocol {
     void onDestroyDataSource(WP<CWLDataSourceResource> source);
     void setSelection(SP<IDataSource> source);
     void sendSelectionToDevice(SP<IDataDevice> dev, SP<IDataSource> sel);
-    void updateSelection();
+    void updateSelection(wl_client* client);
     void onKeyboardFocus();
     void onDndPointerFocus();
 

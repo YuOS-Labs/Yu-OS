@@ -13,6 +13,7 @@ constexpr size_t MAX_SERIAL_STORE_LEN = 100;
 
 class CWLSurfaceResource;
 class CWLSeatResource;
+class CWLKeyboardResource;
 class IPointer;
 
 class IKeyboardEventHandler {
@@ -84,6 +85,12 @@ class CSeatManager {
     void                       setKeyboardFocus(SP<CWLSurfaceResource> surf);
     void                       sendKeyboardKey(uint32_t timeMs, uint32_t key, wl_keyboard_key_state state);
     void                       sendKeyboardMods(uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group);
+
+    // The Agent's keyboard for a window behind the lock screen, whose own keyboard never leaves it.
+    void                       setAgentKeyboardFocus(SP<CWLSurfaceResource> surf);
+    void                       sendAgentKey(uint32_t timeMs, uint32_t key, uint32_t mods, uint32_t locked, uint32_t group);
+    // Whether the user or the Agent types in this client.
+    bool                       hasKeyboard(wl_client* client) const;
 
     CKeyboardEventHandlerStack m_keyboardEventHandlers;
 
@@ -218,6 +225,9 @@ class CSeatManager {
     std::vector<uint32_t>      m_agentSerials;
     wl_client*                 m_agentPressClient = nullptr;
     Time::steady_tp            m_agentPressTime;
+
+    WP<CWLSurfaceResource>     m_agentKeyboardFocus;
+    void                       forAgentKeyboards(const std::function<void(CWLKeyboardResource&)>& fn);
 
     SAgentPointer&             agentPointer(uint32_t id);
     // Leaves the client and gives it back to the physical pointer when that one is there.

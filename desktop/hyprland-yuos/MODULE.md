@@ -128,10 +128,19 @@ Agent's pictures. `YUOS_DESKTOP_VISUAL_MARK` ties a drawing to a part of a windo
 `yuos-agent-canvas` events move it with that window (`at`), hide it while
 something covers it (`hide`) and remove it when the content under it changes
 (`gone`); Esc removes everything (`clear`). A key chord is sent
-only when the approved window already holds keyboard focus, no physical key
-or seat grab is active and the session is unlocked; the previous modifier
-state is restored afterwards. No temporary
+only when the approved window already holds keyboard focus and no physical key
+or seat grab is active; the previous modifier state is restored afterwards. No temporary
 capture file or global input interface is created.
+The Agent uses the same windows behind the lock screen. The seat's keyboard then
+stays with the lock surface, whoever calls `CSeatManager::setKeyboardFocus`, and the
+Agent's keys take `setAgentKeyboardFocus` and `sendAgentKey`: the `wl_keyboard` of
+the target client, so what a person types and what the Agent types never meet. Only
+the Agent's pictures (`m_agentCapture`) draw the windows; a display draws the lock
+screen. Windows draw when their display has shown the last frame, which does not
+happen behind a lock screen or on a display that is off, so `keepDrawing` stands in
+for it until 90 seconds after the Agent's last request. The first picture after a
+pause is marked `stale`, and `core/src/agentd/visual.rs` takes it again. Buttons and
+keys at the lock screen are no takeover.
 Neither the App nor the Agent receives a raw
 Hyprland control socket. The existing display supervisor forwards authenticated
 response descriptors without interpreting them as grants. The

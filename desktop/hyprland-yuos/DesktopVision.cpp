@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "Hyprland.hpp"
+#include "../hyprland/src/Compositor.hpp"
 #include "../hyprland/src/desktop/state/FocusState.hpp"
 #include "../hyprland/src/desktop/state/ViewState.hpp"
 #include "../hyprland/src/desktop/state/WindowState.hpp"
@@ -18,6 +19,7 @@
 #include "../hyprland/src/layout/target/Target.hpp"
 #include "../hyprland/src/managers/SeatManager.hpp"
 #include "../hyprland/src/managers/SessionLockManager.hpp"
+#include "../hyprland/src/managers/XWaylandManager.hpp"
 #include "../hyprland/src/managers/eventLoop/EventLoopManager.hpp"
 #include "../hyprland/src/managers/eventLoop/EventLoopTimer.hpp"
 #include "../hyprland/src/managers/fullscreen/FullscreenController.hpp"
@@ -98,6 +100,7 @@ namespace YuOs {
         constexpr uint64_t MOUSE_SETTLE_MS      = 150;
         constexpr uint64_t MOUSE_IDLE_MS        = 12'000;
         constexpr double   WHEEL_NOTCH          = 15.0;
+        constexpr uint64_t DRAW_STEP_MS         = 16;
         constexpr uint64_t MARK_CHECK_MS        = 300;
         constexpr size_t   MAX_MARKS            = 32;
         constexpr double   MARK_PICTURE         = 640.0;
@@ -151,6 +154,8 @@ namespace YuOs {
             // The user's own mouse in this picture, or -1 when it is elsewhere.
             int32_t     user_x = -1;
             int32_t     user_y = -1;
+            // The windows had stopped drawing, so this may be an old picture.
+            bool        stale = false;
         };
 
         // Logical coordinates on the output; no window means the desktop itself.
@@ -224,6 +229,8 @@ namespace YuOs {
         std::vector<Mark>     marks;
         SP<CEventLoopTimer>   mouseTimer;
         SP<CEventLoopTimer>   markTimer;
+        SP<CEventLoopTimer>   drawTimer;
+        uint64_t              drawUntil = 0;
         bool                  markCheck = false;
         uint64_t              lastMark  = 0;
         uint32_t              lastMouse = 0;
@@ -399,8 +406,6 @@ namespace YuOs {
 
         // The user's own keys, buttons and drags always come first.
         std::optional<std::string> inputBusy(const wl_client* client) {
-            if (g_pSessionLockManager->isSessionLocked())
-                return "The session is locked";
             if (g_pInputManager->m_forcedFocus || Desktop::viewState()->query().forceFocus().runWindow() || PROTO::data->dndActive() || PROTO::inputCapture->isCaptured() ||
                 g_layoutManager->dragController()->target() || g_pInputManager->isConstrained() || g_pInputManager->isLocked())
                 return "The user's own input is busy; try again in a moment";
@@ -582,8 +587,9 @@ namespace YuOs {
                 if (mouse != mice.end() && !mouse->window.expired())
                     carry(*mouse, mouse->window.lock(), drag.edges);
             });
+            // What someone does at the lock screen is not about the desktop behind it.
             [[maybe_unused]] static const auto buttonListener = events.input.mouse.button.listen([](IPointer::SButtonEvent ev, Event::SCallbackInfo&) {
-                if (ev.state != WL_POINTER_BUTTON_STATE_PRESSED)
+                if (ev.state != WL_POINTER_BUTTON_STATE_PRESSED || g_pSessionLockManager->isSessionLocked())
                     return;
                 lastUserMs = nowMs();
                 if (activities.empty())
@@ -596,7 +602,7 @@ namespace YuOs {
                 }
             });
             [[maybe_unused]] static const auto keyListener = events.input.keyboard.key.listen([](IKeyboard::SKeyEvent ev, Event::SCallbackInfo&) {
-                if (ev.state != WL_KEYBOARD_KEY_STATE_PRESSED)
+                if (ev.state != WL_KEYBOARD_KEY_STATE_PRESSED || g_pSessionLockManager->isSessionLocked())
                     return;
                 const auto now = nowMs();
                 lastKeyMs      = now;
@@ -613,12 +619,47 @@ namespace YuOs {
         }
 
         bool available(const PHLWINDOW& window) {
-            return window && window->mapped() && !window->isHidden() && !shielded(window) && !g_pSessionLockManager->isSessionLocked() && g_pHyprRenderer->shouldRenderWindow(window);
+            return window && window->mapped() && !window->isHidden() && !shielded(window) && g_pHyprRenderer->shouldRenderWindow(window);
+        }
+
+        // Nobody sees the windows on this display: it is off, or it shows the lock screen.
+        bool unseen(const PHLMONITOR& monitor) {
+            return !monitor->m_dpmsStatus || g_pSessionLockManager->isSessionLocked();
+        }
+
+        // A window draws again once its display has shown the last frame. For an unseen window nothing says so but this.
+        void drawUnseen() {
+            const auto now = Time::steadyNow();
+            for (const auto& monitor : State::monitorState()->monitors()) {
+                if (!unseen(monitor))
+                    continue;
+                if (!monitor->m_dpmsStatus)
+                    monitor->m_events.presented.emit(now);
+                g_pHyprRenderer->sendFrameEventsToWorkspace(monitor, monitor->m_activeWorkspace, now);
+                g_pHyprRenderer->sendFrameEventsToWorkspace(monitor, monitor->m_activeSpecialWorkspace, now);
+            }
+            if (nowMs() < drawUntil)
+                drawTimer->updateTimeout(std::chrono::milliseconds(DRAW_STEP_MS));
+        }
+
+        // Keeps unseen windows drawing for as long as a picture of them is good. Returns whether they had stopped.
+        bool keepDrawing() {
+            if (std::ranges::none_of(State::monitorState()->monitors(), unseen))
+                return false;
+            const auto now     = nowMs();
+            const bool stopped = now >= drawUntil;
+            drawUntil          = now + FRAME_TTL;
+            if (stopped) {
+                if (!drawTimer) {
+                    drawTimer = makeShared<CEventLoopTimer>(std::nullopt, [](SP<CEventLoopTimer>, void*) { drawUnseen(); }, nullptr);
+                    g_pEventLoopManager->addTimer(drawTimer);
+                }
+                drawUnseen();
+            }
+            return stopped;
         }
 
         std::expected<Scene, std::string> sceneOf(const PHLWINDOW& window, const PHLMONITOR& monitor) {
-            if (g_pSessionLockManager->isSessionLocked())
-                return std::unexpected("The session is locked");
             if (!monitor || !monitor->m_output || monitor->isMirror() || monitor->m_cursorZoom->value() != 1.F || !std::isfinite(monitor->m_scale) || monitor->m_scale <= 0)
                 return std::unexpected("There is no usable display");
             const auto geometry = window ? window->getWindowMainSurfaceBox() : monitor->logicalBox();
@@ -863,6 +904,15 @@ namespace YuOs {
                 return "Click where the keys should go first";
             if ((window && shielded(window)) || (layer && shielded(layer)))
                 return "Only the user may answer this dialog; ask the user";
+            // Behind the lock screen nobody else types, and the keyboard itself never leaves the lock screen.
+            if (g_pSessionLockManager->isSessionLocked()) {
+                if (window) {
+                    window->activate(true);
+                    g_pXWaylandManager->activateWindow(window, true);
+                }
+                g_pSeatManager->setAgentKeyboardFocus(target);
+                return std::nullopt;
+            }
             if (g_pInputManager->m_forcedFocus || !g_pInputManager->getKeysFromAllKBs().empty() || g_pSeatManager->m_seatGrab)
                 return "Input is busy or grabbed; no key was sent";
             if (window && selected && Desktop::focusState()->window() != window)
@@ -896,8 +946,6 @@ namespace YuOs {
 
         // Sends one key chord to the focused client only; physical keys and grabs win.
         std::optional<std::string> pressKeys(const PHLWINDOW& window, const std::string& chord) {
-            if (g_pSessionLockManager->isSessionLocked())
-                return "Session is locked; no key was sent";
             if (const auto no = focusForKeys(window))
                 return no;
             SP<IKeyboard> keyboard;
@@ -975,6 +1023,10 @@ namespace YuOs {
                 return "Key is not mapped in active keyboard layout; no key was sent";
             const auto previous = keyboard->m_modifiersState;
             const auto time     = Time::millis(Time::steadyNow());
+            if (g_pSessionLockManager->isSessionLocked()) {
+                g_pSeatManager->sendAgentKey(time, keycode - 8, mods, previous.locked, previous.group);
+                return std::nullopt;
+            }
             g_pSeatManager->sendKeyboardMods(mods, 0, previous.locked, previous.group);
             g_pSeatManager->sendKeyboardKey(time, keycode - 8, WL_KEYBOARD_KEY_STATE_PRESSED);
             g_pSeatManager->sendKeyboardKey(time, keycode - 8, WL_KEYBOARD_KEY_STATE_RELEASED);
@@ -1187,6 +1239,9 @@ namespace YuOs {
             return refuse("The selected window is not visible or permits no visual access");
         if (now >= request.expires_ms)
             return refuse("The request expired; nothing was done");
+        if (!g_pCompositor->m_sessionActive)
+            return refuse("Another user has the screen now");
+        const bool stale       = keepDrawing();
         const auto observation = std::string(reinterpret_cast<const char*>(request.observation));
 
         if (request.kind == YUOS_DESKTOP_VISUAL_POINT || request.kind == YUOS_DESKTOP_VISUAL_MOUSE) {
@@ -1208,6 +1263,8 @@ namespace YuOs {
             monitor              = named == monitors.end() ? nullptr : *named;
         }
         if (request.kind == YUOS_DESKTOP_VISUAL_MARK) {
+            if (g_pSessionLockManager->isSessionLocked())
+                return refuse("The screen is locked, so nobody would see this; say it in the conversation instead");
             const auto mark = addMark(request, window, monitor, observation);
             return mark ? reply(*mark) : refuse(mark.error());
         }
@@ -1246,6 +1303,7 @@ namespace YuOs {
                            .origin_x      = region.x,
                            .origin_y      = region.y,
                            .user_x        = seen ? static_cast<int32_t>(user.x) : -1,
-                           .user_y        = seen ? static_cast<int32_t>(user.y) : -1});
+                           .user_y        = seen ? static_cast<int32_t>(user.y) : -1,
+                           .stale         = stale});
     }
 }

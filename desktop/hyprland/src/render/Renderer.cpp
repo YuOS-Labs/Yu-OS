@@ -1237,7 +1237,8 @@ void IHyprRenderer::renderAllClientsForWorkspace(CRenderContext& ctx, PHLMONITOR
     if (mode != eSceneMode::MONITOR && !pWorkspace)
         return;
 
-    if UNLIKELY (g_pSessionLockManager->isSessionLocked())
+    // The Agent's pictures show the desktop behind the lock screen. They are never put on a display.
+    if UNLIKELY (g_pSessionLockManager->isSessionLocked() && !ctx.m_agentCapture)
         return;
 
     SRenderModifData RENDERMODIFDATA;

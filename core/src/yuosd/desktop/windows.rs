@@ -120,7 +120,9 @@ struct Snapshot {
     workspaces: Vec<Workspace>,
     outputs: Vec<Output>,
     keyboard: Option<Keyboard>,
-    /// Absent from a compositor that started before an update.
+    /// These are absent from a compositor that started before an update.
+    #[serde(default)]
+    locked: bool,
     #[serde(default)]
     agent_mouse: bool,
     #[serde(default)]
@@ -239,6 +241,7 @@ pub(crate) async fn list(control: &GuiControl, observe: bool) -> Result<Value, S
         "workspaces": state.workspaces,
         "outputs": state.outputs,
         "keyboard": state.keyboard,
+        "locked": state.locked,
         "agent_mouse": state.agent_mouse,
         "agent_canvas": state.agent_canvas,
     }))

@@ -264,6 +264,7 @@ void CSeatManager::setKeyboardFocus(SP<CWLSurfaceResource> surf) {
         k->sendLeave();
     }
 
+    m_agentKeyboardFocus.reset();
     m_state.keyboardFocusResource.reset();
     m_state.keyboardFocus = surf;
 
@@ -348,6 +349,51 @@ void CSeatManager::sendKeyboardMods(uint32_t depressed, uint32_t latched, uint32
             k->sendMods(depressed, latched, locked, group);
         }
     }
+}
+
+void CSeatManager::forAgentKeyboards(const std::function<void(CWLKeyboardResource&)>& fn) {
+    const auto SURF = m_agentKeyboardFocus.lock();
+    if (!SURF)
+        return;
+
+    for (auto const& s : m_seatResources) {
+        if (s->resource->client() != SURF->client())
+            continue;
+
+        for (auto const& k : s->resource->m_keyboards) {
+            if (k)
+                fn(*k);
+        }
+    }
+}
+
+void CSeatManager::setAgentKeyboardFocus(SP<CWLSurfaceResource> surf) {
+    if (m_agentKeyboardFocus != surf) {
+        forAgentKeyboards([](auto& k) { k.sendLeave(); });
+        m_agentKeyboardFocus = surf;
+
+        wl_array keys;
+        wl_array_init(&keys);
+        CScopeGuard x([&keys] { wl_array_release(&keys); });
+        forAgentKeyboards([&](auto& k) { k.sendEnter(surf, &keys); });
+    }
+
+    // The clipboard only reaches the client with the keyboard.
+    PROTO::data->updateSelection(surf->client());
+}
+
+void CSeatManager::sendAgentKey(uint32_t timeMs, uint32_t key, uint32_t mods, uint32_t locked, uint32_t group) {
+    forAgentKeyboards([&](auto& k) {
+        k.sendMods(mods, 0, locked, group);
+        k.sendKey(timeMs, key, WL_KEYBOARD_KEY_STATE_PRESSED);
+        k.sendKey(timeMs, key, WL_KEYBOARD_KEY_STATE_RELEASED);
+        k.sendMods(0, 0, locked, group);
+    });
+}
+
+bool CSeatManager::hasKeyboard(wl_client* client) const {
+    const auto AGENT = m_agentKeyboardFocus.lock();
+    return (m_state.keyboardFocusResource && m_state.keyboardFocusResource->client() == client) || (AGENT && AGENT->client() == client);
 }
 
 void CSeatManager::setPointerFocus(SP<CWLSurfaceResource> surf, const Vector2D& local) {

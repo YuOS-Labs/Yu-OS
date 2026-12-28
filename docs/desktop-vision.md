@@ -34,6 +34,14 @@ twice, to take over; the Agent then stops and asks you how to proceed.
 Typing and key chords still need keyboard focus. If you moved to another
 window, the Agent does not take focus back and fills fields by ref instead.
 
+When the screen is locked, for example while you ask from your phone, the Agent
+works on the same desktop behind the lock screen. The displays show only the lock
+screen, or stay off. Clicks and keys at the computer reach only the lock screen
+and do not stop the Agent. After you unlock, the windows are as the Agent left
+them. The Agent cannot unlock the screen, and it draws nothing for you meanwhile.
+It cannot use the desktop while another account has the screen, and a computer
+that sleeps does no work.
+
 Desktop vision works for controls that must be located visually. It uses the
 conversation's selected model, which has to accept images; no separate vision
 service or model is required. The image is sent only on the next model request
