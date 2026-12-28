@@ -525,3 +525,11 @@ fn verify(public_key: &str, statement: &[u8], signature: &str) -> Result<(), Str
     .verify(statement, &decode(signature)?)
     .map_err(|_| tr("The phone's signature is not valid", "手机的签名无效").into())
 }
+
+#[cfg(test)]
+mod tests {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test/unit/yuosd/phone_approvals.rs"
+    ));
+}
