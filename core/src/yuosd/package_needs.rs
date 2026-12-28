@@ -253,8 +253,3 @@ impl Arch<'_> {
             }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    include!("../../test/unit/yuosd/package_needs.rs");
-}

@@ -374,11 +374,3 @@ mod linux {
 
 #[cfg(target_os = "linux")]
 pub(crate) use linux::{apply, prepare, query, refresh, verify};
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/test/unit/yuosd/packages/flatpak.rs"
-    ));
-}

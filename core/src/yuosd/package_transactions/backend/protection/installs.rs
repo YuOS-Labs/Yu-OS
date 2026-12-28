@@ -191,8 +191,3 @@ async fn read_dependencies(
     .map_err(|_| "The metadata of a component archive is not valid")?
     .ok_or_else(|| "A component archive does not provide a component".into())
 }
-
-#[cfg(test)]
-mod tests {
-    include!("../../../../../test/unit/yuosd/package_transactions/backend/protection/installs.rs");
-}

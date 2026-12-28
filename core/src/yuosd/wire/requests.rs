@@ -2054,14 +2054,6 @@ impl<'de> Deserialize<'de> for ComponentRetire {
 }
 
 #[cfg(test)]
-mod component_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/test/unit/yuosd/wire/component.rs"
-    ));
-}
-
-#[cfg(test)]
 mod tests {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),

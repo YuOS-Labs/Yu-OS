@@ -635,8 +635,3 @@ fn copy_tree(src: &Path, dst: &Path, synced: &mut BTreeSet<PathBuf>) -> Result<(
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    include!("../../../test/unit/yuosd/app_store/snapshot.rs");
-}

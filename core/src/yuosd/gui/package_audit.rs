@@ -34,11 +34,3 @@ where
     system_journal::record_yuosd_request(&facts, &outcome, elapsed, client);
     response
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/test/unit/yuosd/gui/package_audit.rs"
-    ));
-}

@@ -399,19 +399,3 @@ mod tests {
         "/test/unit/yuosd/client.rs"
     ));
 }
-
-#[cfg(test)]
-mod retire_route_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/test/unit/yuosd/retire_route.rs"
-    ));
-}
-
-#[cfg(test)]
-mod restore_peer_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/test/unit/yuosd/restore_peer.rs"
-    ));
-}

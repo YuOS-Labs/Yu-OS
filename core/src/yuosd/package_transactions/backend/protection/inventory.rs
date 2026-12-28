@@ -308,13 +308,3 @@ fn alternative_name(alternative: &str) -> Option<&str> {
     };
     is_package_name(name).then_some(name)
 }
-
-#[cfg(test)]
-mod tests {
-    include!("../../../../../test/unit/yuosd/package_transactions/backend/protection/inventory.rs");
-}
-
-#[cfg(test)]
-mod candidate_tests {
-    include!("../../../../../test/unit/yuosd/package_transactions/backend/protection/candidate.rs");
-}

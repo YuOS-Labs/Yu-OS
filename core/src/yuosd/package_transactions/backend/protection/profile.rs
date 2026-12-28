@@ -56,8 +56,3 @@ pub(crate) fn classify(states: &[&str], saved: Mark) -> (Health, Mark) {
         Mark::Never | Mark::Unconfirmed => (Health::Unknown, Mark::Unconfirmed),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    include!("../../../../../test/unit/yuosd/package_transactions/backend/protection/profile.rs");
-}

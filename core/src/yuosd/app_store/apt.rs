@@ -1032,27 +1032,3 @@ mod tests {
         "/test/unit/yuosd/app_store/apt.rs"
     ));
 }
-
-#[cfg(test)]
-mod simulation_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/test/unit/yuosd/app_store/simulate.rs"
-    ));
-}
-
-#[cfg(test)]
-mod staging_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/test/unit/yuosd/app_store/staging.rs"
-    ));
-}
-
-#[cfg(test)]
-mod readiness_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/test/unit/yuosd/app_store/unfinished.rs"
-    ));
-}

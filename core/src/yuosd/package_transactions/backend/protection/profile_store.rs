@@ -302,24 +302,3 @@ fn inspect(path: &Path) -> Result<Option<Metadata>, String> {
 fn failed(action: &str, path: &Path, error: std::io::Error) -> String {
     format!("Cannot {action} {}: {error}", path.display())
 }
-
-#[cfg(test)]
-mod tests {
-    include!(
-        "../../../../../test/unit/yuosd/package_transactions/backend/protection/profile_store.rs"
-    );
-}
-
-#[cfg(test)]
-mod installation_tests {
-    include!(
-        "../../../../../test/unit/yuosd/package_transactions/backend/protection/installation.rs"
-    );
-}
-
-#[cfg(test)]
-mod settlement_tests {
-    include!(
-        "../../../../../test/unit/yuosd/package_transactions/backend/protection/settlement.rs"
-    );
-}

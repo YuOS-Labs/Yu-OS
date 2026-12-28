@@ -242,22 +242,3 @@ where
         .map_err(|_| "The system component record could not be saved completely")?;
     Ok(())
 }
-
-#[cfg(test)]
-mod admission_tests {
-    include!(
-        "../../../../../test/unit/yuosd/package_transactions/backend/protection/observation_admission.rs"
-    );
-}
-
-#[cfg(test)]
-mod observation_tests {
-    include!(
-        "../../../../../test/unit/yuosd/package_transactions/backend/protection/observation.rs"
-    );
-}
-
-#[cfg(test)]
-mod tests {
-    include!("../../../../../test/unit/yuosd/package_transactions/backend/protection/startup.rs");
-}

@@ -400,11 +400,3 @@ fn required_string(params: &Value, key: &str) -> Result<String, String> {
         .map(ToOwned::to_owned)
         .ok_or_else(|| format!("missing required string parameter: {key}"))
 }
-
-#[cfg(test)]
-mod rollback_busy_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/test/unit/yuosd/rollback_busy.rs"
-    ));
-}

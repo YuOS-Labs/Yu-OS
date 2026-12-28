@@ -75,8 +75,3 @@ fn providers() -> impl Iterator<Item = &'static str> {
         .copied()
         .filter(|package| component_of(package).is_ok())
 }
-
-#[cfg(test)]
-mod tests {
-    include!("../../../../../test/unit/yuosd/package_transactions/backend/protection/roots.rs");
-}

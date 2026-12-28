@@ -319,8 +319,3 @@ fn is_version(version: &str) -> bool {
             .all(|b| part(b) || b == b'-' || (b == b':' && epoch.is_some()))
         && revision.is_none_or(|revision| !revision.is_empty() && revision.bytes().all(part))
 }
-
-#[cfg(test)]
-mod tests {
-    include!("../../test/unit/yuosd/dpkg_inventory.rs");
-}

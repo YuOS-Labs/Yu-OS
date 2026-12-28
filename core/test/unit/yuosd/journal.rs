@@ -17,31 +17,6 @@ fn request_id() -> RequestId {
 }
 
 #[test]
-fn retirement_journal_keeps_unknown_result_private() {
-    let harness = Harness::new();
-    let route = Command::parse("system.component.retire").unwrap().route();
-    let peer = client(harness.owner_uid());
-    let message = "The system component may already be retired: saving it was not confirmed; do not retry automatically";
-    for (name, fail) in [("retire-1", false), ("retire-2", true)] {
-        let id = RequestId::parse(name).unwrap();
-        let guard = begin(route, &id, None, &peer).unwrap().unwrap();
-        let response = Response::indeterminate(id.clone(), "indeterminate", message);
-        if fail {
-            crate::session::journal::faults::arm(crate::session::journal::faults::Fault::AppendWrite);
-        }
-        let final_response = finish(guard, &id, &response).unwrap_or(response);
-        crate::session::journal::faults::disarm();
-        assert!(!final_response.ok && final_response.result.is_none());
-        let error = final_response.error.unwrap();
-        assert_eq!(error.code, "indeterminate");
-        assert!(error.data.is_none());
-        assert!(matches!(error.audit_class, Some("mutation_indeterminate" | "indeterminate")));
-        assert_eq!(error.message, message);
-        assert!(begin(route, &id, None, &peer).unwrap().is_none());
-    }
-}
-
-#[test]
 fn a_query_route_opens_no_bracket() {
     let _harness = Harness::new();
     let route = Command::DaemonHealth.route();

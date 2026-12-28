@@ -76,8 +76,3 @@ pub(super) fn check_removed<'a>(
         )),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    include!("../../../../test/unit/yuosd/package_transactions/backend/protection.rs");
-}

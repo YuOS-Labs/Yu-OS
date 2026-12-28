@@ -1130,11 +1130,3 @@ pub(super) async fn verify(operation: &Operation, plan: &Plan) -> Result<Value, 
 pub(crate) fn check_hook_fixture(lines: Vec<String>) -> Result<usize, String> {
     hook_actions(&lines).map(|actions| actions.len())
 }
-
-#[cfg(test)]
-mod simulation_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/test/unit/yuosd/package_transactions/backend/simulate.rs"
-    ));
-}

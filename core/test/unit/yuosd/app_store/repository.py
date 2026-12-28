@@ -164,23 +164,8 @@ def repository():
         "/etc/apt/keyrings", "/etc/apt/trusted.gpg.d", "/etc/dpkg/dpkg.cfg.d",
     ):
         Path(directory).mkdir(parents=True, exist_ok=True)
-    for name in ("available", "lock", "lock-frontend"):
+    for name in ("status", "available", "lock", "lock-frontend"):
         Path("/var/lib/dpkg", name).write_bytes(b"")
-    # A finished system always knows at least one package. This one is unrelated
-    # to every package the fixture delivers and owns no files.
-    Path("/var/lib/dpkg/status").write_text(
-        "Package: private-fixture-baseline\n"
-        "Status: install ok installed\n"
-        "Priority: optional\n"
-        "Section: misc\n"
-        "Maintainer: Private Acceptance <noreply@fixture.invalid>\n"
-        "Architecture: all\n"
-        "Version: 1.0.0\n"
-        "Description: Isolated package database baseline fixture\n"
-    )
-    # Complete, empty control metadata keeps the database audit clean.
-    for extension in ("list", "md5sums"):
-        Path(f"/var/lib/dpkg/info/private-fixture-baseline.{extension}").write_bytes(b"")
     Path("/etc/dpkg/dpkg.cfg").write_bytes(b"")
     Path("/etc/apt/apt.conf.d/00private-fixture").write_text(
         'APT::Sandbox::User "root";\n'

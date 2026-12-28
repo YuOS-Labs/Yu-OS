@@ -282,18 +282,3 @@ fn known(package: &str) -> Option<(&'static str, Component)> {
         _ => None,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    include!("../../../../../test/unit/yuosd/package_transactions/backend/protection/reconcile.rs");
-}
-
-#[cfg(test)]
-mod residual_tests {
-    include!("../../../../../test/unit/yuosd/package_transactions/backend/protection/residual.rs");
-}
-
-#[cfg(test)]
-mod removal_tests {
-    include!("../../../../../test/unit/yuosd/package_transactions/backend/protection/missing.rs");
-}

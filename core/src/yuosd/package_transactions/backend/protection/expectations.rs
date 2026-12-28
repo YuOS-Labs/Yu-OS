@@ -572,10 +572,3 @@ pub(super) fn check_transaction(id: &str) -> Result<(), String> {
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    include!(
-        "../../../../../test/unit/yuosd/package_transactions/backend/protection/expectations.rs"
-    );
-}

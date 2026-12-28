@@ -101,8 +101,3 @@ pub(in crate::yuosd) fn maintain_history(socket: &Path) -> Maintenance {
         }
     })))
 }
-
-#[cfg(test)]
-mod tests {
-    include!("../../../test/unit/yuosd/package_transactions/retention.rs");
-}

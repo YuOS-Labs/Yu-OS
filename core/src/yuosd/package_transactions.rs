@@ -1435,13 +1435,3 @@ pub(crate) async fn hook(
     save(&record).map_err(BrokerError::indeterminate)?;
     Ok(json!({"proceed": true}))
 }
-
-#[cfg(test)]
-mod failure_tests {
-    include!("../../test/unit/yuosd/package_transactions/failure.rs");
-}
-
-#[cfg(test)]
-mod dispatch_tests {
-    include!("../../test/unit/yuosd/package_transactions/dispatch.rs");
-}

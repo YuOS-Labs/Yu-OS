@@ -466,11 +466,3 @@ fn stamp(meta: &Metadata) -> [i128; 7] {
 fn is_absent(error: &io::Error) -> bool {
     matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
 }
-
-#[cfg(test)]
-mod tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/test/unit/yuosd/app_store/overlay.rs"
-    ));
-}

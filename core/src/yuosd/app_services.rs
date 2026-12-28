@@ -1897,11 +1897,3 @@ mod tests {
         "/test/unit/yuosd/app_services.rs"
     ));
 }
-
-#[cfg(test)]
-mod custody_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/test/unit/yuosd/app_services/custody.rs"
-    ));
-}

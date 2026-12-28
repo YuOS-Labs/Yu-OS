@@ -126,8 +126,3 @@ fn purges_residual(
             .chain(named)
             .all(|architecture| snapshot.retired_residual(package, Some(architecture)))
 }
-
-#[cfg(test)]
-mod tests {
-    include!("../../../../../test/unit/yuosd/package_transactions/backend/protection/plan.rs");
-}

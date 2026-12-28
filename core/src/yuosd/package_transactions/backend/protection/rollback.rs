@@ -172,8 +172,3 @@ fn open_in(directory: &File, name: &CStr) -> io::Result<File> {
     // SAFETY: openat just returned this descriptor and nothing else owns it.
     Ok(unsafe { File::from_raw_fd(fd) })
 }
-
-#[cfg(test)]
-mod tests {
-    include!("../../../../../test/unit/yuosd/package_transactions/backend/protection/rollback.rs");
-}

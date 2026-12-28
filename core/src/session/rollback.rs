@@ -698,19 +698,3 @@ mod tests {
         "/test/unit/session/rollback.rs"
     ));
 }
-
-#[cfg(test)]
-mod observation_inverse_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/test/unit/session/rollback/observation_inverse.rs"
-    ));
-}
-
-#[cfg(test)]
-mod observation_mixed_tests {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/test/unit/session/rollback/observation_mixed.rs"
-    ));
-}

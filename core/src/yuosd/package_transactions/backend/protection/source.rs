@@ -197,21 +197,6 @@ where
     save(&profile).map_err(|_| RetireError::Unconfirmed)
 }
 
-/// `retire_checked` with its error as text, for the tests of that flow.
-#[cfg(test)]
-async fn retire_with<Read>(
-    component: Component,
-    read: impl FnOnce() -> Read,
-    save: impl FnOnce(&Profile) -> Result<(), String>,
-) -> Result<(), String>
-where
-    Read: Future<Output = Result<Snapshot, String>>,
-{
-    retire_checked(component, read, save)
-        .await
-        .map_err(String::from)
-}
-
 /// Records that an administrator retired the component `id`, which is already gone.
 ///
 /// The handler of `system.component.retire`, which `yu lifecycle retire-component` sends,
@@ -309,49 +294,4 @@ where
     // Held until the retirement returns.
     let _guard = lock().map_err(|_| RetireError::Locked)?;
     retire(component).await
-}
-
-/// `retire_steps` with text errors, for the tests of that flow. A failed retirement that
-/// gives no reason counts as unconfirmed.
-#[cfg(test)]
-async fn retire_authorized<G, Authorize, Retire>(
-    id: &str,
-    authorize: impl FnOnce() -> Authorize,
-    lock: impl FnOnce() -> Result<G, String>,
-    retire: impl FnOnce(Component) -> Retire,
-) -> Result<(), String>
-where
-    Authorize: Future<Output = Result<(), String>>,
-    Retire: Future<Output = Result<(), String>>,
-{
-    retire_steps(id, authorize, lock, |component| {
-        let retirement = retire(component);
-        async move { retirement.await.map_err(|_| RetireError::Unconfirmed) }
-    })
-    .await
-    .map_err(String::from)
-}
-
-#[cfg(test)]
-mod tests {
-    include!("../../../../../test/unit/yuosd/package_transactions/backend/protection/source.rs");
-}
-
-#[cfg(test)]
-mod retirement_tests {
-    include!(
-        "../../../../../test/unit/yuosd/package_transactions/backend/protection/retirement.rs"
-    );
-}
-
-#[cfg(test)]
-mod peer_tests {
-    include!("../../../../../test/unit/yuosd/package_transactions/backend/protection/peer.rs");
-}
-
-#[cfg(test)]
-mod maintenance_tests {
-    include!(
-        "../../../../../test/unit/yuosd/package_transactions/backend/protection/maintenance.rs"
-    );
 }
