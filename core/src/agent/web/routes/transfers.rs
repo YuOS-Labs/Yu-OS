@@ -259,3 +259,11 @@ fn prune(dir: &Path) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test/unit/agent/web/routes/transfers.rs"
+    ));
+}
