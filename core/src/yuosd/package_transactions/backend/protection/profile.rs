@@ -1,6 +1,7 @@
 //! Whether a protected component is healthy, and whether this machine should have it.
 //!
-//! Implements the table in `docs/app-lifecycle-architecture.md` 4.5.1. The result is
+//! Implements the component states under "Component expectations" in
+//! `package_transactions/MODULE.md`. The result is
 //! computed in memory only: saving the mark is the caller's decision.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

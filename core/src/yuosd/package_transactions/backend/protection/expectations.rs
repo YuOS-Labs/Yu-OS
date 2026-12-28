@@ -1,6 +1,7 @@
 //! Which protected components this machine should have, and the packages each one needs.
 //!
-//! Implements the expectation records in `docs/app-lifecycle-architecture.md` 4.5.1, in
+//! Implements the expectation records under "Component expectations" in
+//! `package_transactions/MODULE.md`, in
 //! memory only. Callers supply verified package facts and save the encoded result.
 
 use std::collections::{BTreeMap, BTreeSet};

@@ -2,7 +2,8 @@
 //!
 //! `check_plan` joins the three existing rules over one batch: an unknown component pauses
 //! every removal, a built-in package stays, and a missing or damaged component keeps its
-//! known direct dependencies. See `docs/app-lifecycle-architecture.md` 4.5.1 and 7.2.
+//! known direct dependencies. See "Component expectations"
+//! in `package_transactions/MODULE.md`.
 //!
 //! It is a pure function of its arguments. It reads, saves and solves nothing, and an `Ok`
 //! replaces neither the authorization of the request nor any later check. `check_with` makes

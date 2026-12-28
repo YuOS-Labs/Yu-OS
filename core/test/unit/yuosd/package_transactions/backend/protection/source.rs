@@ -731,7 +731,7 @@ const DESKTOP_NEEDS_HELIUM: &[u8] = b"yuos-core\t1\tamd64\tinstalled\t\t\t\t\nyu
 const DESKTOP_GONE: &[u8] = b"yuos-core\t1\tamd64\tinstalled\t\t\t\t\nyuos-base\t1\tamd64\tinstalled\t\t\t\t\nhelium-bin\t2\tamd64\tinstalled\t\t\t\t\n";
 const DESKTOP_CONFIG_ONLY: &[u8] = b"yuos-core\t1\tamd64\tinstalled\t\t\t\t\nyuos-base\t1\tamd64\tinstalled\t\t\t\t\nyuos-desktop\t1\tamd64\tconfig-files\t\t\t\t\n";
 
-/// The three inventories of AL-010 and AL-035: the desktop is installed, gone, or only
+/// The three inventories: the desktop is installed, gone, or only
 /// its configuration is left.
 const LOST_RECORD_INVENTORIES: [&[u8]; 3] =
     [DESKTOP_NEEDS_HELIUM, DESKTOP_GONE, DESKTOP_CONFIG_ONLY];

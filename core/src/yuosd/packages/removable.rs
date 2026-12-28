@@ -1,7 +1,7 @@
 //! Whether each named package can be offered for uninstalling.
 //!
 //! A hint for the list, never a permission: the checks at commit decide. Everything here is
-//! computed from its arguments. See `docs/app-lifecycle-architecture.md` 7.5 and 9.2.
+//! computed from its arguments.
 
 use serde_json::{Value, json};
 

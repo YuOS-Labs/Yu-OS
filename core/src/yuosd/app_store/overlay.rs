@@ -1,5 +1,6 @@
 //! The files one package request may remove after APT removed a package that a snapshot
-//! was laid over. Rules: `docs/app-lifecycle-architecture.md` 5.4.1.
+//! was laid over. Rules: "Snapshot publication and removal" in
+//! `package_transactions/MODULE.md`.
 //!
 //! A reinstalled App can have the same paths and bytes, so each file is recognized by
 //! device, inode and ctime as well as by content.
