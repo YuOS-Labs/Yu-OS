@@ -1414,10 +1414,11 @@ pub enum SystemReviewCancel {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PhoneApprovalEnroll {
+    pub code_version: u64,
     pub name: Text<128>,
     /// Uncompressed P-256 point, base64url.
     pub public_key: Text<128>,
-    pub method: Name,
+    pub method: Text<16>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -34,6 +34,7 @@ const MAX_BYTES: u64 = 64 * 1024;
 const MAX_PHONES: usize = 16;
 const MAX_CHALLENGES: usize = 256;
 const ENROLLMENT_SECS: u64 = 5 * 60;
+pub(crate) const ENROLLMENT_CODE_VERSION: u64 = 2;
 const CHALLENGE_LIFETIME: Duration = Duration::from_secs(60);
 const NOT_AVAILABLE: LocalizedStr =
     LocalizedStr::new("This phone request is no longer available").zh("此手机请求已不再可用");
@@ -146,18 +147,47 @@ fn random_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
 
-/// Eight characters the owner compares between the phone and this computer.
-/// The phone derives them from its own key, so a substituted key shows.
-fn match_code(public_key: &str) -> String {
+fn decode_point(public_key: &str) -> Result<Vec<u8>, String> {
+    URL_SAFE_NO_PAD
+        .decode(public_key)
+        .ok()
+        .filter(|point| point.len() == 65 && point[0] == 4)
+        .ok_or_else(|| "the phone sent an invalid public key".into())
+}
+
+/// Both devices derive the comparison code locally from the same raw fields.
+fn match_code(id: &str, point: &[u8], method: Method, name: &str) -> String {
     const ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-    let digest = Sha256::digest(public_key.as_bytes());
-    let bits = digest[..5]
+    let method = match method {
+        Method::Face => "face",
+        Method::Fingerprint => "fingerprint",
+        Method::Passcode => "passcode",
+    };
+    let mut hash = Sha256::new();
+    for field in [
+        b"yuos-phone-enrollment-code-v2".as_slice(),
+        id.as_bytes(),
+        point,
+        method.as_bytes(),
+        name.as_bytes(),
+    ] {
+        hash.update((field.len() as u32).to_be_bytes());
+        hash.update(field);
+    }
+    let digest = hash.finalize();
+    let bits = digest[..10]
         .iter()
-        .fold(0u64, |bits, byte| (bits << 8) | u64::from(*byte));
-    let code: String = (0..8)
-        .map(|index| ALPHABET[(bits >> (35 - index * 5)) as usize & 31] as char)
+        .fold(0u128, |bits, byte| (bits << 8) | u128::from(*byte));
+    let code: String = (0..16)
+        .map(|index| ALPHABET[(bits >> (75 - index * 5)) as usize & 31] as char)
         .collect();
-    format!("{}-{}", &code[..4], &code[4..])
+    format!(
+        "{}-{}-{}-{}",
+        &code[..4],
+        &code[4..8],
+        &code[8..12],
+        &code[12..]
+    )
 }
 
 fn status(enrollment: &Enrollment) -> ReviewStatus {
@@ -173,6 +203,8 @@ fn status(enrollment: &Enrollment) -> ReviewStatus {
 fn view(owner: u32, enrollment: &Enrollment) -> Result<SystemReview, String> {
     let status = status(enrollment);
     let phone = &enrollment.phone;
+    let point = decode_point(&phone.public_key)?;
+    let code = match_code(&phone.id, &point, phone.method, &phone.name);
     let detail = |label: &str, value: &str| ReviewDetail {
         label: label.into(),
         value: value.into(),
@@ -193,7 +225,7 @@ fn view(owner: u32, enrollment: &Enrollment) -> Result<SystemReview, String> {
             },
             initiator: format!("uid:{owner}"),
             context: vec![
-                detail("Code", &match_code(&phone.public_key)),
+                detail("Code", &code),
                 detail("Unlock method", phone.method.label().get(locale)),
             ],
             permissions: Vec::new(),
@@ -298,31 +330,37 @@ pub async fn list(params: Value, client: &ClientIdentity) -> Result<Value, Broke
     .await
 }
 
+fn prepare_enrollment(body: body::PhoneApprovalEnroll) -> Result<(Enrollment, Value), String> {
+    if body.code_version != ENROLLMENT_CODE_VERSION {
+        return Err("unsupported enrollment code version".into());
+    }
+    let public_key = body.public_key.as_str();
+    decode_point(public_key)?;
+    let name = body.name.as_str();
+    if name.is_empty() || name.trim() != name {
+        return Err("the phone sent an invalid name".into());
+    }
+    let phone = Phone {
+        id: format!("ph-{}", random_id()),
+        name: name.into(),
+        method: serde_json::from_value(json!(body.method))
+            .map_err(|_| "unknown phone unlock method")?,
+        public_key: public_key.into(),
+        added_at: now(),
+    };
+    let result = json!({"id": phone.id, "expires_at": phone.added_at + ENROLLMENT_SECS});
+    let enrollment = Enrollment {
+        phone,
+        status: ReviewStatus::Pending,
+    };
+    Ok((enrollment, result))
+}
+
 pub async fn enroll(params: Value, client: &ClientIdentity) -> Result<Value, BrokerError> {
     owner_call(params, client, |owner, body: body::PhoneApprovalEnroll| {
-        let public_key = body.public_key.as_str().to_string();
-        let point = URL_SAFE_NO_PAD.decode(&public_key).unwrap_or_default();
-        if point.len() != 65 || point[0] != 4 {
-            return Err("the phone sent an invalid public key".into());
-        }
-        let name = body.name.as_str().trim();
-        if name.is_empty() {
-            return Err("the phone sent no name".into());
-        }
-        let phone = Phone {
-            id: format!("ph-{}", random_id()),
-            name: name.into(),
-            method: serde_json::from_value(json!(body.method))
-                .map_err(|_| "unknown phone unlock method")?,
-            public_key,
-            added_at: now(),
-        };
-        let result = json!({"id": phone.id, "code": match_code(&phone.public_key)});
+        let (enrollment, result) = prepare_enrollment(body)?;
         update(owner, |store| {
-            store.enrollment = Some(Enrollment {
-                phone,
-                status: ReviewStatus::Pending,
-            });
+            store.enrollment = Some(enrollment);
             Ok(())
         })?;
         Ok(result)

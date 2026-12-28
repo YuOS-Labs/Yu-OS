@@ -3,7 +3,8 @@
 use axum::{extract::Path, http::StatusCode, Json};
 use serde_json::{json, Value};
 
-use super::yuosd::{request, RpcError};
+use super::yuosd::{request, ApiError, RpcError};
+use crate::yuosd::phone_approvals::ENROLLMENT_CODE_VERSION;
 use crate::yuosd::routes::Command;
 
 type Reply = Result<Json<Value>, (StatusCode, Json<Value>)>;
@@ -20,7 +21,24 @@ pub async fn list() -> Reply {
 }
 
 pub async fn enroll(Json(body): Json<Value>) -> Reply {
-    call(Command::PhoneApprovalEnroll, body).await
+    if body["code_version"].as_u64() != Some(ENROLLMENT_CODE_VERSION) {
+        return Err((
+            StatusCode::UPGRADE_REQUIRED,
+            Json(json!({"code": "version_mismatch", "error": "请更新手机上的 Yu"})),
+        ));
+    }
+    call(Command::PhoneApprovalEnroll, body)
+        .await
+        .map_err(enrollment_error)
+}
+
+fn enrollment_error((status, Json(mut error)): ApiError) -> ApiError {
+    error["code"] = json!(if status == StatusCode::BAD_REQUEST {
+        "invalid_enrollment"
+    } else {
+        "broker_unavailable"
+    });
+    (status, Json(error))
 }
 
 pub async fn remove(Path(id): Path<String>) -> Reply {
@@ -44,4 +62,12 @@ pub async fn challenge_agent(Json(body): Json<Value>) -> Reply {
 
 pub async fn sign(Json(body): Json<Value>) -> Reply {
     call(Command::PhoneApprovalSign, body).await
+}
+
+#[cfg(test)]
+mod tests {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test/unit/agent/web/routes/phone_approvals.rs"
+    ));
 }

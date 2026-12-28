@@ -27,6 +27,7 @@ Scope {
     property string term: ""
 
     readonly property string appName: asked?.subject?.name || ""
+    readonly property bool phoneApproval: asked?.kind === "phone_approval"
     readonly property var permissions: asked?.permissions ?? []
     readonly property var selectable: permissions.filter(p => (p.supported_choices ?? []).length > 0)
     readonly property bool singleDirect: asked?.kind === "capability" && permissions.length === 1 && selectable.length === 1
@@ -60,7 +61,7 @@ Scope {
         case "activation":
             return Tr.tr("Turn on %1?").arg(appName || Tr.tr("this app"));
         case "phone_approval":
-            return Tr.tr("Let %1 approve requests?").arg(appName || Tr.tr("this phone"));
+            return Tr.tr("Let %1 approve requests?").arg(Tr.tr("this phone"));
         default: {
             if (singleDirect) {
                 const p = selectable[0];
@@ -79,8 +80,8 @@ Scope {
         }
     }
     readonly property string message: {
-        if (asked?.kind === "phone_approval")
-            return Tr.tr("Allow it only if your phone shows %1").arg(detail("Code"));
+        if (phoneApproval)
+            return detail("Unlock method");
         if (rootCommand)
             return "";
         if (asked?.kind === "capability")
@@ -306,7 +307,7 @@ Scope {
                         id: covered
 
                         width: parent.width - (root.rootCommand ? 10 : 0)
-                        text: root.rootCommand || root.target
+                        text: root.phoneApproval ? root.appName : root.rootCommand || root.target
                         textFormat: Text.PlainText
                         color: Quiet.ink
                         font.family: root.rootCommand ? "monospace" : Qt.application.font.family
@@ -315,6 +316,21 @@ Scope {
                         wrapMode: Text.Wrap
                     }
                 }
+            }
+
+            Text {
+                Layout.fillWidth: true
+                visible: root.phoneApproval
+                readonly property string code: root.detail("Code")
+                readonly property string instruction: Tr.tr("Allow it only if your phone shows %1")
+                text: instruction.arg("\n" + code.replace(/-/g, "-\u200b"))
+                textFormat: Text.PlainText
+                color: Quiet.ink
+                font.pixelSize: Math.round(15 * GlobalConfig.appearance.font.scale)
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                Accessible.role: Accessible.StaticText
+                Accessible.name: instruction.arg(code.split("-").map(group => group.split("").join(" ")).join(", "))
             }
 
             Segments {
