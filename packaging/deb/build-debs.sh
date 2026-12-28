@@ -646,6 +646,7 @@ python3 "$PROJECT_DIR/scripts/app_packages.py" check \
     tail -n +2 "$SCRIPT_DIR/yuos-core/preinst"
 } > "$CORE_STAGE/DEBIAN/preinst"
 chmod 0755 "$CORE_STAGE/DEBIAN/preinst"
+bash "$SCRIPT_DIR/stage-component.sh" "$CORE_STAGE" yuos-core
 $FAKEROOT "$DPKG_DEB" --root-owner-group "${DPKG_DEB_THREADS[@]}" --build "$CORE_STAGE" \
     "$OUT_DIR/yuos-core_${FILE_VERSION}_${DEB_ARCH}.deb" >/dev/null
 fi
@@ -713,6 +714,7 @@ install -Dm0644 "$HARDWARE_SRC/omarchy.LICENSE" \
     "$BASE_STAGE/usr/share/doc/yuos-base/omarchy-hardware.LICENSE"
 
 echo "  :: dpkg-deb --build yuos-base"
+bash "$SCRIPT_DIR/stage-component.sh" "$BASE_STAGE" yuos-base
 $FAKEROOT "$DPKG_DEB" --root-owner-group "${DPKG_DEB_THREADS[@]}" --build "$BASE_STAGE" \
     "$OUT_DIR/yuos-base_${FILE_VERSION}_all.deb" >/dev/null
 fi

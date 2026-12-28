@@ -1925,6 +1925,8 @@ pub struct PackageQuery {
     pub limit: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub catalog: Option<PackageCatalogPage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub packages: Option<Vec<Name>>,
 }
 
 pub(crate) type PackageIntent = crate::yuosd::packages::intent::Request;
@@ -1984,6 +1986,71 @@ pub struct ProcessSignal {
     pub session: Token,
     pub pid: u32,
     pub signal: Token,
+}
+
+/// Retire one fixed OS component. Shared by the CLI and the broker; it names
+/// the component only and carries neither identity nor confirmation.
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct ComponentRetire {
+    component: &'static str,
+}
+
+impl ComponentRetire {
+    /// The closed set of names, matched exactly.
+    fn parse(name: &str) -> Option<Self> {
+        ["core", "base", "desktop"]
+            .into_iter()
+            .find(|known| *known == name)
+            .map(|component| Self { component })
+    }
+
+    pub(crate) fn component(&self) -> &'static str {
+        self.component
+    }
+
+    /// Parse the words after `yu lifecycle`. Errors never echo the input.
+    pub(crate) fn from_cli(args: &[String]) -> Result<Self, String> {
+        match args {
+            [action, name] if action == "retire-component" => Self::parse(name),
+            _ => None,
+        }
+        .ok_or_else(|| "usage: yu lifecycle retire-component <core|base|desktop>".into())
+    }
+}
+
+/// Written by hand because a derived struct also accepts an array, and a
+/// derived enum also accepts `{"core":null}`. Only the exact object is valid.
+impl<'de> Deserialize<'de> for ComponentRetire {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Object;
+
+        impl<'de> serde::de::Visitor<'de> for Object {
+            type Value = ComponentRetire;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("an object naming one component")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let invalid = || serde::de::Error::custom("invalid component request");
+                if map.next_key::<String>()?.as_deref() != Some("component") {
+                    return Err(invalid());
+                }
+                let request =
+                    ComponentRetire::parse(&map.next_value::<String>()?).ok_or_else(invalid)?;
+                // Any further key is either unknown or a duplicate.
+                match map.next_key::<String>()? {
+                    None => Ok(request),
+                    Some(_) => Err(invalid()),
+                }
+            }
+        }
+
+        deserializer.deserialize_map(Object)
+    }
 }
 
 #[cfg(test)]

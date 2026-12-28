@@ -14,7 +14,10 @@ use crate::caps::{Cap, Scope, Verb};
 pub(super) mod sources;
 
 use super::flatpak::Scope as FlatpakScope;
+use super::removable;
 
+/// How many packages one `removable` query may name.
+const MAX_NAMES: usize = 512;
 const TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_OUTPUT: usize = 8 * 1024 * 1024;
 const MAX_ERROR: usize = 64 * 1024;
@@ -43,6 +46,11 @@ pub(crate) fn cli(args: &[String]) -> Result<Value, String> {
             json!({"session": session, "action": action, "name": scope,
                 "catalog": {"cursor": cursor.first()}})
         }
+        [action, packages @ ..]
+            if action == "removable" && (1..=MAX_NAMES).contains(&packages.len()) =>
+        {
+            json!({"session": session, "action": action, "packages": packages})
+        }
         [action, name] if matches!(action.as_str(), "show" | "available") => {
             json!({"session": session, "action": action, "name": name})
         }
@@ -65,6 +73,24 @@ pub(crate) fn cli(args: &[String]) -> Result<Value, String> {
 }
 
 pub(super) fn required_cap(request: &PackageQuery) -> Result<Cap, String> {
+    if request.action.as_str() == "removable" {
+        let alone = request.name.is_none()
+            && request.query.is_none()
+            && request.limit.is_none()
+            && request.catalog.is_none();
+        return match request.packages.as_deref() {
+            Some(packages) if alone && (1..=MAX_NAMES).contains(&packages.len()) => {
+                for package in packages {
+                    super::validate_package_name(package.as_str())?;
+                }
+                Ok(Cap::new(Verb::SYS_OBSERVE, Scope::name("packages")))
+            }
+            _ => Err("invalid closed package query: removable takes 1 to 512 package names".into()),
+        };
+    }
+    if request.packages.is_some() {
+        return Err("invalid closed package query: only removable takes package names".into());
+    }
     let scope = match (
         request.action.as_str(),
         request.name.as_ref(),
@@ -155,6 +181,10 @@ pub(crate) async fn query(
         .map_err(|_| BrokerError::execution("Invalid package query"))?;
     let owner = client.require_uid().map_err(BrokerError::authorization)?;
     let _authorized = authorize(authority, owner, &request).map_err(BrokerError::authorization)?;
+    if let Some(packages) = request.packages.as_deref() {
+        let names: Vec<&str> = packages.iter().map(|package| package.as_str()).collect();
+        return Ok(removable_result(&names, owner).await);
+    }
     if matches!(request.action.as_str(), "store" | "refresh" | "flatpak-refresh"
         | "flatpak-catalog" | "flatpak-installed" | "flatpak-updates")
     {
@@ -296,6 +326,47 @@ pub(crate) async fn query(
         _ => unreachable!("authorized closed package query"),
     }
     .map_err(BrokerError::unavailable)
+}
+
+/// Answers from what can be read now. A failed read is an answer of `unknown`, never an
+/// error. Nothing is saved, repaired or stopped, and no package lock is taken.
+async fn removable_result(names: &[&str], owner: u32) -> Value {
+    let receipts = tokio::task::spawn_blocking(|| {
+        crate::yuosd::app_store::snapshot::installed_receipts()
+            .into_values()
+            .map(|receipt| receipt.package)
+            .collect::<Vec<_>>()
+    })
+    .await
+    .unwrap_or_default();
+    let inventory = inventory(owner).await;
+    let roots = match inventory {
+        Some(_) => crate::yuosd::package_transactions::removal_roots().await,
+        None => None,
+    };
+    let verdicts = match (&inventory, &roots) {
+        (Some(inventory), Some(roots)) => crate::yuosd::package_needs::needs(
+            &inventory.packages,
+            &roots.components,
+            &inventory.native,
+        ),
+        _ => Vec::new(),
+    };
+    removable::answers(names, inventory.as_ref(), roots.as_ref(), &verdicts, &receipts)
+}
+
+/// Every row dpkg knows, from one `dpkg-query` call whatever the number of names. Reading the
+/// components adds a fixed number of calls, and APT is never run.
+async fn inventory(owner: u32) -> Option<removable::Inventory> {
+    let format = removable::format();
+    let output = execute("/usr/bin/dpkg-query", &["--show", format.as_str()], owner)
+        .await
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let native = super::native_architecture().await.ok()?;
+    removable::parse(&output.stdout, native)
 }
 
 async fn availability(name: &str, owner: u32) -> Result<Value, BrokerError> {

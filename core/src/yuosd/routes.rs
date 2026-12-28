@@ -2578,11 +2578,13 @@ routes! {
             (
                 "action",
                 FieldRule::Enum(&["search", "show", "installed", "available", "catalog", "updates",
-                    "store", "refresh", "flatpak-refresh", "flatpak-catalog", "flatpak-installed", "flatpak-updates"]),
+                    "store", "refresh", "flatpak-refresh", "flatpak-catalog", "flatpak-installed", "flatpak-updates",
+                    "removable"]),
             ),
             ("name", FieldRule::Identifier),
             ("query", FieldRule::Size),
             ("limit", FieldRule::Count),
+            ("packages", FieldRule::Size),
         ],
         run: |c| {
             let authority = c.authority()?;
@@ -2605,7 +2607,7 @@ routes! {
         ],
         run: |c| {
             let authority = c.authority()?;
-    packages::install(c.state, c.params, c.client, authority).await.map_err(BrokerError::from)
+    packages::install_typed(c.state, c.params, c.client, authority).await.map_err(BrokerError::from)
         },
     }
     GuiPackageIntent {
@@ -2640,7 +2642,7 @@ routes! {
         ],
         run: |c| {
             let authority = c.authority()?;
-    packages::control(c.state, c.params, c.client, authority).await.map_err(BrokerError::from)
+    packages::control_typed(c.state, c.params, c.client, authority).await.map_err(BrokerError::from)
         },
     }
     SystemPackageRestore {
@@ -2660,7 +2662,7 @@ routes! {
         ],
         run: |c| {
             let authority = c.authority()?;
-    packages::restore(c.state, c.params, c.client, authority).await.map_err(BrokerError::from)
+    packages::restore_typed(c.state, c.params, c.client, authority).await.map_err(BrokerError::from)
         },
     }
     SystemPackageStatus {
@@ -2682,6 +2684,16 @@ routes! {
         body: body::PackageTransactionRecover,
         audit: &[("request_id", FieldRule::Token)],
         run: |c| packages::transaction_recover(c.params, c.client).await,
+    }
+    SystemComponentRetire {
+        name: "system.component.retire",
+        access: Access::User,
+        kind: Kind::Mutation,
+        budget: Budget::mutation(),
+        authority: peer(Audience::SystemService),
+        body: body::ComponentRetire,
+        audit: &[("component", FieldRule::Enum(&["core", "base", "desktop"]))],
+        run: |c| packages::retire_component(c.params, c.client).await,
     }
     SystemServiceRestore {
         name: "system.service.restore",

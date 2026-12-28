@@ -36,38 +36,61 @@ pub(crate) fn admit(app: &str) -> Result<OwnedRwLockReadGuard<()>, String> {
         .map_err(|_| format!("App `{app}` package mutation is pending; retry admission afterwards"))
 }
 
+/// The order dpkg takes them in.
+#[cfg(target_os = "linux")]
+const PACKAGE_MANAGER_LOCKS: [&str; 2] = ["/var/lib/dpkg/lock-frontend", "/var/lib/dpkg/lock"];
+
 fn package_manager_idle() -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
-        use std::os::fd::AsRawFd;
-        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
         if unsafe { libc::geteuid() } != 0 {
             return Ok(());
         }
-        for path in ["/var/lib/dpkg/lock-frontend", "/var/lib/dpkg/lock"] {
-            let file = match std::fs::OpenOptions::new().read(true)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)
-            {
-                Ok(file) => file,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(format!("OS package admission lock is unavailable: {error}")),
-            };
-            let metadata = file.metadata().map_err(|error| error.to_string())?;
-            if !metadata.is_file() || metadata.uid() != 0 || metadata.nlink() != 1
-                || metadata.mode() & 0o022 != 0
-            {
-                return Err("OS package admission lock is not protected".into());
-            }
-            let lock = libc::flock {
-                l_type: libc::F_RDLCK as _, l_whence: libc::SEEK_SET as _,
-                l_start: 0, l_len: 0, l_pid: 0,
-            };
-            if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &lock) } != 0 {
-                return Err("An OS package transaction is active; App admission waits for its checked outcome".into());
-            }
+        for path in PACKAGE_MANAGER_LOCKS {
+            // Only checked: dropping the file releases its lock again.
+            lock_package_manager(path)?;
         }
     }
     Ok(())
+}
+
+/// Keeps dpkg from starting until the returned files are dropped. Unlike admission, this
+/// also fails if a lock file is missing, because then nothing would be held.
+#[cfg(target_os = "linux")]
+pub(super) fn hold_package_manager() -> Result<[std::fs::File; 2], String> {
+    let [frontend, database] = PACKAGE_MANAGER_LOCKS;
+    let hold = |path| {
+        lock_package_manager(path)?.ok_or_else(|| "OS package admission lock is missing".to_string())
+    };
+    Ok([hold(frontend)?, hold(database)?])
+}
+
+/// Returns `None` only if the lock file does not exist.
+#[cfg(target_os = "linux")]
+fn lock_package_manager(path: &str) -> Result<Option<std::fs::File>, String> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let file = match std::fs::OpenOptions::new().read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("OS package admission lock is unavailable: {error}")),
+    };
+    let metadata = file.metadata().map_err(|error| error.to_string())?;
+    if !metadata.is_file() || metadata.uid() != 0 || metadata.nlink() != 1
+        || metadata.mode() & 0o022 != 0
+    {
+        return Err("OS package admission lock is not protected".into());
+    }
+    let lock = libc::flock {
+        l_type: libc::F_RDLCK as _, l_whence: libc::SEEK_SET as _,
+        l_start: 0, l_len: 0, l_pid: 0,
+    };
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &lock) } != 0 {
+        return Err("An OS package transaction is active; App admission waits for its checked outcome".into());
+    }
+    Ok(Some(file))
 }
 
 pub(crate) async fn fence(app: &str) -> Result<OwnedRwLockWriteGuard<()>, String> {

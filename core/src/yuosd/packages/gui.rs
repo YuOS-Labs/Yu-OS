@@ -523,17 +523,24 @@ pub(crate) async fn request(
         if request.mode == Mode::Recover {
             let permit = RECOVERY_JOBS.try_acquire().map_err(|_| BrokerError::unavailable(
                 "read-only package reconciliation is busy; query Root status before retrying recovery"))?;
-            let params = json!({"request_id": records[0]["request_id"]});
-            let client = client.clone();
-            let context = crate::paths::RoutedPathContext::capture();
-            // Recovery may wait for PUBLICATION. Never hold this GUI provider
-            // open behind a controller that is waiting for its checked retirement.
-            tokio::spawn(context.scope(async move {
-                let _permit = permit;
-                if let Err(error) = super::transaction_recover(params, &client).await {
-                    tracing::warn!(%error, "retained GUI package reconciliation remains unconfirmed");
-                }
-            }));
+            let id = records[0]["request_id"].as_str()
+                .ok_or_else(|| BrokerError::unavailable("invalid retained package projection"))?
+                .to_string();
+            // A refusal for the background component check is this request's answer.
+            // Nothing is started for it, and nothing for a request that is still active.
+            let admission = crate::yuosd::package_transactions::admit_detached_recovery(&id, client).await?;
+            if let Some(admission) = admission {
+                let client = client.clone();
+                let context = crate::paths::RoutedPathContext::capture();
+                // Recovery may wait for PUBLICATION. Never hold this GUI provider
+                // open behind a controller that is waiting for its checked retirement.
+                tokio::spawn(context.scope(async move {
+                    let _permit = permit;
+                    if let Err(error) = crate::yuosd::package_transactions::recover_admitted(&id, &client, admission).await {
+                        tracing::warn!(%error, "retained GUI package reconciliation remains unconfirmed");
+                    }
+                }));
+            }
         }
         let mut result = reply(&request, if request.mode == Mode::Recover {
             "recovery_requested"
@@ -578,6 +585,9 @@ pub(crate) async fn request(
         return window.pending(process, &request, request.mode == Mode::Review)
             .map_err(BrokerError::authorization);
     }
+    // Before the click, host authority or one-time approvals below are resolved or
+    // consumed: a refusal for the background component check leaves them all for a retry.
+    let package_admission = crate::yuosd::package_transactions::admit(&operation)?;
     let _admission = crate::yuosd::app_mutation::admit_for_owner(
         registration.launch.app_id(), registration.owner()).map_err(BrokerError::authorization)?;
     window.open().map_err(BrokerError::authorization)?;
@@ -599,9 +609,10 @@ pub(crate) async fn request(
             operation,
             request.invocation_id.as_str(),
             flatpak_plan,
+            package_admission,
         )
         .await
-        .map_err(BrokerError::authorization)?;
+        .map_err(|refused| refused.or(BrokerError::authorization))?;
         let mut result = reply(&request, "accepted");
         result["receipt"] = receipt;
         return Ok(result);
@@ -615,7 +626,8 @@ pub(crate) async fn request(
             .map_err(BrokerError::authorization)?;
         let receipt = crate::yuosd::package_transactions::accept_gui(
             daemon, client, authority.decision(), operation, request.invocation_id.as_str(), None,
-        ).await.map_err(BrokerError::authorization)?;
+            package_admission,
+        ).await.map_err(|refused| refused.or(BrokerError::authorization))?;
         let mut result = reply(&request, "accepted");
         result["receipt"] = receipt;
         return Ok(result);
@@ -647,8 +659,8 @@ pub(crate) async fn request(
         .map_err(BrokerError::authorization)?;
     let receipt = crate::yuosd::package_transactions::accept_gui(
         daemon, client, authority.decision(), operation, request.invocation_id.as_str(),
-        entry.flatpak_plan,
-    ).await.map_err(BrokerError::authorization)?;
+        entry.flatpak_plan, package_admission,
+    ).await.map_err(|refused| refused.or(BrokerError::authorization))?;
     let mut result = reply(&request, "accepted");
     result["receipt"] = receipt;
     Ok(result)

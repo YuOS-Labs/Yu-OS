@@ -143,4 +143,5 @@ install -m 755 "$SCRIPT_DIR/yuos-desktop/prerm" "$STAGE_ROOT/DEBIAN/prerm"
 FILE_VERSION="${VERSION//:/%3a}"
 OUT="$OUT_DIR/yuos-desktop_${FILE_VERSION}_${DEB_ARCH}.deb"
 echo ":: dpkg-deb --build yuos-desktop -> $OUT"
+bash "$SCRIPT_DIR/stage-component.sh" "$STAGE_ROOT" yuos-desktop
 $FAKEROOT "$DPKG_DEB" --root-owner-group "${DPKG_DEB_THREADS[@]}" --build "$STAGE_ROOT" "$OUT" >/dev/null

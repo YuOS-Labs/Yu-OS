@@ -19,12 +19,166 @@ use super::protocol::BrokerError;
 #[cfg(target_os = "linux")]
 pub(crate) mod apt;
 #[cfg(target_os = "linux")]
+pub(crate) mod overlay;
+#[cfg(target_os = "linux")]
 pub(crate) mod snapshot;
 
 const STORE_ROOT: &str = "/var/lib/yuos/app-store";
 static SERIALIZER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 pub(crate) static PUBLICATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static CATALOG: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Who may use `PUBLICATION` and `apt::TRANSACTION` now: any number of package requests,
+/// or the one background component check, never both. Nothing waits here.
+static ADMISSION: std::sync::Mutex<Admission> = std::sync::Mutex::new(Admission {
+    requests: 0,
+    check: false,
+});
+
+struct Admission {
+    requests: usize,
+    check: bool,
+}
+
+fn admission() -> std::sync::MutexGuard<'static, Admission> {
+    // The counters are changed in one step, so a poisoned lock still holds a valid value.
+    ADMISSION.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Held by the background component check from before it takes the package locks until
+/// after it has released them. Dropping it, also by cancellation, admits requests again.
+pub(crate) struct ComponentCheck(());
+
+impl Drop for ComponentCheck {
+    fn drop(&mut self) {
+        admission().check = false;
+    }
+}
+
+/// Held by a package request for as long as it may wait for or hold `PUBLICATION` or
+/// `apt::TRANSACTION`, including the gaps in which it holds neither.
+pub(crate) struct PackageRequest(());
+
+impl Drop for PackageRequest {
+    fn drop(&mut self) {
+        admission().requests -= 1;
+    }
+}
+
+/// Admits the background component check only while no package request is admitted and
+/// no other check runs. The check then finds the package locks free, so it never queues
+/// behind a request and no request queues behind it.
+pub(crate) fn try_component_check() -> Result<ComponentCheck, String> {
+    let mut admission = admission();
+    if admission.check || admission.requests > 0 {
+        return Err("Package work is active; the system components were not checked".into());
+    }
+    admission.check = true;
+    Ok(ComponentCheck(()))
+}
+
+/// Admits a package request unless the background component check is running. Requests
+/// do not exclude each other here; they queue on the package locks as before. Call this
+/// before the request has changed or recorded anything, and before it waits for a lock.
+pub(crate) fn try_package_request() -> Result<PackageRequest, String> {
+    let mut admission = admission();
+    if admission.check {
+        return Err(CHECK_BUSY.into());
+    }
+    admission.requests += 1;
+    Ok(PackageRequest(()))
+}
+
+const CHECK_BUSY: &str =
+    "The system components are being checked; nothing was started. Try again shortly";
+/// Names the refusal in the audit trail and, as `reason`, in the error data a client reads.
+const CHECK_BUSY_CLASS: &str = "component_check_busy";
+
+/// Proof that `try_package_request` refused a request. Only `admit_package_request`
+/// makes one, so no message text, caller field or other failure can stand in for it.
+#[derive(Debug)]
+pub(crate) struct ComponentCheckBusy(());
+
+/// `try_package_request` for a caller that must tell this refusal from its other failures.
+pub(crate) fn admit_package_request() -> Result<PackageRequest, ComponentCheckBusy> {
+    // The background check is the only reason `try_package_request` refuses.
+    try_package_request().map_err(|_| ComponentCheckBusy(()))
+}
+
+fn check_busy_data() -> Value {
+    json!({"reason": CHECK_BUSY_CLASS, "started": false})
+}
+
+impl From<ComponentCheckBusy> for BrokerError {
+    fn from(_: ComponentCheckBusy) -> Self {
+        let mut error = Self::unavailable(CHECK_BUSY).classified(CHECK_BUSY_CLASS);
+        error.data = Some(check_busy_data());
+        error
+    }
+}
+
+/// Whether a Root response is the refusal above. A client may then send the same request
+/// again; any other failure, with whatever text, proves nothing about what Root started.
+pub(crate) fn is_component_check_refusal(code: &str, data: Option<&Value>) -> bool {
+    code == super::protocol::BrokerErrorKind::Unavailable.code()
+        && data == Some(&check_busy_data())
+}
+
+/// A package route owes its authority one spend. It may answer without one only with the
+/// refusal above, which it gives before it spends, confirms or records anything. The
+/// request stays refused; this only keeps the refusal from being reported as a denial.
+pub(crate) fn refused_before_spend(route: &str, result: &Result<Value, BrokerError>) -> bool {
+    matches!(
+        route,
+        "system.package.install" | "system.package.control" | "system.package.restore"
+    ) && result.as_ref().is_err_and(|error| {
+        error.audit_class == Some(CHECK_BUSY_CLASS)
+            && is_component_check_refusal(error.kind.code(), error.data.as_ref())
+    })
+}
+
+/// Why a package request was not accepted.
+#[derive(Debug)]
+pub(crate) enum Refused {
+    /// The background component check is running. Nothing was spent, confirmed or recorded.
+    ComponentCheck(ComponentCheckBusy),
+    /// Any other failure, with the message the caller reported before.
+    Failed(String),
+}
+
+impl Refused {
+    /// The error for a typed channel. `failed` classifies every failure but the busy one.
+    pub(crate) fn or(self, failed: impl FnOnce(String) -> BrokerError) -> BrokerError {
+        match self {
+            Self::ComponentCheck(busy) => busy.into(),
+            Self::Failed(message) => failed(message),
+        }
+    }
+}
+
+impl From<ComponentCheckBusy> for Refused {
+    fn from(busy: ComponentCheckBusy) -> Self {
+        Self::ComponentCheck(busy)
+    }
+}
+
+impl From<String> for Refused {
+    fn from(message: String) -> Self {
+        Self::Failed(message)
+    }
+}
+
+impl From<&str> for Refused {
+    fn from(message: &str) -> Self {
+        Self::Failed(message.into())
+    }
+}
+
+impl From<Refused> for BrokerError {
+    fn from(refused: Refused) -> Self {
+        refused.or(Self::execution)
+    }
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -382,17 +536,17 @@ pub async fn prepare(params: Value, client: &ClientIdentity) -> Result<Value, Br
     return Err(BrokerError::unavailable("Official App installation requires Linux APT"));
     #[cfg(target_os = "linux")]
     {
+    // `apt::prepare` uses the APT transaction lock. Nothing is staged yet.
+    let _admission = admit_package_request()?;
     let request_id = uuid::Uuid::new_v4().simple().to_string();
-    let directory = root().join("staging").join(&request_id);
-    secure_directory(&directory, 0o755).map_err(BrokerError::unavailable)?;
+    // It makes the request directory itself, after its read-only checks pass,
+    // and removes it again when the preparation it then starts fails.
     let plan = match apt::prepare(owner_uid, &request_id, &record, &catalog).await {
         Ok(plan) => plan,
-        Err(error) => {
-            std::fs::remove_dir_all(&directory).map_err(|cleanup| {
-                BrokerError::unavailable(format!("{error}; cleanup failed: {cleanup}"))
-            })?;
-            return Err(BrokerError::authorization(error));
+        Err(error) if apt::staging_unavailable(&error) => {
+            return Err(BrokerError::unavailable(error));
         }
+        Err(error) => return Err(BrokerError::authorization(error)),
     };
     let review_id = plan.reviews.iter().find(|review| review.app_id == app_id)
         .ok_or_else(|| BrokerError::authorization("APT plan has no selected App review"))?
@@ -485,6 +639,9 @@ async fn commit_authenticated(
             "Installation requires the owner's current protected OS confirmation",
         ));
     }
+    // The controller below waits for the publication lock. Refuse before `committing`
+    // is recorded, and let the controller keep the admission if the client leaves.
+    let admission = admit_package_request()?;
     pending.phase = "committing".into();
     write_json(
         &request_path(&id).map_err(BrokerError::authorization)?,
@@ -495,6 +652,7 @@ async fn commit_authenticated(
     // The controller owns the transaction after the durable phase change. A disconnected
     // client cannot release its fence while blocking publication or cleanup is still running.
     let controller = tokio::spawn(async move {
+        let _admission = admission;
         #[cfg(target_os = "linux")]
         let result = apt::publish(&state, &pending, &catalog).await;
         #[cfg(not(target_os = "linux"))]
@@ -607,6 +765,24 @@ pub(crate) async fn retire_for_owner(
     retire_scoped(state, app, Some(owner), fence).await
 }
 
+#[cfg(target_os = "linux")]
+fn custody_owners() -> Result<Vec<u32>, String> {
+    let mut owners = Vec::new();
+    match std::fs::read_dir("/run/yuos/caps") {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("enumerate Root App owners: {error}")),
+        Ok(entries) => for entry in entries {
+            let entry = entry.map_err(|error| error.to_string())?;
+            if entry.file_type().map_err(|error| error.to_string())?.is_dir() {
+                let owner = entry.file_name().to_str().and_then(|value| value.parse::<u32>().ok())
+                    .ok_or("unexpected owner in Root capability state")?;
+                owners.push(owner);
+            }
+        },
+    }
+    Ok(owners)
+}
+
 async fn retire_scoped<F: Send + Sync + 'static>(
     state: &super::state::DaemonState, app: &str, owner_filter: Option<u32>, fence: std::sync::Arc<F>,
 ) -> Result<(), String> {
@@ -631,20 +807,7 @@ async fn retire_scoped<F: Send + Sync + 'static>(
                 Some(owner) => super::app_execution::retire_app_for_owner(&app_id, Some(owner), deadline)?,
                 None => super::app_execution::retire_app(&app_id, deadline)?,
             });
-            let mut owners = Vec::new();
-            match std::fs::read_dir("/run/yuos/caps") {
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(format!("enumerate Root App owners: {error}")),
-                Ok(entries) => for entry in entries {
-                    let entry = entry.map_err(|error| error.to_string())?;
-                    if entry.file_type().map_err(|error| error.to_string())?.is_dir() {
-                        let owner = entry.file_name().to_str().and_then(|value| value.parse::<u32>().ok())
-                            .ok_or("unexpected owner in Root capability state")?;
-                        if owner_filter.is_none_or(|selected| selected == owner) { owners.push(owner); }
-                    }
-                },
-            }
-            for owner in owners {
+            for owner in custody_owners()?.into_iter().filter(|uid| owner_filter.is_none_or(|selected| selected == *uid)) {
                 super::authority::authority().revoke_app(owner, &app_id);
                 let rows = crate::proc::try_registry_sessions_for_owner(owner)?;
                 let instances = crate::provenance::runtime::running_instances(owner)?;

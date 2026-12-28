@@ -288,6 +288,7 @@ identity, the App grant and the owner's App permissions.
 | `owner.rs` | The owner's answer to an App that asks whether it is them |
 | `desktop_review.rs`, `desktop_events.rs`, `system_settings.rs` | One-shot desktop effects, the window/workspace event stream and closed machine settings |
 | `broker.rs` | Instance-local authenticated provider relay into ordinary broker authorization |
+| `package_audit.rs` | Records private GUI package requests in the broker audit log and system journal using the public route's audit fields |
 | `../capture/gui.rs`, `../capture/portal/interactive.rs` | One correlated interactive request, live screen spend and checked OS portal/helper retirement |
 | `transport.rs` | Kernel syscall notification handling and the fixed connection targets |
 | `proxy.rs` | Per-segment kernel writer/cgroup checks, bounded bytes/connections/descriptors |

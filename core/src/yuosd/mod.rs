@@ -50,6 +50,8 @@ pub mod conversations;
 pub(crate) mod crash_reports;
 pub mod credentials;
 pub mod desktop;
+pub(crate) mod dpkg_inventory;
+pub(crate) mod package_needs;
 pub mod widgets;
 pub mod gui;
 pub mod heartbeat;

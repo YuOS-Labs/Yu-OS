@@ -246,8 +246,11 @@ mod linux {
         }
         let mut bytes = serde_json::to_vec(&input).map_err(|error| error.to_string())?;
         bytes.push(b'\n');
-        let catalog = input["mode"] == "catalog";
-        let read_only = catalog
+        let output_limit = match input["mode"].as_str() {
+            Some("catalog") => 5 * 1024 * 1024,
+            _ => 1024 * 1024,
+        };
+        let read_only = input["mode"] == "catalog"
             || matches!(
                 input["mode"].as_str(),
                 Some("installed" | "updates" | "verify")
@@ -320,11 +323,6 @@ mod linux {
                     .map_err(|error| error.to_string())?;
                 let out = child.stdout.take().expect("piped Flatpak output");
                 let err = child.stderr.take().expect("piped Flatpak errors");
-                let output_limit = if catalog {
-                    5 * 1024 * 1024
-                } else {
-                    1024 * 1024
-                };
                 let reader = std::thread::spawn(move || {
                     crate::worker::exec::read_bounded(out, output_limit)
                 });

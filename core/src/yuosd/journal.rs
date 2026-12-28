@@ -149,15 +149,17 @@ pub fn begin(
 ///
 /// Returns a replacement response when the completion could not be
 /// recorded. The caller must send that instead of the handler's answer.
+///
+/// The journal's own description names the operation and can quote a storage error with
+/// its path. It stays in the alarm for `system.component.retire`, whose caller is
+/// promised a fixed message and so gets the handler's text back.
 pub fn finish(guard: MutationGuard, id: &RequestId, response: &Response) -> Option<Response> {
     let (partition, operation, start_seq) = guard.reference();
     let command = guard.command;
     let owner_uid = guard.owner_uid;
-    if !response.ok
-        && response.error.as_ref().is_some_and(|error| {
-            error.code == super::protocol::BrokerErrorKind::Indeterminate.code()
-        })
-    {
+    if let Some(error) = response.error.as_ref().filter(|error| {
+        !response.ok && error.code == super::protocol::BrokerErrorKind::Indeterminate.code()
+    }) {
         let unresolved = guard.bracket.indeterminate();
         super::system_journal::record_journal_mutation(
             command,
@@ -167,10 +169,15 @@ pub fn finish(guard: MutationGuard, id: &RequestId, response: &Response) -> Opti
             "indeterminate",
             owner_uid,
         );
+        let message = if command == Command::SystemComponentRetire.route().name {
+            error.message.clone()
+        } else {
+            unresolved.detail
+        };
         return Some(Response::indeterminate(
             id.clone(),
             "mutation_indeterminate",
-            unresolved.detail,
+            message,
         ));
     }
     let outcome = if response.ok {

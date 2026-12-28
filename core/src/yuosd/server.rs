@@ -158,6 +158,13 @@ pub async fn run(options: ServerOptions) -> Result<(), DaemonError> {
             error,
         )
     })?;
+    // Before anything that could change packages, and before the first request. The
+    // returned guard stops the later background checks when `run` ends or fails.
+    #[cfg(target_os = "linux")]
+    let _component_watch =
+        super::package_transactions::check_components(&options.socket_path).await;
+    #[cfg(target_os = "linux")]
+    let _history = super::package_transactions::maintain_history(&options.socket_path);
     spawn_authority_sweep();
     #[cfg(target_os = "linux")]
     if unsafe { libc::geteuid() } == 0 {
@@ -776,6 +783,7 @@ pub(crate) async fn dispatch(
     // nothing to release.
     if !super::authority::obligation_met(decision)
         && !super::ai::may_return_without_spend(route.name, &result)
+        && !super::app_store::refused_before_spend(route.name, &result)
     {
         tracing::error!(
             route = route.name,

@@ -56,6 +56,8 @@ and agent tasks.
 | `app_host.rs` | Broker context, approved extension paths and App extension-host reaping shared by App and Agent execution; no Agent dependency |
 | `transport/` | Frame reader/writer, per-message peer credentials, admission ceilings |
 | `wire/` | Versioned envelope, bounded field types, one typed request body per route |
+| `dpkg_inventory.rs` | Parses one complete dpkg snapshot with all states and dependency alternatives; read by `packages/removable.rs` |
+| `package_needs.rs` | Hard-dependency closure from the system components over one dpkg snapshot; pure, a hint for the uninstall list and never a permission |
 | `client.rs` | Broker client with correlation checks and pre-/post-dispatch transport classification |
 | `routes.rs` | The route registry: wire name, typed decode, access class, budget, audit fields, authorization descriptor, handler |
 | `authority/` | The capability authority: grants, opaque handles, attenuation, the route middleware and its audit facts |
@@ -86,7 +88,7 @@ and agent tasks.
 | `app_sessions.rs` | App/native/MCP session authority: derives identity and capabilities, plans approvals, issues launch grants, consumes service-bound call tickets |
 | `preinstalled.rs` | Exact OS-selected signed App builds and local default permission bounds; neither an approval store nor a trust root |
 | `app_execution.rs`, `app_mutation.rs` | Retained ordinary App process/cgroup/provider custody and global-per-App Root admission fences, independent of registry rows or owner permission policy |
-| `app_store.rs`, `app_store/apt.rs` | Official APT product/dependency plans, per-App protected delivery confirmation, checked cross-owner retirement and retained indeterminate-admission state |
+| `app_store.rs`, `app_store/apt.rs`, `app_store/overlay.rs` | Official APT product/dependency plans, per-App protected delivery confirmation, checked cross-owner retirement and retained indeterminate-admission state; `overlay.rs` lists the files a snapshot laid over a dpkg package by identity and content, and removes them, receipt last, only while every one still matches; `snapshot.rs` runs it after APT succeeded |
 | `app_install.rs` | Direct Root-peer-only signed directory publication, shared retirement/fencing, in-fence review consumption and durable pending admission; no unsigned trust or Store fallback |
 | `../bin/yuos-app-apt-hook.rs`, `../../../tools/app_apt_metadata.py` | Tracked Root APT child gate and exact-hash authenticated APT-source inspection; no App-owned root hooks or signature-as-grant |
 | `app_permissions.rs`, `../approvals/app_policy.rs` | App permission switches: each owner's saved answers per App and publisher, asked for once and changed in Settings; uninstalling an App clears them, and an App signed by someone else starts without them |
@@ -95,7 +97,7 @@ and agent tasks.
 | `system_review.rs`, `system_review/presentation.rs` | Shared App/capability review projection, owner-scoped display revisions, root-only choices, fresh package verification and one-use App confirmation |
 | `administrator.rs` | Sudo-style terminal ticket: after the `auth_admin` helper approves, the same owner's approvals from that terminal session reuse it for five minutes; after the owner's own password, their Yu Agent requests reuse it for as long, or until sign-out when they are signed in to the desktop; keyed by controlling terminal, session id and leader start time, in memory only. Also asks for an administrator's password when a standard account changes software for everyone or signals another account's process, and when anyone changes services |
 | `login_session.rs` | Password reuse for Yu Agent decisions during one authenticated desktop login: keyed by kernel `loginuid`/`sessionid`, ended by the display epoch, in memory only |
-| `app_services.rs`, `app_services/retirement.rs` | Persistent owner/App service manager, retained cleanup custody, lifecycle policy, capacity/restart control, and single-use call authorization |
+| `app_services.rs`, `app_services/retirement.rs` | Persistent owner/App service manager, checked native direct-child exit with custody retained on failure or cancellation, lifecycle policy, capacity/restart control, and single-use call authorization |
 | `../extension_host/broker.rs` | Purpose-bound private proxy: verifies SCM credentials, Host/child ancestry, route class, and nearest child session before normal dispatch |
 | `scheduler.rs` | Proactive-scheduler authority: validates `yu cron` / `yu triggers` requests and derives what a job may carry |
 | `notifications.rs` | Owner-scoped notification RPC and atomic read-all, non-authoritative conversation-view hints, due-nudge fanout, and external delivery dispatcher |
@@ -113,6 +115,7 @@ and agent tasks.
 | `desktop/helper.rs` | Descriptor-pinned protected installed `yuosd` launcher and authenticated pre-fork Root-parent helper socket, shared by owner portal adapters; no caller executable or runtime test override |
 | `client_identity.rs` | Peer/owner identity and synchronous thread-local filesystem credentials; trusted owner primary/supplementary groups, distinct from extension execution GID, with restoration on every exit |
 | `packages.rs`, `packages/query.rs` | System-wide package effects under Critical `sys.package`; separate bounded catalog/installed-state/update and named package/command availability reads under exact `sys.observe` scopes, with no fixed client identity, raw bus, package-state mount or requested-command execution |
+| `packages/removable.rs` | The `removable` action of `system.package.query`: for 1 to 512 named packages, whether each can be offered for uninstalling, why not and which components need it. One dpkg snapshot, the component state the checks at commit read (`package_transactions/backend/protection/roots.rs`), the `package_needs.rs` closure and the snapshot receipts; read only, a failed read answers `unknown`, and the answer is a hint that permits nothing |
 | `packages/catalog_reader.py` | Bounded, revision-paged standard system AppStream metadata under `sys.observe:packages`; unprivileged Metadata parsing preserves XML/YAML/localization for product-owned UI conversion, without Pool refresh, persistent cache writes, caller paths or authority-bearing cursors |
 | `system_journal.rs` | Weekly system operation journal: appends, including the outcomes `audit.rs` records that no request carries (approvals, root commands, extension host, nearby transfers), and owner-scoped reads by source, operation, text, failure and time that go backward from the newest record in bounded blocks |
 | `check_in.rs` | Anonymous check-in at the start of a week or month that lets the project count installations; `yuosd.service` sets the server, `/etc/yuos/no-check-in` turns it off |

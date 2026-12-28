@@ -437,12 +437,11 @@ async fn serve(
                 }
             } else if request.command == Command::GuiPackageIntent {
                 let bound = endpoint.process.get().expect("authenticated bound GUI process");
-                match crate::yuosd::packages::gui::request(
-                    &daemon, endpoint.package_intents.clone(), &bound.process, &client, request.params,
-                ).await {
-                    Ok(value) => Response::ok(request.id, value),
-                    Err(error) => Response::handler_error(request.id, error),
-                }
+                super::package_audit::recorded(request.id, request.params, &client, |params| {
+                    crate::yuosd::packages::gui::request(
+                        &daemon, endpoint.package_intents.clone(), &bound.process, &client, params,
+                    )
+                }).await
             } else if request.command == Command::GuiDesktopLaunch {
                 let id = request.id;
                 let selection = serde_json::from_value::<DesktopMenuLaunch>(request.params)

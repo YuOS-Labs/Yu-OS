@@ -14,6 +14,7 @@ use crate::apps::store::{self, Catalog, Record};
 use crate::i18n::tr;
 use crate::yuosd::state::DaemonState;
 
+use super::overlay;
 use super::{apps_root, read_json, retire_installed, root, secure_directory, with_mutation, write_json};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -198,6 +199,7 @@ pub(crate) async fn install_release(
     request_id: &str,
     package: &str,
     version: &str,
+    dispatch: impl FnMut() -> Result<(), String>,
 ) -> Result<Value, String> {
     super::initialize()?;
     let catalog = super::package_catalog().await?;
@@ -215,7 +217,7 @@ pub(crate) async fn install_release(
     std::fs::write(stage.join("download-total"), total.to_string())
         .map_err(|error| error.to_string())?;
 
-    let result = install_staged(state, &stage, package, version, &records).await;
+    let result = install_staged(state, &stage, package, version, &records, dispatch).await;
     let _ = std::fs::remove_dir_all(&stage);
     result
 }
@@ -226,6 +228,7 @@ async fn install_staged(
     package: &str,
     version: &str,
     records: &[Record],
+    mut dispatch: impl FnMut() -> Result<(), String>,
 ) -> Result<Value, String> {
     let http = store::http_client()?;
     let mut prepared = Vec::with_capacity(records.len());
@@ -259,14 +262,19 @@ async fn install_staged(
         let app_id = record.app_id.clone();
         let package_name = package.to_string();
         let release_version = version.to_string();
+        let dispatch = &mut dispatch;
         let publish_app = move |fence: super::MutationFence| async move {
+            let id = record.app_id.clone();
+            let install = tokio::task::spawn_blocking(move || {
+                let apps = apps_root();
+                let existing = crate::apps::discover(&apps).get(&id).map(|app| app.dir.clone());
+                DirectoryInstall::prepare_at(&extracted, &apps, existing.as_deref())
+            })
+            .await
+            .map_err(|error| error.to_string())??;
+            dispatch()?;
             tokio::task::spawn_blocking(move || {
                 let _fence = fence;
-                let apps = apps_root();
-                let existing = crate::apps::discover(&apps)
-                    .get(&record.app_id)
-                    .map(|app| app.dir.clone());
-                let install = DirectoryInstall::prepare_at(&extracted, &apps, existing.as_deref())?;
                 let mut verify = |app: &crate::apps::App| {
                     record.verify_package(app.require_verified()?)
                 };
@@ -315,69 +323,170 @@ async fn install_staged(
     }))
 }
 
-/// Remove snapshot-installed Yu Apps directly without APT.
-/// Returns `Ok(None)` when a legacy dpkg-owned package still needs APT removal.
+/// Unlike the list view, removal must not silently skip an unreadable receipt.
+fn removal_receipts(packages: &[&str]) -> Result<Vec<Receipt>, String> {
+    let entries = match std::fs::read_dir(installed_dir()) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        result => result.map_err(|error| error.to_string())?,
+    };
+    let mut targets = Vec::new();
+    for entry in entries {
+        let path = entry.map_err(|error| error.to_string())?.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+            continue;
+        }
+        let receipt: Receipt = read_json(&path)?;
+        if packages.contains(&receipt.package.as_str()) {
+            if receipt.app_id.contains('/')
+                || matches!(receipt.app_id.as_str(), "" | "." | "..")
+                || path != receipt_path(&receipt.app_id)
+            {
+                return Err("Snapshot receipt identity does not match its file".into());
+            }
+            targets.push(receipt);
+        }
+    }
+    targets.sort_by(|a, b| a.app_id.cmp(&b.app_id));
+    Ok(targets)
+}
+
+fn desktop_roots() -> [&'static Path; 4] {
+    [
+        Path::new("/usr/local/bin"),
+        Path::new("/usr/local/share/applications"),
+        Path::new("/usr/local/share/icons/hicolor"),
+        Path::new("/usr/local/share/metainfo"),
+    ]
+}
+
+// Both overlay passes run on blocking workers. Ask dpkg anew for each lookup.
+fn owned(path: &Path) -> Result<bool, String> {
+    tokio::runtime::Handle::current()
+        .block_on(crate::yuosd::packages::query_package_owners(path))
+        .map(|owners| !owners.is_empty())
+}
+
+/// The caller holds PUBLICATION through verification and cleanup.
+pub(crate) async fn plan_overlays(
+    request: &str,
+    packages: Vec<String>,
+) -> Result<Vec<overlay::Cleanup>, String> {
+    if packages.is_empty() {
+        return Ok(Vec::new());
+    }
+    let request = request.to_string();
+    tokio::task::spawn_blocking(move || {
+        let names: Vec<_> = packages.iter().map(|package| base_name(package)).collect();
+        removal_receipts(&names)?
+            .into_iter()
+            .map(|receipt| {
+                let path = receipt_path(&receipt.app_id);
+                let plan = overlay::plan(&request, &path, &desktop_roots(), &owned)?;
+                if plan.app_id != receipt.app_id || plan.package != receipt.package {
+                    return Err("Snapshot receipt changed during planning".into());
+                }
+                Ok(plan)
+            })
+            .collect()
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+pub(crate) async fn finish_overlays(
+    verified: Result<Value, String>,
+    plans: Vec<overlay::Cleanup>,
+) -> Result<Value, String> {
+    finish_with(verified, plans, |plan| {
+        overlay::run(plan, &receipt_path(&plan.app_id), &desktop_roots(), &owned)
+    }).await
+}
+
+async fn finish_with(
+    verified: Result<Value, String>,
+    plans: Vec<overlay::Cleanup>,
+    run: impl Fn(&overlay::Cleanup) -> Result<overlay::Outcome, String> + Copy + Send + 'static,
+) -> Result<Value, String> {
+    let mut completion = verified?;
+    let mut notes = Vec::new();
+    for plan in plans {
+        let result = tokio::task::spawn_blocking(move || run(&plan)).await;
+        let note = match result {
+            Ok(Ok(overlay::Outcome::Completed)) => continue,
+            Ok(Ok(overlay::Outcome::Superseded)) =>
+                "Package removed. Snapshot files changed and were left in place.",
+            _ => "Package removed. Snapshot cleanup could not be completed.",
+        };
+        tracing::warn!("{note}");
+        notes.push(note);
+    }
+    if !notes.is_empty() {
+        completion["snapshot_cleanup"] = json!(notes);
+    }
+    Ok(completion)
+}
+
+/// Receipts name packages without the architecture.
+fn base_name(package: &str) -> &str {
+    package.split_once(':').map_or(package, |(name, _)| name)
+}
+
+/// Absent targets need no work. Residual configuration needs APT only for purge.
+fn snapshot_only(targets: &[(Option<String>, bool)], purge: bool) -> Result<bool, String> {
+    let mut apt = false;
+    let mut snapshot = false;
+    for (status, receipt) in targets {
+        let needs_apt = status.as_ref().is_some_and(|s| {
+            !s.ends_with(" ok not-installed") && (purge || !s.ends_with(" ok config-files"))
+        });
+        apt |= needs_apt;
+        snapshot |= !needs_apt && *receipt;
+    }
+    if apt && snapshot {
+        return Err("Please uninstall Debian packages and snapshot-only Apps separately.".into());
+    }
+    Ok(snapshot)
+}
+
 pub(crate) async fn remove_packages(
     state: &DaemonState,
-    packages: &[String],
+    packages: &[&str],
+    purge: bool,
+    mut dispatch: impl FnMut() -> Result<(), String>,
 ) -> Result<Option<Value>, String> {
-    if packages.is_empty() || !packages.iter().all(|pkg| store::app_package_name(pkg)) {
-        return Ok(None);
-    }
-    let mut dpkg_owned = false;
-    for package in packages {
-        if crate::yuosd::packages::query_package_state(package).await?.installed {
-            dpkg_owned = true;
-            break;
-        }
-    }
-    let receipts = installed_receipts();
-    let targets: Vec<Receipt> = receipts
-        .into_values()
-        .filter(|receipt| packages.iter().any(|pkg| pkg == &receipt.package))
-        .collect();
-
-    if dpkg_owned {
-        // Clean up any snapshot overlays so dpkg removal leaves no stale launchers.
-        for receipt in targets {
-            remove_synced_files(&receipt.synced_files);
-            let _ = std::fs::remove_file(receipt_path(&receipt.app_id));
-        }
-        return Ok(None);
-    }
-
-    if targets.is_empty() {
-        return Ok(None);
-    }
-
     let _publication = super::PUBLICATION.lock().await;
+    let names: Vec<_> = packages.iter().map(|package| base_name(package)).collect();
+    let targets = removal_receipts(&names)?;
+    let mut states = Vec::with_capacity(packages.len());
+    for (package, name) in packages.iter().zip(&names) {
+        let status = crate::yuosd::packages::query_package_status(package).await?;
+        let receipt = targets.iter().any(|target| target.package == *name);
+        states.push((status.map(|(status, _, _)| status), receipt));
+    }
+    if !snapshot_only(&states, purge)? {
+        return Ok(None);
+    }
     let mut removed_apps = Vec::new();
     for receipt in targets {
         let app_id = receipt.app_id.clone();
-        let synced = receipt.synced_files.clone();
+        let dispatch = &mut dispatch;
         let retire_id = app_id.clone();
-        let remove_id = app_id.clone();
         with_mutation(
             &app_id,
             |fence| retire_installed(state, &retire_id, fence),
             move |fence| async move {
+                dispatch()?;
                 tokio::task::spawn_blocking(move || {
                     let _fence = fence;
-                    crate::approvals::app_policy::forget_app(&remove_id)?;
-                    let dir = apps_root().join(&remove_id);
-                    if dir.exists() {
-                        std::fs::remove_dir_all(&dir).map_err(|error| error.to_string())?;
-                    }
-                    remove_synced_files(&synced);
-                    let _ = std::fs::remove_file(receipt_path(&remove_id));
-                    Ok::<_, String>(())
+                    crate::approvals::app_policy::forget_app(&receipt.app_id)?;
+                    remove_files(&receipt, &apps_root(), &receipt_path(&receipt.app_id))
                 })
                 .await
                 .map_err(|error| error.to_string())?
             },
         )
         .await?;
-        removed_apps.push(receipt.app_id);
+        removed_apps.push(app_id);
     }
 
     Ok(Some(json!({
@@ -389,35 +498,18 @@ pub(crate) async fn remove_packages(
     })))
 }
 
-/// Verify whether `package=version` is already installed at the exact catalog digest.
-pub(crate) async fn verify_installed(package: &str, version: &str) -> Result<Value, String> {
-    let catalog = super::package_catalog().await?;
-    let records = select_records(&catalog, package, version)?;
-    let discovery = crate::apps::discover_all(&apps_root());
-    for record in &records {
-        let app = discovery
-            .verified
-            .get(&record.app_id)
-            .ok_or_else(|| tr(
-                format!("App {} is not installed", record.app_id),
-                format!("未安装 App {}", record.app_id),
-            ))?;
-        let verified = app.require_verified()?;
-        if verified.content_digest() != record.provenance.content_digest {
-            return Err(tr(
-                format!("Installed App {} differs from {version}", record.app_id),
-                format!("已安装的 App {} 与 {version} 不一致", record.app_id),
-            ));
+fn remove_files(receipt: &Receipt, apps: &Path, path: &Path) -> Result<(), String> {
+    fn absent_ok(result: std::io::Result<()>) -> Result<(), String> {
+        match result {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            other => other.map_err(|error| error.to_string()),
         }
     }
-    Ok(json!({
-        "confirmed": true,
-        "status": "applied",
-        "delivery": "snapshot",
-        "package": package,
-        "version": version,
-        "apps": records.iter().map(|record| record.app_id.as_str()).collect::<Vec<_>>(),
-    }))
+    absent_ok(std::fs::remove_dir_all(apps.join(&receipt.app_id)))?;
+    for file in &receipt.synced_files {
+        absent_ok(std::fs::remove_file(file))?;
+    }
+    absent_ok(std::fs::remove_file(path))
 }
 
 fn save_receipt(receipt: &Receipt) -> Result<(), String> {
@@ -542,10 +634,4 @@ fn copy_tree(src: &Path, dst: &Path, synced: &mut BTreeSet<PathBuf>) -> Result<(
         }
     }
     Ok(())
-}
-
-fn remove_synced_files(files: &[PathBuf]) {
-    for path in files {
-        let _ = std::fs::remove_file(path);
-    }
 }

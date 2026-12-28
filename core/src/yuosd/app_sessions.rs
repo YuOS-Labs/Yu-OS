@@ -3027,6 +3027,7 @@ pub async fn relay(
     // spending one has authorized nothing, so nothing is released.
     if !authority::obligation_met(decision.as_ref())
         && !super::ai::may_return_without_spend(route.name, &outcome)
+        && !super::app_store::refused_before_spend(route.name, &outcome)
     {
         tracing::error!(
             route = route.name,

@@ -16,7 +16,35 @@ use crate::provenance::runtime::PackageRef;
 
 use super::Operation;
 
+mod protection;
+pub(in crate::yuosd) use protection::{check_components, retire_request};
+pub(in crate::yuosd) use protection::{Roots, built_in, removal_roots};
+
 const HOOK: &str = "/usr/lib/yuos/bin/yuos-app-apt-hook";
+
+/// Records the component packages `plan` installs. Returns `false` if it installs none.
+/// Any error forbids dispatch, and the record may already have changed.
+///
+/// The caller holds `PUBLICATION`, `apt::TRANSACTION` and the `DeliveryLock`, and has
+/// already called `check_prepared`. This takes none of those locks.
+pub(super) async fn begin_components(id: &str, plan: &Plan) -> Result<bool, String> {
+    protection::begin_components(id, plan).await
+}
+
+/// Ends what `begin_components` recorded for `id`, under the same publication and
+/// transaction locks, once the controller has verified the outcome. After an error the
+/// caller must read the record again.
+pub(super) fn finish_components(id: &str) -> Result<(), String> {
+    protection::finish_components(id)
+}
+
+/// Ends what `begin_components` recorded for `id` if it is still unfinished, for a recovery
+/// that holds the same publication and transaction locks. Returns `false`, without writing,
+/// if nothing is. `verified_unchanged` must be true only if it is proven that nothing was
+/// dispatched. After an error the caller must read the record again.
+pub(super) fn settle_components(id: &str, verified_unchanged: bool) -> Result<bool, String> {
+    protection::settle_components(id, verified_unchanged)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -69,6 +97,21 @@ impl Plan {
         !self.actions.is_empty()
     }
 
+    /// Whether this plan installs, upgrades or reinstalls a system component package.
+    pub(super) fn installs_components(&self) -> bool {
+        protection::installs_components(&self.actions)
+    }
+
+    /// Whether `capture_apps` ran, which it does only right before dispatch.
+    pub(super) fn apps_captured(&self) -> bool {
+        self.baseline.is_some()
+    }
+
+    /// Undoes `capture_apps` for a plan that was never dispatched and never will be.
+    pub(super) fn forget_apps(&mut self) {
+        self.baseline = None;
+    }
+
     pub(super) fn summary(&self) -> Value {
         let mut summary = json!({
             "digest": self.delivery.digest,
@@ -118,9 +161,25 @@ pub(super) fn download_progress(id: &str) -> Option<Value> {
 }
 
 fn arguments(operation: &Operation, id: &str, dispatch: bool) -> Result<Vec<String>, String> {
-    let mut args = vec![
-        "-o".into(),
-        format!("Dir::Cache::archives={}", cache(id)?.display()),
+    let archives = format!("Dir::Cache::archives={}", cache(id)?.display());
+    operation_arguments(operation, vec!["-o".into(), archives], dispatch)
+}
+
+/// Resolves the same operation without the request's cache, which does not exist yet,
+/// and without letting APT save its own package caches.
+fn simulation_arguments(operation: &Operation, id: &str) -> Result<Vec<String>, String> {
+    apt::directory(id)?;
+    let options = [
+        "--simulate", "-o", "Dir::Cache::pkgcache=", "-o", "Dir::Cache::srcpkgcache=",
+    ];
+    operation_arguments(operation, options.map(String::from).to_vec(), false)
+}
+
+/// `args` are the options that come before the source checks shared by every APT run.
+fn operation_arguments(
+    operation: &Operation, mut args: Vec<String>, dispatch: bool,
+) -> Result<Vec<String>, String> {
+    args.extend([
         "-o".into(),
         "APT::Sandbox::User=root".into(),
         "-o".into(),
@@ -133,7 +192,7 @@ fn arguments(operation: &Operation, id: &str, dispatch: bool) -> Result<Vec<Stri
         "Acquire::AllowWeakRepositories=false".into(),
         "-o".into(),
         "Acquire::Check-Valid-Until=true".into(),
-    ];
+    ]);
     if dispatch {
         args.extend([
             "-o".into(),
@@ -211,6 +270,21 @@ fn arguments(operation: &Operation, id: &str, dispatch: bool) -> Result<Vec<Stri
         args.extend(operation.packages().into_iter().map(str::to_string));
     }
     Ok(args)
+}
+
+/// Check direct targets before snapshot removal can bypass APT planning.
+pub(super) fn check_direct(operation: &Operation) -> Result<(), String> {
+    let targets = removal_targets(operation);
+    protection::check_removed(targets.iter().copied(), &targets)
+}
+
+/// Packages this operation itself asks APT to remove.
+fn removal_targets(operation: &Operation) -> Vec<&str> {
+    match operation {
+        Operation::Restore { previous_version: None, .. } => operation.packages(),
+        _ if operation.removes() => operation.packages(),
+        _ => Vec::new(),
+    }
 }
 
 fn architecture(value: &str) -> Result<String, String> {
@@ -384,18 +458,9 @@ pub(super) async fn prepare(
     owner: u32, id: &str, operation: &Operation, official_store: bool,
 ) -> Result<Plan, String> {
     let _transaction = apt::TRANSACTION.lock().await;
-    app_store::initialize()?;
-    let directory = apt::directory(id)?;
-    app_store::secure_directory(&directory, 0o755)?;
-    let archives = cache(id)?;
-    app_store::secure_directory(&archives, 0o700)?;
-    app_store::secure_directory(&archives.join("partial"), 0o700)?;
-    // Uninstalling is also how a package whose setup keeps failing is repaired.
-    if operation.removes() {
-        apt::finish_packages().await?;
-    } else {
-        apt::require_finished_packages().await?;
-    }
+    // Read-only, and before anything is written: an unfinished installation is
+    // refused for every operation, uninstalling included, and never repaired here.
+    apt::require_finished_packages().await?;
     let before = apt::status_digest()?;
     if let Operation::InstallRelease { package, version } = operation {
         let current = crate::yuosd::packages::query_package_state(package).await?;
@@ -427,8 +492,7 @@ pub(super) async fn prepare(
     let actions = if ensure.as_ref().is_some_and(|ensure| ensure.missing.is_empty()) {
         Vec::new()
     } else {
-        let mut simulated = arguments(operation, id, false)?;
-        simulated.insert(0, "--simulate".into());
+        let simulated = simulation_arguments(operation, id)?;
         let output = apt::run("/usr/bin/apt-get", simulated, None, None).await?;
         simulation(
             &output.stdout_string(),
@@ -436,6 +500,7 @@ pub(super) async fn prepare(
         )
         .await?
     };
+    protection::check_with(&actions, &removal_targets(operation), protection::current).await?;
     if official_store {
         for action in &actions {
             let Some(version) = &action.version else {
@@ -469,6 +534,17 @@ pub(super) async fn prepare(
                 .into(),
         );
     }
+    // Nothing above writes. The plan must still match the installed packages before
+    // this request creates its first directory.
+    if before != apt::status_digest()? {
+        return Err("Installed packages changed during planning; no payload was dispatched".into());
+    }
+    app_store::initialize()?;
+    let directory = apt::directory(id)?;
+    app_store::secure_directory(&directory, 0o755)?;
+    let archives = cache(id)?;
+    app_store::secure_directory(&archives, 0o700)?;
+    app_store::secure_directory(&archives.join("partial"), 0o700)?;
     if actions.iter().any(|action| action.version.is_some()) {
         let mut budget = arguments(operation, id, false)?;
         budget.splice(0..0, ["--print-uris".into(), "--download-only".into()]);
@@ -740,23 +816,19 @@ fn same_effect(left: &Action, right: &Action) -> bool {
         && left.architecture == right.architecture
 }
 
-pub(super) async fn gate(
-    owner: u32,
-    id: &str,
-    plan: &mut Plan,
-    lines: &[String],
-) -> Result<(), String> {
-    check_prepared(plan)?;
+fn match_hook(plan: &Plan, lines: &[String], archives: &Path) -> Result<(), String> {
     let actual = hook_actions(lines)?;
-    let archives = cache(id)?;
     let mut unpacked = BTreeSet::new();
     let mut removed = BTreeSet::new();
     for (action, target) in actual {
-        let index = plan
+        let Some(index) = plan
             .actions
             .iter()
             .position(|expected| same_effect(expected, &action))
-            .ok_or("APT changed the reviewed dependency/removal plan")?;
+        else {
+            protection::check_roots(&[action], &[])?;
+            return Err("APT changed the reviewed dependency/removal plan".into());
+        };
         if target == "**REMOVE**" {
             if action.version.is_some() || !removed.insert(index) {
                 return Err("APT supplied an unreviewed or duplicate removal".into());
@@ -797,6 +869,32 @@ pub(super) async fn gate(
     {
         return Err("APT omitted a concrete reviewed package effect".into());
     }
+    Ok(())
+}
+
+pub(super) async fn check_hook<Read>(
+    plan: &Plan,
+    lines: &[String],
+    archives: &Path,
+    read: impl FnOnce() -> Read,
+) -> Result<(), String>
+where
+    Read: std::future::Future<Output = Result<protection::Snapshot, String>>,
+{
+    match_hook(plan, lines, archives)?;
+    // Only the approved actions retain the purge intent and architecture-qualified query.
+    protection::check_with(&plan.actions, &[], read).await
+}
+
+pub(super) async fn gate(
+    owner: u32,
+    id: &str,
+    plan: &mut Plan,
+    lines: &[String],
+) -> Result<(), String> {
+    check_prepared(plan)?;
+    check_hook(plan, lines, &cache(id)?, protection::current).await?;
+    check_prepared(plan)?;
     let sources = if plan.delivery.packages.is_empty() {
         Vec::new()
     } else {

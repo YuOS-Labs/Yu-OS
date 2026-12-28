@@ -196,6 +196,10 @@ fn privileged_provider_routes_resolve_a_session_grant() {
     // with a paired phone serves the owner's own programs only, and its
     // provider refuses everything else.
     for route in ROUTES {
+        if route.name == "system.component.retire" {
+            assert_eq!(route.authority.subject, SubjectSource::Peer);
+            continue;
+        }
         if !(route.name.starts_with("system.") || route.name.starts_with("gui.file.read.")
             || route.name.starts_with("gui.file.write.") || route.name == "gui.file.save.reserve"
             || route.name == "gui.capture.control")
