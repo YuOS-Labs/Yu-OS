@@ -315,6 +315,7 @@ fn main() {
             if !streaming_chat {
                 return router::dispatch_with_stdin(&args, Some(input));
             }
+            yu::config::current_snapshot().ensure_valid()?;
             use std::io::Write;
             let mut out = std::io::stdout().lock();
             yu::ai::chat::structured_stream_cmd(&input, |text| {
