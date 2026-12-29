@@ -49,7 +49,6 @@ fn negotiation_selects_highest_overlap() {
 }
 
 #[test]
-#[ignore = "F-3 requires desktop approval protocol v6 on both ends"]
 fn external_agent_approvals_require_version_six() {
     assert_eq!(CURRENT_PROTOCOL_VERSION, 6);
     assert_eq!(MIN_SUPPORTED_PROTOCOL_VERSION, 6);

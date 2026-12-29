@@ -212,8 +212,19 @@ pub(crate) fn apply(session: &mut LocalSession, event: ExternalEvent) {
                 phase: Some(ToolPhase::Completed),
             });
         }
-        ExternalEvent::PermissionRequest { request_id, title, options } => {
-            state(session).permissions.push(PendingPermission { request_id, title, options });
+        ExternalEvent::PermissionRequest(request) => {
+            // The card shows only the title, so the user has not reviewed the
+            // operation and may not allow it from here.
+            let permission = PendingPermission {
+                request_id: request.request_id,
+                title: request.title,
+                options: request.options.into_iter().filter(|option| option.kind.starts_with("reject")).collect(),
+            };
+            let permissions = &mut state(session).permissions;
+            match permissions.iter_mut().find(|existing| existing.request_id == permission.request_id) {
+                Some(existing) => *existing = permission,
+                None => permissions.push(permission),
+            }
         }
         ExternalEvent::PermissionResolved { request_id } => {
             state(session).permissions.retain(|permission| permission.request_id != request_id);

@@ -25,9 +25,15 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{Notify, broadcast, mpsc, oneshot, watch};
 use yuos_agent_protocol::{
-    ExternalAgentInfo, ExternalChoice, ExternalEvent, ExternalPermissionOption,
-    ExternalPlanEntry, ExternalPrompt, ExternalPromptRequest, ExternalSession,
+    ExternalAgentInfo, ExternalChoice, ExternalEvent, ExternalPermissionDecision,
+    ExternalPermissionDetails, ExternalPermissionOption, ExternalPermissionRequest,
+    ExternalPlanEntry, ExternalPrompt, ExternalPromptRequest, ExternalReview, ExternalReviewReason,
+    ExternalSession,
 };
+
+mod operation;
+
+use operation::{Operation, describe, merge};
 
 const IDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
@@ -374,6 +380,11 @@ impl Manager {
         }
     }
 
+    /// The session if its agent process already runs.
+    pub fn running(&self, id: &str) -> Option<Arc<Live>> {
+        self.live.lock().unwrap().get(id).cloned()
+    }
+
     /// The running session, starting its agent process when needed.
     pub fn live(self: &Arc<Self>, id: &str) -> Option<Arc<Live>> {
         let record = self.record(id)?;
@@ -481,7 +492,12 @@ struct LiveState {
     ready: bool,
     conn: Option<Arc<Conn>>,
     provider_session_id: Option<String>,
-    permissions: HashMap<String, Value>,
+    /// The current turn was cancelled, so its late requests are too.
+    cancelling: bool,
+    /// What the agent last said about each tool call, by its ID.
+    tool_calls: HashMap<String, Value>,
+    /// Unanswered permission requests, oldest first.
+    permissions: Vec<PendingPermission>,
     models: Vec<ExternalChoice>,
     current_model: Option<String>,
     modes: Vec<ExternalChoice>,
@@ -490,7 +506,6 @@ struct LiveState {
     reply: String,
     stop_reason: Option<String>,
     error: Option<String>,
-    pending_permissions: HashMap<String, PendingPermission>,
     user_message_id: Option<String>,
 }
 
@@ -502,14 +517,41 @@ pub struct Status {
     pub reply: String,
     pub stop_reason: Option<String>,
     pub error: Option<String>,
-    pub pending_permissions: Vec<PendingPermission>,
+    /// The latest `permission_request` event of each unanswered request.
+    pub pending_permissions: Vec<ExternalEvent>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct PendingPermission {
-    pub request_id: String,
-    pub title: String,
-    pub options: Vec<ExternalPermissionOption>,
+struct PendingPermission {
+    request_id: String,
+    rpc_id: Value,
+    /// The tool call as this request knows it.
+    call: Value,
+    options: Vec<ExternalPermissionOption>,
+    operation: Operation,
+}
+
+impl PendingPermission {
+    fn event(&self) -> ExternalEvent {
+        let operation = &self.operation;
+        ExternalEvent::PermissionRequest(ExternalPermissionRequest {
+            request_id: self.request_id.clone(),
+            title: operation.title.clone(),
+            options: self.options.clone(),
+            review: operation.review,
+            review_reason: operation.reasons.clone(),
+            operation_json: operation.json.clone().filter(|_| operation.review == ExternalReview::Phone),
+            operation_sha256: operation.sha256.clone(),
+        })
+    }
+}
+
+/// Why a permission request was not answered. It stays pending if it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PermissionError {
+    NotPending,
+    UnknownOption,
+    Changed,
+    TooLong,
 }
 
 pub struct Live {
@@ -555,7 +597,12 @@ impl Live {
     }
 
     fn emit(&self, event: ExternalEvent) {
-        let mut state = self.state.lock().unwrap();
+        self.publish(&mut self.state.lock().unwrap(), event);
+    }
+
+    /// Log and send `event` while the caller still holds the state it describes,
+    /// so viewers see events in the order the state changed.
+    fn publish(&self, state: &mut LiveState, event: ExternalEvent) {
         match &event {
             ExternalEvent::UserMessage { .. } | ExternalEvent::UserChunk { .. } | ExternalEvent::Reset => {
                 state.reply.clear();
@@ -565,19 +612,6 @@ impl Live {
             ExternalEvent::MessageChunk { text } => state.reply.push_str(text),
             ExternalEvent::TurnEnded { stop_reason } => state.stop_reason = Some(stop_reason.clone()),
             ExternalEvent::Error { message } => state.error = Some(message.clone()),
-            ExternalEvent::PermissionRequest { request_id, title, options } => {
-                state.pending_permissions.insert(
-                    request_id.clone(),
-                    PendingPermission {
-                        request_id: request_id.clone(),
-                        title: title.clone(),
-                        options: options.clone(),
-                    },
-                );
-            }
-            ExternalEvent::PermissionResolved { request_id } => {
-                state.pending_permissions.remove(request_id);
-            }
             _ => {}
         }
         Self::retain(&mut state.log, event.clone());
@@ -585,7 +619,7 @@ impl Live {
             event,
             ExternalEvent::Status { .. }
                 | ExternalEvent::Queue { .. }
-                | ExternalEvent::PermissionRequest { .. }
+                | ExternalEvent::PermissionRequest(_)
                 | ExternalEvent::PermissionResolved { .. }
         ) {
             self.changes.send_modify(|count| *count += 1);
@@ -605,6 +639,12 @@ impl Live {
             }
             (_, ExternalEvent::UserChunk { text }) => log.push(ExternalEvent::UserMessage { text: text.clone(), images: 0 }),
             (_, ExternalEvent::Reset) => log.clear(),
+            (_, ExternalEvent::PermissionRequest(request)) => {
+                log.retain(|entry| {
+                    !matches!(entry, ExternalEvent::PermissionRequest(old) if old.request_id == request.request_id)
+                });
+                log.push(event);
+            }
             _ => log.push(event),
         }
     }
@@ -637,7 +677,7 @@ impl Live {
             reply: tail(&state.reply).to_string(),
             stop_reason: state.stop_reason.clone(),
             error: state.error.clone(),
-            pending_permissions: state.pending_permissions.values().cloned().collect(),
+            pending_permissions: state.permissions.iter().map(PendingPermission::event).collect(),
         }
     }
 
@@ -666,43 +706,81 @@ impl Live {
     }
 
     pub fn cancel(&self) {
-        let (dropped, conn, session, permissions) = {
+        let dropped = {
             let mut state = self.state.lock().unwrap();
-            (
-                std::mem::take(&mut state.queue),
-                state.conn.clone(),
-                state.provider_session_id.clone(),
-                std::mem::take(&mut state.permissions),
-            )
+            state.cancelling = state.running;
+            self.cancel_permissions(&mut state);
+            if let (Some(conn), Some(session)) = (&state.conn, &state.provider_session_id) {
+                conn.notify("session/cancel", json!({"sessionId": session}));
+            }
+            std::mem::take(&mut state.queue)
         };
         self.emit_queue();
         self.report_dropped(dropped);
-        if let (Some(conn), Some(session)) = (conn, session) {
-            for (request_id, rpc_id) in permissions {
-                conn.respond(rpc_id, json!({"outcome": {"outcome": "cancelled"}}));
-                self.emit(ExternalEvent::PermissionResolved { request_id });
-            }
-            conn.notify("session/cancel", json!({"sessionId": session}));
+    }
+
+    /// Take the request at `index`, answer the agent and remove the card.
+    fn settle(&self, state: &mut LiveState, index: usize, outcome: Value) {
+        let PendingPermission { request_id, rpc_id, .. } = state.permissions.remove(index);
+        if let Some(conn) = &state.conn {
+            conn.respond(rpc_id, json!({"outcome": outcome}));
+        }
+        self.publish(state, ExternalEvent::PermissionResolved { request_id });
+    }
+
+    fn cancel_permissions(&self, state: &mut LiveState) {
+        while !state.permissions.is_empty() {
+            self.settle(state, 0, json!({"outcome": "cancelled"}));
         }
     }
 
-    pub fn decide_permission(&self, request_id: &str, option_id: Option<String>) -> bool {
-        let (conn, rpc_id) = {
-            let mut state = self.state.lock().unwrap();
-            let Some(rpc_id) = state.permissions.remove(request_id) else {
-                return false;
-            };
-            (state.conn.clone(), rpc_id)
-        };
-        let outcome = match option_id {
-            Some(option_id) => json!({"outcome": "selected", "optionId": option_id}),
+    pub fn permission_details(&self, request_id: &str) -> Result<ExternalPermissionDetails, PermissionError> {
+        let state = self.state.lock().unwrap();
+        let permission = state
+            .permissions
+            .iter()
+            .find(|permission| permission.request_id == request_id)
+            .ok_or(PermissionError::NotPending)?;
+        let operation = permission.operation.clone();
+        Ok(ExternalPermissionDetails {
+            request_id: request_id.to_string(),
+            review: operation.review,
+            review_reason: operation.reasons,
+            operation_json: operation.json,
+            operation_sha256: operation.sha256,
+        })
+    }
+
+    /// Answer a request. Anything but a refusal must name the digest of the
+    /// operation as it is now, checked under the lock that takes the request.
+    pub fn decide_permission(&self, decision: ExternalPermissionDecision) -> Result<(), PermissionError> {
+        let mut state = self.state.lock().unwrap();
+        let index = state
+            .permissions
+            .iter()
+            .position(|permission| permission.request_id == decision.request_id)
+            .ok_or(PermissionError::NotPending)?;
+        let outcome = match decision.option_id {
             None => json!({"outcome": "cancelled"}),
+            Some(option_id) => {
+                let PendingPermission { options, operation, .. } = &state.permissions[index];
+                let mut chosen = options.iter().filter(|option| option.id == option_id).peekable();
+                if chosen.peek().is_none() {
+                    return Err(PermissionError::UnknownOption);
+                }
+                if !chosen.all(|option| option.kind.starts_with("reject")) {
+                    if operation.review == ExternalReview::None {
+                        return Err(PermissionError::TooLong);
+                    }
+                    if decision.operation_sha256.as_ref() != Some(&operation.sha256) {
+                        return Err(PermissionError::Changed);
+                    }
+                }
+                json!({"outcome": "selected", "optionId": option_id})
+            }
         };
-        if let Some(conn) = conn {
-            conn.respond(rpc_id, json!({"outcome": outcome}));
-        }
-        self.emit(ExternalEvent::PermissionResolved { request_id: request_id.to_string() });
-        true
+        self.settle(&mut state, index, outcome);
+        Ok(())
     }
 
     pub async fn set_model(&self, model: String) -> Result<(), String> {
@@ -750,8 +828,7 @@ impl Live {
             state.closed = true;
             state.running = false;
             state.ready = false;
-            state.permissions.clear();
-            state.pending_permissions.clear();
+            self.cancel_permissions(&mut state);
             state.conn.take()
         };
         if let Some(conn) = conn {
@@ -768,11 +845,6 @@ impl Live {
         }
         let request_id = random_id();
         let call = &params["toolCall"];
-        let title = call["title"]
-            .as_str()
-            .or_else(|| call["kind"].as_str())
-            .unwrap_or("Permission requested")
-            .to_string();
         let options = params["options"]
             .as_array()
             .into_iter()
@@ -787,25 +859,41 @@ impl Live {
             .collect();
         {
             let mut state = self.state.lock().unwrap();
-            if !state.running {
-                drop(state);
+            if !state.running || state.cancelling {
                 conn.respond(id, json!({"outcome": {"outcome": "cancelled"}}));
                 return;
             }
-            state.permissions.insert(request_id.clone(), id);
+            let tool_id = tool_call_id(call);
+            let known = tool_id.and_then(|tool_id| state.tool_calls.get(tool_id)).cloned();
+            let announced = known.is_some();
+            let mut merged = known.unwrap_or_else(|| json!({"toolCallId": tool_id}));
+            merge(&mut merged, call);
+            let operation = describe(&merged);
+            if let Some(tool_id) = tool_id {
+                state.tool_calls.insert(tool_id.to_string(), merged.clone());
+                if !operation.reasons.contains(&ExternalReviewReason::TooLong) {
+                    self.publish(&mut state, tool_call_event(tool_id, &merged));
+                } else if !announced {
+                    // Keep the long text out of the event stream here too.
+                    let short = json!({"title": operation.title, "status": merged["status"]});
+                    self.publish(&mut state, tool_call_event(tool_id, &short));
+                }
+            }
+            let permission =
+                PendingPermission { request_id: request_id.clone(), rpc_id: id, call: merged, options, operation };
+            let event = permission.event();
+            state.permissions.push(permission);
+            self.publish(&mut state, event);
         }
-        if let Some(tool_id) = call["toolCallId"].as_str() {
-            self.emit(tool_call_event(tool_id, call));
-        }
-        self.emit(ExternalEvent::PermissionRequest {
-            request_id: request_id.clone(),
-            title: title.clone(),
-            options,
-        });
         let live = self.clone();
         tokio::spawn(async move {
             tokio::time::sleep(PERMISSION_NOTICE_DELAY).await;
-            if live.state.lock().unwrap().permissions.contains_key(&request_id) {
+            let title = {
+                let state = live.state.lock().unwrap();
+                let pending = state.permissions.iter().find(|permission| permission.request_id == request_id);
+                pending.map(|permission| permission.operation.title.clone())
+            };
+            if let Some(title) = title {
                 live.report("permission", &format!("{}: {title}", agent_name(&live.record.agent)));
             }
         });
@@ -826,13 +914,21 @@ impl Live {
             }
             "agent_message_chunk" => ExternalEvent::MessageChunk { text: text() },
             "agent_thought_chunk" => ExternalEvent::ThoughtChunk { text: text() },
-            "tool_call" => tool_call_event(update["toolCallId"].as_str().unwrap_or_default(), update),
-            "tool_call_update" => ExternalEvent::ToolCallUpdate {
-                id: update["toolCallId"].as_str().unwrap_or_default().to_string(),
-                title: update["title"].as_str().map(ToOwned::to_owned),
-                status: update["status"].as_str().map(ToOwned::to_owned),
-                output: tool_output(update),
-            },
+            "tool_call" => {
+                let event = tool_call_event(update["toolCallId"].as_str().unwrap_or_default(), update);
+                self.update_tool_call(update, true, event);
+                return;
+            }
+            "tool_call_update" => {
+                let event = ExternalEvent::ToolCallUpdate {
+                    id: update["toolCallId"].as_str().unwrap_or_default().to_string(),
+                    title: update["title"].as_str().map(ToOwned::to_owned),
+                    status: update["status"].as_str().map(ToOwned::to_owned),
+                    output: tool_output(update),
+                };
+                self.update_tool_call(update, false, event);
+                return;
+            }
             "plan" => ExternalEvent::Plan {
                 entries: update["entries"]
                     .as_array()
@@ -865,6 +961,31 @@ impl Live {
         self.emit(event);
     }
 
+    /// Remember what the agent said about a tool call, and publish again each
+    /// pending request whose operation it changed. `new` starts the call over.
+    fn update_tool_call(&self, update: &Value, new: bool, event: ExternalEvent) {
+        let mut state = self.state.lock().unwrap();
+        let mut events = vec![event];
+        if let Some(id) = tool_call_id(update) {
+            let call = state.tool_calls.entry(id.to_string()).or_insert(Value::Null);
+            if new || call.is_null() {
+                *call = json!({"toolCallId": id});
+            }
+            merge(call, update);
+            for permission in state.permissions.iter_mut().filter(|permission| permission.call["toolCallId"] == id) {
+                merge(&mut permission.call, update);
+                let operation = describe(&permission.call);
+                if operation != permission.operation {
+                    permission.operation = operation;
+                    events.push(permission.event());
+                }
+            }
+        }
+        for event in events {
+            self.publish(&mut state, event);
+        }
+    }
+
     async fn next_prompt(&self, conn: &Conn) -> Option<Queued> {
         loop {
             {
@@ -874,6 +995,7 @@ impl Live {
                 }
                 if let Some(prompt) = state.queue.pop_front() {
                     state.running = true;
+                    state.cancelling = false;
                     drop(state);
                     self.emit_queue();
                     self.emit_status();
@@ -891,6 +1013,10 @@ impl Live {
             }
         }
     }
+}
+
+fn tool_call_id(call: &Value) -> Option<&str> {
+    call["toolCallId"].as_str().filter(|id| !id.is_empty())
 }
 
 fn tool_call_event(id: &str, call: &Value) -> ExternalEvent {
@@ -1017,6 +1143,7 @@ async fn drive(manager: &Arc<Manager>, live: &Arc<Live>) -> Result<(), String> {
                         session_id = %session,
                         "external agent history is missing; starting a fresh provider session"
                     );
+                    live.state.lock().unwrap().tool_calls.clear();
                     let result = conn.request("session/new", json!({"cwd": cwd, "mcpServers": []})).await?;
                     let session = result["sessionId"].as_str().ok_or("The agent omitted its session ID")?.to_string();
                     let saved = session.clone();
@@ -1075,8 +1202,7 @@ async fn drive(manager: &Arc<Manager>, live: &Arc<Live>) -> Result<(), String> {
         let mut reply = {
             let mut state = live.state.lock().unwrap();
             state.running = false;
-            state.permissions.clear();
-            state.pending_permissions.clear();
+            live.cancel_permissions(&mut state);
             state.reply.clone()
         };
         let waiting = live.has_delegated_prompt();

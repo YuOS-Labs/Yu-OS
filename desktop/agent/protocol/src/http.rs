@@ -49,6 +49,12 @@ pub enum ErrorCode {
     Timeout,
     PayloadTooLarge,
     UnsupportedMediaType,
+    /// The permission request now describes a different operation.
+    ApprovalChanged,
+    /// The operation is too long for any device to show, so nobody may allow it.
+    ApprovalTooLong,
+    /// The permission request was answered, cancelled or never existed.
+    ApprovalNotPending,
     Internal,
 }
 

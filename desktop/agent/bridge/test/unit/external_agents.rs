@@ -25,7 +25,7 @@ fn operation(card: &Value) -> Value {
 // thread, without yielding to the delayed permission notification or starting ACP.
 struct Session {
     live: Arc<Live>,
-    manager: Manager,
+    manager: Arc<Manager>,
     conn: Arc<Conn>,
     replies: mpsc::UnboundedReceiver<Value>,
     events: broadcast::Receiver<ExternalEvent>,
@@ -39,12 +39,12 @@ impl Session {
         })).unwrap();
         let changes = Arc::new(watch::Sender::new(0));
         let live = Arc::new(Live::new(record.clone(), changes.clone()));
-        let manager = Manager {
+        let manager = Arc::new(Manager {
             path: PathBuf::new(),
             records: Mutex::new(vec![record]),
             live: Mutex::new(HashMap::from([(id.to_owned(), live.clone())])),
             changes,
-        };
+        });
         let (writer, replies) = mpsc::unbounded_channel();
         let conn = Arc::new(Conn {
             writer,
@@ -192,7 +192,6 @@ async fn cancellation_removes_the_pending_card_and_replies_to_the_original_rpc_o
 }
 
 #[tokio::test]
-#[ignore = "F-3 publish the exact operation bytes and SHA-256 on both surfaces"]
 async fn published_operation_matches_the_frozen_vector() {
     let mut session = Session::new("one");
     let card = session.request(sample_call());
@@ -200,7 +199,6 @@ async fn published_operation_matches_the_frozen_vector() {
 }
 
 #[tokio::test]
-#[ignore = "F-3 order all input, location, text and diff fields without losing precision"]
 async fn operation_fields_preserve_order_and_convert_non_strings_to_compact_json() {
     let mut session = Session::new("one");
     let card = session.request(json!({
@@ -239,7 +237,6 @@ async fn operation_fields_preserve_order_and_convert_non_strings_to_compact_json
 }
 
 #[tokio::test]
-#[ignore = "F-3 non-object rawInput is one string-valued input field"]
 async fn array_input_uses_one_field_and_the_default_title() {
     let mut session = Session::new("one");
     let card = session.request(json!({"toolCallId":"x","rawInput":[7,true,"é"]}));
@@ -252,7 +249,6 @@ async fn array_input_uses_one_field_and_the_default_title() {
 }
 
 #[tokio::test]
-#[ignore = "F-3 an ID-only request must recover its own call, not the last one"]
 async fn interleaved_calls_are_looked_up_by_id() {
     let mut session = Session::new("one");
     session.update("tool_call", sample_call());
@@ -264,7 +260,6 @@ async fn interleaved_calls_are_looked_up_by_id() {
 }
 
 #[tokio::test]
-#[ignore = "F-3 merge partial updates and fill only the missing request fields"]
 async fn incremental_input_survives_later_updates_and_an_explicit_title_wins() {
     let mut session = Session::new("one");
     session.update("tool_call", json!({
@@ -280,7 +275,6 @@ async fn incremental_input_survives_later_updates_and_an_explicit_title_wins() {
 }
 
 #[tokio::test]
-#[ignore = "F-3 an explicit request input takes precedence over a stale cached command"]
 async fn supplied_input_overrides_the_cached_operation() {
     let mut session = Session::new("one");
     session.update("tool_call", sample_call());
@@ -292,7 +286,6 @@ async fn supplied_input_overrides_the_cached_operation() {
 }
 
 #[tokio::test]
-#[ignore = "F-3 a matching tool_call can complete an already pending ID-only request"]
 async fn late_call_details_replace_the_same_card() {
     let mut session = Session::new("one");
     let first = session.request(json!({"toolCallId":"call_7"}));
@@ -303,7 +296,6 @@ async fn late_call_details_replace_the_same_card() {
 }
 
 #[tokio::test]
-#[ignore = "F-3 refresh the same pending request after every material change"]
 async fn material_updates_refresh_the_operation_digest_and_review_in_place() {
     let mut session = Session::new("one");
     let first = session.request(sample_call());
@@ -339,7 +331,6 @@ async fn material_updates_refresh_the_operation_digest_and_review_in_place() {
 }
 
 #[tokio::test]
-#[ignore = "F-3 a missing tool ID requires computer review even with input"]
 async fn missing_tool_call_keeps_the_input_in_the_digest() {
     let mut session = Session::new("one");
     session.update("tool_call", sample_call());
@@ -349,7 +340,6 @@ async fn missing_tool_call_keeps_the_input_in_the_digest() {
 }
 
 #[tokio::test]
-#[ignore = "F-3 missing details cannot come from a different session or call"]
 async fn unknown_id_in_this_session_has_no_details() {
     let other = Session::new("other");
     other.update("tool_call", sample_call());
@@ -361,7 +351,6 @@ async fn unknown_id_in_this_session_has_no_details() {
 }
 
 #[tokio::test]
-#[ignore = "F-3 unknown content stays in the digest as content.other"]
 async fn unrecognized_content_prevents_phone_review_even_with_known_input() {
     let mut session = Session::new("one");
     let card = session.request(json!({
@@ -373,7 +362,6 @@ async fn unrecognized_content_prevents_phone_review_even_with_known_input() {
 }
 
 #[tokio::test]
-#[ignore = "F-3 the 40 KiB example hides the operation but hashes the entire command"]
 async fn long_command_is_computer_only() {
     let mut call = sample_call();
     call["rawInput"]["command"] = json!("x".repeat(40 * 1024));
@@ -403,7 +391,6 @@ fn check_operation_size(bytes: usize, review: &str, sha: &str) {
 }
 
 #[tokio::test]
-#[ignore = "F-3 32 KiB is the inclusive phone limit in encoded bytes"]
 async fn phone_operation_byte_limit() {
     check_operation_size(32 * 1024, "phone",
         "bedb2d7a6038cfea760c658808923a037528bf8c6a5fa53c36760696744d097d");
@@ -412,21 +399,18 @@ async fn phone_operation_byte_limit() {
 }
 
 #[tokio::test]
-#[ignore = "F-3 exactly 1 MiB can still be reviewed on the computer"]
 async fn computer_operation_byte_limit() {
     check_operation_size(1024 * 1024, "computer",
         "26437a74a52882cda7f6928e54c4d86e6006e863edaa089121241dbc96c31a24");
 }
 
 #[tokio::test]
-#[ignore = "F-3 over 1 MiB neither device may approve"]
 async fn one_byte_over_the_computer_limit_allows_no_review() {
     check_operation_size(1024 * 1024 + 1, "none",
         "ac70455b75d18626e51cff20d8fa7696f1e9099e7a63f913100cd609cd62d424");
 }
 
 #[tokio::test]
-#[ignore = "F-3 measure tool ID, kind and title in UTF-8 bytes and mark shortened titles"]
 async fn phone_string_limits_are_inclusive() {
     for (field, limit, exact, over) in [
         ("toolCallId", 256,
@@ -460,7 +444,6 @@ async fn phone_string_limits_are_inclusive() {
 }
 
 #[tokio::test]
-#[ignore = "F-3 256 fields fit on the phone and 257 require a computer"]
 async fn repeated_locations_each_count_as_one_field() {
     for (count, review, sha) in [
         (256, "phone", "f7170cba6b499b1e0f6ae2c856c972b4fc64b42420f18766e12eab5f01d5b452"),
@@ -476,4 +459,295 @@ async fn repeated_locations_each_count_as_one_field() {
             assert_eq!(operation(&card)["fields"].as_array().unwrap().len(), count);
         }
     }
+}
+
+#[tokio::test]
+async fn status_after_an_explicit_input_does_not_restore_the_cached_command() {
+    let mut session = Session::new("one");
+    session.update("tool_call", sample_call());
+    let card = session.request(json!({
+        "toolCallId":"call_7","rawInput":{"command":"git push","cwd":"/home/me/project"}
+    }));
+    session.update("tool_call_update", json!({
+        "toolCallId":"call_7","status":"in_progress","title":null,"rawInput":null,"content":null
+    }));
+    assert!(session.permission_events().is_empty());
+    session.check(&card, "Run command", "phone", &[], PUSH_SHA);
+}
+
+#[test]
+fn input_keys_sort_by_utf8_bytes() {
+    // UTF-16 order would put U+1F600 before U+FF5E.
+    let operation = describe(&json!({
+        "toolCallId":"x", "rawInput":{"\u{1F600}":"4","\u{FF5E}":"3","b":"2","B":"1"}
+    }));
+    let fields = serde_json::from_str::<Value>(operation.json.as_deref().unwrap()).unwrap();
+    let values: Vec<_> = fields["fields"].as_array().unwrap().iter().map(|f| f["value"].clone()).collect();
+    assert_eq!(values, ["1", "2", "3", "4"]);
+}
+
+#[tokio::test]
+async fn empty_input_has_no_fields_and_reasons_keep_the_protocol_order() {
+    let mut session = Session::new("one");
+    let card = session.request(json!({"toolCallId":"x","rawInput":{}}));
+    assert_eq!(card["review"], "computer");
+    assert_eq!(card["review_reason"], json!(["missing_details"]));
+
+    let card = Session::new("two").request(json!({"rawInput":{},"title":"t".repeat(1025)}));
+    assert_eq!(card["review_reason"], json!(["missing_tool_call", "missing_details", "too_long"]));
+
+    let card = Session::new("three").request(json!({
+        "title":"t".repeat(1025), "content":[{"type":"future"},{"type":"future"}]
+    }));
+    assert_eq!(card["review_reason"], json!(["missing_tool_call", "unknown_content", "too_long"]));
+}
+
+#[tokio::test]
+async fn new_file_diffs_show_null_as_the_old_text() {
+    for diff in [
+        json!({"type":"diff","path":"/new","newText":"hi"}),
+        json!({"type":"diff","path":"/new","oldText":null,"newText":"hi"}),
+    ] {
+        let card = Session::new("one").request(json!({"toolCallId":"x","content":[diff]}));
+        assert_eq!(card["review"], "phone");
+        assert_eq!(operation(&card)["fields"], json!([
+            {"name":"diff.path","value":"/new"},
+            {"name":"diff.old","value":"null"},
+            {"name":"diff.new","value":"hi"}
+        ]));
+    }
+}
+
+#[tokio::test]
+async fn content_the_phone_cannot_show_is_kept_for_the_computer() {
+    for item in [
+        json!({"type":"content","content":{"type":"image","mimeType":"image/png","data":"AA=="}}),
+        json!({"type":"content","content":{"type":"resource_link","uri":"file:///a","name":"a"}}),
+        json!({"type":"content","content":{"type":"resource","resource":{"uri":"file:///a","text":"a"}}}),
+        json!({"type":"terminal","terminalId":"t"}),
+        json!({"type":"diff","path":"/a","oldText":7,"newText":"b"}),
+    ] {
+        let mut session = Session::new("one");
+        let card = session.request(json!({"toolCallId":"x","rawInput":"v","content":[item]}));
+        assert_eq!(card["review"], "computer");
+        assert_eq!(card["review_reason"], json!(["unknown_content"]));
+        let id = card["request_id"].as_str().unwrap();
+        let details = serde_json::to_value(session.live.permission_details(id).unwrap()).unwrap();
+        assert_eq!(operation(&details)["fields"], json!([
+            {"name":"input","value":"v"}, {"name":"content.other","value":item.to_string()}
+        ]));
+    }
+}
+
+#[tokio::test]
+async fn long_operations_stay_out_of_every_event() {
+    let mut session = Session::new("one");
+    let mut call = sample_call();
+    call["rawInput"]["command"] = json!("x".repeat(1024 * 1024));
+    call["title"] = json!("y".repeat(4096));
+    let card = session.request(call);
+    assert_eq!(card["review"], "none");
+    let (log, _) = session.live.subscribe();
+    assert!(log.iter().any(|event| matches!(event, ExternalEvent::ToolCall { .. })));
+    assert!(serde_json::to_string(&log).unwrap().len() < 8192);
+}
+
+#[tokio::test]
+async fn replay_keeps_one_card_per_request() {
+    let mut session = Session::new("one");
+    session.request(sample_call());
+    session.update("tool_call_update", json!({"toolCallId":"call_7","title":"Push"}));
+    session.next_card();
+    let (log, _) = session.live.subscribe();
+    let cards = log.iter().filter(|event| matches!(event, ExternalEvent::PermissionRequest(_)));
+    assert_eq!(cards.count(), 1);
+}
+
+#[tokio::test]
+async fn answered_and_cancelled_requests_never_come_back() {
+    let mut session = Session::new("one");
+    let card = session.request(sample_call());
+    let refuse = |card: &Value| ExternalPermissionDecision {
+        request_id: card["request_id"].as_str().unwrap().into(),
+        option_id: None,
+        operation_sha256: None,
+    };
+    session.live.decide_permission(refuse(&card)).unwrap();
+    assert_eq!(session.permission_events().len(), 1);
+    assert_eq!(session.replies.try_recv().unwrap()["result"]["outcome"], json!({"outcome":"cancelled"}));
+    session.update("tool_call_update", json!({"toolCallId":"call_7","title":"Late"}));
+    assert!(session.permission_events().is_empty());
+    assert!(!session.live.is_waiting());
+
+    // A request that crosses the cancellation is refused without a card.
+    session.live.cancel();
+    assert_eq!(session.replies.try_recv().unwrap()["method"], "session/cancel");
+    session.live.handle_request(&session.conn, json!(38), "session/request_permission", &json!({
+        "toolCall": sample_call(), "options": []
+    }));
+    assert_eq!(session.replies.try_recv().unwrap(), json!({
+        "jsonrpc":"2.0", "id":38, "result":{"outcome":{"outcome":"cancelled"}}
+    }));
+    assert!(session.permission_events().is_empty());
+    assert!(!session.live.is_waiting());
+}
+
+#[tokio::test]
+async fn closing_the_session_answers_and_removes_the_card() {
+    let mut session = Session::new("one");
+    let card = session.request(sample_call());
+    session.live.shutdown();
+    assert_eq!(session.permission_events(), vec![json!({
+        "type":"permission_resolved", "request_id":card["request_id"]
+    })]);
+    assert_eq!(session.replies.try_recv().unwrap()["id"], 37);
+    assert!(session.replies.is_empty());
+}
+
+// The real routes over the in-memory session; no socket and no agent process.
+async fn http(session: &Session, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+    use tower::ServiceExt as _;
+    let app = crate::routes::api().with_state(crate::state::AppState {
+        port: 0,
+        auth_token: "test".into(),
+        external: session.manager.clone(),
+        yuosd: yuosd_client::Client::new("missing-external-permission-test.sock"),
+    });
+    let request = axum::http::Request::builder()
+        .method(method)
+        .uri(format!("/external-agents/sessions/{path}"))
+        .header("content-type", "application/json")
+        .body(body.map_or_else(axum::body::Body::empty, |body| body.to_string().into()))
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    let status = response.status().as_u16();
+    let bytes = axum::body::to_bytes(response.into_body(), 4 * 1024 * 1024).await.unwrap();
+    (status, if bytes.is_empty() { Value::Null } else { serde_json::from_slice(&bytes).unwrap() })
+}
+
+async fn decide(session: &Session, card: &Value, option: Option<&str>, sha: Option<&str>) -> (u16, Value) {
+    let mut body = json!({"request_id":card["request_id"]});
+    if let Some(option) = option {
+        body["option_id"] = json!(option);
+    }
+    if let Some(sha) = sha {
+        body["operation_sha256"] = json!(sha);
+    }
+    http(session, "POST", "one/permission", Some(body)).await
+}
+
+async fn details(session: &Session, card: &Value) -> (u16, Value) {
+    let path = format!("one/permissions/{}", card["request_id"].as_str().unwrap());
+    http(session, "GET", &path, None).await
+}
+
+fn check_error((status, body): (u16, Value), expected: u16, code: &str) {
+    assert_eq!((status, body["code"].as_str().unwrap()), (expected, code));
+    assert!(body["error"].as_str().is_some_and(|error| !error.is_empty()));
+}
+
+#[tokio::test]
+async fn details_return_exactly_the_reviewed_operation() {
+    let mut session = Session::new("one");
+    let card = session.request(sample_call());
+    assert_eq!(details(&session, &card).await, (200, json!({
+        "request_id":card["request_id"], "review":"phone", "review_reason":[],
+        "operation_json":SAMPLE, "operation_sha256":SAMPLE_SHA
+    })));
+}
+
+#[tokio::test]
+async fn the_computer_can_read_and_allow_a_40_kib_operation() {
+    let mut session = Session::new("one");
+    let mut call = sample_call();
+    call["rawInput"]["command"] = json!("x".repeat(40 * 1024));
+    let card = session.request(call);
+    let (status, full) = details(&session, &card).await;
+    assert_eq!((status, &full["review"]), (200, &json!("computer")));
+    let text = full["operation_json"].as_str().unwrap();
+    assert!(text == SAMPLE.replace("git status", &"x".repeat(40 * 1024)));
+    let sha = yuos_agent_protocol::external_operation_sha256(text);
+    assert_eq!(card["operation_sha256"], sha);
+    assert_eq!(decide(&session, &card, Some("once"), Some(&sha)).await, (204, Value::Null));
+    assert_eq!(session.replies.try_recv().unwrap()["result"]["outcome"],
+        json!({"outcome":"selected","optionId":"once"}));
+    assert!(session.replies.is_empty());
+}
+
+#[tokio::test]
+async fn nobody_can_allow_an_operation_over_1_mib() {
+    let mut session = Session::new("one");
+    let mut call = sample_call();
+    call["rawInput"]["command"] = json!("x".repeat(1024 * 1024));
+    let card = session.request(call);
+    let (status, full) = details(&session, &card).await;
+    assert_eq!(status, 200);
+    assert_eq!(full["review"], "none");
+    assert_eq!(full["operation_json"], Value::Null);
+    assert_eq!(full["operation_sha256"], card["operation_sha256"]);
+    let sha = card["operation_sha256"].as_str();
+    check_error(decide(&session, &card, Some("once"), sha).await, 409, "approval_too_long");
+    check_error(decide(&session, &card, Some("once"), None).await, 409, "approval_too_long");
+    assert!(session.replies.is_empty());
+    assert!(session.live.is_waiting());
+    assert_eq!(decide(&session, &card, None, None).await.0, 204);
+    assert!(!session.live.is_waiting());
+}
+
+#[tokio::test]
+async fn failed_decisions_keep_the_request_and_only_one_answer_is_sent() {
+    let mut session = Session::new("one");
+    let old = session.request(sample_call());
+    session.update("tool_call_update", json!({
+        "toolCallId":"call_7","rawInput":{"command":"git push","cwd":"/home/me/project"}
+    }));
+    let card = session.next_card();
+    check_error(decide(&session, &old, Some("once"), Some(SAMPLE_SHA)).await, 409, "approval_changed");
+    check_error(decide(&session, &card, Some("once"), None).await, 409, "approval_changed");
+    check_error(decide(&session, &card, Some("always"), Some(PUSH_SHA)).await, 400, "invalid_request");
+    assert!(session.replies.is_empty());
+    assert!(session.permission_events().is_empty());
+    assert_eq!(session.pending(), card);
+
+    assert_eq!(decide(&session, &card, Some("once"), Some(PUSH_SHA)).await.0, 204);
+    check_error(decide(&session, &card, Some("once"), Some(PUSH_SHA)).await, 404, "approval_not_pending");
+    check_error(details(&session, &card).await, 404, "approval_not_pending");
+    assert_eq!(session.replies.try_recv().unwrap()["id"], 37);
+    assert!(session.replies.is_empty(), "the agent gets one answer");
+    assert_eq!(session.permission_events().len(), 1);
+}
+
+#[tokio::test]
+async fn only_refusals_may_omit_the_digest() {
+    let mut session = Session::new("one");
+    session.live.handle_request(&session.conn, json!(37), "session/request_permission", &json!({
+        "toolCall": sample_call(),
+        "options": [
+            {"optionId":"always","kind":"allow_always","name":"Always"},
+            {"optionId":"odd","kind":"future","name":"Odd"},
+            {"optionId":"no","kind":"reject_once","name":"No"},
+            {"optionId":"twice","kind":"reject_once","name":"No"},
+            {"optionId":"twice","kind":"allow_once","name":"Yes"}
+        ]
+    }));
+    let card = session.pending();
+    for option in ["always", "odd", "twice"] {
+        check_error(decide(&session, &card, Some(option), None).await, 409, "approval_changed");
+    }
+    assert_eq!(decide(&session, &card, Some("no"), None).await.0, 204);
+    assert_eq!(session.replies.try_recv().unwrap()["result"]["outcome"],
+        json!({"outcome":"selected","optionId":"no"}));
+}
+
+#[tokio::test]
+async fn revoked_and_unknown_requests_are_not_pending() {
+    let mut session = Session::new("one");
+    check_error(details(&session, &json!({"request_id":"none"})).await, 404, "approval_not_pending");
+    let card = session.request(sample_call());
+    session.live.cancel();
+    check_error(details(&session, &card).await, 404, "approval_not_pending");
+    check_error(decide(&session, &card, Some("once"), Some(SAMPLE_SHA)).await, 404, "approval_not_pending");
+    // A session without a process is not started just to answer.
+    check_error(http(&session, "GET", "two/permissions/x", None).await, 404, "approval_not_pending");
+    assert_eq!(session.manager.live.lock().unwrap().len(), 1);
 }
