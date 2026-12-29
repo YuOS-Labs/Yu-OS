@@ -4,7 +4,7 @@ The Yu app reaches a computer directly on the same network, without an account,
 or from any network through the yuos-cloud relay.
 Requests and notifications are end-to-end encrypted between the phone and the
 computer; the relay only sees account, device and routing metadata.
-`yu agent serve` is not required for either. A phone bound through the cloud
+`yu agent serve` is not required for either, only for pairing with a server address. A phone bound through the cloud
 also connects directly while it is on the same Wi-Fi, with the same encryption.
 
 ## Pair on the same network
@@ -40,6 +40,55 @@ after 10 minutes, allow five attempts and can be resent after 60 seconds.
 Forgot-password requests return the same response whether or not an account
 exists. Resetting a password revokes existing sessions but keeps the account's
 computer bindings; existing accounts remain verified.
+
+## Pair with a server address
+
+For a server, a domain or a reverse proxy, or a phone without a camera. Run
+`yu agent serve` with its own certificate, or on `127.0.0.1` behind a proxy that
+provides HTTPS, then on the same computer:
+
+```bash
+yu cloud pair --code
+yu cloud pair --code --url https://yu.example.com/yu    # also shows a QR code
+```
+
+In the app choose **Connect manually** and enter the `https://` address and the
+12-character code. The code can be redeemed once within 5 minutes; the phone then
+has 2 minutes to connect. A new code replaces it and Ctrl-C withdraws it. The
+phone gets the same `direct` authorization as with `--lan` and never needs a code
+again, not even for a new address or certificate.
+
+The command and `yu agent serve` must run as the same system user with the same
+data directory, `~/.local/share/yuos` or `YUOS_USER_DATA_DIR`; otherwise a correct
+code is refused with 403. `yu agent serve` prints the directory it uses when it
+starts. If a systemd unit or container sets the variable, repeat it in the shell:
+
+```bash
+YUOS_USER_DATA_DIR=/srv/yu yu cloud pair --code
+```
+
+A reverse proxy must
+
+- offer HTTPS with a certificate the phone trusts;
+- forward the path after the address unchanged, without a path prefix of its own;
+- pass on HTTP/1.1 WebSocket upgrades for `/api/phone-link`;
+- allow connections to be idle for more than 30 seconds;
+- not cache, redirect or require another sign-in for `/api/phone-pairing` and
+  `/api/phone-link`.
+
+It sees the code during the first pairing. Requests and content afterwards are
+inside the encrypted channel. The Web UI still signs in with `serve.token`; the
+app never needs it.
+
+With `--json-events` the command prints:
+
+| Line | When |
+| --- | --- |
+| `{"event":"pairing_code","code":string,"expires_at":integer}` | the code is ready, without dashes |
+| `{"event":"pairing_claimed"}` | a phone redeemed the code |
+| `{"status":"authorized","name":string}` | last line, exit code 0 |
+| `{"event":"pairing_ended","reason":"expired"\|"handshake_expired"\|"cancelled"\|"replaced"}` | last line, exit code 1 |
+| `{"error":string}` | last line for any other failure, exit code 1 |
 
 ## Bind a computer to an account
 

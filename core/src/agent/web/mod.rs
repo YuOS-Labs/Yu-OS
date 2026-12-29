@@ -274,14 +274,29 @@ pub fn serve(args: &[String]) -> Result<Value, String> {
     // drop-guard runs before the runtime tears down.
     let _pid_guard = PidGuard;
 
+    // Held until the server stops. Without it only the phone endpoints suffer.
+    let _phones = match crate::cloud::announce_serve() {
+        Ok((presence, directory)) => {
+            eprintln!("  phone pairing: data directory {}", directory.display());
+            eprintln!(
+                "    run `yu cloud pair --code` as the same system user with the same YUOS_USER_DATA_DIR"
+            );
+            Some(presence)
+        }
+        Err(error) => {
+            eprintln!("warning: phone pairing cannot find this server: {error}");
+            None
+        }
+    };
+
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(|e| format!("tokio runtime: {e}"))?;
 
     runtime.block_on(async move {
-        let state = state::AppState::new_with_locality(cfg, owner_uid, addr.ip().is_loopback());
-        let app = server::build_app(state);
+        let state = state::AppState::new_with_locality(cfg.clone(), owner_uid, addr.ip().is_loopback());
+        let app = crate::cloud::with_phones(server::build_app(state), cfg, owner_uid);
         if let Some((cert, key)) = tls_material {
             crate::crypto::install_tls_provider();
             let config = axum_server::tls_rustls::RustlsConfig::from_pem(cert, key)

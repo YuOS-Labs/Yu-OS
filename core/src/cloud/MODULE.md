@@ -4,12 +4,13 @@
 
 `core/src/cloud/` lets the owner's phones reach this computer, end-to-end
 encrypted: directly on the same network, without an account, or from any network
-through the yuos-cloud relay. Neither needs `yu agent serve`.
+through the yuos-cloud relay. Neither needs `yu agent serve`, which adds a third
+way: an `https://` address the owner enters on the phone.
 
 ## Responsibilities
 
 - `yu cloud pair|authorize-phone|status|remove-phone|unpair|run` (`mod.rs`) and
-  `pair --lan` (`direct.rs`); pairing can emit JSONL events for the desktop Agent
+  `pair --lan|--code` (`direct.rs`); pairing can emit JSONL events for the desktop Agent
   (`--json-events`).
 - Owner-only state in `~/.local/share/yuos/cloud/` (the user data directory,
   not an App's `YUOS_DATA_DIR`), always under `state.lock` (`state.rs`):
@@ -17,8 +18,9 @@ through the yuos-cloud relay. Neither needs `yu agent serve`.
   (server and device credentials), `cloud_cleanup.json` (ended bindings the
   server still has to delete), `phones.json` (phone keys with their `direct` and
   `cloud` authorizations), `pending.json` and `used_secrets.json` (digests of
-  one-time secrets: 5 minutes for `direct`, 10 for `cloud`). `lan.lock` is held
-  while the connector listens.
+  one-time secrets: 5 minutes for `direct`, 10 for `cloud`) and `manual_code.json` (the latest
+  pairing code, as a digest, for 10 minutes). `lan.lock` is held while the
+  connector listens and `serve.lock` while `yu agent serve` runs.
 - `yuos-cloud.service` is enabled globally and runs `yu cloud run` with every
   user manager. It listens on the local network once `identity.json` exists and
   stays on the relay while `cloud.json` exists;
@@ -38,6 +40,12 @@ through the yuos-cloud relay. Neither needs `yu agent serve`.
   connections may be waiting for their handshake, each for 10 seconds. The
   handshake reply payload is `{"lan":["ip:47913"]}` (up to four private
   addresses, the default route's first), so a phone learns where to connect over the encrypted channel.
+- Server address (`serve.rs`), only in `yu agent serve`: `/api/phone-pairing`
+  exchanges a pairing code and the digest of the phone's secret for this
+  computer's key (at most 8 requests at once, 4 KiB each, one second for a wrong
+  code), and `/api/phone-link` is a WebSocket with the same protocol and limits
+  as the local network listener. They are outside `require_token`, because each
+  authenticates the phone itself; the rest of the Web API is unchanged.
 - Push (`push.rs`): follows owner notifications through yuosd and posts each
   unread `immediate` notification to `/v1/push` (request `version` 2, at most
   20 items) for every phone authorized through the cloud. Each item has its own

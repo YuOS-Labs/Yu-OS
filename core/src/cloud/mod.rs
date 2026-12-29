@@ -4,6 +4,7 @@
 mod direct;
 mod push;
 mod relay;
+mod serve;
 mod state;
 
 use std::path::PathBuf;
@@ -16,6 +17,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::yuosd::routes::Command;
+pub(crate) use serve::with_phones;
 use state::{load_config, save_config, Channel, Progress};
 
 /// Set by release builds; other builds pass `--server`.
@@ -73,6 +75,8 @@ async fn pair(args: &[String]) -> Result<Value, String> {
     let mut name = None;
     let mut json_events = false;
     let mut lan = false;
+    let mut code = false;
+    let mut url = None;
     let mut own_server = false;
     let mut i = 0;
     while i < args.len() {
@@ -84,6 +88,14 @@ async fn pair(args: &[String]) -> Result<Value, String> {
             "--lan" => {
                 lan = true;
                 i += 1;
+            }
+            "--code" => {
+                code = true;
+                i += 1;
+            }
+            "--url" => {
+                url = Some(args.get(i + 1).ok_or("--url needs a value")?.clone());
+                i += 2;
             }
             "--server" => {
                 own_server = true;
@@ -99,13 +111,19 @@ async fn pair(args: &[String]) -> Result<Value, String> {
             other => return Err(format!("unknown flag for `pair`: {other}")),
         }
     }
+    if usize::from(lan) + usize::from(code) + usize::from(own_server) > 1 {
+        return Err("use only one of --lan, --code and --server".into());
+    }
+    if url.is_some() && !code {
+        return Err("--url is the address of `yu agent serve` and needs --code".into());
+    }
+    if code {
+        return direct::pair_code(name.as_deref(), url.as_deref(), json_events).await;
+    }
     if lan {
-        if own_server {
-            return Err("--lan needs no server; leave out --server".into());
-        }
         return direct::pair_lan(name.as_deref(), json_events).await;
     }
-    let server = server.ok_or("this build has no Yu cloud server; pass --server URL, or use --lan on the same network")?;
+    let server = server.ok_or("this build has no Yu cloud server; pass --server URL, or use --lan or --code")?;
     if load_config()?.is_some() {
         return Err(
             "this computer is already bound; use `yu cloud authorize-phone` to add a phone or `yu cloud unpair` first"
@@ -281,6 +299,7 @@ async fn status() -> Result<Value, String> {
         status["phones"] = json!(fingerprints);
         status["authorizations"] = json!(authorizations);
         status["lan"] = json!(state::lan_is_announced()?);
+        status["serve"] = json!(state::serve_is_announced()?);
         status["service"] =
             json!(command("systemctl", &["--user", "is-active", SERVICE]).unwrap_or_else(|error| error));
     }
@@ -414,6 +433,12 @@ fn dir() -> PathBuf {
     crate::paths::user_data_dir().join("cloud")
 }
 
+/// Announces a running `yu agent serve` to `pair --code` until dropped, and
+/// returns the data directory both have to share.
+pub(crate) fn announce_serve() -> Result<(state::Presence, PathBuf), String> {
+    Ok((state::announce_serve()?, crate::paths::user_data_dir()))
+}
+
 async fn send(request: reqwest::RequestBuilder) -> Result<Value, String> {
     let response = request.send().await.map_err(|error| format!("reach Yu cloud: {error}"))?;
     let status = response.status();
@@ -447,13 +472,16 @@ fn unb64(text: &str) -> Option<Vec<u8>> {
 }
 
 fn now() -> u64 {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .unwrap_or(0);
+    clock().as_secs()
+}
+
+/// Time since the Unix epoch.
+fn clock() -> Duration {
+    let clock = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     #[cfg(test)]
-    let now = now + tests::CLOCK_AHEAD.load(std::sync::atomic::Ordering::SeqCst);
-    now
+    let clock =
+        clock + Duration::from_secs(tests::CLOCK_AHEAD.load(std::sync::atomic::Ordering::SeqCst));
+    clock
 }
 
 #[cfg(test)]

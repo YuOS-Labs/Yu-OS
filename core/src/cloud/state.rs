@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use super::{b64, dir, noise_params, now, unb64, Config, NOISE_IK};
+use super::{b64, clock, dir, noise_params, now, unb64, Config, NOISE_IK};
 
 const VERSION: u64 = 2;
 const MAX_PHONES: usize = 16;
@@ -32,6 +32,18 @@ const PENDING: &str = "pending.json";
 const USED: &str = "used_secrets.json";
 /// Ended cloud bindings the server has not deleted yet; only used to do so.
 const CLEANUP: &str = "cloud_cleanup.json";
+/// The latest pairing code for `yu agent serve`, see [`ManualCode`].
+const MANUAL: &str = "manual_code.json";
+const MANUAL_VERSION: u64 = 1;
+const MANUAL_ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+const MANUAL_LENGTH: usize = 12;
+/// All from the creation of the code.
+const MANUAL_CODE_SECS: u64 = 300;
+const MANUAL_KEPT_SECS: u64 = 600;
+/// From the redemption of the code.
+const MANUAL_HANDSHAKE_SECS: u64 = 120;
+/// Held by every running `yu agent serve`.
+const SERVE_LOCK: &str = "serve.lock";
 /// Held by the connector while it listens for phones on the local network.
 const LAN_LOCK: &str = "lan.lock";
 /// Keeps a use long enough for the waiting command to see it after expiry.
@@ -114,6 +126,54 @@ struct UsedSecret {
     applied: bool,
 }
 
+/// A pairing code entered by hand. A phone redeems it for a secret of its own,
+/// which then authorizes the handshake. A deadline is over once it is reached.
+#[derive(Serialize, Deserialize)]
+struct ManualCode {
+    version: u64,
+    state: ManualState,
+    code_sha256: String,
+    created_at: u64,
+    code_expires_at: u64,
+    delete_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    secret_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    handshake_expires_at: Option<u64>,
+}
+
+impl ManualCode {
+    /// Whether the phone holding `secret` may still finish this pairing.
+    fn is_open_for(&self, secret_sha256: &str, now: u64) -> bool {
+        self.secret_sha256.as_deref() == Some(secret_sha256)
+            && self.handshake_expires_at.is_some_and(|expires_at| now < expires_at)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ManualState {
+    Waiting,
+    Redeemed,
+    Authorized,
+}
+
+/// A pairing code as the command that created it knows it.
+pub(super) struct IssuedCode {
+    pub code: String,
+    pub expires_at: u64,
+    delete_at: u64,
+}
+
+/// The answer to a phone that submitted a pairing code.
+pub(super) enum Redemption {
+    Accepted { name: String, public_key: String, expires_at: u64 },
+    InvalidCode,
+    CodeUsed,
+    CodeExpired,
+    PhoneLimit,
+}
+
 /// An ended cloud binding with the credentials that can only delete itself.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct EndedBinding {
@@ -126,6 +186,8 @@ pub(super) struct EndedBinding {
 #[derive(Debug, PartialEq)]
 pub(super) enum DirectProgress {
     Waiting,
+    /// A phone redeemed the pairing code but has not connected yet.
+    Redeemed,
     Authorized,
     Ended(Ended),
 }
@@ -134,6 +196,7 @@ pub(super) enum DirectProgress {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Ended {
     Expired,
+    HandshakeExpired,
     Cancelled,
     Replaced,
 }
@@ -327,6 +390,107 @@ pub(super) fn cancel_direct_secret(
     })
 }
 
+pub(super) fn is_manual_code(text: &str) -> bool {
+    text.len() == MANUAL_LENGTH && text.bytes().all(|byte| MANUAL_ALPHABET.contains(&byte))
+}
+
+/// Creates a pairing code. It replaces an earlier one in any state.
+pub(super) fn issue_manual_code() -> Result<IssuedCode, String> {
+    let mut random = [0u8; MANUAL_LENGTH];
+    crate::credential::os_random_bytes(&mut random).map_err(|error| format!("random: {error}"))?;
+    let code: String = random
+        .iter()
+        .map(|byte| char::from(MANUAL_ALPHABET[usize::from(*byte) % MANUAL_ALPHABET.len()]))
+        .collect();
+    locked(|| {
+        let created_at = now();
+        let record = ManualCode {
+            version: MANUAL_VERSION,
+            state: ManualState::Waiting,
+            code_sha256: digest(code.as_bytes()),
+            created_at,
+            code_expires_at: created_at + MANUAL_CODE_SECS,
+            delete_at: created_at + MANUAL_KEPT_SECS,
+            secret_sha256: None,
+            handshake_expires_at: None,
+        };
+        write(MANUAL, &record)?;
+        Ok(IssuedCode {
+            code: code.clone(),
+            expires_at: record.code_expires_at,
+            delete_at: record.delete_at,
+        })
+    })
+}
+
+/// Exchanges a pairing code for this computer's identity. The same phone gets
+/// the same answer again until its handshake deadline.
+pub(super) fn redeem_manual_code(code: &str, secret_sha256: &str) -> Result<Redemption, String> {
+    if !dir().exists() {
+        return Ok(Redemption::InvalidCode);
+    }
+    locked(|| {
+        let clock = clock();
+        let now = clock.as_secs();
+        let Some(mut record) =
+            read_manual(now)?.filter(|record| record.code_sha256 == digest(code.as_bytes()))
+        else {
+            return Ok(Redemption::InvalidCode);
+        };
+        let Some(identity) = read_versioned::<Identity>(IDENTITY)? else {
+            return Ok(Redemption::InvalidCode);
+        };
+        if record.state == ManualState::Waiting {
+            if now >= record.code_expires_at {
+                return Ok(Redemption::CodeExpired);
+            }
+            if read_phones()?.len() >= MAX_PHONES {
+                return Ok(Redemption::PhoneLimit);
+            }
+            record.state = ManualState::Redeemed;
+            record.secret_sha256 = Some(secret_sha256.to_string());
+            // Rounded up, so the phone never has less than the full time.
+            let redeemed_at = now + u64::from(clock.subsec_nanos() > 0);
+            record.handshake_expires_at = Some(redeemed_at + MANUAL_HANDSHAKE_SECS);
+            write(MANUAL, &record)?;
+        }
+        match record.handshake_expires_at {
+            Some(expires_at) if record.is_open_for(secret_sha256, now) => Ok(Redemption::Accepted {
+                name: identity.name,
+                public_key: identity.public_key,
+                expires_at,
+            }),
+            _ => Ok(Redemption::CodeUsed),
+        }
+    })
+}
+
+/// Follows a pairing code. The state counts before the time, so a phone
+/// authorized just in time is never reported as too late.
+pub(super) fn manual_progress(issued: &IssuedCode) -> Result<DirectProgress, String> {
+    locked(|| manual_state(issued))
+}
+
+/// Withdraws a pairing code unless it already authorized a phone.
+pub(super) fn cancel_manual_code(issued: &IssuedCode) -> Result<DirectProgress, String> {
+    locked(|| {
+        let progress = manual_state(issued)?;
+        if matches!(
+            progress,
+            DirectProgress::Authorized | DirectProgress::Ended(Ended::Replaced)
+        ) {
+            return Ok(progress);
+        }
+        remove(MANUAL)?;
+        Ok(DirectProgress::Ended(Ended::Cancelled))
+    })
+}
+
+/// Deletes a pairing code that is no longer kept. Phones are not affected.
+pub(super) fn purge_manual_code() -> Result<(), String> {
+    snapshot(|| read_manual(now()).map(drop))
+}
+
 /// The channels of a phone that may connect from `source`, otherwise `None`.
 pub(super) fn connected_phone(phone: &str, source: Channel) -> Result<Option<Vec<Channel>>, String> {
     Ok(load_phones()?
@@ -359,7 +523,8 @@ pub(super) fn authorize_phone_key(
         let Some(entry) = pending.iter().find(|entry| {
             entry.via == source && entry.secret_sha256 == secret && entry.expires_at > now
         }) else {
-            return Ok(allowed);
+            let added = source == Channel::Direct && use_manual(phone, &secret, &phones, now)?;
+            return Ok(allowed || added);
         };
         if known.is_none() && phones.len() >= MAX_PHONES {
             return Ok(false);
@@ -477,13 +642,21 @@ pub(super) fn forget_ended_binding(ended: &EndedBinding) -> Result<(), String> {
 }
 
 /// Tells other processes that this one is running, until dropped or killed.
-pub(super) struct Presence {
+pub(crate) struct Presence {
     _lock: File,
 }
 
 /// Announces that phones can reach this computer on the local network.
 pub(super) fn announce_lan() -> Result<Presence, String> {
     announce(LAN_LOCK)
+}
+
+pub(super) fn announce_serve() -> Result<Presence, String> {
+    announce(SERVE_LOCK)
+}
+
+pub(super) fn serve_is_announced() -> Result<bool, String> {
+    is_announced(SERVE_LOCK)
 }
 
 pub(super) fn lan_is_announced() -> Result<bool, String> {
@@ -493,7 +666,7 @@ pub(super) fn lan_is_announced() -> Result<bool, String> {
 /// Whether any binding file is left, including one from an older version.
 pub(super) fn exists() -> Result<bool, String> {
     snapshot(|| {
-        Ok([IDENTITY, CLOUD, PHONES, PENDING, USED, LEGACY_CONFIG]
+        Ok([IDENTITY, CLOUD, PHONES, PENDING, USED, MANUAL, LEGACY_CONFIG]
             .iter()
             .any(|file| dir().join(file).exists()))
     })
@@ -505,7 +678,9 @@ pub(super) fn clear_all() -> Result<(), String> {
     with_lock(|| {
         // Uses go first, so that none is applied again after an interruption.
         // The identity goes last, so an interrupted run can be repeated.
-        [USED, PHONES, PENDING, CLOUD, LEGACY_CONFIG, IDENTITY].into_iter().try_for_each(remove)
+        [USED, MANUAL, PHONES, PENDING, CLOUD, LEGACY_CONFIG, IDENTITY]
+            .into_iter()
+            .try_for_each(remove)
     })
 }
 
@@ -549,6 +724,61 @@ fn read_pending() -> Result<Vec<PendingSecret>, String> {
         .collect()
 }
 
+/// The pairing code, unless it is no longer kept or the clock was set back
+/// before its creation. Such a record is deleted.
+fn read_manual(now: u64) -> Result<Option<ManualCode>, String> {
+    let Some(record) = read::<ManualCode>(MANUAL)? else { return Ok(None) };
+    if record.version != MANUAL_VERSION {
+        return Err(invalid(MANUAL));
+    }
+    if now >= record.delete_at || now < record.created_at {
+        remove(MANUAL)?;
+        return Ok(None);
+    }
+    Ok(Some(record))
+}
+
+fn manual_state(issued: &IssuedCode) -> Result<DirectProgress, String> {
+    let now = now();
+    let Some(record) = read_manual(now)? else {
+        let kept = now < issued.delete_at;
+        return Ok(DirectProgress::Ended(if kept { Ended::Cancelled } else { Ended::Expired }));
+    };
+    if record.code_sha256 != digest(issued.code.as_bytes()) {
+        return Ok(DirectProgress::Ended(Ended::Replaced));
+    }
+    Ok(match record.state {
+        ManualState::Authorized => DirectProgress::Authorized,
+        ManualState::Waiting if now < record.code_expires_at => DirectProgress::Waiting,
+        ManualState::Waiting => DirectProgress::Ended(Ended::Expired),
+        ManualState::Redeemed if record.handshake_expires_at.is_some_and(|at| now < at) => {
+            DirectProgress::Redeemed
+        }
+        ManualState::Redeemed => DirectProgress::Ended(Ended::HandshakeExpired),
+    })
+}
+
+/// Authorizes `phone` with the secret it redeemed a pairing code for. If only
+/// the first write succeeds, the phone's next attempt completes the pairing.
+fn use_manual(phone: &str, secret: &str, phones: &[Phone], now: u64) -> Result<bool, String> {
+    let Some(mut record) = read_manual(now)?
+        .filter(|record| record.state == ManualState::Redeemed && record.is_open_for(secret, now))
+    else {
+        return Ok(false);
+    };
+    if phones.len() >= MAX_PHONES && !phones.iter().any(|entry| entry.public_key == phone) {
+        return Ok(false);
+    }
+    let mut updated = phones.to_vec();
+    add_channel(&mut updated, phone, Channel::Direct, now);
+    if updated != phones {
+        write_phones(updated)?;
+    }
+    record.state = ManualState::Authorized;
+    write(MANUAL, &record)?;
+    Ok(true)
+}
+
 fn read_cleanup() -> Result<Vec<EndedBinding>, String> {
     Ok(read(CLEANUP)?.unwrap_or_default())
 }
@@ -578,18 +808,7 @@ fn apply_used() -> Result<(), String> {
     let mut phones = before.clone();
     let mut pending = read_pending()?;
     for used in used.iter_mut().filter(|used| !used.applied) {
-        match phones.iter_mut().find(|phone| phone.public_key == used.phone) {
-            Some(phone) if phone.via.contains(&used.via) => {}
-            Some(phone) => {
-                phone.via.push(used.via);
-                phone.via.sort();
-            }
-            None => phones.push(Phone {
-                public_key: used.phone.clone(),
-                via: vec![used.via],
-                added_at: used.used_at,
-            }),
-        }
+        add_channel(&mut phones, &used.phone, used.via, used.used_at);
         pending.retain(|entry| entry.secret_sha256 != used.secret_sha256);
         used.applied = true;
     }
@@ -598,6 +817,21 @@ fn apply_used() -> Result<(), String> {
     }
     write(PENDING, &pending)?;
     write(USED, &used)
+}
+
+fn add_channel(phones: &mut Vec<Phone>, public_key: &str, via: Channel, now: u64) {
+    match phones.iter_mut().find(|phone| phone.public_key == public_key) {
+        Some(phone) if phone.via.contains(&via) => {}
+        Some(phone) => {
+            phone.via.push(via);
+            phone.via.sort();
+        }
+        None => phones.push(Phone {
+            public_key: public_key.to_string(),
+            via: vec![via],
+            added_at: now,
+        }),
+    }
 }
 
 /// Clears `cloud.json` last, so that an interrupted run is repeated on the
@@ -613,6 +847,9 @@ fn clear_channel(via: Channel) -> Result<bool, String> {
     pending.retain(|entry| entry.via != via);
     if pending.len() != before {
         write(PENDING, &pending)?;
+    }
+    if via == Channel::Direct {
+        remove(MANUAL)?;
     }
     strip_phones(|_| true, Some(via))
 }
