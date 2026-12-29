@@ -184,7 +184,7 @@ fn visible_conversations(
         {
             continue;
         }
-        let presentation = read_presentation(&meta.id)?;
+        let presentation = read_listed_presentation(&meta.id)?;
         let mut metadata = presentation_metadata(&meta, presentation, summary.metadata)?;
         if let Some((parent, path)) = agent_paths.get(meta.id.as_str()) {
             if metadata.parent_id.is_none() {
@@ -413,7 +413,7 @@ fn lookup_session(lookup: &ConversationLookup, owner_uid: u32) -> Result<Convers
                 if !is_conversation(&meta, owner_uid) {
                     continue;
                 }
-                let presentation = read_presentation(&meta.id)?;
+                let presentation = read_listed_presentation(&meta.id)?;
                 let candidate = presentation
                     .presentation_id
                     .unwrap_or_else(|| derive_presentation_id(&meta.id));
@@ -487,22 +487,21 @@ fn presentation_metadata(
         .map(ConversationId::parse)
         .transpose()?
         .map(|id| id.session_id().to_string());
-    let fallback_title = if meta.purpose == "Agent conversation" || meta.purpose.trim().is_empty() {
-        crate::i18n::tr(DEFAULT_TITLE, "新对话").to_string()
-    } else {
-        validate_title(
-            meta.purpose
-                .strip_prefix(BACKGROUND_PURPOSE_PREFIX)
-                .or_else(|| meta.purpose.strip_prefix(TASK_PURPOSE_PREFIX))
-                .unwrap_or(&meta.purpose)
-                .to_string(),
-        )?
-    };
     // A delegated child's first prompt is fixed boilerplate; its brief is in the purpose.
     let memory_title = if is_delegated(meta) {
         None
     } else {
-        memory.title.map(validate_title).transpose()?
+        memory.title.as_deref().and_then(automatic_title)
+    };
+    let purpose_title = if meta.purpose == "Agent conversation" {
+        None
+    } else {
+        automatic_title(
+            meta.purpose
+                .strip_prefix(BACKGROUND_PURPOSE_PREFIX)
+                .or_else(|| meta.purpose.strip_prefix(TASK_PURPOSE_PREFIX))
+                .unwrap_or(&meta.purpose),
+        )
     };
     Ok(ConversationMetadata {
         id: meta.id.to_string(),
@@ -512,7 +511,8 @@ fn presentation_metadata(
         title: presentation
             .title
             .or(memory_title)
-            .unwrap_or(fallback_title),
+            .or(purpose_title)
+            .unwrap_or_else(|| crate::i18n::tr(DEFAULT_TITLE, "新对话").to_string()),
         created_at: created.to_rfc3339(),
         updated_at: updated.to_rfc3339(),
         archived: presentation.archived,
@@ -537,14 +537,29 @@ fn derive_presentation_id(id: &SessionId) -> PresentationId {
 }
 
 fn read_presentation(id: &SessionId) -> Result<Presentation, String> {
+    let mut presentation = read_stored_presentation(id)?;
+    presentation.title = presentation.title.map(validate_title).transpose()?;
+    Ok(presentation)
+}
+
+/// Presentation of one conversation among many being scanned. An invalid
+/// stored title is dropped so the entry falls back to its automatic title
+/// instead of failing the whole scan; every other field and error is kept.
+fn read_listed_presentation(id: &SessionId) -> Result<Presentation, String> {
+    let mut presentation = read_stored_presentation(id)?;
+    presentation.title = presentation
+        .title
+        .and_then(|title| validate_title(title).ok());
+    Ok(presentation)
+}
+
+fn read_stored_presentation(id: &SessionId) -> Result<Presentation, String> {
     let value = session::read_state(id, PRESENTATION_NAMESPACE).map_err(|err| err.to_string())?;
     if value.is_null() {
         Ok(Presentation::default())
     } else {
-        let mut presentation: Presentation = serde_json::from_value(value)
-            .map_err(|err| format!("invalid conversation presentation state for {id}: {err}"))?;
-        presentation.title = presentation.title.map(validate_title).transpose()?;
-        Ok(presentation)
+        serde_json::from_value(value)
+            .map_err(|err| format!("invalid conversation presentation state for {id}: {err}"))
     }
 }
 
@@ -573,6 +588,20 @@ fn validate_title(value: String) -> Result<String, String> {
         return Err("conversation title cannot contain control characters".to_string());
     }
     Ok(value)
+}
+
+/// A displayable title from generated text or a task purpose, which were
+/// never validated: control characters become spaces and the text is cut to
+/// the title limit. `None` when nothing readable remains.
+fn automatic_title(value: &str) -> Option<String> {
+    let title = crate::agent::title::readable(value);
+    let title = title
+        .trim()
+        .chars()
+        .take(MAX_TITLE_CHARS)
+        .collect::<String>();
+    let title = title.trim_end();
+    (!title.is_empty()).then(|| title.to_string())
 }
 
 fn bounded_limit(
