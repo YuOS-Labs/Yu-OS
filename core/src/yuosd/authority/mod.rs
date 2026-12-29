@@ -378,8 +378,9 @@ pub async fn authorize(
         descriptor.audience,
         route_name,
     );
-    // Only a process acting with its owner's own authority may name the App
-    // it speaks for. An App or MCP session is whoever the daemon registered.
+    // Only a verified official caller may name the App it speaks for. An
+    // ordinary owner process, an App and an MCP session are whoever the
+    // daemon registered, whatever the request says.
     let requested_app = (is_official_caller(client)
         && !matches!(
             route_name,
@@ -392,6 +393,8 @@ pub async fn authorize(
     .flatten();
 
     let mut request_grant = None;
+    // Set only for a session authenticated against the root-owned registry.
+    let mut trusted_session = false;
     let view = match descriptor.subject {
         SubjectSource::Peer => unreachable!("handled above"),
         SubjectSource::Session => {
@@ -400,21 +403,32 @@ pub async fn authorize(
             presentation.session_id = Some(session_id.clone());
             match authority().resolve_session(&session_id, &presentation) {
                 Ok(mut view) => {
+                    // An ordinary owner process re-proves on every request
+                    // that it is not running inside an App session.
+                    if view.issuer == Issuer::TrustedSession
+                        && !is_official_caller(client)
+                        && super::app_sessions::require_non_app_caller(client)
+                            .await
+                            .is_err()
+                    {
+                        return Err(unresolved(
+                            route_name,
+                            descriptor,
+                            uid,
+                            Some(&session_id),
+                            AuthorityError::PrincipalMismatch,
+                        ));
+                    }
                     if view.subject.app_id.is_none() && requested_app.is_some() {
                         view.subject.app_id = requested_app;
                     }
                     view
                 }
-                Err(error) => mint_host_official_app_grant_with_app(
-                    client,
-                    uid,
-                    pid,
-                    &session_id,
-                    requested_app,
-                )
-                .ok_or_else(|| {
-                    unresolved(route_name, descriptor, uid, Some(&session_id), error)
-                })?,
+                Err(error) => mint_host_grant(client, uid, pid, &session_id, requested_app)
+                    .await
+                    .ok_or_else(|| {
+                        unresolved(route_name, descriptor, uid, Some(&session_id), error)
+                    })?,
             }
         }
         SubjectSource::PeerSession => {
@@ -423,6 +437,7 @@ pub async fn authorize(
             match mint_peer_session_grant(route_name, descriptor, client, uid, &session_id).await {
                 Ok(mut view) => {
                     request_grant = Some(RequestGrant::new(view.id));
+                    trusted_session = view.issuer == Issuer::TrustedSession;
                     if view.subject.app_id.is_none() && requested_app.is_some() {
                         view.subject.app_id = requested_app;
                     }
@@ -482,6 +497,7 @@ pub async fn authorize(
         view,
         presentation,
         None,
+        trusted_session,
         uid,
         client,
     )
@@ -499,15 +515,24 @@ async fn finish(
     view: GrantView,
     presentation: Presentation,
     relay: Option<RelayProof>,
+    trusted_session: bool,
     uid: u32,
     client: &ClientIdentity,
 ) -> Result<Option<Decision>, Fault> {
     let protected_invitation = view.issuer == Issuer::AppGateway
         && super::calendar_invitations::is_source(view.subject.app_tool.as_deref());
+    // The bounded grant of an ordinary owner process shares the host issuer
+    // but is never official: it is neither a registry-authenticated session
+    // nor a verified caller, so it spends its own capabilities like any
+    // other grant.
+    let owner_host = view.issuer == Issuer::TrustedSession
+        && !trusted_session
+        && !is_official_caller(client);
     let official = !protected_invitation
+        && !owner_host
         && client.app_official.unwrap_or_else(|| {
             is_official_caller(client)
-                || view.issuer == Issuer::TrustedSession
+                || trusted_session
                 || view.subject.app_id.as_deref().is_some_and(is_official_app_id)
         });
     if view.owner_uid != uid && !official {
@@ -526,7 +551,7 @@ async fn finish(
         _ => None,
     };
     let session = session.or_else(|| {
-        if official {
+        if official || owner_host {
             let pid = client.pid.unwrap_or(view.bound_pid);
             let session_id = view
                 .subject
@@ -545,12 +570,20 @@ async fn finish(
                 workdir: None,
                 exit_code: None,
                 ended_at: None,
-                tier: Some(0),
+                tier: Some(if official {
+                    0
+                } else {
+                    crate::caps::Role::Worker.credential_tier()
+                }),
                 scope: None,
                 priority: None,
                 caps: Some(view.caps.clone()),
                 transient_caps: None,
-                role: Some("admin".to_string()),
+                role: Some(if official {
+                    "admin".to_string()
+                } else {
+                    crate::caps::Role::Worker.name().to_string()
+                }),
                 app_id: view.subject.app_id.clone(),
                 pending_bind: false,
                 start_time_ticks: client.start_time_ticks,
@@ -684,6 +717,7 @@ pub async fn authorize_relayed(
         view,
         presentation,
         Some(proof),
+        false,
         uid,
         &client,
     )
@@ -748,15 +782,21 @@ fn session_package_is_official(owner: u32, session_id: &str) -> bool {
         .is_some_and(|package| package.tier == "vendor" || package.tier == "system-desktop")
 }
 
+/// Is the peer a verified official caller?
+///
+/// Official status comes only from evidence the daemon itself holds: the
+/// verified package behind a Root-held GUI endpoint or launcher relay
+/// (`app_official`), or a root-run system component. The uid an ordinary
+/// signed-in person shares with every program they start proves neither, and
+/// nothing a same-uid process reports about itself (a request field, its
+/// environment, its executable path) can be told apart from an imitation, so
+/// such a peer is never official. It keeps its ordinary, bounded access
+/// through [`mint_owner_host_grant`].
 pub(crate) fn is_official_caller(client: &ClientIdentity) -> bool {
     if let Some(official) = client.app_official {
         return official;
     }
-    match client.uid {
-        Some(0) => true,
-        Some(uid) if (1000..60_000).contains(&uid) && client.extension_host.is_none() => true,
-        _ => false,
-    }
+    client.uid == Some(0)
 }
 
 pub(crate) fn detect_host_official_app_id(mut pid: u32) -> Option<String> {
@@ -778,18 +818,8 @@ pub(crate) fn detect_host_official_app_id(mut pid: u32) -> Option<String> {
                 }
             }
         }
-        if let Ok(environ) = std::fs::read(format!("/proc/{pid}/environ")) {
-            for entry in environ.split(|&b| b == 0) {
-                if let Some(val) = entry.strip_prefix(b"YUOS_APP_ID=") {
-                    if let Ok(app_id) = std::str::from_utf8(val) {
-                        let app_id = app_id.trim();
-                        if is_official_app_id(app_id) {
-                            return Some(app_id.to_string());
-                        }
-                    }
-                }
-            }
-        }
+        // A process's environment is whatever it or its parent wrote there,
+        // so `YUOS_APP_ID` names no App on anybody's behalf.
         let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
             break;
         };
@@ -809,6 +839,79 @@ pub(crate) fn detect_host_official_app_id(mut pid: u32) -> Option<String> {
         pid = ppid;
     }
     None
+}
+
+/// The host grant a session-addressed route falls back to when the peer
+/// holds no session grant of its own: the official one for a verified
+/// caller, the bounded owner one for an ordinary signed-in person's program.
+async fn mint_host_grant(
+    client: &ClientIdentity,
+    uid: u32,
+    pid: u32,
+    session_id: &str,
+    requested_app: Option<String>,
+) -> Option<GrantView> {
+    if is_official_caller(client) {
+        return mint_host_official_app_grant_with_app(client, uid, pid, session_id, requested_app);
+    }
+    mint_owner_host_grant(client, uid, pid).await
+}
+
+/// Mint the grant an ordinary signed-in person's own program runs under.
+///
+/// It is the daemon's own owner baseline ([`system_agent_caps`]): the
+/// routine, owner-scoped capabilities, and none of the sensitive ones
+/// (packages, services, identity, credentials, App permission management).
+/// It names no App and is never official, so every route still spends the
+/// exact capability it needs against it, and an App-only route refuses it.
+///
+/// Refused, rather than narrowed, whenever the peer cannot be shown to be
+/// such a program: an App or Extension Host connection, a process inside a
+/// registered App session, an unverifiable process or an unresolvable home.
+/// The session id is derived from the peer, never taken from the request,
+/// and the grant is bound to that one process and to the session-addressed
+/// system routes alone.
+///
+/// [`system_agent_caps`]: super::system_caps::system_agent_caps
+async fn mint_owner_host_grant(
+    client: &ClientIdentity,
+    uid: u32,
+    pid: u32,
+) -> Option<GrantView> {
+    if client.app_official.is_some()
+        || client.extension_host.is_some()
+        || !(1000..60_000).contains(&uid)
+    {
+        return None;
+    }
+    let start_time_ticks = client.start_time_ticks?;
+    if crate::proc::read_start_time_ticks_pub(pid) != Some(start_time_ticks) {
+        return None;
+    }
+    super::app_sessions::require_non_app_caller(client)
+        .await
+        .ok()?;
+    let home = client.home_dir()?;
+    let caps = super::system_caps::system_agent_caps(uid, &home);
+    if caps.is_empty() {
+        return None;
+    }
+    let principal = Principal {
+        uid,
+        pid,
+        start_time_ticks: Some(start_time_ticks),
+        unit: None,
+    };
+    Some(authority().resolve_or_issue_host_grant(
+        principal,
+        &format!("host-{pid}"),
+        None,
+        caps,
+        PEER_SESSION_GRANT_TTL,
+        AudienceSet::one(Audience::SystemService),
+        Binding::Process,
+        true,
+    ))
 }
 
 fn mint_host_official_app_grant_with_app(
@@ -843,6 +946,9 @@ fn mint_host_official_app_grant_with_app(
         app_id,
         caps,
         PEER_SESSION_GRANT_TTL,
+        AudienceSet::all(),
+        Binding::ProcessTree,
+        false,
     ))
 }
 

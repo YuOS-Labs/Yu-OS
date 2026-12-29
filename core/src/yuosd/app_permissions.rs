@@ -14,6 +14,18 @@ fn coarse_permission_from_params(params: &Value) -> Option<AppPermission> {
         .and_then(AppPermission::parse)
 }
 
+/// Would this request turn a permission or an App call on?
+///
+/// `set` counts only with an explicit `enabled: true`; without a boolean it
+/// is refused later as malformed and changes nothing.
+fn widens_app_authority(action: &str, params: &Value) -> bool {
+    match action {
+        "allow" | "grant" | "enable" => true,
+        "set" => params.get("enabled").and_then(Value::as_bool) == Some(true),
+        _ => false,
+    }
+}
+
 fn build_by_permission_catalog(
     uid: u32,
     discovered: &crate::apps::Discovery,
@@ -172,6 +184,20 @@ pub(super) async fn owner_settings(
                 "revision": revision,
             }));
         }
+        // Turning something on against a displayed revision applies only
+        // while that revision is still current: the package and the saved
+        // answers the owner was shown must be the ones being widened. A
+        // denial or revocation is never held back by a stale view.
+        if widens_app_authority(action.as_str(), &params) {
+            if let Some(shown) = params.get("revision").and_then(Value::as_str) {
+                if shown != revision {
+                    return Err(tr(
+                        "This App's permissions changed. Review them again before choosing.",
+                        "此 App 的权限已变化。请重新查看后再选择。",
+                    ).into());
+                }
+            }
+        }
         if let Some(target) = params.get("app_call").and_then(Value::as_str) {
             let allowed = match action.as_str() {
                 "allow" | "grant" | "enable" => true,
@@ -293,6 +319,13 @@ fn request_permission(
 
 /// For the command line and Apps, so its text is English in every language;
 /// [`owner_settings`] is what a person sees.
+///
+/// This entry never turns anything on. It lists, shows, denies, revokes and
+/// files a request; a permission or App call is enabled only by the owner's
+/// answer to that request on the protected system prompt, or by an explicit
+/// choice in the verified Settings window ([`owner_settings`]). That holds
+/// for a caller with or without a management grant, for one permission and
+/// for an App call alike.
 pub async fn control(
     params: Value,
     client: &ClientIdentity,
@@ -332,6 +365,9 @@ pub async fn control(
     }
     if action == "request" && !is_coarse {
         super::permissions::required_string(&params, "reason")?;
+    }
+    if widens_app_authority(&action, &params) {
+        return Err("turning on an App permission or App call needs the owner's answer on the protected system prompt or in the system Settings window; use `request` to ask the owner".into());
     }
     if let Some(authority) = authority {
         if authority.owner_uid() != uid {
