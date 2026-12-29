@@ -1465,7 +1465,10 @@ async fn execute(
     };
 
     let home = std::path::PathBuf::from(&job.owner_home);
-    let config = crate::config::load_for_home(&home);
+    let config = match crate::config::load_for_job(&home, Some(job.owner_uid)) {
+        Ok(config) => config,
+        Err(message) => return WorkerOutcome::Error { message },
+    };
     let work = job.activity_work.then(|| Arc::new(
         crate::agent::tools::activity_work::WorkCheckpointSlot::default()
     ));

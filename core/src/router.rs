@@ -1314,10 +1314,12 @@ fn dispatch_with_stdin_impl(
         return dispatch_app(&args[1..], stdin_data);
     }
     if name == "ai" && args.get(1).is_some_and(|command| command == "infer") {
+        crate::config::current_snapshot().ensure_valid()?;
         return crate::ai::inference::cli(&args[2..], stdin_data.as_deref())
             .map(|value| Some(value.to_string()));
     }
     if name == "ai" && args == ["ai", "chat", "--request-stdin"] {
+        crate::config::current_snapshot().ensure_valid()?;
         return crate::ai::chat::structured_cmd(stdin_data.as_deref())
             .map(|value| Some(value.to_string()));
     }
@@ -1817,6 +1819,7 @@ fn dispatch_agent(args: &[String]) -> Result<Option<String>, String> {
         let interactive = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
         if interactive {
             let config = crate::config::current_snapshot();
+            config.ensure_valid()?;
             let cfg = &config.agent;
             let mut rewritten: Vec<String> = Vec::with_capacity(3);
             rewritten.push(args[0].clone());
@@ -1862,6 +1865,16 @@ fn dispatch_builtin(
     // Operands after -- are data, including an object ID named --schema.
     if app_commands::schema_requested(&cmd_args) {
         return cli_help::show_command_schema(app_name, command);
+    }
+
+    let needs_config = match app_name {
+        "model" => !matches!(command.as_str(), "list" | "catalog" | "unload"),
+        "ai" => matches!(command.as_str(), "chat" | "tool"),
+        "cloud" => command == "run",
+        _ => false,
+    };
+    if needs_config {
+        crate::config::current_snapshot().ensure_valid()?;
     }
 
     let start = std::time::Instant::now();
