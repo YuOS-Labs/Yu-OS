@@ -241,7 +241,7 @@ fn f3_core_issue_bytes(size: usize) {
     let raw = serde_json::to_vec(&statement).unwrap();
     assert_eq!(raw.len(), size);
     let decision = f3_core_decision("ap-17", 9_007_199_254_740_993);
-    let result = issue(42_103, phone, decision, id.clone(), statement);
+    let result = issue(42_103, phone, decision, id.clone(), statement, Issued::now());
     // Remove only this fixture's entry, even when an oversized issue unexpectedly succeeded.
     let stored = CHALLENGES.lock().unwrap().remove(&id);
     if size > 65_536 {
@@ -327,7 +327,7 @@ async fn f3_core_signed_approval(v2: bool) {
     } else {
         let nonce = random_id();
         let statement = json!({"challenge":nonce, "id":id, "reason":"Review\n清单"});
-        issue(owner, phone.clone(), f3_core_decision(&id, review.revision), nonce, statement).unwrap()
+        issue(owner, phone.clone(), f3_core_decision(&id, review.revision), nonce, statement, Issued::now()).unwrap()
     };
     let nonce = reply["challenge"].as_str().unwrap();
     assert!(nonce.len() == 32 && nonce.bytes().all(|byte| byte.is_ascii_hexdigit()));
@@ -643,11 +643,8 @@ async fn f3_core_statement_expires_after_sixty_seconds_on_either_clock() {
     let age = |reply: &Value, elapsed: u64, wall: u64| {
         let mut challenges = CHALLENGES.lock().unwrap();
         let challenge = challenges.get_mut(reply["challenge"].as_str().unwrap()).unwrap();
-        challenge.issued = Instant::now().checked_sub(Duration::from_secs(elapsed)).unwrap();
-        challenge.issued_at = now() - wall;
-        assert!(challenge.is_live(Duration::from_millis(59_999), challenge.issued_at + 59));
-        assert!(!challenge.is_live(Duration::from_secs(60), challenge.issued_at));
-        assert!(!challenge.is_live(Duration::ZERO, challenge.issued_at + 60));
+        let instant = Instant::now().checked_sub(Duration::from_secs(elapsed)).unwrap();
+        challenge.issued = Issued { instant, at: now() - wall };
     };
     for (elapsed, wall) in [(60, 0), (0, 60)] {
         let reply = phone.ask(&id, revision, "allow_once").await.unwrap();
@@ -659,6 +656,66 @@ async fn f3_core_statement_expires_after_sixty_seconds_on_either_clock() {
     age(&reply, 50, 50);
     phone.sign(&reply).await.unwrap();
     assert!(phone.granted());
+}
+
+/// The stored challenge ends exactly when the signed text says it does.
+fn f3_core_assert_same_deadline(reply: &Value) {
+    let statement = f3_core_statement(reply);
+    let expires_at = statement["expires_at"].as_u64().unwrap();
+    let challenges = CHALLENGES.lock().unwrap();
+    let issued = challenges[reply["challenge"].as_str().unwrap()].issued;
+    assert_eq!(statement["issued_at"], issued.at);
+    assert_eq!(expires_at, issued.at + 60);
+    assert!(issued.is_live(Duration::from_millis(59_999), expires_at - 1));
+    assert!(!issued.is_live(Duration::ZERO, expires_at));
+    assert!(!issued.is_live(Duration::from_secs(60), issued.at));
+}
+
+#[tokio::test]
+async fn f3_core_challenges_expire_with_their_own_statement() {
+    use external_agents::tests::{permission, status, Bridge};
+    if f3_core_isolated().await.is_none() {
+        return;
+    }
+    let phone = F3Phone::enroll(f3_core_euid(), Method::Face);
+    let bridge = Bridge::start(phone.owner);
+    let (id, revision) = phone.request("Check");
+    f3_core_assert_same_deadline(&phone.ask(&id, revision, "allow_once").await.unwrap());
+    let request = permission();
+    bridge.answer(200, status(&[request.clone()]));
+    f3_core_assert_same_deadline(&phone.ask_agent(&request["operation_sha256"]).await.unwrap());
+
+    // Time passes between writing the statement and storing its challenge.
+    let agent = || Decision::Agent {
+        session: external_agents::tests::SESSION.into(),
+        request_id: "9f2c".into(),
+        option_id: "once".into(),
+        operation_sha256: "0".repeat(64),
+    };
+    bridge.requests();
+    for decision in [f3_core_decision(&id, revision), agent()] {
+        let issued = Issued { instant: Instant::now(), at: now() - 60 };
+        let nonce = random_id();
+        let statement = Statement::build(issued, "test", &nonce, &phone.phone,
+            PermissionChoice::AllowOnce, json!({"id":"test"})).unwrap();
+        let reply = issue(phone.owner, phone.phone.clone(), decision, nonce, statement, issued).unwrap();
+        f3_core_assert_same_deadline(&reply);
+        assert_eq!(f3_core_code(phone.sign(&reply).await), "approval_expired");
+    }
+    assert!(!phone.granted() && bridge.requests().is_empty());
+}
+
+#[tokio::test]
+async fn f3_core_deleted_agent_session_is_not_pending() {
+    use external_agents::tests::{Bridge, GONE};
+    if f3_core_isolated().await.is_none() {
+        return;
+    }
+    let phone = F3Phone::enroll(f3_core_euid(), Method::Face);
+    let bridge = Bridge::start(phone.owner);
+    bridge.answer(404, GONE);
+    assert_eq!(f3_core_code(phone.ask_agent(&json!("0".repeat(64))).await), "approval_not_pending");
+    assert!(f3_core_no_challenges());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

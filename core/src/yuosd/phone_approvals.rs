@@ -214,6 +214,29 @@ enum Decision {
     },
 }
 
+/// When a statement was issued, read once for its text and its challenge.
+#[derive(Clone, Copy)]
+struct Issued {
+    instant: Instant,
+    at: u64,
+}
+
+impl Issued {
+    fn now() -> Self {
+        Self { instant: Instant::now(), at: now() }
+    }
+
+    fn expires_at(self) -> u64 {
+        self.at + CHALLENGE_SECS
+    }
+
+    /// The monotonic clock stops while the computer sleeps and the wall clock
+    /// can be set back, so the minute must not have passed on either.
+    fn is_live(self, elapsed: Duration, now: u64) -> bool {
+        elapsed < CHALLENGE_LIFETIME && now < self.expires_at()
+    }
+}
+
 /// What the phone signs, as JSON. `subject` holds the fields of the request.
 #[derive(Serialize)]
 struct Statement<'a, T> {
@@ -230,20 +253,20 @@ struct Statement<'a, T> {
 
 impl<'a, T: Serialize> Statement<'a, T> {
     fn build(
+        issued: Issued,
         purpose: &'a str,
         challenge: &'a str,
         phone: &'a Phone,
         choice: PermissionChoice,
         subject: T,
     ) -> Result<Value, String> {
-        let issued_at = now();
         serde_json::to_value(Self {
             purpose,
             challenge,
             phone: &phone.id,
             computer: crate::sysinfo::hostname(),
-            issued_at,
-            expires_at: issued_at + CHALLENGE_SECS,
+            issued_at: issued.at,
+            expires_at: issued.expires_at(),
             choice,
             subject,
         })
@@ -256,15 +279,12 @@ struct Challenge {
     phone: String,
     decision: Decision,
     statement: Vec<u8>,
-    issued: Instant,
-    issued_at: u64,
+    issued: Issued,
 }
 
 impl Challenge {
-    /// The monotonic clock stops while the computer sleeps and the wall clock
-    /// can be set back, so the minute must not have passed on either.
-    fn is_live(&self, elapsed: Duration, now: u64) -> bool {
-        elapsed < CHALLENGE_LIFETIME && now < self.issued_at + CHALLENGE_SECS
+    fn is_live(&self) -> bool {
+        self.issued.is_live(self.issued.instant.elapsed(), now())
     }
 }
 
@@ -567,6 +587,7 @@ fn issue(
     decision: Decision,
     id: String,
     statement: Value,
+    issued: Issued,
 ) -> Result<Value, Refusal> {
     let statement = statement.to_string().into_bytes();
     if statement.len() > MAX_STATEMENT_BYTES {
@@ -575,7 +596,7 @@ fn issue(
     }
     let result = json!({"challenge": id, "statement": URL_SAFE_NO_PAD.encode(&statement)});
     let mut challenges = CHALLENGES.lock().unwrap_or_else(PoisonError::into_inner);
-    challenges.retain(|_, challenge| challenge.is_live(challenge.issued.elapsed(), now()));
+    challenges.retain(|_, challenge| challenge.is_live());
     if challenges.len() >= MAX_CHALLENGES {
         return Err(tr(
             "Too many approvals are waiting for a phone",
@@ -590,8 +611,7 @@ fn issue(
             phone: phone.id,
             decision,
             statement,
-            issued: Instant::now(),
-            issued_at: now(),
+            issued,
         },
     );
     Ok(result)
@@ -629,11 +649,18 @@ pub async fn challenge(params: Value, client: &ClientIdentity) -> Result<Value, 
             review.validate().map_err(|error| error.to_string())?;
             let choice: PermissionChoice = serde_json::from_value(json!(body.choice))
                 .map_err(|_| "unknown permission choice")?;
+            let on_computer =
+                || Refusal::new(ApprovalCode::ComputerOnly, ON_COMPUTER.current());
+            if review.kind != ReviewKind::Capability
+                || review.requires_administrator
+                || !phone.method.allows(choice)
+            {
+                return Err(on_computer());
+            }
             let display = review
                 .capability_display()
                 .map_err(|error| error.to_string())?
-                .filter(|_| !review.requires_administrator && phone.method.allows(choice))
-                .ok_or_else(|| Refusal::new(ApprovalCode::ComputerOnly, ON_COMPUTER.current()))?;
+                .ok_or_else(on_computer)?;
             let decision = ReviewDecision {
                 id: review.id.clone(),
                 revision: body.revision,
@@ -647,9 +674,10 @@ pub async fn challenge(params: Value, client: &ClientIdentity) -> Result<Value, 
                 .validate_for(&review)
                 .map_err(|error| error.to_string())?;
             let id = random_id();
-            let statement =
-                Statement::build("yuos-phone-approval-v2", &id, &phone, choice, display)?;
-            issue(owner, phone, Decision::Review(decision), id, statement)
+            let issued = Issued::now();
+            let purpose = "yuos-phone-approval-v2";
+            let statement = Statement::build(issued, purpose, &id, &phone, choice, display)?;
+            issue(owner, phone, Decision::Review(decision), id, statement, issued)
         },
     )
     .await
@@ -691,7 +719,9 @@ pub async fn challenge_agent(params: Value, client: &ClientIdentity) -> Result<V
                 .ok_or_else(|| Refusal::new(ApprovalCode::ComputerOnly, ON_COMPUTER.current()))?;
             let option_id = option["id"].as_str().ok_or("the request has no option")?;
             let id = random_id();
+            let issued = Issued::now();
             let statement = Statement::build(
+                issued,
                 "yuos-phone-agent-permission-v2",
                 &id,
                 &phone,
@@ -710,7 +740,7 @@ pub async fn challenge_agent(params: Value, client: &ClientIdentity) -> Result<V
                 option_id: option_id.into(),
                 operation_sha256: operation_sha256.into(),
             };
-            issue(owner, phone, decision, id, statement)
+            issue(owner, phone, decision, id, statement, issued)
         },
     )
     .await
@@ -725,7 +755,7 @@ pub async fn sign(params: Value, client: &ClientIdentity) -> Result<Value, Broke
         let challenge = owned.then(|| challenges.remove(id)).flatten();
         drop(challenges);
         let challenge = challenge
-            .filter(|challenge| challenge.is_live(challenge.issued.elapsed(), now()))
+            .filter(Challenge::is_live)
             .ok_or_else(|| Refusal::new(ApprovalCode::Expired, EXPIRED.current()))?;
         let phone = enrolled(owner, &challenge.phone)?;
         verify(

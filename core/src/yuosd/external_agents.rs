@@ -22,6 +22,8 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_ENDPOINT_BYTES: u64 = 4096;
 const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 pub(crate) const PROTOCOL_VERSION: &str = "6";
+pub(crate) const VERSION_HEADER: &str = "x-yuos-agent-protocol-version";
+pub(crate) const OTHER_VERSION: &str = "the desktop Agent bridge answered in another protocol version";
 pub(super) const MALFORMED: &str = "the desktop Agent bridge reply is malformed";
 const MAX_TITLE_CHARS: usize = 60;
 
@@ -91,7 +93,54 @@ fn listener_owner(port: u16) -> Option<u32> {
     })
 }
 
+/// One answer of the bridge, whatever its status.
+struct Reply {
+    status: u16,
+    version: Option<String>,
+    value: Value,
+}
+
+impl Reply {
+    fn accept(self) -> Result<Value, Refusal> {
+        let Self { status, value, .. } = self;
+        if (200..300).contains(&status) {
+            return Ok(value);
+        }
+        let message = value["error"].as_str().map(str::to_owned);
+        Err(Refusal {
+            code: ApprovalCode::of(&value),
+            message: message.unwrap_or_else(|| format!("the desktop Agent bridge refused the request ({status})")),
+        })
+    }
+}
+
 fn call(uid: u32, method: &str, path: &str, body: Option<&Value>) -> Result<Value, Refusal> {
+    exchange(uid, method, path, body)?.accept()
+}
+
+/// Whether an answer about an approval follows this protocol version. A 426
+/// comes from a bridge that speaks another one, and says so in its body.
+pub(crate) fn speaks_version(status: u16, version: Option<&str>) -> bool {
+    status == 426 || version == Some(PROTOCOL_VERSION)
+}
+
+/// Whether the bridge said that the session itself no longer exists, which
+/// also ends every request the session was waiting on.
+pub(crate) fn session_gone(status: u16, error: &Value) -> bool {
+    status == 404 && error["code"] == "not_found"
+}
+
+/// Like [`exchange`], for approvals: the answer must be in our version.
+fn exchange_approval(uid: u32, method: &str, path: &str, body: Option<&Value>) -> Result<Reply, Refusal> {
+    let reply = exchange(uid, method, path, body)?;
+    if speaks_version(reply.status, reply.version.as_deref()) {
+        Ok(reply)
+    } else {
+        Err(OTHER_VERSION.into())
+    }
+}
+
+fn exchange(uid: u32, method: &str, path: &str, body: Option<&Value>) -> Result<Reply, Refusal> {
     let endpoint = endpoint(uid)?;
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, endpoint.port));
     let mut stream = TcpStream::connect_timeout(&address, TIMEOUT).map_err(|_| "the desktop Agent bridge is not reachable")?;
@@ -99,7 +148,7 @@ fn call(uid: u32, method: &str, path: &str, body: Option<&Value>) -> Result<Valu
     stream.set_write_timeout(Some(TIMEOUT)).map_err(|error| error.to_string())?;
     let body = body.map(Value::to_string).unwrap_or_default();
     let request = format!(
-        "{method} /api{path} HTTP/1.0\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\nx-yuos-agent-protocol-version: {PROTOCOL_VERSION}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        "{method} /api{path} HTTP/1.0\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\n{VERSION_HEADER}: {PROTOCOL_VERSION}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
         endpoint.token,
         body.len()
     );
@@ -113,14 +162,13 @@ fn call(uid: u32, method: &str, path: &str, body: Option<&Value>) -> Result<Valu
     let (head, body) = response.split_once("\r\n\r\n").ok_or(MALFORMED)?;
     let status: u16 = head.split_whitespace().nth(1).and_then(|code| code.parse().ok()).unwrap_or(0);
     let value: Value = if body.trim().is_empty() { Value::Null } else { serde_json::from_str(body).unwrap_or(Value::String(body.to_string())) };
-    if !(200..300).contains(&status) {
-        let message = value["error"].as_str().map(str::to_owned);
-        return Err(Refusal {
-            code: ApprovalCode::of(&value),
-            message: message.unwrap_or_else(|| format!("the desktop Agent bridge refused the request ({status})")),
-        });
-    }
-    Ok(value)
+    let version = head
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_once(':'))
+        .find(|(name, _)| name.eq_ignore_ascii_case(VERSION_HEADER))
+        .map(|(_, value)| value.trim().to_string());
+    Ok(Reply { status, version, value })
 }
 
 pub(crate) fn valid_session_id(id: &str) -> Result<(), String> {
@@ -143,15 +191,20 @@ fn owned_session(uid: u32, parent: &str, session: &str) -> Result<Value, String>
 
 /// The permission request `request_id` that `session` is waiting on.
 pub(super) fn pending_permission(uid: u32, session: &str, request_id: &str) -> Result<Value, Refusal> {
+    let not_pending = || Refusal::new(ApprovalCode::NotPending, "the permission request is no longer pending");
     valid_session_id(session)?;
-    let status = call(uid, "GET", &format!("/external-agents/sessions/{session}/status"), None)?;
+    let reply = exchange_approval(uid, "GET", &format!("/external-agents/sessions/{session}/status"), None)?;
+    if session_gone(reply.status, &reply.value) {
+        return Err(not_pending());
+    }
+    let status = reply.accept()?;
     status["pending_permissions"]
         .as_array()
         .ok_or(MALFORMED)?
         .iter()
         .find(|request| request["request_id"].as_str() == Some(request_id))
         .cloned()
-        .ok_or_else(|| Refusal::new(ApprovalCode::NotPending, "the permission request is no longer pending"))
+        .ok_or_else(not_pending)
 }
 
 /// Allow `option_id`, provided the request still describes the operation with
@@ -164,12 +217,13 @@ pub(super) fn decide_permission(
     operation_sha256: &str,
 ) -> Result<(), Refusal> {
     valid_session_id(session)?;
-    call(
+    exchange_approval(
         uid,
         "POST",
         &format!("/external-agents/sessions/{session}/permission"),
         Some(&json!({ "request_id": request_id, "option_id": option_id, "operation_sha256": operation_sha256 })),
-    )
+    )?
+    .accept()
     .map(drop)
 }
 
