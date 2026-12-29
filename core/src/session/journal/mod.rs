@@ -560,6 +560,13 @@ impl MutationBracket {
 /// A failure here means nothing was dispatched: the caller must refuse
 /// the request rather than proceed unrecorded.
 pub fn begin_mutation(start: MutationStart<'_>) -> Result<MutationBracket, JournalError> {
+    if RECOVERY_UNCONFIRMED.load(Ordering::SeqCst) {
+        return Err(JournalError::Integrity(
+            "startup recovery did not complete, so no chain is verified and the unresolved \
+             set is unknown; mutations fail closed until a recovery pass succeeds"
+                .to_string(),
+        ));
+    }
     let operation = OperationId::generate();
     let identity = operation_identity(start.owner_uid, start.route, start.request_key)?;
     let appended = record_classified(
@@ -636,7 +643,14 @@ fn push_field(out: &mut Vec<u8>, value: &[u8]) {
 // ---------------------------------------------------------------------------
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+
+/// Set while the startup pass has failed as a whole. Nothing was verified
+/// and the unresolved set was not rebuilt, so [`begin_mutation`] refuses
+/// every start. Only a later pass that succeeds clears it; nothing is
+/// repaired or reset to get there.
+static RECOVERY_UNCONFIRMED: AtomicBool = AtomicBool::new(false);
 
 /// ([`replay_scope`], route, idempotency digest) of every bracket this
 /// machine has started and not resolved.
@@ -728,21 +742,37 @@ fn owner_of(partition: &Partition) -> Result<u32, JournalError> {
     }
 }
 
-/// Forget unresolved brackets. Used between tests and daemon lifetimes.
+/// The account an existing partition's records belong to.
+///
+/// An owner chain is named after its account. A session's owner is the
+/// one its verified head commits to; a session that was never written, a
+/// quarantined one and one whose head does not verify are all refused
+/// rather than given a default, so an administrative act cannot be filed
+/// under an account the chain does not name.
+pub fn partition_owner(partition: &Partition) -> Result<u32, JournalError> {
+    if let Some(uid) = partition.owner_uid() {
+        return Ok(uid);
+    }
+    if recovery::is_quarantined(partition) {
+        return Err(JournalError::Quarantined(partition.key()));
+    }
+    let anchor = lease()?.load_anchor(partition, 0)?;
+    if anchor.seq == 0 {
+        return Err(JournalError::Integrity(format!(
+            "journal partition {partition} has no committed head to name its owner"
+        )));
+    }
+    Ok(anchor.owner_uid)
+}
+
+/// Forget unresolved brackets. Used between tests, which stand in for
+/// daemon lifetimes. A running daemon never forgets one.
+#[cfg(test)]
 pub fn clear_unresolved() {
     if let Ok(mut guard) = UNRESOLVED.lock() {
         *guard = None;
     }
-}
-
-/// Reset a corrupted or quarantined journal root and re-initialize it cleanly.
-pub fn reset_root() {
-    writer::release_all();
-    clear_unresolved();
-    let dir = root();
-    let _ = std::fs::remove_dir_all(&dir);
-    let _ = crate::storage::ensure_private_dir(&dir);
-    let _ = crate::storage::ensure_private_dir(&dir.join("keys"));
+    RECOVERY_UNCONFIRMED.store(false, Ordering::SeqCst);
 }
 
 /// Record an operator's conclusion about an unresolved mutation.
@@ -901,11 +931,28 @@ fn write_retention_with_reason(
 
 /// Run the startup pass: verify every partition, flag unresolved
 /// brackets, and report what an operator has to resolve.
+///
+/// A pass that fails as a whole verified nothing. It leaves every chain,
+/// head and key exactly as it found them, raises an alarm, and makes
+/// [`begin_mutation`] refuse until a later pass succeeds. Appends that
+/// are not mutation starts, and every read, are unaffected.
 pub fn startup_recovery(detected_by: RecoverySource) -> Result<recovery::Report, JournalError> {
-    let lease = lease()?;
-    let report = recovery::run(&lease, detected_by)?;
-    register_unresolved(&report);
-    Ok(report)
+    match lease().and_then(|lease| recovery::run(&lease, detected_by)) {
+        Ok(report) => {
+            register_unresolved(&report);
+            RECOVERY_UNCONFIRMED.store(false, Ordering::SeqCst);
+            Ok(report)
+        }
+        Err(error) => {
+            RECOVERY_UNCONFIRMED.store(true, Ordering::SeqCst);
+            alarm::raise(
+                alarm::Class::IntegrityFailed,
+                "startup",
+                &format!("session journal recovery did not run: {error}"),
+            );
+            Err(error)
+        }
+    }
 }
 
 #[cfg(test)]

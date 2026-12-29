@@ -233,24 +233,27 @@ pub async fn run(options: ServerOptions) -> Result<(), DaemonError> {
 /// Verify every journal partition and mark mutations a previous daemon
 /// left open.
 ///
+/// The pass runs once and repairs nothing. An orphan stays unresolved,
+/// a partition that does not verify stays quarantined with its bytes in
+/// place, and no chain, head or key is reset or removed on any outcome.
+///
 /// Journalling failing is not a reason to refuse every read, so a
 /// failure here raises an alarm and lets the daemon serve queries;
 /// [`journal::begin`] is what makes durable mutations fail closed while
-/// the chain is unusable.
+/// the chain is unusable, and a pass that failed as a whole leaves every
+/// mutation start refused.
 fn recover_journal() {
     use crate::session::journal;
 
     match journal::startup_recovery(journal::RecoverySource::DaemonStart) {
         Ok(report) => {
             if !report.orphans.is_empty() || !report.quarantined.is_empty() {
-                tracing::warn!(
+                tracing::error!(
                     partitions = report.partitions,
                     orphans = report.orphans.len(),
                     quarantined = report.quarantined.len(),
-                    "resetting corrupted or quarantined session journal on startup"
+                    "session journal recovery needs an operator"
                 );
-                journal::reset_root();
-                let _ = journal::startup_recovery(journal::RecoverySource::DaemonStart);
             } else {
                 tracing::info!(
                     partitions = report.partitions,
@@ -260,9 +263,12 @@ fn recover_journal() {
             }
         }
         Err(error) => {
-            tracing::warn!(%error, "resetting unusable session journal on startup");
-            journal::reset_root();
-            let _ = journal::startup_recovery(journal::RecoverySource::DaemonStart);
+            // The alarm is raised where the failure is recorded. Nothing
+            // is retried or rebuilt here.
+            tracing::error!(
+                class = error.class(),
+                "session journal recovery did not run; durable mutations are refused"
+            );
         }
     }
 }
