@@ -340,31 +340,75 @@ impl App {
     }
 
     fn phone_connect_view(&self) -> Element<'_, Message> {
-        use crate::phone_connect::{Action, State};
         use crate::pages::title;
+        use crate::phone_connect::{Action, Message as Phone, Notice, State};
 
+        let phone = &self.phone_connect;
+        let start = |action| Some(Message::Phone(Phone::Start(action)));
         let mut content = Column::new()
             .spacing(12)
             .padding(24)
             .width(Length::Fill);
         content = content.push(title(fl!("connect-phone")));
 
-        match &self.phone_connect {
+        match &phone.notice {
+            Some(Notice::Connected(name)) => {
+                content = content.push(colored(
+                    fl!("phone-connected", name = name.as_str()),
+                    14.0,
+                    styles::active().primary,
+                ));
+            }
+            Some(Notice::Failed { action, error }) => {
+                content = content
+                    .push(colored(error, 14.0, styles::active().destructive))
+                    .push(text_button(
+                        Some(icons::REFRESH_CW),
+                        fl!("retry"),
+                        Btn::Outline,
+                        32.0,
+                        start(*action),
+                    ));
+            }
+            None => {}
+        }
+
+        if !phone.active() {
+            content = content
+                .push(text(fl!("phone-direct")).size(14.0).font(medium()))
+                .push(muted(fl!("phone-lan-hint"), 14.0))
+                .push(text_button(
+                    Some(icons::WIFI),
+                    fl!("phone-lan-pair"),
+                    Btn::Primary,
+                    36.0,
+                    start(Action::Lan),
+                ))
+                .push(muted(fl!("phone-code-hint"), 14.0))
+                .push(text_button(
+                    Some(icons::LOCK_KEYHOLE),
+                    fl!("phone-code-pair"),
+                    Btn::Outline,
+                    36.0,
+                    start(Action::Code),
+                ))
+                .push(hrule())
+                .push(text(fl!("phone-cloud")).size(14.0).font(medium()));
+        }
+
+        match &phone.state {
             State::Checking => {
                 content = content.push(muted(fl!("phone-checking"), 14.0));
             }
             State::Unbound => {
                 content = content
-                    .push(muted(
-                        fl!("phone-pair-hint"),
-                        14.0,
-                    ))
+                    .push(muted(fl!("phone-pair-hint"), 14.0))
                     .push(text_button(
-                        Some(icons::WIFI),
+                        Some(icons::GLOBE),
                         fl!("phone-pair"),
                         Btn::Primary,
                         36.0,
-                        Some(Message::StartPhonePairing(Action::Pair)),
+                        start(Action::Pair),
                     ));
             }
             State::Bound {
@@ -387,34 +431,26 @@ impl App {
                         )
                     })
                     .push(text_button(
-                        Some(icons::WIFI),
+                        Some(icons::GLOBE),
                         fl!("phone-authorize"),
                         Btn::Primary,
                         36.0,
-                        Some(Message::StartPhonePairing(Action::AuthorizePhone)),
+                        start(Action::AuthorizePhone),
                     ));
             }
-            State::Starting(_) => {
-                content = content
-                    .push(muted(fl!("phone-preparing"), 14.0))
-                    .push(text_button(
-                        None,
-                        fl!("cancel"),
-                        Btn::Outline,
-                        32.0,
-                        Some(Message::CancelPhonePairing),
-                    ));
+            State::Starting => {
+                content = content.push(muted(fl!("phone-preparing"), 14.0));
             }
-            State::WaitingForScan { action, uri }
-            | State::WaitingForPhone { action, uri } => {
+            State::WaitingForScan { action, uri } => {
                 content = content.push(muted(
                     match action {
-                        Action::Pair => fl!("phone-scan-pair"),
                         Action::AuthorizePhone => fl!("phone-scan-authorize"),
+                        Action::Lan => fl!("phone-scan-lan"),
+                        _ => fl!("phone-scan-pair"),
                     },
                     14.0,
                 ));
-                if let Ok(code) = qrcode::QrCode::new(uri.as_bytes()) {
+                if let Ok(code) = qrcode::QrCode::new(uri.as_str().as_bytes()) {
                     let qr = code
                         .render::<qrcode::render::unicode::Dense1x2>()
                         .quiet_zone(true)
@@ -437,37 +473,38 @@ impl App {
                         styles::active().destructive,
                     ));
                 }
-                let waiting_for_phone = matches!(&self.phone_connect, State::WaitingForPhone { .. });
                 content = content.push(muted(
-                    if waiting_for_phone {
-                        fl!("phone-claimed")
+                    if *action == Action::Lan {
+                        fl!("phone-lan-expires")
                     } else {
                         fl!("phone-expires")
                     },
                     13.0,
                 ));
-                content = content.push(text_button(
-                    None,
-                    fl!("cancel"),
-                    Btn::Outline,
-                    32.0,
-                    Some(Message::CancelPhonePairing),
+            }
+            State::WaitingForCode { code, expires_at } => {
+                let time = expires_at
+                    .with_timezone(&chrono::Local)
+                    .format("%H:%M:%S")
+                    .to_string();
+                content = content
+                    .push(muted(fl!("phone-code-enter"), 14.0))
+                    .push(text(code.as_str()).font(Font::MONOSPACE).size(28.0))
+                    .push(muted(fl!("phone-code-expires", time = time.as_str()), 13.0))
+                    .push(muted(fl!("phone-code-serve"), 13.0));
+            }
+            State::WaitingForPhone(action) => {
+                content = content.push(muted(
+                    if *action == Action::Code {
+                        fl!("phone-code-claimed")
+                    } else {
+                        fl!("phone-claimed")
+                    },
+                    14.0,
                 ));
             }
-            State::Connected { name } => {
-                content = content
-                    .push(colored(
-                        fl!("phone-connected", name = name.as_str()),
-                        14.0,
-                        styles::active().primary,
-                    ))
-                    .push(text_button(
-                        Some(icons::WIFI),
-                        fl!("phone-authorize"),
-                        Btn::Primary,
-                        36.0,
-                        Some(Message::StartPhonePairing(Action::AuthorizePhone)),
-                    ));
+            State::Cancelling => {
+                content = content.push(muted(fl!("phone-cancelling"), 14.0));
             }
             State::Failed(error) => {
                 content = content
@@ -482,19 +519,27 @@ impl App {
             }
         }
 
-        let idle = self.phone_connect.action().is_none();
-        if idle && !self.phone_approvals.is_empty() {
+        if phone.active() && !matches!(phone.state, State::Cancelling) {
+            content = content.push(text_button(
+                None,
+                fl!("cancel"),
+                Btn::Outline,
+                32.0,
+                Some(Message::Phone(Phone::Cancel)),
+            ));
+        }
+        if !phone.active() && !phone.approvals.is_empty() {
             content = content.push(text(fl!("phone-approvers")).size(14.0).font(medium()));
-            for phone in &self.phone_approvals {
+            for approval in &phone.approvals {
                 content = content.push(
                     Row::new()
-                        .push(container(text(&phone.name).size(14.0)).width(Length::Fill))
+                        .push(container(text(&approval.name).size(14.0)).width(Length::Fill))
                         .push(text_button(
                             None,
                             fl!("remove"),
                             Btn::Outline,
                             32.0,
-                            Some(Message::RemovePhoneApproval(phone.id.clone())),
+                            Some(Message::Phone(Phone::RemoveApproval(approval.id.clone()))),
                         ))
                         .align_y(Alignment::Center),
                 );

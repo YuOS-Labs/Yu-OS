@@ -173,11 +173,7 @@ pub enum ClipboardPaste {
 #[derive(Debug, Clone)]
 pub enum Message {
     Navigate(Page),
-    StartPhonePairing(phone_connect::Action),
-    CancelPhonePairing,
-    PhoneStatusFetched(Result<phone_connect::Snapshot, String>),
-    RemovePhoneApproval(String),
-    PhonePairing(phone_connect::Event),
+    Phone(phone_connect::Message),
     Pages(pages::Message),
     Automations(automations::Message),
     RunQuickAction(quick_actions::ActionTarget),
@@ -451,9 +447,7 @@ pub struct App {
     /// The spoken reply waits while the user speaks over it.
     voice_hold: tokio::sync::watch::Sender<bool>,
     page: Page,
-    phone_connect: phone_connect::State,
-    phone_approvals: Vec<phone_connect::Approval>,
-    phone_pair_abort: Option<AbortHandle>,
+    phone_connect: phone_connect::PhoneConnect,
     sidebar_open: bool,
     spaces_open: bool,
     expanded_spaces: HashSet<String>,
@@ -560,9 +554,7 @@ impl Application for App {
             voice_hold: Default::default(),
             voice_playback_abort: None,
             page: Page::Chat,
-            phone_connect: phone_connect::State::default(),
-            phone_approvals: Vec::new(),
-            phone_pair_abort: None,
+            phone_connect: phone_connect::PhoneConnect::default(),
             sidebar_open: true,
             spaces_open: true,
             expanded_spaces: HashSet::new(),
@@ -657,6 +649,7 @@ impl Application for App {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        let phone_was_visible = self.phone_visible();
         let task = (|| -> Task<Message> {
         if matches!(
             message,
@@ -691,80 +684,16 @@ impl Application for App {
                     self.voice_prefs = overlay::load_voice_prefs();
                     avatar::set_scale(overlay::monitor_scale());
                 }
-                if page == Page::Phone && self.phone_pair_abort.is_none() {
-                    self.phone_connect = phone_connect::State::Checking;
-                    phone_connect::status_task()
-                } else if page == Page::Phone {
-                    Task::none()
+                if page == Page::Phone {
+                    self.phone_connect.refresh(None)
                 } else if page == Page::Automations {
                     self.automations.load(self.bridge.endpoint().cloned())
                 } else {
                     self.pages.load(page, self.bridge.endpoint().cloned())
                 }
             }
-            Message::StartPhonePairing(action) => {
-                if self.phone_pair_abort.is_some() {
-                    return Task::none();
-                }
-                let (abort, registration) = AbortHandle::new_pair();
-                self.phone_pair_abort = Some(abort);
-                self.phone_connect = phone_connect::State::Starting(action);
-                phone_connect::pair_task(action, registration)
-            }
-            Message::CancelPhonePairing => {
-                if let Some(abort) = self.phone_pair_abort.take() {
-                    abort.abort();
-                }
-                self.phone_connect = phone_connect::State::Checking;
-                phone_connect::status_task()
-            }
-            Message::RemovePhoneApproval(id) => phone_connect::remove_approval_task(id),
-            Message::PhoneStatusFetched(result) => {
-                if self.phone_pair_abort.is_none() {
-                    match result {
-                        Ok(snapshot) => {
-                            self.phone_connect = snapshot.state;
-                            self.phone_approvals = snapshot.approvals;
-                        }
-                        Err(error) => self.phone_connect = phone_connect::State::Failed(error),
-                    }
-                }
-                Task::none()
-            }
-            Message::PhonePairing(event) => {
-                if self.phone_pair_abort.is_none()
-                    || self.phone_connect.action() != Some(event.action())
-                {
-                    return Task::none();
-                }
-                match event {
-                    phone_connect::Event::Qr { action, uri } => {
-                        self.phone_connect = phone_connect::State::WaitingForScan { action, uri };
-                    }
-                    phone_connect::Event::Claimed { action } => {
-                        if let phone_connect::State::WaitingForScan {
-                            action: current_action,
-                            uri,
-                        } = &self.phone_connect
-                        {
-                            if *current_action == action {
-                                self.phone_connect = phone_connect::State::WaitingForPhone {
-                                    action,
-                                    uri: uri.clone(),
-                                };
-                            }
-                        }
-                    }
-                    phone_connect::Event::Finished { result, .. } => {
-                        self.phone_pair_abort = None;
-                        self.phone_connect = match result {
-                            Ok(outcome) => phone_connect::State::Connected { name: outcome.name },
-                            Err(error) => phone_connect::State::Failed(error),
-                        };
-                    }
-                }
-                Task::none()
-            }
+            Message::Phone(message) if self.phone_visible() => self.phone_connect.update(message),
+            Message::Phone(_) => Task::none(),
             Message::Pages(message) => self.pages.update(message, self.bridge.endpoint().cloned()),
             Message::Automations(message) => {
                 self.automations.update(message, self.bridge.endpoint().cloned())
@@ -987,9 +916,7 @@ impl Application for App {
             Message::CloseWindow => {
                 self.live_voice.stop();
                 self.cancel_voice_reply();
-                if let Some(abort) = self.phone_pair_abort.take() {
-                    abort.abort();
-                }
+                self.phone_connect.leave();
                 Task::done(cosmic::Action::Cosmic(cosmic::app::Action::Close))
             }
             Message::HoverSession(index, inside) => {
@@ -2675,6 +2602,11 @@ impl Application for App {
             }
         }
         })();
+        // Session selection, workspace navigation and app commands can all
+        // replace this page without going through Message::Navigate.
+        if phone_was_visible && !self.phone_visible() {
+            self.phone_connect.leave();
+        }
         self.sync_voice_hold();
         if self.flags.overlay {
             self.sync_panel_voice_state();
@@ -2904,6 +2836,13 @@ impl Application for App {
 }
 
 impl App {
+    fn phone_visible(&self) -> bool {
+        self.page == Page::Phone
+            && !self.activities.is_visible()
+            && !self.memory.is_visible()
+            && !self.spaces.is_visible()
+    }
+
     fn update_activities(&mut self, message: activities::Message) -> Task<Message> {
         if matches!(message, activities::Message::Show) { self.memory.hide();self.spaces.hide(); }
         if self.flags.overlay
