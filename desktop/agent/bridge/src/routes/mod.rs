@@ -56,6 +56,10 @@ pub fn api() -> Router<AppState> {
         .route("/external-agents/sessions/:id/status", get(external_agents::status))
         .route("/external-agents/sessions/:id/cancel", post(external_agents::cancel))
         .route("/external-agents/sessions/:id/permission", post(external_agents::permission))
+        .route(
+            "/external-agents/sessions/:id/permissions/:request_id",
+            get(external_agents::permission_details),
+        )
         .route("/external-agents/sessions/:id/model", post(external_agents::model))
         .route("/external-agents/sessions/:id/mode", post(external_agents::mode))
         .route("/nearby",get(nearby::status))

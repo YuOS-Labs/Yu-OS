@@ -11,6 +11,7 @@ use cosmic::{Element, theme, widget};
 use crate::agent_mark::{self, Activity};
 use crate::presented;
 use crate::bridge::{ModelsResponse, SessionSearchHit, ToolCallView, ToolPhase, ToolResultView};
+use crate::external::approval::{self, Body, visible};
 use crate::fl;
 use crate::icons::{self, lucide};
 use crate::session::{ChatMessage, ChatRole, HistoryState, LocalSession, MessageSegment, TokenUsage};
@@ -339,31 +340,75 @@ impl App {
     }
 
     fn phone_connect_view(&self) -> Element<'_, Message> {
-        use crate::phone_connect::{Action, State};
         use crate::pages::title;
+        use crate::phone_connect::{Action, Message as Phone, Notice, State};
 
+        let phone = &self.phone_connect;
+        let start = |action| Some(Message::Phone(Phone::Start(action)));
         let mut content = Column::new()
             .spacing(12)
             .padding(24)
             .width(Length::Fill);
         content = content.push(title(fl!("connect-phone")));
 
-        match &self.phone_connect {
+        match &phone.notice {
+            Some(Notice::Connected(name)) => {
+                content = content.push(colored(
+                    fl!("phone-connected", name = name.as_str()),
+                    14.0,
+                    styles::active().primary,
+                ));
+            }
+            Some(Notice::Failed { action, error }) => {
+                content = content
+                    .push(colored(error, 14.0, styles::active().destructive))
+                    .push(text_button(
+                        Some(icons::REFRESH_CW),
+                        fl!("retry"),
+                        Btn::Outline,
+                        32.0,
+                        start(*action),
+                    ));
+            }
+            None => {}
+        }
+
+        if !phone.active() {
+            content = content
+                .push(text(fl!("phone-direct")).size(14.0).font(medium()))
+                .push(muted(fl!("phone-lan-hint"), 14.0))
+                .push(text_button(
+                    Some(icons::WIFI),
+                    fl!("phone-lan-pair"),
+                    Btn::Primary,
+                    36.0,
+                    start(Action::Lan),
+                ))
+                .push(muted(fl!("phone-code-hint"), 14.0))
+                .push(text_button(
+                    Some(icons::LOCK_KEYHOLE),
+                    fl!("phone-code-pair"),
+                    Btn::Outline,
+                    36.0,
+                    start(Action::Code),
+                ))
+                .push(hrule())
+                .push(text(fl!("phone-cloud")).size(14.0).font(medium()));
+        }
+
+        match &phone.state {
             State::Checking => {
                 content = content.push(muted(fl!("phone-checking"), 14.0));
             }
             State::Unbound => {
                 content = content
-                    .push(muted(
-                        fl!("phone-pair-hint"),
-                        14.0,
-                    ))
+                    .push(muted(fl!("phone-pair-hint"), 14.0))
                     .push(text_button(
-                        Some(icons::WIFI),
+                        Some(icons::GLOBE),
                         fl!("phone-pair"),
                         Btn::Primary,
                         36.0,
-                        Some(Message::StartPhonePairing(Action::Pair)),
+                        start(Action::Pair),
                     ));
             }
             State::Bound {
@@ -386,34 +431,26 @@ impl App {
                         )
                     })
                     .push(text_button(
-                        Some(icons::WIFI),
+                        Some(icons::GLOBE),
                         fl!("phone-authorize"),
                         Btn::Primary,
                         36.0,
-                        Some(Message::StartPhonePairing(Action::AuthorizePhone)),
+                        start(Action::AuthorizePhone),
                     ));
             }
-            State::Starting(_) => {
-                content = content
-                    .push(muted(fl!("phone-preparing"), 14.0))
-                    .push(text_button(
-                        None,
-                        fl!("cancel"),
-                        Btn::Outline,
-                        32.0,
-                        Some(Message::CancelPhonePairing),
-                    ));
+            State::Starting => {
+                content = content.push(muted(fl!("phone-preparing"), 14.0));
             }
-            State::WaitingForScan { action, uri }
-            | State::WaitingForPhone { action, uri } => {
+            State::WaitingForScan { action, uri } => {
                 content = content.push(muted(
                     match action {
-                        Action::Pair => fl!("phone-scan-pair"),
                         Action::AuthorizePhone => fl!("phone-scan-authorize"),
+                        Action::Lan => fl!("phone-scan-lan"),
+                        _ => fl!("phone-scan-pair"),
                     },
                     14.0,
                 ));
-                if let Ok(code) = qrcode::QrCode::new(uri.as_bytes()) {
+                if let Ok(code) = qrcode::QrCode::new(uri.as_str().as_bytes()) {
                     let qr = code
                         .render::<qrcode::render::unicode::Dense1x2>()
                         .quiet_zone(true)
@@ -436,37 +473,38 @@ impl App {
                         styles::active().destructive,
                     ));
                 }
-                let waiting_for_phone = matches!(&self.phone_connect, State::WaitingForPhone { .. });
                 content = content.push(muted(
-                    if waiting_for_phone {
-                        fl!("phone-claimed")
+                    if *action == Action::Lan {
+                        fl!("phone-lan-expires")
                     } else {
                         fl!("phone-expires")
                     },
                     13.0,
                 ));
-                content = content.push(text_button(
-                    None,
-                    fl!("cancel"),
-                    Btn::Outline,
-                    32.0,
-                    Some(Message::CancelPhonePairing),
+            }
+            State::WaitingForCode { code, expires_at } => {
+                let time = expires_at
+                    .with_timezone(&chrono::Local)
+                    .format("%H:%M:%S")
+                    .to_string();
+                content = content
+                    .push(muted(fl!("phone-code-enter"), 14.0))
+                    .push(text(code.as_str()).font(Font::MONOSPACE).size(28.0))
+                    .push(muted(fl!("phone-code-expires", time = time.as_str()), 13.0))
+                    .push(muted(fl!("phone-code-serve"), 13.0));
+            }
+            State::WaitingForPhone(action) => {
+                content = content.push(muted(
+                    if *action == Action::Code {
+                        fl!("phone-code-claimed")
+                    } else {
+                        fl!("phone-claimed")
+                    },
+                    14.0,
                 ));
             }
-            State::Connected { name } => {
-                content = content
-                    .push(colored(
-                        fl!("phone-connected", name = name.as_str()),
-                        14.0,
-                        styles::active().primary,
-                    ))
-                    .push(text_button(
-                        Some(icons::WIFI),
-                        fl!("phone-authorize"),
-                        Btn::Primary,
-                        36.0,
-                        Some(Message::StartPhonePairing(Action::AuthorizePhone)),
-                    ));
+            State::Cancelling => {
+                content = content.push(muted(fl!("phone-cancelling"), 14.0));
             }
             State::Failed(error) => {
                 content = content
@@ -481,19 +519,27 @@ impl App {
             }
         }
 
-        let idle = self.phone_connect.action().is_none();
-        if idle && !self.phone_approvals.is_empty() {
+        if phone.active() && !matches!(phone.state, State::Cancelling) {
+            content = content.push(text_button(
+                None,
+                fl!("cancel"),
+                Btn::Outline,
+                32.0,
+                Some(Message::Phone(Phone::Cancel)),
+            ));
+        }
+        if !phone.active() && !phone.approvals.is_empty() {
             content = content.push(text(fl!("phone-approvers")).size(14.0).font(medium()));
-            for phone in &self.phone_approvals {
+            for approval in &phone.approvals {
                 content = content.push(
                     Row::new()
-                        .push(container(text(&phone.name).size(14.0)).width(Length::Fill))
+                        .push(container(text(&approval.name).size(14.0)).width(Length::Fill))
                         .push(text_button(
                             None,
                             fl!("remove"),
                             Btn::Outline,
                             32.0,
-                            Some(Message::RemovePhoneApproval(phone.id.clone())),
+                            Some(Message::Phone(Phone::RemoveApproval(approval.id.clone()))),
                         ))
                         .align_y(Alignment::Center),
                 );
@@ -2802,36 +2848,136 @@ impl App {
         .into()
     }
 
-    /// Orca's question card: the question, then numbered answer tiles. A pick
-    /// sends at once; the composer below takes any other answer.
-    fn permission_card(permission: &crate::external::PendingPermission) -> Element<'_, Message> {
-        let mut options: Vec<Element<'_, Message>> = Vec::new();
-        for option in &permission.options {
-            let kind = if option.kind.starts_with("allow") { Btn::Primary } else { Btn::Outline };
-            options.push(text_button(
-                None,
-                option.name.clone(),
-                kind,
-                30.0,
-                Some(Message::ExternalPermission(permission.request_id.clone(), Some(option.id.clone()))),
-            ).into());
+    /// The buttons of a permission card: only refusals until the card shows the
+    /// whole operation. Declining needs no option, so a request whose agent
+    /// offers no refusal still gets a button for that.
+    fn permission_answers(permission: &crate::external::PendingPermission) -> Vec<(String, Btn, Message)> {
+        let mut answers: Vec<_> = permission
+            .choices()
+            .map(|option| {
+                let kind = if option.kind.starts_with("allow") { Btn::Primary } else { Btn::Outline };
+                (visible(&option.name).into_owned(), kind, Message::ExternalPermission(permission.answer(Some(option))))
+            })
+            .collect();
+        if !permission.offers_refusal() {
+            answers.push((fl!("external-decline"), Btn::Outline, Message::ExternalPermission(permission.answer(None))));
         }
-        container(
-            Column::new()
+        answers
+    }
+
+    /// A name and its exact value. Long words wrap, so nothing is cut off.
+    fn permission_field<'a>(name: impl Into<std::borrow::Cow<'a, str>> + 'a, value: &'a str) -> Element<'a, Message> {
+        let value = if value.is_empty() {
+            muted(fl!("external-approval-empty"), 12.5)
+        } else {
+            text(value).size(12.5).font(cosmic::font::mono())
+        };
+        Column::new()
+            .push(muted(name, 11.5).wrapping(Wrapping::WordOrGlyph).width(Length::Fill))
+            .push(value.wrapping(Wrapping::WordOrGlyph).width(Length::Fill))
+            .spacing(2)
+            .into()
+    }
+
+    /// The operation an external agent asks to run, whole and scrollable, then
+    /// the answers. The answers stay in view however long the operation is.
+    fn permission_card(permission: &crate::external::PendingPermission) -> Element<'_, Message> {
+        let mut details = Column::new().spacing(8).width(Length::Fill).push(
+            Row::new()
+                .push(lucide(icons::SHIELD_CHECK, 15))
                 .push(
+                    text(permission.heading())
+                        .size(14.0)
+                        .font(semibold())
+                        .wrapping(Wrapping::WordOrGlyph)
+                        .width(Length::Fill),
+                )
+                .spacing(8)
+                .align_y(Alignment::Start),
+        );
+        let mut notes = Column::new().spacing(6).width(Length::Fill);
+        match &permission.body {
+            Body::Unread | Body::Reading(_) => notes = notes.push(muted(fl!("external-approval-loading"), 12.0)),
+            Body::TooLong => notes = notes.push(muted(fl!("external-approval-too-long"), 12.0)),
+            Body::Failed(error) => {
+                let retry = Message::ExternalApproval(approval::Message::Retry(permission.card()));
+                notes = notes.push(
                     Row::new()
-                        .push(lucide(icons::SHIELD_CHECK, 15))
-                        .push(text(permission.title.clone()).size(14.0).font(semibold()).width(Length::Fill))
+                        .push(muted(error.as_str(), 12.0).width(Length::Fill))
+                        .push(text_button(None, fl!("retry"), Btn::Outline, 26.0, Some(retry)))
                         .spacing(8)
                         .align_y(Alignment::Center),
+                );
+            }
+            Body::Shown(operation) => {
+                details = details
+                    .push(Self::permission_field(fl!("external-approval-kind"), &operation.kind))
+                    .push(Self::permission_field(fl!("external-approval-tool-call"), &operation.tool_call_id));
+                for (name, value) in &operation.fields {
+                    details = details.push(Self::permission_field(name.as_str(), value));
+                }
+                if operation.incomplete {
+                    notes = notes.push(text(fl!("external-approval-incomplete")).size(12.0));
+                }
+                notes = notes.push(muted(fl!("external-approval-fields", count = operation.fields.len()), 12.0));
+            }
+        }
+        if let Some(problem) = &permission.problem {
+            notes = notes.push(text(problem.as_str()).size(12.0));
+        }
+        let answers: Vec<Element<'_, Message>> = Self::permission_answers(permission)
+            .into_iter()
+            .map(|(label, kind, message)| {
+                text_button(None, label, kind, 30.0, (!permission.sending).then_some(message)).into()
+            })
+            .collect();
+        let card = container(
+            Column::new()
+                .push(
+                    container(scrollable(container(details).padding([0, 12, 0, 0])).width(Length::Fill))
+                        .max_height(200.0),
                 )
-                .push(widget::flex_row(options).column_spacing(8).row_spacing(8))
+                .push(notes)
+                .push(widget::flex_row(answers).column_spacing(8).row_spacing(8))
                 .spacing(10)
                 .padding(14),
         )
         .width(Length::Fill)
-        .class(theme::Container::custom(styles::question_card))
-        .into()
+        .class(theme::Container::custom(styles::question_card));
+        // A changed request is a new widget: it starts at the top, and a press
+        // that began on the old buttons does not count.
+        widget::id_container(card, widget::Id::new(format!("external-approval-{}", permission.serial()))).into()
+    }
+
+    /// All pending permission cards, which scroll together when they do not fit.
+    fn permission_cards(state: &crate::external::ExternalState) -> Option<Element<'_, Message>> {
+        let mut cards = Column::new().spacing(8).width(Length::Fill);
+        if let Some(notice) = &state.notice {
+            let dismiss = Message::ExternalApproval(approval::Message::Dismiss(state.id.clone()));
+            cards = cards.push(
+                Row::new()
+                    .push(container(Self::warning_card(notice)).width(Length::Fill))
+                    .push(icon_button(icons::X, 12, 22.0, Btn::Ghost, Some(dismiss)))
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+            );
+        }
+        let unconfirmed = state.unconfirmed_answers();
+        if let Some(can_retry) = unconfirmed {
+            let retry = Message::ExternalApproval(approval::Message::Recheck(state.id.clone()));
+            cards = cards.push(
+                Row::new()
+                    .push(text(fl!("external-approval-unconfirmed")).size(12.0).width(Length::Fill))
+                    .push(text_button(None, fl!("retry"), Btn::Outline, 26.0, can_retry.then_some(retry)))
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+            );
+        }
+        for permission in &state.permissions {
+            cards = cards.push(Self::permission_card(permission));
+        }
+        (state.notice.is_some() || unconfirmed.is_some() || !state.permissions.is_empty())
+            .then(|| container(scrollable(cards).width(Length::Fill)).max_height(320.0).into())
     }
 
     fn question_card(question: presented::Question) -> Element<'static, Message> {
@@ -3364,8 +3510,8 @@ impl App {
                     .class(theme::Container::custom(styles::card)),
                 );
             }
-            for permission in &state.permissions {
-                content = content.push(Self::permission_card(permission));
+            if let Some(cards) = Self::permission_cards(state) {
+                content = content.push(cards);
             }
             if !state.ready && !external_running {
                 content = content.push(

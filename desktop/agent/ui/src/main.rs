@@ -174,11 +174,7 @@ pub enum ClipboardPaste {
 #[derive(Debug, Clone)]
 pub enum Message {
     Navigate(Page),
-    StartPhonePairing(phone_connect::Action),
-    CancelPhonePairing,
-    PhoneStatusFetched(Result<phone_connect::Snapshot, String>),
-    RemovePhoneApproval(String),
-    PhonePairing(phone_connect::Event),
+    Phone(phone_connect::Message),
     Pages(pages::Message),
     Automations(automations::Message),
     RunQuickAction(quick_actions::ActionTarget),
@@ -210,8 +206,11 @@ pub enum Message {
     NewExternalAgentSession(String),
     ExternalAgentsFetched(Result<Vec<yuos_agent_protocol::ExternalAgentInfo>, String>),
     ExternalSessionsFetched(Result<Vec<yuos_agent_protocol::ExternalSession>, String>, Option<String>),
-    ExternalEvent(String, yuos_agent_protocol::ExternalEvent),
-    ExternalPermission(String, Option<String>),
+    ExternalStream(external::StreamUpdate),
+    ExternalPermission(external::approval::Answer),
+    ExternalApproval(external::approval::Message),
+    /// The reply of the bridge at this endpoint.
+    ExternalApprovalReply(BridgeEndpoint, external::approval::Message),
     ExternalSelectModel(String),
     ExternalSelectMode(String),
     ExternalRemoveQueued(String),
@@ -463,9 +462,7 @@ pub struct App {
     /// The spoken reply waits while the user speaks over it.
     voice_hold: tokio::sync::watch::Sender<bool>,
     page: Page,
-    phone_connect: phone_connect::State,
-    phone_approvals: Vec<phone_connect::Approval>,
-    phone_pair_abort: Option<AbortHandle>,
+    phone_connect: phone_connect::PhoneConnect,
     sidebar_open: bool,
     spaces_open: bool,
     expanded_spaces: HashSet<String>,
@@ -573,9 +570,7 @@ impl Application for App {
             voice_hold: Default::default(),
             voice_playback_abort: None,
             page: Page::Chat,
-            phone_connect: phone_connect::State::default(),
-            phone_approvals: Vec::new(),
-            phone_pair_abort: None,
+            phone_connect: phone_connect::PhoneConnect::default(),
             sidebar_open: true,
             spaces_open: true,
             expanded_spaces: HashSet::new(),
@@ -670,6 +665,7 @@ impl Application for App {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        let phone_was_visible = self.phone_visible();
         let task = (|| -> Task<Message> {
         if matches!(
             message,
@@ -704,80 +700,16 @@ impl Application for App {
                     self.voice_prefs = overlay::load_voice_prefs();
                     avatar::set_scale(overlay::monitor_scale());
                 }
-                if page == Page::Phone && self.phone_pair_abort.is_none() {
-                    self.phone_connect = phone_connect::State::Checking;
-                    phone_connect::status_task()
-                } else if page == Page::Phone {
-                    Task::none()
+                if page == Page::Phone {
+                    self.phone_connect.refresh(None)
                 } else if page == Page::Automations {
                     self.automations.load(self.bridge.endpoint().cloned())
                 } else {
                     self.pages.load(page, self.bridge.endpoint().cloned())
                 }
             }
-            Message::StartPhonePairing(action) => {
-                if self.phone_pair_abort.is_some() {
-                    return Task::none();
-                }
-                let (abort, registration) = AbortHandle::new_pair();
-                self.phone_pair_abort = Some(abort);
-                self.phone_connect = phone_connect::State::Starting(action);
-                phone_connect::pair_task(action, registration)
-            }
-            Message::CancelPhonePairing => {
-                if let Some(abort) = self.phone_pair_abort.take() {
-                    abort.abort();
-                }
-                self.phone_connect = phone_connect::State::Checking;
-                phone_connect::status_task()
-            }
-            Message::RemovePhoneApproval(id) => phone_connect::remove_approval_task(id),
-            Message::PhoneStatusFetched(result) => {
-                if self.phone_pair_abort.is_none() {
-                    match result {
-                        Ok(snapshot) => {
-                            self.phone_connect = snapshot.state;
-                            self.phone_approvals = snapshot.approvals;
-                        }
-                        Err(error) => self.phone_connect = phone_connect::State::Failed(error),
-                    }
-                }
-                Task::none()
-            }
-            Message::PhonePairing(event) => {
-                if self.phone_pair_abort.is_none()
-                    || self.phone_connect.action() != Some(event.action())
-                {
-                    return Task::none();
-                }
-                match event {
-                    phone_connect::Event::Qr { action, uri } => {
-                        self.phone_connect = phone_connect::State::WaitingForScan { action, uri };
-                    }
-                    phone_connect::Event::Claimed { action } => {
-                        if let phone_connect::State::WaitingForScan {
-                            action: current_action,
-                            uri,
-                        } = &self.phone_connect
-                        {
-                            if *current_action == action {
-                                self.phone_connect = phone_connect::State::WaitingForPhone {
-                                    action,
-                                    uri: uri.clone(),
-                                };
-                            }
-                        }
-                    }
-                    phone_connect::Event::Finished { result, .. } => {
-                        self.phone_pair_abort = None;
-                        self.phone_connect = match result {
-                            Ok(outcome) => phone_connect::State::Connected { name: outcome.name },
-                            Err(error) => phone_connect::State::Failed(error),
-                        };
-                    }
-                }
-                Task::none()
-            }
+            Message::Phone(message) if self.phone_visible() => self.phone_connect.update(message),
+            Message::Phone(_) => Task::none(),
             Message::Pages(message) => self.pages.update(message, self.bridge.endpoint().cloned()),
             Message::Automations(message) => {
                 self.automations.update(message, self.bridge.endpoint().cloned())
@@ -920,19 +852,46 @@ impl Application for App {
                 self.sessions.select(previous);
                 self.update(Message::SelectSession(index))
             }
-            Message::ExternalEvent(id, event) => {
+            Message::ExternalStream(update) => {
+                let id = update.session.clone();
                 let active = self.active_session().and_then(|session| session.external_id()) == Some(id.as_str());
-                if self.sessions.apply_external(&id, event) && active {
-                    self.snap_bottom()
-                } else {
-                    Task::none()
+                let received = external::receive(&mut self.bridge, &mut self.sessions, update);
+                let read = self.read_approvals(&id);
+                match received {
+                    external::Received::Changed if active => Task::batch([self.snap_bottom(), read]),
+                    external::Received::BridgeLost => Task::batch([effects::connect_bridge(), read]),
+                    _ => read,
                 }
             }
-            Message::ExternalPermission(request_id, option_id) => self.external_action(
-                reqwest::Method::POST,
-                "permission".into(),
-                Some(serde_json::json!({"request_id": request_id, "option_id": option_id})),
-            ),
+            Message::ExternalPermission(answer) => {
+                let Some(endpoint) = self.bridge.endpoint().cloned() else {
+                    self.error = Some(fl!("bridge-offline"));
+                    return Task::none();
+                };
+                let external = self.sessions.external_mut(&answer.card.session);
+                let Some(decision) = external.and_then(|external| external.decide(&answer)) else {
+                    return Task::none();
+                };
+                let used = endpoint.clone();
+                Task::perform(external::approval::submit(endpoint, answer.card, decision), move |message| {
+                    cosmic::Action::App(Message::ExternalApprovalReply(used, message))
+                })
+            }
+            Message::ExternalApprovalReply(used, message) => {
+                let connect = if external::approval::lost_bridge(&mut self.bridge, &used, &message) {
+                    effects::connect_bridge()
+                } else {
+                    Task::none()
+                };
+                Task::batch([connect, self.update(Message::ExternalApproval(message))])
+            }
+            Message::ExternalApproval(message) => {
+                let session = message.session().to_owned();
+                if let Some(external) = self.sessions.external_mut(&session) {
+                    external.update_approval(message);
+                }
+                self.read_approvals(&session)
+            }
             Message::ExternalSelectModel(value) => {
                 self.external_menu = None;
                 self.external_action(
@@ -973,9 +932,7 @@ impl Application for App {
             Message::CloseWindow => {
                 self.live_voice.stop();
                 self.cancel_voice_reply();
-                if let Some(abort) = self.phone_pair_abort.take() {
-                    abort.abort();
-                }
+                self.phone_connect.leave();
                 Task::done(cosmic::Action::Cosmic(cosmic::app::Action::Close))
             }
             Message::HoverSession(index, inside) => {
@@ -2689,6 +2646,11 @@ impl Application for App {
             }
         }
         })();
+        // Session selection, workspace navigation and app commands can all
+        // replace this page without going through Message::Navigate.
+        if phone_was_visible && !self.phone_visible() {
+            self.phone_connect.leave();
+        }
         self.sync_voice_hold();
         if self.flags.overlay {
             self.sync_panel_voice_state();
@@ -2740,8 +2702,7 @@ impl Application for App {
             )
         {
             subscriptions.push(
-                external::subscription(endpoint, id.to_string())
-                    .map(|(id, event)| Message::ExternalEvent(id, event)),
+                external::subscription(endpoint, id.to_string()).map(Message::ExternalStream),
             );
         }
         if self.flags.overlay {
@@ -2930,6 +2891,13 @@ impl Application for App {
 }
 
 impl App {
+    fn phone_visible(&self) -> bool {
+        self.page == Page::Phone
+            && !self.activities.is_visible()
+            && !self.memory.is_visible()
+            && !self.spaces.is_visible()
+    }
+
     fn update_activities(&mut self, message: activities::Message) -> Task<Message> {
         if matches!(message, activities::Message::Show) { self.memory.hide();self.spaces.hide(); }
         if self.flags.overlay
@@ -3766,6 +3734,21 @@ impl App {
             },
             |result| cosmic::Action::App(Message::ExternalSessionsFetched(result.map_err(|error| format!("{error:#}")), None)),
         )
+    }
+
+    /// Read the operations that the cards of `session` still miss.
+    fn read_approvals(&mut self, session: &str) -> Task<Message> {
+        let (Some(endpoint), Some(external)) =
+            (self.bridge.endpoint().cloned(), self.sessions.external_mut(session))
+        else {
+            return Task::none();
+        };
+        Task::batch(external.approvals_to_read().into_iter().map(|read| {
+            let used = endpoint.clone();
+            Task::perform(external::approval::load(endpoint.clone(), read), move |message| {
+                cosmic::Action::App(Message::ExternalApprovalReply(used, message))
+            })
+        }))
     }
 
     /// POST/DELETE a sub-path of the active external session.

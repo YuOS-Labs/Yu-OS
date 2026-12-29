@@ -183,10 +183,11 @@ fn bundled_schema_exposes_repeatables_choices_and_stdin() {
         &std::fs::read_to_string(app_sources::app_dir("calendar").join("app.json")).unwrap(),
     )
     .unwrap();
-    let schema = operation_schema(&calendar.operations["today"]);
+    let schema = tool_schema(mcp_tool_for_command(&calendar, "list").unwrap());
+    assert_eq!(schema["parameters"][3]["name"], "provider");
     assert_eq!(
-        schema["parameters"][0]["enum"],
-        serde_json::json!(["local", "google", "outlook"])
+        schema["parameters"][3]["enum"],
+        serde_json::json!(["local", "google", "outlook", "caldav", "feed"])
     );
 
     let doc = load("doc");

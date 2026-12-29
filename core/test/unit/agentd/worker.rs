@@ -525,7 +525,7 @@ fn activity_denial_precedes_consent_and_standing_caps_do_not_bypass_exact_confir
 }
 
 #[test]
-fn boundary_budget_is_4096_and_does_not_spend_the_128_consent_budget() {
+fn boundary_budget_is_4096_and_does_not_spend_the_consent_budget() {
     let (mut gateway, mut rx) = gateway();
     gateway.activity_checks = true;
     gateway
@@ -539,7 +539,7 @@ fn boundary_budget_is_4096_and_does_not_spend_the_128_consent_budget() {
     assert_eq!(gateway.state.asks_used.load(Ordering::SeqCst), 0);
     assert!(rx.try_recv().is_err());
     assert_eq!(protocol::MAX_BOUNDARY_CHECKS, 4096);
-    assert_eq!(protocol::MAX_APPROVAL_ASKS, 128);
+    assert_eq!(protocol::MAX_APPROVAL_ASKS, 4096);
 }
 
 #[tokio::test]

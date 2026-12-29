@@ -1,27 +1,38 @@
-//! `yu cloud`: bind this computer to a Yu account so the owner's phones can
-//! reach the agent API through the end-to-end encrypted yuos-cloud relay.
+//! `yu cloud`: let the owner's phones reach the agent API, end-to-end
+//! encrypted, directly or through the yuos-cloud relay of a Yu account.
 
+mod direct;
 mod push;
 mod relay;
+mod serve;
+mod state;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::yuosd::routes::Command;
+pub(crate) use serve::with_phones;
+use state::{load_config, save_config, Channel, Progress};
 
 /// Set by release builds; other builds pass `--server`.
 const DEFAULT_SERVER: Option<&str> = option_env!("YUOS_CLOUD_SERVER");
 const SERVICE: &str = "yuos-cloud.service";
-const PAIRING_TTL_SECS: u64 = 600;
+const PAIRING_EXPIRED: &str = "pairing expired; run the command again";
+/// One whole request, from connecting to the end of the response.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const DELETE_TIMEOUT: Duration = Duration::from_secs(10);
+const LEGACY_PAIRING: &str =
+    "this computer was paired by an earlier version of Yu OS; pair it with the phone again";
 const NOISE_IK: &str = "Noise_IK_25519_ChaChaPoly_SHA256";
 
-#[derive(Clone, Serialize, Deserialize)]
+/// This computer's identity together with its cloud binding.
+#[derive(Clone, Serialize)]
 struct Config {
     server: String,
     name: String,
@@ -37,12 +48,6 @@ impl Config {
     }
 }
 
-#[derive(Serialize, Deserialize)]
-struct PendingSecret {
-    secret: String,
-    expires_at: u64,
-}
-
 pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -53,32 +58,30 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
         "authorize-phone" => runtime.block_on(authorize_phone(args)),
         "status" => runtime.block_on(status()),
         "remove-approval" => runtime.block_on(remove_approval(args)),
-        "unpair" => runtime.block_on(unpair()),
+        "remove-phone" => remove_phone(args),
+        "unpair" => runtime.block_on(unpair(args)),
         "run" => runtime.block_on(run_connector()),
         other => Err(format!(
-            "unknown cloud command: {other} (pair, authorize-phone, status, remove-approval, unpair, run)"
+            "unknown cloud command: {other} (pair, authorize-phone, status, remove-approval, remove-phone, unpair, run)"
         )),
     }
 }
 
-/// The per-user service: idle while this computer is unbound, then keeps it
-/// on the relay. Binding is picked up within seconds.
+/// The per-user service: idle until this computer is paired in any way.
+/// Changes are picked up within seconds.
 async fn run_connector() -> Result<Value, String> {
     crate::i18n::follow_system_language();
-    loop {
-        match load_config()? {
-            Some(config) => {
-                relay::run(config).await?;
-            }
-            None => tokio::time::sleep(Duration::from_secs(2)).await,
-        }
-    }
+    relay::run().await
 }
 
 async fn pair(args: &[String]) -> Result<Value, String> {
     let mut server = DEFAULT_SERVER.map(String::from);
-    let mut name = crate::sysinfo::hostname();
+    let mut name = None;
     let mut json_events = false;
+    let mut lan = false;
+    let mut code = false;
+    let mut url = None;
+    let mut own_server = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -86,20 +89,45 @@ async fn pair(args: &[String]) -> Result<Value, String> {
                 json_events = true;
                 i += 1;
             }
+            "--lan" => {
+                lan = true;
+                i += 1;
+            }
+            "--code" => {
+                code = true;
+                i += 1;
+            }
+            "--url" => {
+                url = Some(args.get(i + 1).ok_or("--url needs a value")?.clone());
+                i += 2;
+            }
             "--server" => {
+                own_server = true;
                 let value = args.get(i + 1).ok_or_else(|| format!("{} needs a value", args[i]))?;
                 server = Some(value.trim_end_matches('/').to_string());
                 i += 2;
             }
             "--name" => {
                 let value = args.get(i + 1).ok_or_else(|| format!("{} needs a value", args[i]))?;
-                name = value.clone();
+                name = Some(value.clone());
                 i += 2;
             }
             other => return Err(format!("unknown flag for `pair`: {other}")),
         }
     }
-    let server = server.ok_or("this build has no Yu cloud server; pass --server URL")?;
+    if usize::from(lan) + usize::from(code) + usize::from(own_server) > 1 {
+        return Err("use only one of --lan, --code and --server".into());
+    }
+    if url.is_some() && !code {
+        return Err("--url is the address of `yu agent serve` and needs --code".into());
+    }
+    if code {
+        return direct::pair_code(name.as_deref(), url.as_deref(), json_events).await;
+    }
+    if lan {
+        return direct::pair_lan(name.as_deref(), json_events).await;
+    }
+    let server = server.ok_or("this build has no Yu cloud server; pass --server URL, or use --lan or --code")?;
     if load_config()?.is_some() {
         return Err(
             "this computer is already bound; use `yu cloud authorize-phone` to add a phone or `yu cloud unpair` first"
@@ -107,18 +135,17 @@ async fn pair(args: &[String]) -> Result<Value, String> {
         );
     }
 
-    let keypair = snow::Builder::new(noise_params(NOISE_IK))
-        .generate_keypair()
-        .map_err(|error| format!("generate key: {error}"))?;
+    let identity = state::ensure_identity(name.as_deref())?;
     let secret = random_secret()?;
     let created: Value = send(
         reqwest::Client::new()
             .post(format!("{server}/v1/pairings"))
             .json(&json!({
-                "name": name,
-                "pc_public_key": b64(&keypair.public),
+                "name": identity.name,
+                "pc_public_key": identity.public_key,
                 "bind_secret_hash": b64(&Sha256::digest(secret)),
             })),
+        REQUEST_TIMEOUT,
     )
     .await?;
     let field = |key: &str| {
@@ -127,20 +154,25 @@ async fn pair(args: &[String]) -> Result<Value, String> {
             .map(String::from)
             .ok_or_else(|| format!("server response is missing {key}"))
     };
+    let pairing_id = field("pairing_id")?;
     let config = Config {
         server,
-        name,
+        name: identity.name,
         device_id: field("device_id")?,
         device_secret: field("device_secret")?,
-        public_key: b64(&keypair.public),
-        private_key: b64(&keypair.private),
+        public_key: identity.public_key,
+        private_key: identity.private_key,
     };
     save_config(&config)?;
-    let result = authorize(&config, &field("pairing_id")?, &secret, json_events).await;
-    if matches!(result, Err(ref error) if error.contains("expired")) {
-        let _ = std::fs::remove_dir_all(dir());
+    let result = authorize(&config, &pairing_id, &secret, json_events).await;
+    if matches!(&result, Ok(value) if value["status"] == "authorized") {
+        return result;
     }
-    result
+    if let Err(error) = state::abandon_cloud_pairing(&config.device_id, &secret) {
+        eprintln!("yu cloud: remove the failed binding: {error}");
+    }
+    // Claimed, but no phone completed the handshake in time.
+    result.and(Err(PAIRING_EXPIRED.into()))
 }
 
 async fn authorize_phone(args: &[String]) -> Result<Value, String> {
@@ -151,11 +183,12 @@ async fn authorize_phone(args: &[String]) -> Result<Value, String> {
     };
     let config = load_config()?.ok_or("this computer is not bound; run `yu cloud pair`")?;
     let secret = random_secret()?;
-    let created: Value = send(
+    let created: Value = send_bound(
+        &config,
         reqwest::Client::new()
             .post(format!("{}/v1/devices/{}/pairings", config.server, config.device_id))
-            .header("authorization", config.authorization())
             .json(&json!({ "bind_secret_hash": b64(&Sha256::digest(secret)) })),
+        REQUEST_TIMEOUT,
     )
     .await?;
     let pairing_id = created["pairing_id"].as_str().ok_or("server response is missing pairing_id")?;
@@ -170,38 +203,39 @@ async fn authorize(
     secret: &[u8; 32],
     json_events: bool,
 ) -> Result<Value, String> {
-    let expires_at = now() + PAIRING_TTL_SECS;
-    let encoded = b64(secret);
-    update_pending(|pending| {
-        pending.push(PendingSecret { secret: encoded.clone(), expires_at });
-    })?;
-    let uri = format!("yuos://bind?p={pairing_id}&k={}&t={encoded}", config.public_key);
+    let expires_at = state::issue_cloud_secret(&config.device_id, secret)?;
+    let progress = || state::cloud_progress(&config.device_id, secret, expires_at);
+    let uri = format!("yuos://bind?p={pairing_id}&k={}&t={}", config.public_key, b64(secret));
     if json_events {
         println!("{}", json!({ "event": "pairing_qr", "uri": uri }));
     } else {
-        let code = qrcode::QrCode::new(uri.as_bytes()).map_err(|error| format!("QR: {error}"))?;
-        eprintln!(
-            "\nScan with the Yu app (Computers → Add computer):\n\n{}\n\n{uri}\n",
-            code.render::<qrcode::render::unicode::Dense1x2>()
-                .quiet_zone(true)
-                .build()
-        );
+        show_qr("Scan with the Yu app (Computers → Add computer):", &uri)?;
     }
 
     let client = reqwest::Client::new();
     loop {
-        let status: Value = send(
-            client
-                .get(format!("{}/v1/pairings/{pairing_id}", config.server))
-                .header("authorization", config.authorization()),
+        let left = expires_at.saturating_sub(now());
+        if left == 0 {
+            return Err(PAIRING_EXPIRED.into());
+        }
+        let status = send_bound(
+            config,
+            client.get(format!("{}/v1/pairings/{pairing_id}", config.server)),
+            REQUEST_TIMEOUT.min(Duration::from_secs(left)),
         )
-        .await?;
+        .await;
+        // A request cut off by the deadline failed because the pairing ended.
+        let status = match status {
+            Err(_) if now() >= expires_at => return Err(PAIRING_EXPIRED.into()),
+            status => status?,
+        };
         if status["claimed"].as_bool() == Some(true) {
             break;
         }
         if status["expired"].as_bool() == Some(true) || now() >= expires_at {
-            return Err("pairing expired; run the command again".into());
+            return Err(PAIRING_EXPIRED.into());
         }
+        progress()?;
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
     if json_events {
@@ -209,27 +243,40 @@ async fn authorize(
     } else {
         eprintln!("Claimed. Waiting for the phone to connect…");
     }
-    // Lingering starts this user's services at boot, so the computer stays
-    // on the relay with nobody signed in.
-    let uid = unsafe { libc::getuid() }.to_string();
-    if let Err(error) = command("loginctl", &["--no-ask-password", "enable-linger", &uid]) {
-        eprintln!("yu cloud: enable-linger: {error}; the computer connects only while you are signed in");
-    }
-    let _ = command("systemctl", &["--user", "start", SERVICE]);
+    start_connector();
 
-    let mut status = "claimed";
-    while now() < expires_at {
-        if !load_pending()?.iter().any(|entry| entry.secret == encoded) {
-            status = "authorized";
-            break;
+    let status = loop {
+        // Read before the check, so that a use just before expiry is seen.
+        let expired = now() >= expires_at;
+        match progress()? {
+            Progress::Authorized => break "authorized",
+            Progress::Waiting if expired => break "claimed",
+            Progress::Waiting => tokio::time::sleep(Duration::from_secs(1)).await,
         }
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }
+    };
     Ok(json!({
         "status": status,
         "name": config.name,
         "device_id": config.device_id,
     }))
+}
+
+fn show_qr(prompt: &str, uri: &str) -> Result<(), String> {
+    let code = qrcode::QrCode::new(uri.as_bytes()).map_err(|error| format!("QR: {error}"))?;
+    let image = code.render::<qrcode::render::unicode::Dense1x2>().quiet_zone(true).build();
+    eprintln!("\n{prompt}\n\n{image}\n\n{uri}\n");
+    Ok(())
+}
+
+/// Starts the connector, now and at every boot.
+fn start_connector() {
+    // Lingering starts this user's services at boot, so phones reach the
+    // computer with nobody signed in.
+    let uid = unsafe { libc::getuid() }.to_string();
+    if let Err(error) = command("loginctl", &["--no-ask-password", "enable-linger", &uid]) {
+        eprintln!("yu cloud: enable-linger: {error}; phones can connect only while you are signed in");
+    }
+    let _ = command("systemctl", &["--user", "start", SERVICE]);
 }
 
 /// Phones allowed to approve requests; they need no cloud binding.
@@ -247,42 +294,136 @@ async fn remove_approval(args: &[String]) -> Result<Value, String> {
 
 async fn status() -> Result<Value, String> {
     let approvals = approvals().await.unwrap_or_else(|_| json!([]));
-    let Some(config) = load_config()? else {
-        return Ok(json!({ "bound": false, "approvals": approvals }));
-    };
-    let phones: Vec<String> = load_phones()?
-        .iter()
-        .map(|key| hex::encode(&Sha256::digest(key.as_bytes())[..6]))
-        .collect();
-    Ok(json!({
-        "bound": true,
-        "server": config.server,
-        "name": config.name,
-        "device_id": config.device_id,
-        "phones": phones,
-        "approvals": approvals,
-        "service": command("systemctl", &["--user", "is-active", SERVICE]).unwrap_or_else(|error| error),
-    }))
+    let cleanup = !state::ended_bindings()?.is_empty();
+    let mut status = json!({ "bound": false, "approvals": approvals });
+    if let Some(identity) = state::load_identity()? {
+        let phones = state::load_phones()?;
+        let fingerprints: Vec<String> =
+            phones.iter().map(|phone| fingerprint(&phone.public_key)).collect();
+        let authorizations: Vec<Value> = phones
+            .iter()
+            .map(|phone| {
+                json!({
+                    "id": fingerprint(&phone.public_key),
+                    "via": phone.via,
+                    "added_at": phone.added_at,
+                })
+            })
+            .collect();
+        status["name"] = json!(identity.name);
+        status["phones"] = json!(fingerprints);
+        status["authorizations"] = json!(authorizations);
+        status["lan"] = json!(state::lan_is_announced()?);
+        status["serve"] = json!(state::serve_is_announced()?);
+        status["service"] =
+            json!(command("systemctl", &["--user", "is-active", SERVICE]).unwrap_or_else(|error| error));
+    }
+    if state::is_legacy()? {
+        status["message"] = json!(LEGACY_PAIRING);
+    }
+    if let Some(config) = load_config()? {
+        status["bound"] = json!(true);
+        status["server"] = json!(config.server);
+        status["device_id"] = json!(config.device_id);
+    }
+    if cleanup {
+        status["cloud_cleanup"] = json!("pending");
+    }
+    Ok(status)
 }
 
-async fn unpair() -> Result<Value, String> {
-    let Some(config) = load_config()? else {
-        return Ok(json!({ "status": "not_bound" }));
+/// How `yu cloud status` and `remove-phone` name a phone.
+fn fingerprint(public_key: &str) -> String {
+    hex::encode(&Sha256::digest(public_key.as_bytes())[..6])
+}
+
+/// Reads an optional `--via direct|cloud`.
+fn parse_via(args: &[String], usage: &str) -> Result<Option<Channel>, String> {
+    match args {
+        [] => Ok(None),
+        [flag, value] if flag == "--via" && value == "direct" => Ok(Some(Channel::Direct)),
+        [flag, value] if flag == "--via" && value == "cloud" => Ok(Some(Channel::Cloud)),
+        _ => Err(format!("usage: {usage}")),
+    }
+}
+
+fn remove_phone(args: &[String]) -> Result<Value, String> {
+    const USAGE: &str = "yu cloud remove-phone <fingerprint> [--via direct|cloud]";
+    let Some((id, options)) = args.split_first().filter(|(id, _)| !id.starts_with('-')) else {
+        return Err(format!("usage: {USAGE}"));
     };
-    let response = reqwest::Client::new()
-        .delete(format!("{}/v1/devices/me", config.server))
-        .header("authorization", config.authorization())
-        .send()
-        .await
-        .map_err(|error| format!("reach {}: {error}", config.server))?;
-    if !response.status().is_success() && response.status() != reqwest::StatusCode::UNAUTHORIZED {
-        return Err(format!("server refused unbind: {}", response.status()));
+    let via = parse_via(options, USAGE)?;
+    let phone = state::load_phones()?
+        .into_iter()
+        .find(|phone| fingerprint(&phone.public_key).eq_ignore_ascii_case(id))
+        .ok_or_else(|| format!("no authorized phone {id}; see `yu cloud status`"))?;
+    if !state::remove_phone(&phone.public_key, via)? {
+        return Err(format!("phone {id} has no such authorization; see `yu cloud status`"));
     }
-    for phone in approvals().await?.as_array().into_iter().flatten() {
-        push::rpc(Command::PhoneApprovalRemove, json!({ "id": phone["id"] })).await?;
+    let left: Vec<Channel> =
+        phone.via.into_iter().filter(|channel| via.is_some_and(|via| via != *channel)).collect();
+    Ok(json!({ "status": "removed", "phone": fingerprint(&phone.public_key), "via": left }))
+}
+
+/// Takes effect on this computer at once, whether or not the server answers.
+async fn unpair(args: &[String]) -> Result<Value, String> {
+    let bound = match parse_via(args, "yu cloud unpair [--via direct|cloud]")? {
+        Some(Channel::Direct) => {
+            let removed = state::exists()? && state::remove_channel(Channel::Direct)?;
+            return Ok(json!({ "status": if removed { "unbound" } else { "not_bound" } }));
+        }
+        Some(Channel::Cloud) => state::retire_cloud()?,
+        None => {
+            if !state::exists()? {
+                return Ok(json!({ "status": "not_bound" }));
+            }
+            for phone in approvals().await?.as_array().into_iter().flatten() {
+                push::rpc(Command::PhoneApprovalRemove, json!({ "id": phone["id"] })).await?;
+            }
+            state::retire_cloud()?;
+            state::clear_all()?;
+            true
+        }
+    };
+    if !bound {
+        return Ok(json!({ "status": "not_bound" }));
     }
-    std::fs::remove_dir_all(dir()).map_err(|error| format!("remove {}: {error}", dir().display()))?;
-    Ok(json!({ "status": "unbound" }))
+    if delete_ended_bindings().await? {
+        return Ok(json!({ "status": "unbound" }));
+    }
+    eprintln!(
+        "Unbound on this computer. Yu cloud cannot be reached now; the old record is removed once it \
+         can, and until then the phone may show this computer as offline."
+    );
+    Ok(json!({ "status": "unbound", "cloud_cleanup": "pending" }))
+}
+
+/// Asks the server to delete ended bindings, each with its own credentials.
+/// Returns whether none is left.
+async fn delete_ended_bindings() -> Result<bool, String> {
+    let ended = state::ended_bindings()?;
+    if ended.is_empty() {
+        return Ok(true);
+    }
+    let client = reqwest::Client::builder()
+        .timeout(DELETE_TIMEOUT)
+        .build()
+        .map_err(|error| format!("HTTP client: {error}"))?;
+    let mut clean = true;
+    for binding in ended {
+        let response = client
+            .delete(format!("{}/v1/devices/me", binding.server))
+            .header("authorization", format!("Device {}:{}", binding.device_id, binding.device_secret))
+            .send()
+            .await;
+        match response.map(|response| response.status()) {
+            Ok(status) if status.is_success() || status == reqwest::StatusCode::UNAUTHORIZED => {
+                state::forget_ended_binding(&binding)?;
+            }
+            _ => clean = false,
+        }
+    }
+    Ok(clean)
 }
 
 /// Runs a systemd tool, reaching this user's manager even from a shell
@@ -304,92 +445,54 @@ fn command(program: &str, args: &[&str]) -> Result<String, String> {
     }
 }
 
-/// Accepts a phone key already in `phones.json`, or a new one presenting a
-/// pending bind secret in its handshake payload.
-fn authorize_phone_key(phone: &str, payload: &[u8]) -> Result<bool, String> {
-    let secret = serde_json::from_slice::<Value>(payload)
-        .ok()
-        .and_then(|value| value["bind_secret"].as_str().map(String::from));
-    let mut consumed = false;
-    if let Some(secret) = secret {
-        update_pending(|pending| {
-            let before = pending.len();
-            pending.retain(|entry| entry.secret != secret);
-            consumed = pending.len() != before;
-        })?;
-    }
-    let mut known = false;
-    update_json(&dir().join("phones.json"), |phones: &mut Vec<String>| {
-        known = phones.iter().any(|key| key == phone);
-        if !known && consumed {
-            phones.push(phone.to_string());
-        }
-    })?;
-    Ok(known || consumed)
-}
-
-fn load_phones() -> Result<Vec<String>, String> {
-    read_json(&dir().join("phones.json")).map(Option::unwrap_or_default)
-}
-
-fn load_pending() -> Result<Vec<PendingSecret>, String> {
-    read_json(&dir().join("pending.json")).map(Option::unwrap_or_default)
-}
-
-fn update_pending(change: impl FnOnce(&mut Vec<PendingSecret>)) -> Result<(), String> {
-    update_json(&dir().join("pending.json"), |pending: &mut Vec<PendingSecret>| {
-        let now = now();
-        pending.retain(|entry| entry.expires_at > now);
-        change(pending);
-    })
-}
-
 /// Per-user, independent of an App's `YUOS_DATA_DIR`, so the CLI started from
 /// any context and the user service share one binding.
 fn dir() -> PathBuf {
     crate::paths::user_data_dir().join("cloud")
 }
 
-fn load_config() -> Result<Option<Config>, String> {
-    read_json(&dir().join("config.json"))
+/// Announces a running `yu agent serve` to `pair --code` until dropped, and
+/// returns the data directory both have to share.
+pub(crate) fn announce_serve() -> Result<(state::Presence, PathBuf), String> {
+    Ok((state::announce_serve()?, crate::paths::user_data_dir()))
 }
 
-fn save_config(config: &Config) -> Result<(), String> {
-    update_json(&dir().join("config.json"), |slot: &mut Option<Config>| {
-        *slot = Some(config.clone());
-    })
-}
-
-fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
-    match crate::filelock::read_locked(path)? {
-        Some(text) => serde_json::from_str(&text)
-            .map(Some)
-            .map_err(|error| format!("{}: {error}", path.display())),
-        None => Ok(None),
-    }
-}
-
-fn update_json<T>(path: &Path, change: impl FnOnce(&mut T)) -> Result<(), String>
-where
-    T: serde::de::DeserializeOwned + Serialize + Default,
-{
-    crate::storage::ensure_private_dir(&dir())
-        .map_err(|error| format!("secure {}: {error}", dir().display()))?;
-    crate::filelock::update_locked(path, |old| {
-        let mut value: T = match old {
-            Some(text) => serde_json::from_str(&text).map_err(|error| error.to_string())?,
-            None => T::default(),
-        };
-        change(&mut value);
-        serde_json::to_string_pretty(&value).map_err(|error| error.to_string())
-    })
-    .map_err(|error| format!("{}: {error}", path.display()))
-}
-
-async fn send(request: reqwest::RequestBuilder) -> Result<Value, String> {
+/// Sends a request with the credentials of `config`. A 401 means that the
+/// server no longer knows this binding, which ends it here as well.
+async fn send_bound(
+    config: &Config,
+    request: reqwest::RequestBuilder,
+    timeout: Duration,
+) -> Result<Value, String> {
+    let request = request.header("authorization", config.authorization()).timeout(timeout);
     let response = request.send().await.map_err(|error| format!("reach Yu cloud: {error}"))?;
+    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(end_rejected_binding(&config.device_id)?.into());
+    }
+    read(response).await
+}
+
+/// Removes the binding `device_id` after a 401 and says what that means. A
+/// newer binding and direct authorizations stay.
+fn end_rejected_binding(device_id: &str) -> Result<&'static str, String> {
+    state::unbind_cloud(device_id).map(relay::revoked_message)
+}
+
+async fn send(request: reqwest::RequestBuilder, timeout: Duration) -> Result<Value, String> {
+    let response = request
+        .timeout(timeout)
+        .send()
+        .await
+        .map_err(|error| format!("reach Yu cloud: {error}"))?;
+    read(response).await
+}
+
+async fn read(response: reqwest::Response) -> Result<Value, String> {
     let status = response.status();
-    let body: Value = response.json().await.unwrap_or(Value::Null);
+    let body: Value = match response.json().await {
+        Err(error) if error.is_timeout() => return Err(format!("reach Yu cloud: {error}")),
+        body => body.unwrap_or(Value::Null),
+    };
     if status.is_success() {
         Ok(body)
     } else {
@@ -419,8 +522,19 @@ fn unb64(text: &str) -> Option<Vec<u8>> {
 }
 
 fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .unwrap_or(0)
+    clock().as_secs()
+}
+
+/// Time since the Unix epoch.
+fn clock() -> Duration {
+    let clock = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    #[cfg(test)]
+    let clock =
+        clock + Duration::from_secs(tests::CLOCK_AHEAD.load(std::sync::atomic::Ordering::SeqCst));
+    clock
+}
+
+#[cfg(test)]
+mod tests {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/test/unit/cloud/mod.rs"));
 }

@@ -286,7 +286,7 @@ fn activity_boundary_messages_are_constraints_not_authority_or_selectable_identi
     )
     .is_err());
     assert_eq!(MAX_BOUNDARY_CHECKS, 4096);
-    assert_eq!(MAX_APPROVAL_ASKS, 128);
+    assert_eq!(MAX_APPROVAL_ASKS, 4096);
 }
 
 #[test]

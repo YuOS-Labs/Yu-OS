@@ -47,3 +47,18 @@ fn negotiation_selects_highest_overlap() {
         .is_valid()
     );
 }
+
+#[test]
+fn external_agent_approvals_require_version_six() {
+    assert_eq!(CURRENT_PROTOCOL_VERSION, 6);
+    assert_eq!(MIN_SUPPORTED_PROTOCOL_VERSION, 6);
+    assert_eq!(CURRENT_PROTOCOL_VERSION_HEADER_VALUE, "6");
+    assert_eq!(MIN_SUPPORTED_PROTOCOL_VERSION_HEADER_VALUE, "6");
+    assert_eq!(ProtocolVersion::CURRENT, ProtocolVersion(6));
+    assert_eq!(
+        serde_json::to_value(ProtocolMetadata::CURRENT).unwrap(),
+        serde_json::json!({"protocol_version": 6, "min_protocol_version": 6})
+    );
+    assert!(ProtocolVersion(6).is_supported());
+    assert!(!ProtocolVersion(5).is_supported());
+}

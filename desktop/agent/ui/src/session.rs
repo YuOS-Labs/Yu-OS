@@ -453,6 +453,10 @@ impl SessionState {
         true
     }
 
+    pub(crate) fn external_mut(&mut self, id: &str) -> Option<&mut crate::external::ExternalState> {
+        self.sessions.iter_mut().filter_map(|session| session.external.as_mut()).find(|external| external.id == id)
+    }
+
     pub(crate) fn is_active_temporary(&self) -> bool {
         self.active().is_some_and(|session| session.temporary)
     }

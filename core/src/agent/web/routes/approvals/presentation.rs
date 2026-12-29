@@ -18,6 +18,8 @@ type Failure = (StatusCode, Json<Value>);
 struct ApprovalView {
     id: String,
     revision: String,
+    /// Always present: `null` when no execution is bound.
+    task_id: Option<String>,
     status: ReviewStatus,
     label: String,
     description: String,
@@ -35,17 +37,15 @@ fn project(review: SystemReview) -> Result<ApprovalView, Failure> {
     review
         .validate()
         .map_err(|error| internal(error.to_string()))?;
-    if review.kind != ReviewKind::Capability || review.permissions.len() != 1 {
+    let Some(display) = review
+        .capability_display()
+        .map_err(|error| internal(error.0))?
+    else {
         return Err(bad_request(
             "This request requires the OS App-review presenter.".into(),
         ));
-    }
+    };
     let permission = &review.permissions[0];
-    if permission.id != review.id {
-        return Err(internal(
-            "Capability review identity differs from its permission.".into(),
-        ));
-    }
     let diagnostic = review.status_message.or_else(|| {
         if review.status == ReviewStatus::Pending {
             permission.unsupported_reason.clone()
@@ -54,22 +54,18 @@ fn project(review: SystemReview) -> Result<ApprovalView, Failure> {
         }
     });
     Ok(ApprovalView {
-        id: review.id,
-        revision: review.revision.to_string(),
+        id: display.id,
+        revision: display.revision,
+        task_id: display.task_id,
         status: review.status,
-        label: permission.label.clone(),
-        description: permission.blurb.clone(),
-        target: permission.scope.description.clone(),
-        reason: review
-            .context
-            .iter()
-            .find(|detail| detail.label == "Requester-supplied reason")
-            .map(|detail| detail.value.clone())
-            .unwrap_or_default(),
-        risk: permission.risk,
+        label: display.label,
+        description: display.description,
+        target: display.target,
+        reason: display.reason,
+        risk: display.risk,
         choices: permission.supported_choices.clone(),
-        verb: permission.verb.clone(),
-        details: review.context,
+        verb: display.verb,
+        details: display.details,
         diagnostic,
         requires_administrator: review.requires_administrator,
     })

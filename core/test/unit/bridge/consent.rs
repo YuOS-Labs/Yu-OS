@@ -45,6 +45,7 @@ fn review(status: ReviewStatus, revision: u64) -> SystemReview {
             publisher: None,
         },
         initiator: "uid:1000 pid:1234".into(),
+        task_id: None,
         context: Vec::new(),
         permissions: Vec::new(),
         disclosures: Vec::new(),

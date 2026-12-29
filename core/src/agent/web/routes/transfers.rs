@@ -9,12 +9,11 @@ use std::time::{Duration, SystemTime};
 
 use axum::body::Bytes;
 use axum::extract::{Path as UrlPath, Query};
-use axum::http::{header, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::http::StatusCode;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 
 use crate::agent::safety::file_safety::{classify, SafetyCategory};
 
@@ -46,13 +45,8 @@ pub struct Offset {
     offset: u64,
 }
 
-#[derive(Deserialize)]
-pub struct FileRange {
-    path: String,
-    #[serde(default)]
-    offset: u64,
-    length: Option<u64>,
-}
+mod download;
+pub use download::{file_read, file_stat};
 
 fn failure(status: StatusCode, message: impl Into<String>) -> ApiError {
     (status, Json(json!({ "error": message.into() })))
@@ -136,32 +130,6 @@ pub async fn put_chunk(
     upload.path = Some(dest.to_string_lossy().into_owned());
     save(&id, &upload)?;
     status(&id, &upload).map(Json)
-}
-
-/// `GET /api/transfers/file/stat?path=` — `{name, size, modified}` of a file the phone may download.
-pub async fn file_stat(Query(query): Query<FileRange>) -> Result<Json<Value>, ApiError> {
-    let path = shareable(&query.path)?;
-    let meta = std::fs::metadata(&path).map_err(io)?;
-    let modified = meta
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
-        .map(|age| age.as_secs());
-    let name = path.file_name().map(|name| name.to_string_lossy().into_owned());
-    Ok(Json(json!({ "name": name, "size": meta.len(), "modified": modified, "path": path })))
-}
-
-/// `GET /api/transfers/file?path=&offset=&length=` — raw bytes of that range.
-pub async fn file_read(Query(query): Query<FileRange>) -> Result<Response, ApiError> {
-    let path = shareable(&query.path)?;
-    let length = query.length.unwrap_or(MAX_CHUNK as u64).min(MAX_CHUNK as u64);
-    let mut file = tokio::fs::File::open(&path).await.map_err(io)?;
-    file.seek(std::io::SeekFrom::Start(query.offset))
-        .await
-        .map_err(io)?;
-    let mut bytes = Vec::new();
-    file.take(length).read_to_end(&mut bytes).await.map_err(io)?;
-    Ok(([(header::CONTENT_TYPE, "application/octet-stream")], bytes).into_response())
 }
 
 /// Only visible files in the owner's home: no hidden component (dot
@@ -258,4 +226,12 @@ fn prune(dir: &Path) {
             let _ = std::fs::remove_file(entry.path());
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test/unit/agent/web/routes/transfers.rs"
+    ));
 }

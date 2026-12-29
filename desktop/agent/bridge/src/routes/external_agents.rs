@@ -4,7 +4,7 @@ use std::convert::Infallible;
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, State, rejection::JsonRejection},
     http::StatusCode,
     response::sse::{Event, KeepAlive, Sse},
 };
@@ -12,12 +12,16 @@ use futures::stream::Stream;
 use serde::Serialize;
 use tokio::sync::broadcast::error::RecvError;
 use yuos_agent_protocol::{
-    ErrorCode, ExternalAgentInfo, ExternalEvent, ExternalPermissionDecision, ExternalPromptRequest,
-    ExternalSelectRequest, ExternalSession, ExternalSessionCreateRequest,
+    ErrorCode, ExternalAgentInfo, ExternalEvent, ExternalPermissionDecision, ExternalPermissionDetails,
+    ExternalPromptRequest, ExternalSelectRequest, ExternalSession, ExternalSessionCreateRequest,
     ExternalSessionUpdateRequest, validate_chat_attachments,
 };
 
-use crate::{api_error::ApiError, external_agents::Live, state::AppState};
+use crate::{
+    api_error::ApiError,
+    external_agents::{Live, PermissionError},
+    state::AppState,
+};
 
 fn bad_request(message: impl Into<String>) -> ApiError {
     ApiError::new(StatusCode::BAD_REQUEST, ErrorCode::InvalidRequest, message)
@@ -144,15 +148,52 @@ pub async fn cancel(State(state): State<AppState>, Path(id): Path<String>) -> Re
     Ok(StatusCode::NO_CONTENT)
 }
 
+impl From<PermissionError> for ApiError {
+    fn from(error: PermissionError) -> Self {
+        let (status, code, message) = match error {
+            PermissionError::NotPending => (
+                StatusCode::NOT_FOUND,
+                ErrorCode::ApprovalNotPending,
+                "The permission request is no longer pending",
+            ),
+            PermissionError::UnknownOption => (
+                StatusCode::BAD_REQUEST,
+                ErrorCode::InvalidRequest,
+                "The permission request does not offer this option",
+            ),
+            PermissionError::Changed => (StatusCode::CONFLICT, ErrorCode::ApprovalChanged, "The request changed"),
+            PermissionError::TooLong => (
+                StatusCode::CONFLICT,
+                ErrorCode::ApprovalTooLong,
+                "The operation is too long to review and can only be declined",
+            ),
+        };
+        Self::new(status, code, message)
+    }
+}
+
+/// The session's agent process, without starting one: a stopped session has no
+/// pending request.
+fn waiting(state: &AppState, id: &str) -> Result<std::sync::Arc<Live>, ApiError> {
+    state.external.running(id).ok_or_else(|| PermissionError::NotPending.into())
+}
+
+/// The whole operation, for the desktop UI. The phone's routes do not forward it.
+pub async fn permission_details(
+    State(state): State<AppState>,
+    Path((id, request_id)): Path<(String, String)>,
+) -> Result<Json<ExternalPermissionDetails>, ApiError> {
+    Ok(Json(waiting(&state, &id)?.permission_details(&request_id)?))
+}
+
 pub async fn permission(
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Json(request): Json<ExternalPermissionDecision>,
+    request: Result<Json<ExternalPermissionDecision>, JsonRejection>,
 ) -> Result<StatusCode, ApiError> {
-    live(&state, &id)?
-        .decide_permission(&request.request_id, request.option_id)
-        .then_some(StatusCode::NO_CONTENT)
-        .ok_or_else(|| bad_request("The permission request is no longer pending"))
+    let Json(request) = request.map_err(|_| bad_request("Invalid permission decision"))?;
+    waiting(&state, &id)?.decide_permission(request)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn model(

@@ -16,6 +16,7 @@ fn review() -> SystemReview {
             publisher: Some("Synthetic test publisher".into()),
         },
         initiator: "local terminal".into(),
+        task_id: None,
         context: vec![ReviewDetail { label: "Requested by".into(), value: "synthetic session".into() }],
         permissions: vec![ReviewPermission {
             id: "permission-selected-file".into(),
@@ -432,4 +433,78 @@ fn fixed_brokered_restore_is_not_an_ask_or_new_allow_grant() {
         decision.choices[0].choice = unsupported;
         assert!(decision.validate_for(&value).is_err());
     }
+}
+
+fn f3_view_capability() -> SystemReview {
+    let mut value = review();
+    value.kind = ReviewKind::Capability;
+    value.revision = u64::MAX;
+    value.permissions[0].id = value.id.clone();
+    value.actions = vec![ReviewAction::Cancel];
+    value.task_id = Some("task-f3-5".into());
+    value
+}
+
+#[test]
+fn f3_view_task_id_is_optional_on_the_wire_and_only_for_capabilities() {
+    let unbound = serde_json::to_value(review()).unwrap();
+    assert!(unbound.get("task_id").is_none());
+    let bound = f3_view_capability();
+    bound.validate().unwrap();
+    let wire = serde_json::to_value(&bound).unwrap();
+    assert_eq!(wire["task_id"], "task-f3-5");
+    assert_eq!(serde_json::from_value::<SystemReview>(wire).unwrap(), bound);
+
+    let mut empty = bound;
+    empty.task_id = Some(String::new());
+    assert!(empty.validate().is_err());
+    let mut install = review();
+    install.task_id = Some("task-f3-5".into());
+    assert!(install.validate().is_err());
+}
+
+#[test]
+fn f3_view_capability_display_maps_every_shown_field() {
+    let mut value = f3_view_capability();
+    value.context = ["first", "second"]
+        .map(|reason| ReviewDetail {
+            label: "Requester-supplied reason".into(),
+            value: reason.into(),
+        })
+        .to_vec();
+    let expected = json!({
+        "id": "review-synthetic",
+        "revision": "18446744073709551615",
+        "task_id": "task-f3-5",
+        "verb": "fs.read",
+        "label": "Read selected files",
+        "description": "OS description of file read authority",
+        "target": "The path argument of read",
+        "risk": "medium",
+        "reason": "first",
+        "details": [
+            {"label": "Requester-supplied reason", "value": "first"},
+            {"label": "Requester-supplied reason", "value": "second"},
+        ],
+    });
+    let display = value.capability_display().unwrap().unwrap();
+    assert_eq!(serde_json::to_value(display).unwrap(), expected);
+
+    value.task_id = None;
+    value.context.clear();
+    let display = value.capability_display().unwrap().unwrap();
+    let wire = serde_json::to_value(display).unwrap();
+    assert_eq!(wire.get("task_id"), Some(&json!(null)));
+    assert_eq!(wire["reason"], "");
+}
+
+#[test]
+fn f3_view_capability_display_refuses_other_reviews() {
+    assert_eq!(review().capability_display().unwrap(), None);
+    let mut several = f3_view_capability();
+    several.permissions.push(several.permissions[0].clone());
+    assert_eq!(several.capability_display().unwrap(), None);
+    let mut mismatched = f3_view_capability();
+    mismatched.permissions[0].id = "another-request".into();
+    assert!(mismatched.capability_display().is_err());
 }

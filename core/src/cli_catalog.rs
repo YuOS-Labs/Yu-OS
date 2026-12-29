@@ -56,12 +56,14 @@ pub fn builtin_namespaces() -> Vec<NamespaceEntry> {
             ("watch","Watch the shared status; Ctrl-C only detaches"),
             ("delete-upload","Remove one unused owner upload"),
         ]),
-        ("cloud", "Phone access to this computer through the encrypted Yu cloud relay", vec![
-            ("pair", "Bind this computer to a Yu account by scanning a QR with the Yu app"),
+        ("cloud", "Encrypted phone access to this computer, directly or through the Yu cloud relay", vec![
+            ("pair", "Pair a phone through a Yu account, on the same network (--lan) or with a server address (--code)"),
             ("authorize-phone", "Authorize another phone of the owning account"),
             ("status", "Show the binding, authorized phones and connector state"),
-            ("unpair", "Unbind this computer and forget its phones"),
-            ("run", "Run the relay connector (started by yuos-cloud.service)"),
+            ("remove-approval", "Stop a phone from approving requests"),
+            ("remove-phone", "Remove one phone's authorization"),
+            ("unpair", "Unbind this computer and forget its phones, or end one channel with --via"),
+            ("run", "Run the phone connector (started by yuos-cloud.service)"),
         ]),
         (
             "review",

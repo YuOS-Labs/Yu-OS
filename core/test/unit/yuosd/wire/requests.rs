@@ -686,3 +686,53 @@ fn approval_status_ids_are_a_bounded_list() {
     let not_a_list = json!({"ids": "req-1"});
     assert!(serde_json::from_value::<PermissionStatus>(not_a_list).is_err());
 }
+
+fn f3_core_wire_round_trip(command: crate::yuosd::routes::Command, params: serde_json::Value) {
+    use crate::yuosd::protocol::{encode_request, Fault, Request};
+    use crate::yuosd::wire::InboundRequest;
+
+    let bytes = encode_request(&Request::build(command, params.clone())).unwrap();
+    let inbound: InboundRequest = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(inbound.command.as_str(), command.as_str());
+    let decode = command.route().decode;
+    assert_eq!(decode(inbound.params), Ok(params.clone()));
+    for (field, wrong_type) in [("statement_version", json!("2")), ("operation_sha256", json!(2))] {
+        let mut invalid = params.clone();
+        if invalid.as_object_mut().unwrap().remove(field).is_some() {
+            assert_eq!(decode(invalid.clone()), Err(Fault::InvalidParams), "missing {field}");
+            invalid[field] = wrong_type;
+            assert_eq!(decode(invalid), Err(Fault::InvalidParams), "mistyped {field}");
+        }
+    }
+    for (field, unsupported) in [
+        ("statement_version", json!(1)),
+        ("statement_version", json!(3)),
+        ("operation_sha256", json!("AB".repeat(32))),
+        ("operation_sha256", json!("ab".repeat(31))),
+    ] {
+        let mut invalid = params.clone();
+        if let Some(value) = invalid.get_mut(field) {
+            *value = unsupported;
+            assert_eq!(decode(invalid), Err(Fault::InvalidParams), "unsupported {field}");
+        }
+    }
+}
+
+#[test]
+fn f3_core_wire_capability_challenge_v2() {
+    f3_core_wire_round_trip(
+        crate::yuosd::routes::Command::PhoneApprovalChallenge,
+        json!({"id":"ap-17", "phone":"ph-17", "choice":"allow_once",
+               "revision":9_007_199_254_740_993_u64, "statement_version":2}),
+    );
+}
+
+#[test]
+fn f3_core_wire_agent_challenge_v2() {
+    f3_core_wire_round_trip(
+        crate::yuosd::routes::Command::PhoneApprovalChallengeAgent,
+        json!({"session":"0123456789abcdef01234567", "request":"9f2c", "phone":"ph-17",
+               "statement_version":2,
+               "operation_sha256":"ef4cd8679a14650a475014096e0abb25e44018ab87626982fdd0599debc7b556"}),
+    );
+}
