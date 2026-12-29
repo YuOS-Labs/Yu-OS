@@ -247,6 +247,7 @@ fn describe_app(
             publisher: record.package.publisher_key_id.clone(),
         },
         initiator: record.requester.clone(),
+        task_id: None,
         context: vec![
             ReviewDetail {
                 label: locale.pick("Package digest", "软件包摘要").into(),
@@ -581,6 +582,10 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
                 .clone()
                 .filter(|value| !value.trim().is_empty())
                 .unwrap_or_else(|| format!("uid:{owner}")),
+            task_id: request
+                .execution
+                .as_ref()
+                .map(|execution| execution.identity.task_id.clone()),
             context,
             permissions: vec![ReviewPermission {
                 id: request.id.clone(),

@@ -285,7 +285,6 @@ fn f3_view_attended_context_and_choices_remain_owner_scoped() {
 }
 
 #[test]
-#[ignore = "F-3 SystemReview must carry the execution task ID"]
 fn f3_view_legacy_and_get_expose_the_execution_task_id() {
     f3_view_attended(|request, review| {
         let wire = serde_json::to_value(review).unwrap();

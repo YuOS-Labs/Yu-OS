@@ -79,6 +79,12 @@ const F3_VIEW_REASON: &str = "  Inspect the report\n核对清单 🗂️\t第二
 // Exercise the broker's real show/get path in process. Both approvals have
 // the same task-looking session, but only one has an execution binding.
 fn f3_view_reviews() -> (SystemReview, SystemReview, SystemReview) {
+    let (english, chinese, standalone, _) = f3_view_reviews_and_list();
+    (english, chinese, standalone)
+}
+
+// Also returns the broker's pending list, read in English.
+fn f3_view_reviews_and_list() -> (SystemReview, SystemReview, SystemReview, PendingReviews) {
     use crate::approvals::{self, LocalApprovalInvocation};
     use crate::caps::{ConsentContext, Scope, Verb};
     use crate::i18n::{current_locale, set_locale, Locale};
@@ -138,8 +144,12 @@ fn f3_view_reviews() -> (SystemReview, SystemReview, SystemReview) {
             set_locale(Locale::En);
             let english = read(&bound);
             let standalone = read(&unbound);
+            let list = runtime
+                .block_on(system_review::pending(json!({"limit": 100}), &client))
+                .unwrap();
+            let list = serde_json::from_value(list).unwrap();
             set_locale(Locale::ZhCn);
-            (english, read(&bound), standalone)
+            (english, read(&bound), standalone, list)
         })
 }
 
@@ -184,7 +194,6 @@ fn f3_view_english_and_chinese_cards_use_the_displayed_fields() {
 }
 
 #[test]
-#[ignore = "F-3 approval cards must carry the execution task ID"]
 fn f3_view_bound_card_reports_the_task_in_both_languages() {
     let (english, chinese, _) = f3_view_reviews();
     for source in [english, chinese] {
@@ -194,7 +203,6 @@ fn f3_view_bound_card_reports_the_task_in_both_languages() {
 }
 
 #[test]
-#[ignore = "F-3 approval cards without an execution must include task_id: null"]
 fn f3_view_unbound_card_has_explicit_null_even_with_a_session() {
     let (bound, _, standalone) = f3_view_reviews();
     assert!(standalone
@@ -211,6 +219,29 @@ fn f3_view_unbound_card_has_explicit_null_even_with_a_session() {
     assert_eq!(cards[1]["id"], standalone.id);
     assert_eq!(cards[1].get("task_id"), Some(&Value::Null));
     assert_eq!(cards[0].get("task_id"), Some(&json!(F3_VIEW_TASK)));
+}
+
+#[test]
+fn f3_view_pending_list_keeps_each_requests_own_task() {
+    let (bound, _, standalone, list) = f3_view_reviews_and_list();
+    assert_eq!(list.reviews.len(), 2);
+    let cards = serde_json::to_value(
+        list.reviews
+            .into_iter()
+            .map(|review| project(review).unwrap())
+            .collect::<Vec<_>>(),
+    )
+    .unwrap();
+    for (source, task) in [(&bound, json!(F3_VIEW_TASK)), (&standalone, Value::Null)] {
+        let card = cards
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|card| card["id"] == source.id)
+            .unwrap();
+        assert_eq!(card.get("task_id"), Some(&task));
+        assert_eq!(*card, f3_view_card(source));
+    }
 }
 
 #[test]

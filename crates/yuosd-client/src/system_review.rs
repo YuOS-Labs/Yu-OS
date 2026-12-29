@@ -33,6 +33,10 @@ pub struct SystemReview {
     pub status_message: Option<String>,
     pub subject: ReviewSubject,
     pub initiator: String,
+    /// The task whose execution asked for a capability. `None` when no
+    /// execution is bound, and for every other kind of review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
     pub context: Vec<ReviewDetail>,
     pub permissions: Vec<ReviewPermission>,
     pub disclosures: Vec<ReviewDetail>,
@@ -43,6 +47,26 @@ pub struct SystemReview {
     /// [`ADMIN_APPROVAL_HELPER`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub requires_administrator: bool,
+}
+
+/// What a capability approval shows, from [`SystemReview::capability_display`].
+/// The one mapping for approval lists and for statements about an approval.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct CapabilityDisplay {
+    pub id: String,
+    /// Decimal text: a `u64` does not survive JavaScript numbers.
+    pub revision: String,
+    /// `null` when no execution is bound; never the session.
+    pub task_id: Option<String>,
+    pub verb: String,
+    pub label: String,
+    pub description: String,
+    pub target: String,
+    pub risk: ReviewRisk,
+    /// Empty when the requester gave none.
+    pub reason: String,
+    /// In review order.
+    pub details: Vec<ReviewDetail>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -279,6 +303,39 @@ impl SystemReview {
         }
     }
 
+    /// The displayed fields of a capability approval, or `None` for a review
+    /// that needs another presenter. The caller validates the review first.
+    pub fn capability_display(&self) -> Result<Option<CapabilityDisplay>, ReviewError> {
+        let [permission] = self.permissions.as_slice() else {
+            return Ok(None);
+        };
+        if self.kind != ReviewKind::Capability {
+            return Ok(None);
+        }
+        if permission.id != self.id {
+            return Err(ReviewError(
+                "Capability review identity differs from its permission.".into(),
+            ));
+        }
+        Ok(Some(CapabilityDisplay {
+            id: self.id.clone(),
+            revision: self.revision.to_string(),
+            task_id: self.task_id.clone(),
+            verb: permission.verb.clone(),
+            label: permission.label.clone(),
+            description: permission.blurb.clone(),
+            target: permission.scope.description.clone(),
+            risk: permission.risk,
+            reason: self
+                .context
+                .iter()
+                .find(|detail| detail.label == "Requester-supplied reason")
+                .map(|detail| detail.value.clone())
+                .unwrap_or_default(),
+            details: self.context.clone(),
+        }))
+    }
+
     pub fn validate(&self) -> Result<(), ReviewError> {
         if self.schema_version != SCHEMA_VERSION {
             return Err(ReviewError("unsupported schema version".into()));
@@ -297,6 +354,11 @@ impl SystemReview {
         .flatten()
         {
             nonempty(value, "optional subject or comparison detail")?;
+        }
+        if let Some(task_id) = &self.task_id {
+            if self.kind != ReviewKind::Capability || task_id.is_empty() {
+                return Err(ReviewError("unexpected or empty task id".into()));
+            }
         }
         let mut ids = BTreeSet::new();
         for permission in &self.permissions {

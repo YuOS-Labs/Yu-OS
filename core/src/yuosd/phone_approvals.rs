@@ -224,6 +224,7 @@ fn view(owner: u32, enrollment: &Enrollment) -> Result<SystemReview, String> {
                 publisher: None,
             },
             initiator: format!("uid:{owner}"),
+            task_id: None,
             context: vec![
                 detail("Code", &code),
                 detail("Unlock method", phone.method.label().get(locale)),
