@@ -1,11 +1,12 @@
-use std::process::Stdio;
+mod pairing;
+
+use std::{fmt, process::Stdio};
 
 use cosmic::app::Task;
-use futures::future::{AbortRegistration, Abortable};
 use serde::Deserialize;
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::sync::oneshot;
 
-use crate::{Message, fl};
+use crate::{Message as AppMessage, fl};
 
 const YU: &str = "/usr/local/bin/yu";
 
@@ -13,6 +14,32 @@ const YU: &str = "/usr/local/bin/yu";
 pub enum Action {
     Pair,
     AuthorizePhone,
+    Lan,
+}
+
+#[derive(Debug, Clone)]
+pub enum Message {
+    Start(Action),
+    Cancel,
+    RemoveApproval(String),
+    Refreshed(u64, Result<Snapshot, String>),
+    Pairing(u64, Event),
+}
+
+// The framework can format messages and state for debugging.
+#[derive(Clone)]
+pub struct Secret(String);
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("[redacted]")
+    }
+}
+
+impl Secret {
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -25,60 +52,40 @@ pub enum State {
         phone_count: usize,
         service: String,
     },
-    Starting(Action),
+    Starting,
     WaitingForScan {
         action: Action,
-        uri: String,
+        uri: Secret,
     },
-    WaitingForPhone {
-        action: Action,
-        uri: String,
-    },
-    Connected {
-        name: String,
-    },
+    WaitingForPhone,
+    Cancelling,
     Failed(String),
 }
 
 #[derive(Debug, Clone)]
 pub enum Event {
-    Qr {
-        action: Action,
-        uri: String,
-    },
-    Claimed {
-        action: Action,
-    },
-    Finished {
-        action: Action,
-        result: Result<Outcome, String>,
-    },
+    Qr(Secret),
+    Claimed,
+    Finished(Result<String, String>),
 }
 
-impl Event {
-    pub(crate) fn action(&self) -> Action {
-        match self {
-            Self::Qr { action, .. } | Self::Claimed { action } | Self::Finished { action, .. } => {
-                *action
-            }
-        }
-    }
+pub(crate) enum Notice {
+    Connected(String),
+    Failed { action: Action, error: String },
 }
 
-impl State {
-    pub(crate) fn action(&self) -> Option<Action> {
-        match self {
-            Self::Starting(action)
-            | Self::WaitingForScan { action, .. }
-            | Self::WaitingForPhone { action, .. } => Some(*action),
-            _ => None,
-        }
-    }
+struct Attempt {
+    action: Action,
+    cancel: Option<oneshot::Sender<()>>,
 }
 
-#[derive(Debug, Clone)]
-pub struct Outcome {
-    pub name: String,
+#[derive(Default)]
+pub(crate) struct PhoneConnect {
+    pub state: State,
+    pub notice: Option<Notice>,
+    pub approvals: Vec<Approval>,
+    generation: u64,
+    attempt: Option<Attempt>,
 }
 
 /// A phone allowed to approve requests on this computer.
@@ -102,135 +109,96 @@ struct Status {
     #[serde(default)]
     name: String,
     #[serde(default)]
-    phones: Vec<String>,
+    phones: Vec<serde::de::IgnoredAny>,
     #[serde(default)]
     service: String,
 }
 
-pub(crate) fn status_task() -> Task<Message> {
-    Task::perform(read_status(), |result| {
-        cosmic::Action::App(Message::PhoneStatusFetched(result))
-    })
-}
+impl PhoneConnect {
+    pub(crate) fn active(&self) -> bool {
+        self.attempt.is_some()
+    }
 
-pub(crate) fn remove_approval_task(id: String) -> Task<Message> {
-    let remove = async move {
-        yu_cloud(&["remove-approval", &id]).await?;
-        read_status().await
-    };
-    Task::perform(remove, |result| {
-        cosmic::Action::App(Message::PhoneStatusFetched(result))
-    })
-}
+    pub(crate) fn leave(&mut self) {
+        // Dropping the sender also requests termination if the window closes.
+        self.attempt = None;
+        self.generation = self.generation.wrapping_add(1);
+        self.state = State::Checking;
+        self.notice = None;
+        self.approvals.clear();
+    }
 
-pub(crate) fn pair_task(action: Action, registration: AbortRegistration) -> Task<Message> {
-    cosmic::Task::stream(cosmic::iced::stream::channel(
-        16,
-        move |mut sender: cosmic::iced::futures::channel::mpsc::Sender<Message>| async move {
-            use futures::SinkExt;
-
-            let run = async {
-                let subcommand = match action {
-                    Action::Pair => "pair",
-                    Action::AuthorizePhone => "authorize-phone",
-                };
-                let mut child = tokio::process::Command::new(YU)
-                    .args(["cloud", subcommand, "--json-events"])
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::piped())
-                    .kill_on_drop(true)
-                    .spawn()
-                    .map_err(|error| start_failed(subcommand, &error))?;
-
-                let stdout = child.stdout.take().ok_or_else(|| fl!("phone-output-failed"))?;
-                let stderr = child.stderr.take().ok_or_else(|| fl!("phone-output-failed"))?;
-                let mut stdout_lines = BufReader::new(stdout).lines();
-                let mut stderr_lines = BufReader::new(stderr).lines();
-                let mut stdout_open = true;
-                let mut stderr_open = true;
-                let mut response_lines = Vec::new();
-                let mut details = Vec::new();
-                while stdout_open || stderr_open {
-                    tokio::select! {
-                        line = stdout_lines.next_line(), if stdout_open => {
-                            let line = line.map_err(|error| format!("{}: {error}", fl!("phone-output-failed")))?;
-                            if let Some(line) = line {
-                                if let Ok(value) = serde_json::from_str::<serde_json::Value>(&line) {
-                                    match value["event"].as_str() {
-                                        Some("pairing_qr") => {
-                                            if let Some(uri) = value["uri"].as_str() {
-                                                let _ = sender.send(Message::PhonePairing(Event::Qr {
-                                                    action,
-                                                    uri: uri.to_string(),
-                                                })).await;
-                                            }
-                                            continue;
-                                        }
-                                        Some("pairing_claimed") => {
-                                            let _ = sender.send(Message::PhonePairing(Event::Claimed { action })).await;
-                                            continue;
-                                        }
-                                        _ => {}
-                                    }
-                                }
-                                response_lines.push(line);
-                            } else {
-                                stdout_open = false;
-                            }
-                        }
-                        line = stderr_lines.next_line(), if stderr_open => {
-                            let line = line.map_err(|error| format!("{}: {error}", fl!("phone-output-failed")))?;
-                            if let Some(line) = line {
-                                if !line.trim().is_empty() {
-                                    details.push(line);
-                                }
-                            } else {
-                                stderr_open = false;
-                            }
-                        }
-                    }
-                }
-
-                let status = child
-                    .wait()
-                    .await
-                    .map_err(|error| format!("{}: {error}", fl!("phone-wait-failed")))?;
-                let response_output = response_lines.join("\n");
-                if !status.success() {
-                    let output_error = serde_json::from_str::<serde_json::Value>(&response_output)
-                        .ok()
-                        .and_then(|value| value["error"].as_str().map(str::to_string));
-                    let message = output_error
-                        .or_else(|| details.last().cloned())
-                        .or_else(|| {
-                            (!response_output.trim().is_empty())
-                                .then(|| response_output.trim().to_string())
-                        });
-                    return Err(message.unwrap_or_else(|| exited(subcommand, status)));
-                }
-
-                let response: serde_json::Value = serde_json::from_str(&response_output)
-                    .map_err(|error| invalid_response(subcommand, &error))?;
-                let status = response["status"]
-                    .as_str()
-                    .ok_or_else(|| fl!("phone-status-missing"))?;
-                if status != "authorized" {
-                    return Err(fl!("phone-claim-expired"));
-                }
-                Ok(Outcome {
-                    name: response["name"].as_str().unwrap_or_default().to_string(),
-                })
-            };
-
-            if let Ok(result) = Abortable::new(run, registration).await {
-                let _ = sender
-                    .send(Message::PhonePairing(Event::Finished { action, result }))
-                    .await;
+    pub(crate) fn refresh(&mut self, remove: Option<String>) -> Task<AppMessage> {
+        if self.active() {
+            return Task::none();
+        }
+        self.generation = self.generation.wrapping_add(1);
+        let generation = self.generation;
+        self.state = State::Checking;
+        let fetch = async move {
+            if let Some(id) = remove {
+                yu_cloud(&["remove-approval", &id]).await?;
             }
-        },
-    ))
-    .map(cosmic::Action::App)
+            read_status().await
+        };
+        Task::perform(fetch, move |result| {
+            cosmic::Action::App(AppMessage::Phone(Message::Refreshed(generation, result)))
+        })
+    }
+
+    pub(crate) fn update(&mut self, message: Message) -> Task<AppMessage> {
+        match message {
+            Message::Start(action) if !self.active() => {
+                self.generation = self.generation.wrapping_add(1);
+                let (cancel, receiver) = oneshot::channel();
+                self.attempt = Some(Attempt {
+                    action,
+                    cancel: Some(cancel),
+                });
+                self.notice = None;
+                self.state = State::Starting;
+                return pairing::task(action, self.generation, receiver);
+            }
+            Message::Cancel => {
+                if let Some(cancel) = self.attempt.as_mut().and_then(|a| a.cancel.take()) {
+                    self.state = State::Cancelling;
+                    let _ = cancel.send(());
+                }
+            }
+            Message::RemoveApproval(id) => return self.refresh(Some(id)),
+            Message::Refreshed(generation, result) if generation == self.generation => {
+                match result {
+                    Ok(snapshot) => {
+                        self.state = snapshot.state;
+                        self.approvals = snapshot.approvals;
+                    }
+                    Err(error) => self.state = State::Failed(error),
+                }
+            }
+            Message::Pairing(generation, event) if generation == self.generation => {
+                let Some(attempt) = &self.attempt else {
+                    return Task::none();
+                };
+                let action = attempt.action;
+                match event {
+                    Event::Finished(result) => {
+                        self.attempt = None;
+                        self.notice = Some(match result {
+                            Ok(name) => Notice::Connected(name),
+                            Err(error) => Notice::Failed { action, error },
+                        });
+                        // Direct authorization says nothing about the cloud binding.
+                        return self.refresh(None);
+                    }
+                    _ if attempt.cancel.is_none() => {}
+                    Event::Qr(uri) => self.state = State::WaitingForScan { action, uri },
+                    Event::Claimed => self.state = State::WaitingForPhone,
+                }
+            }
+            _ => {}
+        }
+        Task::none()
+    }
 }
 
 fn start_failed(command: &str, error: &std::io::Error) -> String {
@@ -241,33 +209,25 @@ fn exited(command: &str, status: std::process::ExitStatus) -> String {
     fl!("phone-exited", command = command, status = status.to_string())
 }
 
-fn invalid_response(command: &str, error: &serde_json::Error) -> String {
-    fl!("phone-invalid-response", command = command, error = error.to_string())
-}
-
 async fn yu_cloud(args: &[&str]) -> Result<Vec<u8>, String> {
     let command = args[0];
     let output = tokio::process::Command::new(YU)
         .arg("cloud")
         .args(args)
         .stdin(Stdio::null())
+        .stderr(Stdio::null())
         .output()
         .await
         .map_err(|error| start_failed(command, &error))?;
     if !output.status.success() {
-        let detail = String::from_utf8_lossy(&output.stderr);
-        return Err(if detail.trim().is_empty() {
-            exited(command, output.status)
-        } else {
-            detail.trim().to_string()
-        });
+        return Err(exited(command, output.status));
     }
     Ok(output.stdout)
 }
 
 async fn read_status() -> Result<Snapshot, String> {
     let status: Status = serde_json::from_slice(&yu_cloud(&["status"]).await?)
-        .map_err(|error| invalid_response("status", &error))?;
+        .map_err(|_| fl!("phone-status-missing"))?;
     let state = if status.bound {
         State::Bound {
             name: status.name,
