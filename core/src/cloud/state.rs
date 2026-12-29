@@ -8,6 +8,9 @@
 //!
 //! Files written before version 2 count as absent. They are never migrated.
 
+use std::fs::{File, OpenOptions};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use serde::de::DeserializeOwned;
@@ -27,6 +30,10 @@ const PENDING: &str = "pending.json";
 /// Which phone used which pairing secret: lets an interrupted authorization be
 /// completed and tells a waiting command about its own QR code.
 const USED: &str = "used_secrets.json";
+/// Ended cloud bindings the server has not deleted yet; only used to do so.
+const CLEANUP: &str = "cloud_cleanup.json";
+/// Held by the connector while it listens for phones on the local network.
+const LAN_LOCK: &str = "lan.lock";
 /// Keeps a use long enough for the waiting command to see it after expiry.
 const USED_GRACE_SECS: u64 = 60;
 /// Held identity and binding together before version 2; only ever removed.
@@ -107,6 +114,30 @@ struct UsedSecret {
     applied: bool,
 }
 
+/// An ended cloud binding with the credentials that can only delete itself.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub(super) struct EndedBinding {
+    pub server: String,
+    pub device_id: String,
+    pub device_secret: String,
+}
+
+/// What a command waiting for a direct pairing sees.
+#[derive(Debug, PartialEq)]
+pub(super) enum DirectProgress {
+    Waiting,
+    Authorized,
+    Ended(Ended),
+}
+
+/// Why a direct pairing ended without authorizing a phone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Ended {
+    Expired,
+    Cancelled,
+    Replaced,
+}
+
 /// What became of a pairing secret shown in a cloud QR code.
 #[derive(Debug, PartialEq)]
 pub(super) enum Progress {
@@ -117,6 +148,11 @@ pub(super) enum Progress {
 /// The identity and cloud binding together, or `None` without a binding.
 pub(super) fn load_config() -> Result<Option<Config>, String> {
     snapshot(read_config)
+}
+
+/// This computer's identity, or `None` before the first pairing.
+pub(super) fn load_identity() -> Result<Option<Identity>, String> {
+    snapshot(|| read_versioned(IDENTITY))
 }
 
 pub(super) fn load_phones() -> Result<Vec<Phone>, String> {
@@ -245,6 +281,60 @@ pub(super) fn cloud_progress(
     })
 }
 
+/// Follows a direct pairing secret shown in a QR code.
+pub(super) fn direct_progress(
+    secret: &[u8; 32],
+    expires_at: u64,
+) -> Result<DirectProgress, String> {
+    locked(|| {
+        let digest = digest(secret);
+        // The use is what counts, even if the phone was removed right after.
+        if read_used()?.iter().any(|used| used.secret_sha256 == digest) {
+            return Ok(DirectProgress::Authorized);
+        }
+        if now() >= expires_at {
+            return Ok(DirectProgress::Ended(Ended::Expired));
+        }
+        let pending = read_pending()?;
+        Ok(if pending.iter().any(|entry| entry.secret_sha256 == digest) {
+            DirectProgress::Waiting
+        } else if pending.iter().any(|entry| entry.via == Channel::Direct) {
+            DirectProgress::Ended(Ended::Replaced)
+        } else {
+            DirectProgress::Ended(Ended::Cancelled)
+        })
+    })
+}
+
+/// Makes an unused direct pairing secret invalid. A use that came first stays.
+pub(super) fn cancel_direct_secret(
+    secret: &[u8; 32],
+    expires_at: u64,
+) -> Result<DirectProgress, String> {
+    locked(|| {
+        let digest = digest(secret);
+        let mut pending = read_pending()?;
+        let before = pending.len();
+        pending.retain(|entry| entry.secret_sha256 != digest);
+        if pending.len() != before {
+            write(PENDING, &pending)?;
+        }
+        Ok(())
+    })?;
+    Ok(match direct_progress(secret, expires_at)? {
+        DirectProgress::Authorized => DirectProgress::Authorized,
+        _ => DirectProgress::Ended(Ended::Cancelled),
+    })
+}
+
+/// The channels of a phone that may connect from `source`, otherwise `None`.
+pub(super) fn connected_phone(phone: &str, source: Channel) -> Result<Option<Vec<Channel>>, String> {
+    Ok(load_phones()?
+        .into_iter()
+        .find(|entry| entry.public_key == phone && entry.may_connect(source))
+        .map(|entry| entry.via))
+}
+
 /// Decides whether a phone whose key the handshake authenticated may connect
 /// from `source`. A valid pairing secret of the same channel in `payload` is
 /// used up and adds that channel to the phone.
@@ -337,6 +427,69 @@ pub(super) fn abandon_cloud_pairing(device_id: &str, secret: &[u8; 32]) -> Resul
     })
 }
 
+/// Ends the cloud binding at the owner's request and keeps its credentials
+/// until the server has deleted it. Returns whether the computer was bound.
+pub(super) fn retire_cloud() -> Result<bool, String> {
+    if !dir().exists() {
+        return Ok(false);
+    }
+    locked(|| {
+        let binding = read_versioned::<CloudBinding>(CLOUD)?;
+        if let Some(binding) = &binding {
+            let ended = EndedBinding {
+                server: binding.server.clone(),
+                device_id: binding.device_id.clone(),
+                device_secret: binding.device_secret.clone(),
+            };
+            let mut list = read_cleanup()?;
+            if !list.contains(&ended) {
+                list.push(ended);
+                write(CLEANUP, &list)?;
+            }
+        }
+        clear_cloud()?;
+        Ok(binding.is_some())
+    })
+}
+
+/// Bindings the server still has to delete. An interrupted [`retire_cloud`]
+/// may have listed the one still in use, which is left out.
+pub(super) fn ended_bindings() -> Result<Vec<EndedBinding>, String> {
+    snapshot(|| {
+        let mut list = read_cleanup()?;
+        if let Some(current) = read_versioned::<CloudBinding>(CLOUD)? {
+            list.retain(|ended| ended.device_id != current.device_id);
+        }
+        Ok(list)
+    })
+}
+
+pub(super) fn forget_ended_binding(ended: &EndedBinding) -> Result<(), String> {
+    locked(|| {
+        let mut list = read_cleanup()?;
+        list.retain(|entry| entry != ended);
+        if list.is_empty() {
+            remove(CLEANUP)
+        } else {
+            write(CLEANUP, &list)
+        }
+    })
+}
+
+/// Tells other processes that this one is running, until dropped or killed.
+pub(super) struct Presence {
+    _lock: File,
+}
+
+/// Announces that phones can reach this computer on the local network.
+pub(super) fn announce_lan() -> Result<Presence, String> {
+    announce(LAN_LOCK)
+}
+
+pub(super) fn lan_is_announced() -> Result<bool, String> {
+    is_announced(LAN_LOCK)
+}
+
 /// Whether any binding file is left, including one from an older version.
 pub(super) fn exists() -> Result<bool, String> {
     snapshot(|| {
@@ -347,6 +500,7 @@ pub(super) fn exists() -> Result<bool, String> {
 }
 
 /// Forgets the identity, the binding, all phones and unused pairing secrets.
+/// Ended bindings stay listed until the server has deleted them.
 pub(super) fn clear_all() -> Result<(), String> {
     with_lock(|| {
         // Uses go first, so that none is applied again after an interruption.
@@ -393,6 +547,10 @@ fn read_pending() -> Result<Vec<PendingSecret>, String> {
         .filter(|entry| entry.get("secret_sha256").is_some())
         .map(|entry| serde_json::from_value(entry).map_err(|_| invalid(PENDING)))
         .collect()
+}
+
+fn read_cleanup() -> Result<Vec<EndedBinding>, String> {
+    Ok(read(CLEANUP)?.unwrap_or_default())
 }
 
 fn read_used() -> Result<Vec<UsedSecret>, String> {
@@ -490,6 +648,45 @@ fn with_lock<T>(operation: impl FnOnce() -> Result<T, String>) -> Result<T, Stri
     crate::storage::ensure_private_dir(&dir)
         .map_err(|error| format!("secure {}: {error}", dir.display()))?;
     crate::filelock::with_exclusive_path_lock(&dir.join("state"), operation)
+}
+
+fn announce(file: &str) -> Result<Presence, String> {
+    let (dir, path) = (dir(), dir().join(file));
+    crate::storage::ensure_private_dir(&dir)
+        .map_err(|error| format!("secure {}: {error}", dir.display()))?;
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .mode(0o600)
+        .open(&path)
+        .map_err(|error| format!("open {}: {error}", path.display()))?;
+    // Waits only for a check in progress, see `is_announced`.
+    flock(&lock, libc::LOCK_SH).map_err(|error| format!("lock {}: {error}", path.display()))?;
+    Ok(Presence { _lock: lock })
+}
+
+fn is_announced(file: &str) -> Result<bool, String> {
+    let path = dir().join(file);
+    let lock = match File::open(&path) {
+        Ok(lock) => lock,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(format!("open {}: {error}", path.display())),
+    };
+    match flock(&lock, libc::LOCK_EX | libc::LOCK_NB) {
+        Ok(()) => Ok(false),
+        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Ok(true),
+        Err(error) => Err(format!("lock {}: {error}", path.display())),
+    }
+}
+
+/// Released when the file is closed, including by the end of the process.
+fn flock(file: &File, operation: i32) -> std::io::Result<()> {
+    if unsafe { libc::flock(file.as_raw_fd(), operation) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
 }
 
 /// A locked read that leaves a never paired computer without a directory.

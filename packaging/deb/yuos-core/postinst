@@ -129,10 +129,10 @@ case "$1" in
                     rm -rf /var/lib/yuos/models/qwen3-embedding-0.6b
                 fi
             done
-            # A computer bound to Yu cloud stays on the relay with nobody signed in:
+            # A computer paired with a phone stays reachable with nobody signed in:
             # lingering starts its owner's user services, yuos-cloud included, at boot.
             getent passwd | while IFS=: read -r uname _ uid _ _ home _; do
-                if [ "$uid" -ge 1000 ] 2>/dev/null && [ -f "$home/.local/share/yuos/cloud/config.json" ]; then
+                if [ "$uid" -ge 1000 ] 2>/dev/null && [ -f "$home/.local/share/yuos/cloud/identity.json" ]; then
                     loginctl enable-linger "$uname" >/dev/null 2>&1 || true
                 fi
             done

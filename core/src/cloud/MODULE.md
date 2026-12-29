@@ -2,20 +2,26 @@
 
 ## Purpose
 
-`core/src/cloud/` lets the owner's phones reach this computer from any network
-through the yuos-cloud relay, end-to-end encrypted, without running
-`yu agent serve`. On the same network the phone connects directly instead.
+`core/src/cloud/` lets the owner's phones reach this computer, end-to-end
+encrypted: directly on the same network, without an account, or from any network
+through the yuos-cloud relay. Neither needs `yu agent serve`.
 
 ## Responsibilities
 
-- `yu cloud pair|authorize-phone|status|unpair|run` (`mod.rs`); pairing can
-  emit JSONL QR and claim events for the desktop Agent (`--json-events`).
+- `yu cloud pair|authorize-phone|status|remove-phone|unpair|run` (`mod.rs`) and
+  `pair --lan` (`direct.rs`); pairing can emit JSONL events for the desktop Agent
+  (`--json-events`).
 - Owner-only state in `~/.local/share/yuos/cloud/` (the user data directory,
-  not an App's `YUOS_DATA_DIR`): `config.json` (server, device credentials,
-  static X25519 key), `phones.json` (authorized phone keys) and
-  `pending.json` (one-time bind secrets, 10 minutes).
+  not an App's `YUOS_DATA_DIR`), always under `state.lock` (`state.rs`):
+  `identity.json` (static X25519 key, shared by all channels), `cloud.json`
+  (server and device credentials), `cloud_cleanup.json` (ended bindings the
+  server still has to delete), `phones.json` (phone keys with their `direct` and
+  `cloud` authorizations), `pending.json` and `used_secrets.json` (digests of
+  one-time secrets: 5 minutes for `direct`, 10 for `cloud`). `lan.lock` is held
+  while the connector listens.
 - `yuos-cloud.service` is enabled globally and runs `yu cloud run` with every
-  user manager. It idles until `config.json` exists, then stays on the relay;
+  user manager. It listens on the local network once `identity.json` exists and
+  stays on the relay while `cloud.json` exists;
   the user never starts or configures it. Pairing enables lingering for the
   calling uid (logind allows this for oneself without a session or password),
   so the computer is online from boot with nobody signed in; the `yuos-core`
@@ -28,9 +34,10 @@ through the yuos-cloud relay, end-to-end encrypted, without running
   web Router.
 - Direct Wi-Fi (`relay.rs`): a WebSocket listener on TCP 47913 that accepts
   only private and link-local IPv4 peers and runs the same Noise responder and
-  dispatch, one connection per socket without the channel header. The
-  handshake reply payload is `{"lan":["ip:47913"]}` (the default-route private
-  address), so a phone learns where to connect over the encrypted channel.
+  dispatch, one connection per socket without the channel header. At most 32
+  connections may be waiting for their handshake, each for 10 seconds. The
+  handshake reply payload is `{"lan":["ip:47913"]}` (up to four private
+  addresses, the default route's first), so a phone learns where to connect over the encrypted channel.
 - Push (`push.rs`): follows owner notifications through yuosd and posts each
   unread `immediate` notification to `/v1/push` (request `version` 2, at most
   20 items) for every phone authorized through the cloud. Each item has its own
@@ -46,11 +53,16 @@ through the yuos-cloud relay, end-to-end encrypted, without running
 
 ## Invariants
 
-- A phone is accepted only if its static key is in `phones.json`, or its first
-  handshake payload carries a pending bind secret; the secret is consumed and
-  the key added only after the handshake succeeds. Others are closed with
+- A phone is accepted only if its static key is in `phones.json` with a channel
+  that allows the connection (the relay needs `cloud`, a direct one accepts
+  either), or its first handshake payload carries a pending secret of the same
+  channel; the secret is consumed and the channel added only after the handshake
+  authenticated the key. This is checked again before every request and every two
+  seconds. Others are closed with
   `phone_authorization_required` before any request is dispatched.
-- Every request still passes `require_token`: the connector drops the phone's
+- `GET /api/phone-binding` is answered by the connection itself with the channels
+  of the phone its handshake authenticated. Every other request still passes
+  `require_token`: the connector drops the phone's
   `Authorization`, `Cookie`, `Host` and `Origin`, uses one 5-minute owner token
   per phone connection minted from the local bootstrap secret (renewed a minute
   before expiry, so Web App views opened by that phone stay bound to it), and
@@ -58,7 +70,8 @@ through the yuos-cloud relay, end-to-end encrypted, without running
   Router state with origin `https://yu-cloud`.
 - The server never sees the bind secret, request content or notification
   content. A 401 from the relay means the computer was unbound: the connector
-  deletes its state and goes idle until the computer is bound again. A 403
+  removes the binding and all `cloud` authorizations, if that binding is still
+  the current one, and keeps the identity and `direct` authorizations. A 403
   means the pairing is not claimed yet; the connector polls every 2 seconds.
 
 ## Wire format

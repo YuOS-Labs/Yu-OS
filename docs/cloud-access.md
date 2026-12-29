@@ -1,10 +1,37 @@
-# Phone access through Yu cloud
+# Phone access
 
-The Yu app reaches a computer from any network through the yuos-cloud relay.
+The Yu app reaches a computer directly on the same network, without an account,
+or from any network through the yuos-cloud relay.
 Requests and notifications are end-to-end encrypted between the phone and the
 computer; the relay only sees account, device and routing metadata.
-`yu agent serve` is not required. On the same Wi-Fi the phone connects to the
-computer directly, with the same encryption.
+`yu agent serve` is not required for either. A phone bound through the cloud
+also connects directly while it is on the same Wi-Fi, with the same encryption.
+
+## Pair on the same network
+
+```bash
+yu cloud pair --lan           # no server or account needed
+```
+
+Scan the QR code with the Yu app within 5 minutes. It works once, and a new one
+replaces it; Ctrl-C cancels it. The phone and computer must be on the same
+network, and TCP port 47913 of the computer must be free and reachable. The
+command starts `yuos-cloud.service`, which listens on that port. Without systemd,
+keep `yu cloud run` running instead.
+
+A phone has one entry on the computer with up to two authorizations: `direct`
+from this pairing and `cloud` from the account. The relay requires `cloud`; a
+direct connection accepts either. Adding or removing one never changes the other
+or the phone's approval registration.
+
+With `--json-events` the command prints one JSON object per line:
+
+| Line | When |
+| --- | --- |
+| `{"event":"pairing_qr","uri":string,"expires_at":integer}` | the QR code is ready |
+| `{"status":"authorized","name":string}` | last line, exit code 0 |
+| `{"event":"pairing_ended","reason":"expired"\|"cancelled"\|"replaced"}` | last line, exit code 1 |
+| `{"error":string}` | last line for any other failure, exit code 1 |
 
 ## Account verification and recovery
 
@@ -14,7 +41,7 @@ Forgot-password requests return the same response whether or not an account
 exists. Resetting a password revokes existing sessions but keeps the account's
 computer bindings; existing accounts remain verified.
 
-## Bind a computer
+## Bind a computer to an account
 
 In the desktop Agent, choose **Connect phone** in the left sidebar and generate
 a pairing QR code. If this computer is already linked, the same page lets you
@@ -48,20 +75,27 @@ yu cloud authorize-phone      # QR for another phone of the same account
 ## Inspect and unbind
 
 ```bash
-yu cloud status               # server, device id, phone fingerprints, service state
-yu cloud unpair               # unbind and forget phones
+yu cloud status               # server, device id, phones with their authorizations, service state
+yu cloud remove-phone <fingerprint> [--via direct|cloud]   # one phone
+yu cloud unpair --via cloud   # end the account binding; direct phones stay
+yu cloud unpair --via direct  # forget direct authorizations; the binding stays
+yu cloud unpair               # everything, including this computer's identity
 journalctl --user -u yuos-cloud.service
 ```
 
-Removing the computer in the app has the same effect: the connector receives
-401, deletes `~/.local/share/yuos/cloud/` and goes idle.
+A removed phone is disconnected within 5 seconds. Unbinding works offline: the
+command reports `"cloud_cleanup":"pending"`, and the connector asks the server to
+delete the old record when it starts and every hour until that succeeds.
+
+Removing the computer in the app has the effect of `unpair --via cloud`: the
+connector receives 401 and removes the binding and every `cloud` authorization.
 
 ## Network
 
 The computer needs outbound HTTPS/WebSocket access to the server. The
 connector reconnects with exponential backoff up to 30 seconds.
 
-It also listens on TCP 47913 for phones on the local network (private and
+Once paired in any way, it also listens on TCP 47913 for phones on the local network (private and
 link-local IPv4 addresses only). The phone learns the computer's address in the
 encrypted handshake, tries it in the background, prefers it while it works and
 falls back to the relay otherwise. Nothing else changes: the phone still needs
