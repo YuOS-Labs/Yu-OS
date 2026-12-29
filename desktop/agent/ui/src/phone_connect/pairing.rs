@@ -210,7 +210,23 @@ impl Progress {
                 Ok(None)
             }
             None if value.get("error").is_some() => {
-                self.result = Some(Err(pair_failed(action)));
+                // Cloud pairing reports the same error before and after a claim.
+                // The LAN message includes an OS diagnostic after the prefix.
+                const CLOUD_EXPIRED: &str = "pairing expired; run the command again";
+                const LAN_PORT_UNAVAILABLE: &str = "TCP port 47913 is not available for phones:";
+                self.result = Some(Err(match (action, value["error"].as_str()) {
+                    (Action::Pair | Action::AuthorizePhone, Some(CLOUD_EXPIRED)) => {
+                        if self.claimed {
+                            handshake_expired(action)
+                        } else {
+                            fl!("phone-qr-expired")
+                        }
+                    }
+                    (Action::Lan, Some(error)) if error.starts_with(LAN_PORT_UNAVAILABLE) => {
+                        fl!("phone-lan-port-unavailable")
+                    }
+                    _ => pair_failed(action),
+                }));
                 Ok(None)
             }
             None if self.offered && value["status"] == "authorized" => {
