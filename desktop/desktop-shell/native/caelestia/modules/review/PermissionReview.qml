@@ -37,6 +37,8 @@ Scope {
         const session = detail("Session");
         return session.startsWith("app-coarse:") || session.startsWith("app-call:");
     }
+    // A whole App permission, asked for or restored, rather than one operation.
+    readonly property bool wholePermission: standing || detail("Session").startsWith("app-permission:")
     // The shortest first, which is also the one that is picked.
     readonly property var terms: {
         if (!singleDirect)
@@ -71,7 +73,9 @@ Scope {
                     if (p.verb === "calendar-invitations" || p.verb === "calendar-write"
                             || p.verb === "data.calendar.invitation" || p.verb === "data.calendar.write")
                         return Tr.tr("Allow %1 to update Calendar?").arg(appName);
-                    return Tr.tr("Allow %1 to use %2?").arg(appName).arg(p.label);
+                    if (wholePermission)
+                        return Tr.tr("Allow %1 to use %2?").arg(appName).arg(p.label);
+                    return Tr.tr("%1 requests: %2").arg(appName).arg(p.label);
                 }
                 return p.label;
             }
@@ -148,6 +152,22 @@ Scope {
             return Tr.tr("30 Days");
         default:
             return choiceLabel(choice);
+        }
+    }
+
+    // The level the system gave, in words. Anything else is never shown as low.
+    function riskLabel(risk: string): string {
+        switch (risk) {
+        case "low":
+            return Tr.tr("Low risk");
+        case "medium":
+            return Tr.tr("Medium risk");
+        case "high":
+            return Tr.tr("High risk");
+        case "critical":
+            return Tr.tr("Critical risk");
+        default:
+            return Tr.tr("Risk level unknown");
         }
     }
 
@@ -277,6 +297,21 @@ Scope {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 10
+
+            // Stays in view however long the files, site or command below is.
+            Text {
+                readonly property string risk: root.singleDirect ? `${root.selectable[0].risk ?? ""}` : ""
+
+                Layout.fillWidth: true
+                visible: root.singleDirect
+                text: root.riskLabel(risk)
+                textFormat: Text.PlainText
+                color: risk === "high" || risk === "critical" ? (Quiet.light ? "#d92d20" : "#ff6961") : Quiet.ink
+                font.pixelSize: Math.round(12.5 * GlobalConfig.appearance.font.scale)
+                font.weight: Font.Medium
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+            }
 
             // The exact files, site or command, on its own so that it is not missed.
             Rectangle {
