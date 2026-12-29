@@ -209,6 +209,13 @@ async fn post(client: &reqwest::Client, ctx: &Ctx, request: bytes::Bytes, count:
         Err(error) => return Outcome::Retry(unknown(&error)),
     };
     let status = response.status();
+    if status == StatusCode::UNAUTHORIZED {
+        // The connector stops pushing once the binding is gone.
+        return Outcome::Refused(match super::end_rejected_binding(&ctx.config.device_id) {
+            Ok(message) => message.into(),
+            Err(error) => error,
+        });
+    }
     let body = response.json::<Value>().await;
     if status.is_client_error() {
         let code = body.as_ref().ok().and_then(|body| body["code"].as_str());

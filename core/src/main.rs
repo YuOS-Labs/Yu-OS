@@ -73,6 +73,10 @@ fn extract_format(argv: Vec<String>) -> (Vec<String>, OutputFormat) {
             _ => kept.push(a),
         }
     }
+    // The result ends a stream of one JSON object per line.
+    if kept.first().is_some_and(|name| name == "cloud") && kept.iter().any(|arg| arg == "--json-events") {
+        explicit = Some(OutputFormat::Compact);
+    }
     let fmt = explicit.unwrap_or_else(|| {
         if std::io::stdout().is_terminal() {
             OutputFormat::Pretty

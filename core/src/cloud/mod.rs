@@ -24,7 +24,11 @@ use state::{load_config, save_config, Channel, Progress};
 const DEFAULT_SERVER: Option<&str> = option_env!("YUOS_CLOUD_SERVER");
 const SERVICE: &str = "yuos-cloud.service";
 const PAIRING_EXPIRED: &str = "pairing expired; run the command again";
+/// One whole request, from connecting to the end of the response.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const DELETE_TIMEOUT: Duration = Duration::from_secs(10);
+const LEGACY_PAIRING: &str =
+    "this computer was paired by an earlier version of Yu OS; pair it with the phone again";
 const NOISE_IK: &str = "Noise_IK_25519_ChaChaPoly_SHA256";
 
 /// This computer's identity together with its cloud binding.
@@ -141,6 +145,7 @@ async fn pair(args: &[String]) -> Result<Value, String> {
                 "pc_public_key": identity.public_key,
                 "bind_secret_hash": b64(&Sha256::digest(secret)),
             })),
+        REQUEST_TIMEOUT,
     )
     .await?;
     let field = |key: &str| {
@@ -178,11 +183,12 @@ async fn authorize_phone(args: &[String]) -> Result<Value, String> {
     };
     let config = load_config()?.ok_or("this computer is not bound; run `yu cloud pair`")?;
     let secret = random_secret()?;
-    let created: Value = send(
+    let created: Value = send_bound(
+        &config,
         reqwest::Client::new()
             .post(format!("{}/v1/devices/{}/pairings", config.server, config.device_id))
-            .header("authorization", config.authorization())
             .json(&json!({ "bind_secret_hash": b64(&Sha256::digest(secret)) })),
+        REQUEST_TIMEOUT,
     )
     .await?;
     let pairing_id = created["pairing_id"].as_str().ok_or("server response is missing pairing_id")?;
@@ -208,12 +214,21 @@ async fn authorize(
 
     let client = reqwest::Client::new();
     loop {
-        let status: Value = send(
-            client
-                .get(format!("{}/v1/pairings/{pairing_id}", config.server))
-                .header("authorization", config.authorization()),
+        let left = expires_at.saturating_sub(now());
+        if left == 0 {
+            return Err(PAIRING_EXPIRED.into());
+        }
+        let status = send_bound(
+            config,
+            client.get(format!("{}/v1/pairings/{pairing_id}", config.server)),
+            REQUEST_TIMEOUT.min(Duration::from_secs(left)),
         )
-        .await?;
+        .await;
+        // A request cut off by the deadline failed because the pairing ended.
+        let status = match status {
+            Err(_) if now() >= expires_at => return Err(PAIRING_EXPIRED.into()),
+            status => status?,
+        };
         if status["claimed"].as_bool() == Some(true) {
             break;
         }
@@ -302,6 +317,9 @@ async fn status() -> Result<Value, String> {
         status["serve"] = json!(state::serve_is_announced()?);
         status["service"] =
             json!(command("systemctl", &["--user", "is-active", SERVICE]).unwrap_or_else(|error| error));
+    }
+    if state::is_legacy()? {
+        status["message"] = json!(LEGACY_PAIRING);
     }
     if let Some(config) = load_config()? {
         status["bound"] = json!(true);
@@ -439,10 +457,42 @@ pub(crate) fn announce_serve() -> Result<(state::Presence, PathBuf), String> {
     Ok((state::announce_serve()?, crate::paths::user_data_dir()))
 }
 
-async fn send(request: reqwest::RequestBuilder) -> Result<Value, String> {
+/// Sends a request with the credentials of `config`. A 401 means that the
+/// server no longer knows this binding, which ends it here as well.
+async fn send_bound(
+    config: &Config,
+    request: reqwest::RequestBuilder,
+    timeout: Duration,
+) -> Result<Value, String> {
+    let request = request.header("authorization", config.authorization()).timeout(timeout);
     let response = request.send().await.map_err(|error| format!("reach Yu cloud: {error}"))?;
+    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(end_rejected_binding(&config.device_id)?.into());
+    }
+    read(response).await
+}
+
+/// Removes the binding `device_id` after a 401 and says what that means. A
+/// newer binding and direct authorizations stay.
+fn end_rejected_binding(device_id: &str) -> Result<&'static str, String> {
+    state::unbind_cloud(device_id).map(relay::revoked_message)
+}
+
+async fn send(request: reqwest::RequestBuilder, timeout: Duration) -> Result<Value, String> {
+    let response = request
+        .timeout(timeout)
+        .send()
+        .await
+        .map_err(|error| format!("reach Yu cloud: {error}"))?;
+    read(response).await
+}
+
+async fn read(response: reqwest::Response) -> Result<Value, String> {
     let status = response.status();
-    let body: Value = response.json().await.unwrap_or(Value::Null);
+    let body: Value = match response.json().await {
+        Err(error) if error.is_timeout() => return Err(format!("reach Yu cloud: {error}")),
+        body => body.unwrap_or(Value::Null),
+    };
     if status.is_success() {
         Ok(body)
     } else {

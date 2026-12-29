@@ -77,7 +77,7 @@ way: an `https://` address the owner enters on the phone.
   uses a remote (`local_only = false`)
   Router state with origin `https://yu-cloud`.
 - The server never sees the bind secret, request content or notification
-  content. A 401 from the relay means the computer was unbound: the connector
+  content. A 401 to any request with the device credentials means the computer was unbound: the connector
   removes the binding and all `cloud` authorizations, if that binding is still
   the current one, and keeps the identity and `direct` authorizations. A 403
   means the pairing is not claimed yet; the connector polls every 2 seconds.

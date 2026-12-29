@@ -229,7 +229,12 @@ pub(super) async fn run() -> Result<Value, String> {
         let mut failure = String::new();
         match current {
             // Open connections end by themselves once their phone is unknown.
-            Ok((None, _)) => (lan, cloud) = (None, None),
+            Ok((None, _)) => {
+                (lan, cloud) = (None, None);
+                if binding::is_legacy().unwrap_or(false) {
+                    failure = super::LEGACY_PAIRING.into();
+                }
+            }
             Ok((Some(_), config)) => {
                 let (router, owner_uid) = match &agent {
                     Some(agent) => agent,
@@ -272,8 +277,7 @@ pub(super) async fn stay_connected(ctx: &Arc<Ctx>) -> Result<Value, String> {
     loop {
         match session(ctx, &mut backoff).await {
             End::Revoked => {
-                // Direct authorizations and a newer binding stay.
-                eprintln!("yu cloud: {}", revoked_message(binding::unbind_cloud(device_id)?));
+                eprintln!("yu cloud: {}", super::end_rejected_binding(device_id)?);
                 return Ok(json!({ "status": "unbound" }));
             }
             // The pairing waits for the account to scan, and the phone connects

@@ -49,7 +49,7 @@ pub mod sse;
 pub mod state;
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
@@ -245,7 +245,12 @@ pub fn serve(args: &[String]) -> Result<Value, String> {
         .set_nonblocking(true)
         .map_err(|error| format!("set nonblocking {addr}: {error}"))?;
     eprintln!("yu agent serve — listening on {addr}");
-    eprintln!("  open: {url}");
+    if std::io::stderr().is_terminal() {
+        eprintln!("  open: {url}");
+    } else {
+        // The URL can carry the bootstrap token, which must not reach a log.
+        eprintln!("  open: {scheme}://{addr}/ (`yu agent serve --status` shows the sign-in link)");
+    }
     if open_browser {
         if let Err(error) = try_open_browser(&url) {
             eprintln!("warning: {error}");

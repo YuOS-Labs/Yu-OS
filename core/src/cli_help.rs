@@ -282,7 +282,7 @@ pub(crate) fn command_schemas() -> Vec<(&'static str, &'static str, Vec<CommandS
         ),
         ("workspace", "Owner-scoped shared context above Activities", workspace_schemas()),
         ("share","Nearby AirDrop file sharing independent of the Agent",share_schemas()),
-        ("cloud", "Encrypted phone access through the Yu cloud relay", cloud_schemas()),
+        ("cloud", "Encrypted phone access, directly or through the Yu cloud relay", cloud_schemas()),
         (
             "object",
             "Authenticated App object contracts and explicit resolution",
@@ -746,9 +746,22 @@ fn cloud_schemas() -> Vec<CommandSchema> {
     vec![
         CommandSchema {
             command: "pair",
-            description: "Bind this computer to the Yu account that scans the QR and authorize that phone",
+            description: "Authorize a phone: through the Yu account that scans the QR, or directly with --lan or --code",
             params: vec![
-                Param::flag("--server", "string", false, "Yu cloud server URL"),
+                Param::flag("--lan", "boolean", false, "Pair on the same network with a QR; needs no account"),
+                Param::flag(
+                    "--code",
+                    "boolean",
+                    false,
+                    "Pair through `yu agent serve` with a one-time code; needs no account",
+                ),
+                Param::flag(
+                    "--url",
+                    "string",
+                    false,
+                    "With --code: https address of `yu agent serve`, also shown as a QR",
+                ),
+                Param::flag("--server", "string", false, "Yu cloud server URL; not with --lan or --code"),
                 Param::flag("--name", "string", false, "Computer name shown in the app; default hostname"),
                 Param::flag(
                     "--json-events",
@@ -757,7 +770,7 @@ fn cloud_schemas() -> Vec<CommandSchema> {
                     "Emit machine-readable pairing events for desktop clients",
                 ),
             ],
-            example: "yu cloud pair",
+            example: "yu cloud pair --lan",
         },
         CommandSchema {
             command: "authorize-phone",
@@ -783,14 +796,23 @@ fn cloud_schemas() -> Vec<CommandSchema> {
             example: "yu cloud remove-approval ph-0123456789abcdef0123456789abcdef",
         },
         CommandSchema {
+            command: "remove-phone",
+            description: "Remove one phone's authorization; it is disconnected within seconds",
+            params: vec![
+                Param::positional("fingerprint", "string", true, "Phone fingerprint from `yu cloud status`"),
+                Param::flag("--via", "string", false, "Only this channel: direct or cloud; default both"),
+            ],
+            example: "yu cloud remove-phone 0123456789ab --via direct",
+        },
+        CommandSchema {
             command: "unpair",
-            description: "Unbind this computer, stop the connector and forget authorized phones",
-            params: vec![],
+            description: "Forget this computer's identity, binding and phones, or with --via end only one channel",
+            params: vec![Param::flag("--via", "string", false, "Only this channel: direct or cloud")],
             example: "yu cloud unpair",
         },
         CommandSchema {
             command: "run",
-            description: "Run the relay connector in the foreground",
+            description: "Run the phone connector in the foreground",
             params: vec![],
             example: "yu cloud run",
         },

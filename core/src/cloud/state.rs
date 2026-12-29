@@ -672,6 +672,14 @@ pub(super) fn exists() -> Result<bool, String> {
     })
 }
 
+/// Whether this computer was only paired before version 2, which no longer
+/// counts.
+pub(super) fn is_legacy() -> Result<bool, String> {
+    snapshot(|| {
+        Ok(read_versioned::<Identity>(IDENTITY)?.is_none() && dir().join(LEGACY_CONFIG).exists())
+    })
+}
+
 /// Forgets the identity, the binding, all phones and unused pairing secrets.
 /// Ended bindings stay listed until the server has deleted them.
 pub(super) fn clear_all() -> Result<(), String> {
