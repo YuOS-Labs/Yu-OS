@@ -163,6 +163,12 @@ pub enum JournalError {
         partition: String,
         operation: String,
     },
+
+    #[error(
+        "journal partition {partition} already holds an operation with this identity that has \
+         not been retired"
+    )]
+    UnresolvedReplay { partition: String },
 }
 
 impl JournalError {
@@ -194,6 +200,7 @@ impl JournalError {
             Self::AnchorMissing { .. } => "journal_anchor_missing",
             Self::Quarantined(_) => "journal_quarantined",
             Self::NotUnresolved { .. } => "journal_not_unresolved",
+            Self::UnresolvedReplay { .. } => "journal_unresolved_replay",
         }
     }
 }
@@ -511,7 +518,12 @@ impl MutationBracket {
             self.context_ingest,
         ) {
             Ok(appended) => {
-                forget_unresolved(&self.partition, self.route, &self.idempotency);
+                forget_unresolved(
+                    &self.partition,
+                    self.route,
+                    &self.idempotency,
+                    self.operation.as_str(),
+                );
                 Ok(appended)
             }
             Err(error) => Err(self.leave_unresolved(&error.to_string())),
@@ -519,7 +531,12 @@ impl MutationBracket {
     }
 
     fn leave_unresolved(self, reason: &str) -> UnresolvedMutation {
-        remember_unresolved(&self.partition, self.route, &self.idempotency);
+        remember_unresolved(
+            &self.partition,
+            self.route,
+            &self.idempotency,
+            self.operation.as_str(),
+        );
         let marker = record_classified(
             &self.partition,
             self.owner_uid,
@@ -560,6 +577,26 @@ impl MutationBracket {
 /// A failure here means nothing was dispatched: the caller must refuse
 /// the request rather than proceed unrecorded.
 pub fn begin_mutation(start: MutationStart<'_>) -> Result<MutationBracket, JournalError> {
+    open_bracket(start, false)
+}
+
+/// Open a bracket only if no other operation with the same durable
+/// identity is still open.
+///
+/// The check and the claim are one step under one lock, so two requests
+/// carrying the same identity cannot both start, whether the first is
+/// still running, indeterminate or orphaned. The loser gets
+/// [`JournalError::UnresolvedReplay`] and nothing is appended for it.
+/// Every other error means the journal could not record the start, and
+/// says nothing about whether the request is a replay.
+pub fn begin_mutation_once(start: MutationStart<'_>) -> Result<MutationBracket, JournalError> {
+    open_bracket(start, true)
+}
+
+fn open_bracket(
+    start: MutationStart<'_>,
+    exclusive: bool,
+) -> Result<MutationBracket, JournalError> {
     if RECOVERY_UNCONFIRMED.load(Ordering::SeqCst) {
         return Err(JournalError::Integrity(
             "startup recovery did not complete, so no chain is verified and the unresolved \
@@ -569,7 +606,17 @@ pub fn begin_mutation(start: MutationStart<'_>) -> Result<MutationBracket, Journ
     }
     let operation = OperationId::generate();
     let identity = operation_identity(start.owner_uid, start.route, start.request_key)?;
-    let appended = record_classified(
+    // Claimed before the append, so the bracket is known as open from
+    // the moment it can exist, and released only if the start never
+    // landed.
+    claim_operation(
+        &start.partition,
+        start.route,
+        &identity.digest,
+        operation.as_str(),
+        exclusive,
+    )?;
+    let appended = match record_classified(
         &start.partition,
         start.owner_uid,
         EventSource::Kernel,
@@ -581,7 +628,18 @@ pub fn begin_mutation(start: MutationStart<'_>) -> Result<MutationBracket, Journ
             session_mutation: start.session_mutation,
         },
         start.context_ingest,
-    )?;
+    ) {
+        Ok(appended) => appended,
+        Err(error) => {
+            forget_unresolved(
+                &start.partition,
+                start.route,
+                &identity.digest,
+                operation.as_str(),
+            );
+            return Err(error);
+        }
+    };
     Ok(MutationBracket {
         partition: start.partition,
         owner_uid: start.owner_uid,
@@ -642,7 +700,7 @@ fn push_field(out: &mut Vec<u8>, value: &[u8]) {
 // Unresolved brackets
 // ---------------------------------------------------------------------------
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
@@ -652,9 +710,18 @@ use std::sync::Mutex;
 /// repaired or reset to get there.
 static RECOVERY_UNCONFIRMED: AtomicBool = AtomicBool::new(false);
 
-/// ([`replay_scope`], route, idempotency digest) of every bracket this
-/// machine has started and not resolved.
-static UNRESOLVED: Mutex<Option<HashSet<(String, String, String)>>> = Mutex::new(None);
+/// ([`replay_scope`], route, idempotency digest).
+type ReplayKey = (String, String, String);
+
+/// Every operation this machine has started and not retired, by the
+/// identity it was opened under: the ones still running as well as the
+/// indeterminate and orphaned ones.
+///
+/// An identity refuses its replay for as long as any operation is listed
+/// under it, and each operation is removed only by its own close or its
+/// own resolution, so retiring one never lifts the refusal another still
+/// holds.
+static UNRESOLVED: Mutex<Option<HashMap<ReplayKey, HashSet<String>>>> = Mutex::new(None);
 
 /// Where a replay is looked for: a session's chain, or everything of an owner,
 /// so that a new week does not end a refusal.
@@ -665,20 +732,62 @@ fn replay_scope(partition: &Partition) -> String {
     }
 }
 
-fn remember_unresolved(partition: &Partition, route: &str, digest: &str) {
+fn replay_key(partition: &Partition, route: &str, digest: &str) -> ReplayKey {
+    (
+        replay_scope(partition),
+        route.to_string(),
+        digest.to_string(),
+    )
+}
+
+/// List a new operation under its identity. With `exclusive`, refuse if
+/// the identity already lists one; the check and the insert share the
+/// lock.
+fn claim_operation(
+    partition: &Partition,
+    route: &str,
+    digest: &str,
+    operation: &str,
+    exclusive: bool,
+) -> Result<(), JournalError> {
+    let mut guard = UNRESOLVED.lock().map_err(|_| {
+        JournalError::Writer("journal unresolved-operation registry is poisoned".to_string())
+    })?;
+    let operations = guard
+        .get_or_insert_with(HashMap::new)
+        .entry(replay_key(partition, route, digest))
+        .or_default();
+    if exclusive && !operations.is_empty() {
+        return Err(JournalError::UnresolvedReplay {
+            partition: partition.key(),
+        });
+    }
+    operations.insert(operation.to_string());
+    Ok(())
+}
+
+fn remember_unresolved(partition: &Partition, route: &str, digest: &str, operation: &str) {
     if let Ok(mut guard) = UNRESOLVED.lock() {
-        guard.get_or_insert_with(HashSet::new).insert((
-            replay_scope(partition),
-            route.to_string(),
-            digest.to_string(),
-        ));
+        guard
+            .get_or_insert_with(HashMap::new)
+            .entry(replay_key(partition, route, digest))
+            .or_default()
+            .insert(operation.to_string());
     }
 }
 
-fn forget_unresolved(partition: &Partition, route: &str, digest: &str) {
+/// Retire exactly one operation. Others listed under the same identity
+/// keep refusing.
+fn forget_unresolved(partition: &Partition, route: &str, digest: &str, operation: &str) {
     if let Ok(mut guard) = UNRESOLVED.lock() {
-        if let Some(set) = guard.as_mut() {
-            set.remove(&(replay_scope(partition), route.to_string(), digest.to_string()));
+        if let Some(map) = guard.as_mut() {
+            let key = replay_key(partition, route, digest);
+            if let Some(operations) = map.get_mut(&key) {
+                operations.remove(operation);
+                if operations.is_empty() {
+                    map.remove(&key);
+                }
+            }
         }
     }
 }
@@ -689,16 +798,14 @@ pub fn register_unresolved(report: &recovery::Report) {
     let Ok(mut guard) = UNRESOLVED.lock() else {
         return;
     };
-    let set = guard.get_or_insert_with(HashSet::new);
+    let map = guard.get_or_insert_with(HashMap::new);
     for entry in &report.orphans {
         let Some(partition) = Partition::parse(&entry.partition) else {
             continue;
         };
-        set.insert((
-            replay_scope(&partition),
-            entry.route.clone(),
-            entry.idempotency.clone(),
-        ));
+        map.entry(replay_key(&partition, &entry.route, &entry.idempotency))
+            .or_default()
+            .insert(entry.operation.clone());
     }
 }
 
@@ -722,12 +829,9 @@ pub fn replays_unresolved(partition: &Partition, route: &str, request_key: &str)
         .lock()
         .ok()
         .and_then(|guard| {
-            guard.as_ref().map(|set| {
-                set.contains(&(
-                    replay_scope(partition),
-                    route.to_string(),
-                    identity.digest.clone(),
-                ))
+            guard.as_ref().map(|map| {
+                map.get(&replay_key(partition, route, &identity.digest))
+                    .is_some_and(|operations| !operations.is_empty())
             })
         })
         .unwrap_or(false)
@@ -828,7 +932,12 @@ pub fn resolve_mutation(
             decided_by: Reference::new(&format!("uid:{decided_by}")),
         },
     )?;
-    forget_unresolved(partition, &entry.route, &entry.idempotency);
+    forget_unresolved(
+        partition,
+        &entry.route,
+        &entry.idempotency,
+        &entry.operation,
+    );
     Ok(appended)
 }
 
