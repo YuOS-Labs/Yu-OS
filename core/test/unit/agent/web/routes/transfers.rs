@@ -213,7 +213,7 @@ async fn offsets_and_lengths_must_be_non_negative_integers() {
     let path = home.write("hello.txt", HELLO);
     home.prepare(&path).await;
     for (offset, length) in [("-1", "6"), ("x", "6"), ("0", "-1"), ("0", "1.5")] {
-        let (status, _) = home
+        let (status, body) = home
             .get(
                 "/file",
                 &[
@@ -225,13 +225,13 @@ async fn offsets_and_lengths_must_be_non_negative_integers() {
             )
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "offset={offset} length={length}");
+        assert_error((status, body), StatusCode::BAD_REQUEST);
     }
 }
 
-// --- Waiting for F-21 ---
+// --- F-21 ---
 
 #[tokio::test]
-#[ignore = "F-21 stat does not return state and sha256 yet"]
 async fn stat_returns_the_protocol_digest() {
     let home = TestHome::new();
     let path = home.write("hello.txt", HELLO);
@@ -258,7 +258,6 @@ async fn stat_returns_the_protocol_digest() {
 }
 
 #[tokio::test]
-#[ignore = "F-21 stat does not hash an empty file yet"]
 async fn an_empty_file_has_the_empty_digest() {
     let home = TestHome::new();
     let path = home.write("empty.txt", b"");
@@ -271,7 +270,6 @@ async fn an_empty_file_has_the_empty_digest() {
 }
 
 #[tokio::test]
-#[ignore = "F-21 an empty file still accepts a read at offset 0"]
 async fn an_empty_file_has_no_readable_range() {
     let home = TestHome::new();
     let path = home.write("empty.txt", b"");
@@ -284,7 +282,6 @@ async fn an_empty_file_has_no_readable_range() {
 }
 
 #[tokio::test]
-#[ignore = "F-21 stat does not require digest=1 yet"]
 async fn stat_without_digest_one_asks_for_a_phone_update() {
     let home = TestHome::new();
     let path = home.write("hello.txt", HELLO);
@@ -296,7 +293,6 @@ async fn stat_without_digest_one_asks_for_a_phone_update() {
 }
 
 #[tokio::test]
-#[ignore = "F-21 read does not require sha256 yet"]
 async fn read_without_sha256_asks_for_a_phone_update() {
     let home = TestHome::new();
     let path = home.write("hello.txt", HELLO);
@@ -316,7 +312,6 @@ async fn read_without_sha256_asks_for_a_phone_update() {
 }
 
 #[tokio::test]
-#[ignore = "F-21 read does not check for a cached digest yet"]
 async fn read_before_stat_reports_a_changed_file() {
     let home = TestHome::new();
     let path = home.write("hello.txt", HELLO);
@@ -325,7 +320,6 @@ async fn read_before_stat_reports_a_changed_file() {
 }
 
 #[tokio::test]
-#[ignore = "F-21 read does not compare the expected digest yet"]
 async fn read_with_another_digest_reports_a_changed_file() {
     let home = TestHome::new();
     let path = home.write("hello.txt", HELLO);
@@ -391,7 +385,6 @@ async fn assert_same_size_change_is_detected(change: impl Fn(&Path, &[u8])) {
 
 #[cfg(unix)]
 #[tokio::test]
-#[ignore = "F-21 read does not detect a same-size rewrite yet"]
 async fn a_same_size_rewrite_with_the_old_time_is_detected() {
     assert_same_size_change_is_detected(|path, content| {
         std::fs::write(path, content).unwrap();
@@ -401,7 +394,6 @@ async fn a_same_size_rewrite_with_the_old_time_is_detected() {
 
 #[cfg(unix)]
 #[tokio::test]
-#[ignore = "F-21 read does not detect a same-size replacement yet"]
 async fn a_same_size_replacement_with_the_old_time_is_detected() {
     assert_same_size_change_is_detected(|path, content| {
         let next = path.with_extension("next");
@@ -412,12 +404,12 @@ async fn a_same_size_replacement_with_the_old_time_is_detected() {
 }
 
 #[tokio::test]
-#[ignore = "F-21 read does not reject lengths outside 1 byte to 2 MiB yet"]
 async fn lengths_outside_the_limit_are_rejected() {
     let home = TestHome::new();
     let path = home.write("hello.txt", HELLO);
     home.prepare(&path).await;
 
+    assert_eq!(MAX_CHUNK, 2 * 1024 * 1024);
     for length in [0, MAX_CHUNK as u64 + 1] {
         assert_error(
             home.read(&path, 0, length, HELLO_SHA256).await,
@@ -427,7 +419,6 @@ async fn lengths_outside_the_limit_are_rejected() {
 }
 
 #[tokio::test]
-#[ignore = "F-21 read does not reject offsets at or past the end yet"]
 async fn offsets_at_or_past_the_end_are_rejected() {
     let home = TestHome::new();
     let path = home.write("hello.txt", HELLO);

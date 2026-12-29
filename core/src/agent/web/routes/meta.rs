@@ -23,7 +23,7 @@ pub async fn handler(State(state): State<AppState>) -> Json<Value> {
         "provider": cfg.provider,
         "model": cfg.model,
         "version": crate::BUILD_VERSION,
-        "features": {"enrollment_code": crate::yuosd::phone_approvals::ENROLLMENT_CODE_VERSION},
+        "features": features(),
         "hostname": hostname,
         "owner_uid": state.inner.owner_uid,
         "started_at": state.inner.started_at_unix,
@@ -32,4 +32,16 @@ pub async fn handler(State(state): State<AppState>) -> Json<Value> {
             "subtitle": format!("{} · {}", cfg.provider, cfg.model),
         },
     }))
+}
+
+fn features() -> Value {
+    json!({
+        "enrollment_code": crate::yuosd::phone_approvals::ENROLLMENT_CODE_VERSION,
+        "file_digest": 1,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/test/unit/agent/web/routes/meta.rs"));
 }
