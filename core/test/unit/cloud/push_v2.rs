@@ -173,7 +173,6 @@ fn f11_push_cloud_recipients_only() { isolated(|| exercise("control")); }
 macro_rules! push_case {
     ($name:ident, $mode:literal) => {
         #[test]
-        #[ignore = "F-11 pending authenticated sender"]
         fn $name() { isolated(|| exercise($mode)); }
     };
 }

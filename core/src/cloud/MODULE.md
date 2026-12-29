@@ -32,8 +32,17 @@ through the yuos-cloud relay, end-to-end encrypted, without running
   handshake reply payload is `{"lan":["ip:47913"]}` (the default-route private
   address), so a phone learns where to connect over the encrypted channel.
 - Push (`push.rs`): follows owner notifications through yuosd and posts each
-  unread `immediate` notification to `/v1/push`, sealed to every authorized
-  phone as `0x01 || Noise_N_25519_ChaChaPoly_SHA256` message.
+  unread `immediate` notification to `/v1/push` (request `version` 2, at most
+  20 items) for every phone authorized through the cloud. Each item has its own
+  random `message_id` and the envelope
+  `0x02 || Noise_X_25519_ChaChaPoly_SHA256` message (prologue `yuos-push-v2`),
+  which authenticates this computer's static key. The JSON inside is at most
+  2200 bytes and expires after 24 hours; the body, then the title, is shortened
+  to fit. A request is limited to 30 seconds. A 503, another 5xx, a timeout or
+  an incomplete response is retried once after 2 seconds with the same bytes;
+  4xx and rejected items are not. `accepted` means accepted by the server, not
+  delivered. Logs give the reason for a failure, never content, credentials,
+  envelopes or responses.
 
 ## Invariants
 
