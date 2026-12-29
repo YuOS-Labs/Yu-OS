@@ -384,6 +384,14 @@ impl App {
                     36.0,
                     start(Action::Lan),
                 ))
+                .push(muted(fl!("phone-code-hint"), 14.0))
+                .push(text_button(
+                    Some(icons::LOCK_KEYHOLE),
+                    fl!("phone-code-pair"),
+                    Btn::Outline,
+                    36.0,
+                    start(Action::Code),
+                ))
                 .push(hrule())
                 .push(text(fl!("phone-cloud")).size(14.0).font(medium()));
         }
@@ -436,9 +444,9 @@ impl App {
             State::WaitingForScan { action, uri } => {
                 content = content.push(muted(
                     match action {
-                        Action::Pair => fl!("phone-scan-pair"),
                         Action::AuthorizePhone => fl!("phone-scan-authorize"),
                         Action::Lan => fl!("phone-scan-lan"),
+                        _ => fl!("phone-scan-pair"),
                     },
                     14.0,
                 ));
@@ -474,8 +482,26 @@ impl App {
                     13.0,
                 ));
             }
-            State::WaitingForPhone => {
-                content = content.push(muted(fl!("phone-claimed"), 14.0));
+            State::WaitingForCode { code, expires_at } => {
+                let time = expires_at
+                    .with_timezone(&chrono::Local)
+                    .format("%H:%M:%S")
+                    .to_string();
+                content = content
+                    .push(muted(fl!("phone-code-enter"), 14.0))
+                    .push(text(code.as_str()).font(Font::MONOSPACE).size(28.0))
+                    .push(muted(fl!("phone-code-expires", time = time.as_str()), 13.0))
+                    .push(muted(fl!("phone-code-serve"), 13.0));
+            }
+            State::WaitingForPhone(action) => {
+                content = content.push(muted(
+                    if *action == Action::Code {
+                        fl!("phone-code-claimed")
+                    } else {
+                        fl!("phone-claimed")
+                    },
+                    14.0,
+                ));
             }
             State::Cancelling => {
                 content = content.push(muted(fl!("phone-cancelling"), 14.0));

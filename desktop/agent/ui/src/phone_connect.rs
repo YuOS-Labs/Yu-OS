@@ -15,6 +15,7 @@ pub enum Action {
     Pair,
     AuthorizePhone,
     Lan,
+    Code,
 }
 
 #[derive(Debug, Clone)]
@@ -57,7 +58,11 @@ pub enum State {
         action: Action,
         uri: Secret,
     },
-    WaitingForPhone,
+    WaitingForCode {
+        code: Secret,
+        expires_at: chrono::DateTime<chrono::Utc>,
+    },
+    WaitingForPhone(Action),
     Cancelling,
     Failed(String),
 }
@@ -65,6 +70,10 @@ pub enum State {
 #[derive(Debug, Clone)]
 pub enum Event {
     Qr(Secret),
+    Code {
+        code: Secret,
+        expires_at: chrono::DateTime<chrono::Utc>,
+    },
     Claimed,
     Finished(Result<String, String>),
 }
@@ -192,7 +201,12 @@ impl PhoneConnect {
                     }
                     _ if attempt.cancel.is_none() => {}
                     Event::Qr(uri) => self.state = State::WaitingForScan { action, uri },
-                    Event::Claimed => self.state = State::WaitingForPhone,
+                    Event::Code { code, expires_at } => {
+                        self.state = State::WaitingForCode { code, expires_at };
+                    }
+                    // The redemption deadline no longer applies. Only the CLI
+                    // knows whether the subsequent handshake has completed.
+                    Event::Claimed => self.state = State::WaitingForPhone(action),
                 }
             }
             _ => {}

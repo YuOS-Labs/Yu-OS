@@ -69,6 +69,7 @@ async fn run(
         Action::Pair => &["pair", "--json-events"],
         Action::AuthorizePhone => &["authorize-phone", "--json-events"],
         Action::Lan => &["pair", "--lan", "--json-events"],
+        Action::Code => &["pair", "--code", "--json-events"],
     };
     let mut child = PairingChild(
         Command::new(YU)
@@ -116,11 +117,26 @@ async fn run(
                     Some(Ok(name)) if status.success() => Ok(name),
                     Some(Err(error)) => Err(error),
                     _ if stop_at.is_some() => Err(fl!("phone-cancelled")),
-                    _ if action == Action::Lan => Err(fl!("phone-lan-failed")),
-                    _ => Err(fl!("phone-pair-failed")),
+                    _ => Err(pair_failed(action)),
                 };
             }
         }
+    }
+}
+
+fn pair_failed(action: Action) -> String {
+    match action {
+        Action::Lan => fl!("phone-lan-failed"),
+        Action::Code => fl!("phone-code-failed"),
+        Action::Pair | Action::AuthorizePhone => fl!("phone-pair-failed"),
+    }
+}
+
+fn handshake_expired(action: Action) -> String {
+    if action == Action::Code {
+        fl!("phone-code-handshake-expired")
+    } else {
+        fl!("phone-claim-expired")
     }
 }
 
@@ -149,6 +165,7 @@ impl Progress {
                 let valid = match action {
                     Action::Lan => uri.starts_with("yuos://lan?") && uri.len() <= 512,
                     Action::Pair | Action::AuthorizePhone => uri.starts_with("yuos://bind?"),
+                    Action::Code => false,
                 };
                 if !valid {
                     return Err(invalid());
@@ -156,18 +173,44 @@ impl Progress {
                 self.offered = true;
                 Ok(Some(Event::Qr(Secret(uri.to_owned()))))
             }
+            Some("pairing_code") if action == Action::Code && !self.offered => {
+                let code = value["code"].as_str().ok_or_else(invalid)?;
+                if code.len() != 12
+                    || !code
+                        .bytes()
+                        .all(|b| b.is_ascii_uppercase() || matches!(b, b'2'..=b'7'))
+                {
+                    return Err(invalid());
+                }
+                let expires_at = value["expires_at"]
+                    .as_i64()
+                    .filter(|seconds| *seconds > 0)
+                    .and_then(|seconds| chrono::DateTime::from_timestamp(seconds, 0))
+                    .ok_or_else(invalid)?;
+                self.offered = true;
+                Ok(Some(Event::Code {
+                    code: Secret(code.to_owned()),
+                    expires_at,
+                }))
+            }
             Some("pairing_claimed") if self.offered && !self.claimed => {
                 self.claimed = true;
                 Ok(Some(Event::Claimed))
             }
             Some("pairing_ended") => {
                 self.result = Some(Err(match value["reason"].as_str() {
+                    Some("expired") if action == Action::Code => fl!("phone-code-expired"),
                     Some("expired") => fl!("phone-qr-expired"),
-                    Some("handshake_expired") => fl!("phone-claim-expired"),
+                    Some("handshake_expired") => handshake_expired(action),
                     Some("cancelled") => fl!("phone-cancelled"),
+                    Some("replaced") if action == Action::Code => fl!("phone-code-replaced"),
                     Some("replaced") => fl!("phone-qr-replaced"),
                     _ => invalid(),
                 }));
+                Ok(None)
+            }
+            None if value.get("error").is_some() => {
+                self.result = Some(Err(pair_failed(action)));
                 Ok(None)
             }
             None if self.offered && value["status"] == "authorized" => {
@@ -176,14 +219,7 @@ impl Progress {
                 Ok(None)
             }
             None if value["status"] == "claimed" => {
-                self.result = Some(Err(fl!("phone-claim-expired")));
-                Ok(None)
-            }
-            None if value.get("error").is_some() => {
-                self.result = Some(Err(match action {
-                    Action::Lan => fl!("phone-lan-failed"),
-                    _ => invalid(),
-                }));
+                self.result = Some(Err(handshake_expired(action)));
                 Ok(None)
             }
             _ => Err(invalid()),
