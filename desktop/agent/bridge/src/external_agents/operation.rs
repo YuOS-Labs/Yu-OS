@@ -149,8 +149,9 @@ fn preview(value: &Value) -> Value {
 }
 
 /// Cut a transcript event of a too long operation down to a preview. Only the
-/// desktop's review route returns such an operation whole.
-pub(super) fn abridge(event: &mut ExternalEvent) {
+/// desktop's review route returns such an operation whole. An output that is not
+/// part of the operation (`output_described` is false) stays as it is.
+pub(super) fn abridge(event: &mut ExternalEvent, output_described: bool) {
     match event {
         ExternalEvent::ToolCall { title, kind, status, input, .. } => {
             *title = shorten(title, MAX_TITLE_BYTES);
@@ -165,7 +166,9 @@ pub(super) fn abridge(event: &mut ExternalEvent) {
             let cut = |text: &mut Option<String>, max| *text = text.take().map(|text| shorten(&text, max));
             cut(title, MAX_TITLE_BYTES);
             cut(status, MAX_PHONE_KIND_BYTES);
-            cut(output, MAX_PREVIEW_BYTES);
+            if output_described {
+                cut(output, MAX_PREVIEW_BYTES);
+            }
         }
         _ => {}
     }

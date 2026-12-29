@@ -901,7 +901,7 @@ impl Live {
             if let Some(tool_id) = tool_id {
                 let mut event = tool_call_event(tool_id, &merged);
                 if operation.too_long() {
-                    abridge(&mut event);
+                    abridge(&mut event, false);
                 }
                 self.publish(&mut state, event);
                 state.tool_calls.insert(tool_id.to_string(), merged);
@@ -1000,7 +1000,7 @@ impl Live {
         let mut call = known.unwrap_or_else(|| json!({"toolCallId": id}));
         merge(&mut call, update);
         if describe(&call).too_long() {
-            abridge(&mut event);
+            abridge(&mut event, content_output(update).is_some());
         }
         self.publish(&mut state, event);
         let Some(id) = id else { return };
@@ -1069,7 +1069,8 @@ fn content_text(content: &Value) -> String {
     }
 }
 
-fn tool_output(update: &Value) -> Option<String> {
+/// The text of `content`, which is part of the described operation.
+fn content_output(update: &Value) -> Option<String> {
     let mut output = String::new();
     for item in update["content"].as_array().into_iter().flatten() {
         match item["type"].as_str() {
@@ -1086,16 +1087,20 @@ fn tool_output(update: &Value) -> Option<String> {
             _ => {}
         }
     }
-    if output.is_empty()
-        && let Some(raw) = update.get("rawOutput").filter(|raw| !raw.is_null())
-    {
-        output = raw
+    (!output.is_empty()).then_some(output)
+}
+
+/// The text of `content`, or else the separate result of running the tool.
+fn tool_output(update: &Value) -> Option<String> {
+    content_output(update).or_else(|| {
+        let raw = update.get("rawOutput").filter(|raw| !raw.is_null())?;
+        let output = raw
             .as_str()
             .or_else(|| raw["content"].as_str())
             .map(ToOwned::to_owned)
             .unwrap_or_else(|| raw.to_string());
-    }
-    (!output.is_empty()).then_some(output)
+        (!output.is_empty()).then_some(output)
+    })
 }
 
 fn choices(list: &Value, id_key: &str) -> Vec<ExternalChoice> {

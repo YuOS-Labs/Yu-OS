@@ -1008,3 +1008,71 @@ async fn malformed_decisions_get_the_common_error_body() {
     assert!(session.permission_events().is_empty());
     assert_eq!(session.pending(), card);
 }
+
+/// The output of the last tool update, which live viewers and replays must share.
+fn last_output(session: &mut Session) -> Option<String> {
+    let mut live = None;
+    while let Ok(event) = session.events.try_recv() {
+        if let ExternalEvent::ToolCallUpdate { output, .. } = event {
+            live = Some(output);
+        }
+    }
+    let (log, _) = session.live.subscribe();
+    let replayed = log.into_iter().rev().find_map(|event| match event {
+        ExternalEvent::ToolCallUpdate { output, .. } => Some(output),
+        _ => None,
+    });
+    assert_eq!(live, replayed);
+    live.unwrap()
+}
+
+#[tokio::test]
+async fn a_long_input_does_not_shorten_the_separate_tool_result() {
+    let result = format!("{}END:42", "r".repeat(40 * 1024));
+    let structured = json!({"exit":0,"stdout":result});
+    for approved in [false, true] {
+        for (raw, content, expected) in [
+            (json!(result), Value::Null, result.clone()),
+            (json!({"content":result}), Value::Null, result.clone()),
+            (structured.clone(), Value::Null, structured.to_string()),
+            // Content without text does not hide the result.
+            (json!(result), json!([{"type":"terminal","terminalId":"t"}]), result.clone()),
+        ] {
+            let mut session = Session::new("one");
+            let mut call = sample_call();
+            call["rawInput"]["command"] = json!("x".repeat(40 * 1024));
+            session.update("tool_call", call);
+            if approved {
+                let card = session.request(json!({"toolCallId":"call_7"}));
+                assert_eq!(card["review"], "computer");
+                let sha = card["operation_sha256"].as_str();
+                assert_eq!(decide(&session, &card, Some("once"), sha).await.0, 204);
+            }
+            session.update("tool_call_update", json!({
+                "toolCallId":"call_7","status":"completed","title":"t".repeat(4096),
+                "rawOutput":raw,"content":content
+            }));
+            assert!(last_output(&mut session).unwrap() == expected, "the whole result arrives");
+            let (log, _) = session.live.subscribe();
+            let log = serde_json::to_string(&log).unwrap();
+            assert!(!log.contains(&"x".repeat(2048)), "the input is still a preview");
+            assert!(!log.contains(&"t".repeat(2048)), "the title is still a preview");
+        }
+    }
+}
+
+#[tokio::test]
+async fn content_still_outranks_the_result_and_keeps_its_preview() {
+    let long = "c".repeat(40 * 1024);
+    for (input, text, expected_len) in [("ls", "shown", 5), (long.as_str(), "shown", 5), ("ls", long.as_str(), 16 * 1024)] {
+        let mut session = Session::new("one");
+        session.update("tool_call", json!({"toolCallId":"x","rawInput":input}));
+        session.update("tool_call_update", json!({
+            "toolCallId":"x","status":"completed","rawOutput":"result",
+            "content":[{"type":"content","content":{"type":"text","text":text}}]
+        }));
+        let output = last_output(&mut session).unwrap();
+        assert!(output.len() <= expected_len && output.starts_with(&text[..5]));
+        assert_eq!(output.ends_with('…'), text.len() > expected_len);
+    }
+}
