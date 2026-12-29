@@ -487,22 +487,21 @@ fn presentation_metadata(
         .map(ConversationId::parse)
         .transpose()?
         .map(|id| id.session_id().to_string());
-    let fallback_title = if meta.purpose == "Agent conversation" || meta.purpose.trim().is_empty() {
-        crate::i18n::tr(DEFAULT_TITLE, "新对话").to_string()
-    } else {
-        validate_title(
-            meta.purpose
-                .strip_prefix(BACKGROUND_PURPOSE_PREFIX)
-                .or_else(|| meta.purpose.strip_prefix(TASK_PURPOSE_PREFIX))
-                .unwrap_or(&meta.purpose)
-                .to_string(),
-        )?
-    };
     // A delegated child's first prompt is fixed boilerplate; its brief is in the purpose.
     let memory_title = if is_delegated(meta) {
         None
     } else {
-        memory.title.map(validate_title).transpose()?
+        memory.title.as_deref().and_then(automatic_title)
+    };
+    let purpose_title = if meta.purpose == "Agent conversation" {
+        None
+    } else {
+        automatic_title(
+            meta.purpose
+                .strip_prefix(BACKGROUND_PURPOSE_PREFIX)
+                .or_else(|| meta.purpose.strip_prefix(TASK_PURPOSE_PREFIX))
+                .unwrap_or(&meta.purpose),
+        )
     };
     Ok(ConversationMetadata {
         id: meta.id.to_string(),
@@ -512,7 +511,8 @@ fn presentation_metadata(
         title: presentation
             .title
             .or(memory_title)
-            .unwrap_or(fallback_title),
+            .or(purpose_title)
+            .unwrap_or_else(|| crate::i18n::tr(DEFAULT_TITLE, "新对话").to_string()),
         created_at: created.to_rfc3339(),
         updated_at: updated.to_rfc3339(),
         archived: presentation.archived,
@@ -573,6 +573,20 @@ fn validate_title(value: String) -> Result<String, String> {
         return Err("conversation title cannot contain control characters".to_string());
     }
     Ok(value)
+}
+
+/// A displayable title from generated text or a task purpose, which were
+/// never validated: control characters become spaces and the text is cut to
+/// the title limit. `None` when nothing readable remains.
+fn automatic_title(value: &str) -> Option<String> {
+    let title = crate::agent::title::readable(value);
+    let title = title
+        .trim()
+        .chars()
+        .take(MAX_TITLE_CHARS)
+        .collect::<String>();
+    let title = title.trim_end();
+    (!title.is_empty()).then(|| title.to_string())
 }
 
 fn bounded_limit(

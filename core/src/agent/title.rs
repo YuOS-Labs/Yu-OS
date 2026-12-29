@@ -76,7 +76,8 @@ pub async fn generate_title(aux: Option<&AuxiliaryClient>, seed: &str) -> String
 /// Strip leading slash-commands, take the first line, trim. Returns
 /// `"untitled"` when the seed has no usable content.
 pub fn heuristic(seed: &str) -> String {
-    let line = seed.lines().next().unwrap_or("").trim();
+    let line = readable(seed.lines().next().unwrap_or(""));
+    let line = line.trim();
     let line = line
         .strip_prefix('/')
         .map(|rest| {
@@ -92,6 +93,19 @@ pub fn heuristic(seed: &str) -> String {
     } else {
         line.to_string()
     }
+}
+
+/// Replace control characters with spaces and collapse the whitespace
+/// around them, so the text stays one readable line. Text without
+/// control characters is returned unchanged.
+pub fn readable(s: &str) -> String {
+    if !s.chars().any(char::is_control) {
+        return s.to_string();
+    }
+    s.split(|c: char| c.is_control() || c.is_whitespace())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Clamp a string to [`MAX_TITLE_CHARS`] (UTF-8 char count).
@@ -110,7 +124,7 @@ pub fn clamp(s: &str) -> String {
 /// sentence punctuation that the model often appends despite the
 /// system prompt's instructions.
 fn clean_model_output(s: &str) -> String {
-    let line = s.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+    let line = readable(s.lines().find(|l| !l.trim().is_empty()).unwrap_or(""));
     let line = line.trim();
     // Drop matched wrapping quotes (",',`,“”).
     let line = match (line.chars().next(), line.chars().last()) {
