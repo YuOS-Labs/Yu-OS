@@ -124,7 +124,11 @@ pub fn clamp(s: &str) -> String {
 /// sentence punctuation that the model often appends despite the
 /// system prompt's instructions.
 fn clean_model_output(s: &str) -> String {
-    let line = readable(s.lines().find(|l| !l.trim().is_empty()).unwrap_or(""));
+    let line = s
+        .lines()
+        .map(readable)
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or_default();
     let line = line.trim();
     // Drop matched wrapping quotes (",',`,“”).
     let line = match (line.chars().next(), line.chars().last()) {
