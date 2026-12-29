@@ -366,8 +366,33 @@ fn parse_command(input: &str) -> Result<Vec<String>, String> {
 // Health check
 // ---------------------------------------------------------------------------
 
-fn check_health_url(url: &str, timeout: u64) -> bool {
-    Command::new("curl")
+/// Longest accepted health-check or hook time limit. Keeps deadline
+/// arithmetic finite for any configured value.
+const MAX_WAIT_SECS: u64 = 86_400;
+/// Extra time the parent allows on top of the health check's own limit
+/// before it stops waiting for the checker process.
+const HEALTH_PROBE_MARGIN: Duration = Duration::from_secs(2);
+
+/// Outcome of one health check, kept apart so "nothing to check" and "could
+/// not check" are never reported as an unhealthy service.
+#[derive(Debug, Clone, PartialEq)]
+enum HealthProbe {
+    /// The service definition has no health URL.
+    NotConfigured,
+    Healthy,
+    /// The check ran and the service did not answer successfully in time.
+    Unhealthy,
+    /// The check could not be run on this machine.
+    Unavailable(String),
+}
+
+/// Run one health check against `url`. `timeout` bounds connecting and the
+/// whole response; zero is treated as one second so it cannot mean "wait
+/// forever". The parent enforces the same limit on the checker process.
+fn probe_health_url(url: &str, timeout: u64) -> HealthProbe {
+    let limit = timeout.clamp(1, MAX_WAIT_SECS);
+    let limit_arg = limit.to_string();
+    let mut child = match Command::new("curl")
         .args([
             "-s",
             "-o",
@@ -375,21 +400,88 @@ fn check_health_url(url: &str, timeout: u64) -> bool {
             "-w",
             "%{http_code}",
             "--connect-timeout",
-            &timeout.to_string(),
+            &limit_arg,
+            "--max-time",
+            &limit_arg,
             url,
         ])
-        .output()
-        .map(|o| {
-            let code = String::from_utf8_lossy(&o.stdout);
-            code.trim().starts_with('2') || code.trim().starts_with('3')
-        })
-        .unwrap_or(false)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(e) => return HealthProbe::Unavailable(format!("cannot run curl: {e}")),
+    };
+
+    let deadline = Instant::now() + Duration::from_secs(limit) + HEALTH_PROBE_MARGIN;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    // The checker overran its own limit: the service did
+                    // not answer in time.
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return HealthProbe::Unhealthy;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return HealthProbe::Unavailable(format!("cannot wait for curl: {e}"));
+            }
+        }
+    };
+
+    match status.code() {
+        Some(0) => {
+            use std::io::Read;
+            // curl has exited, so its short status line is already complete.
+            let mut code = String::new();
+            if let Some(stdout) = child.stdout.take() {
+                let _ = stdout.take(64).read_to_string(&mut code);
+            }
+            let code = code.trim();
+            if code.starts_with('2') || code.starts_with('3') {
+                HealthProbe::Healthy
+            } else {
+                HealthProbe::Unhealthy
+            }
+        }
+        // curl could not start the request at all: unsupported protocol,
+        // failed initialisation, malformed URL, missing feature, no memory.
+        Some(code @ (1 | 2 | 3 | 4 | 27)) => {
+            HealthProbe::Unavailable(format!("curl could not run the check (exit {code})"))
+        }
+        // Any other exit is the request itself failing: refused, reset,
+        // unresolved, or timed out.
+        Some(_) => HealthProbe::Unhealthy,
+        None => HealthProbe::Unavailable("curl was terminated by a signal".to_string()),
+    }
 }
 
+fn probe_service_health(def: &ServiceDef) -> HealthProbe {
+    let Some(health) = def.health.as_ref() else {
+        return HealthProbe::NotConfigured;
+    };
+    match health.url.as_deref().map(str::trim) {
+        Some(url) if !url.is_empty() => probe_health_url(url, health.timeout_secs),
+        _ => HealthProbe::NotConfigured,
+    }
+}
+
+/// `None` when no health URL is configured, otherwise whether the check
+/// passed. A check that could not be run counts as not passed here; callers
+/// that must tell the two apart use [`probe_service_health`].
 fn check_service_health(def: &ServiceDef) -> Option<bool> {
-    let health = def.health.as_ref()?;
-    let url = health.url.as_ref()?;
-    Some(check_health_url(url, health.timeout_secs))
+    match probe_service_health(def) {
+        HealthProbe::NotConfigured => None,
+        HealthProbe::Healthy => Some(true),
+        HealthProbe::Unhealthy | HealthProbe::Unavailable(_) => Some(false),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -443,19 +535,19 @@ fn find_service(name: &str) -> Result<ServiceDef, String> {
 
 fn read_log_tail(name: &str, n: usize) -> String {
     let path = log_path(name);
-    let content = match fs::read_to_string(&path) {
-        Ok(c) => c,
+    let (bytes, truncated) = match crate::proc::read_tail_bytes(&path, MAX_LOG_BYTES) {
+        Ok(read) => read,
         Err(_) => return String::new(),
     };
+    let text = String::from_utf8_lossy(&bytes);
 
-    let content = if content.len() > MAX_LOG_BYTES {
-        let truncated = &content[content.len() - MAX_LOG_BYTES..];
+    let content = if truncated {
         format!(
-            "[truncated, showing last {}KB]\n{truncated}",
+            "[truncated, showing last {}KB]\n{text}",
             MAX_LOG_BYTES / 1024
         )
     } else {
-        content
+        text.into_owned()
     };
 
     let lines: Vec<&str> = content.lines().collect();
@@ -595,22 +687,137 @@ impl ServiceProcess {
     }
 }
 
+/// Most bytes kept from each hook output stream. Older bytes are dropped
+/// while the stream keeps being read.
+const MAX_HOOK_OUTPUT_BYTES: usize = 64 * 1024;
+/// How long a finished hook's output is still collected when something it
+/// started keeps the pipes open.
+const HOOK_OUTPUT_GRACE: Duration = Duration::from_secs(1);
+/// How long to wait for a killed hook to be reaped.
+const HOOK_REAP_GRACE: Duration = Duration::from_secs(2);
+
+#[derive(Default)]
+struct HookCapture {
+    data: Vec<u8>,
+    truncated: bool,
+}
+
+/// One hook output stream, read on its own thread so the hook can never
+/// block on a full pipe. Only the last `MAX_HOOK_OUTPUT_BYTES` are kept.
+struct HookStream {
+    capture: std::sync::Arc<std::sync::Mutex<HookCapture>>,
+    /// Disconnects when the reader thread has seen end-of-stream.
+    done: std::sync::mpsc::Receiver<()>,
+}
+
+impl HookStream {
+    fn start<R>(mut source: R) -> std::io::Result<Self>
+    where
+        R: std::io::Read + Send + 'static,
+    {
+        let capture = std::sync::Arc::new(std::sync::Mutex::new(HookCapture::default()));
+        let (finished, done) = std::sync::mpsc::channel::<()>();
+        let shared = std::sync::Arc::clone(&capture);
+        std::thread::Builder::new()
+            .name("service-hook-output".into())
+            .spawn(move || {
+                let _finished = finished;
+                let mut chunk = [0u8; 8192];
+                loop {
+                    match source.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(read) => {
+                            let mut capture =
+                                shared.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                            capture.data.extend_from_slice(&chunk[..read]);
+                            if capture.data.len() > MAX_HOOK_OUTPUT_BYTES * 2 {
+                                let excess = capture.data.len() - MAX_HOOK_OUTPUT_BYTES;
+                                capture.data.drain(..excess);
+                                capture.truncated = true;
+                            }
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                        Err(_) => break,
+                    }
+                }
+            })?;
+        Ok(Self { capture, done })
+    }
+
+    /// Wait until the stream ends or `deadline` passes, whichever is first.
+    fn wait_until(&self, deadline: Instant) {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        // Only a disconnect is ever delivered; a timeout leaves the reader
+        // running detached, still draining whatever holds the pipe.
+        let _ = self.done.recv_timeout(remaining);
+    }
+
+    /// The retained text and whether earlier output was dropped.
+    fn snapshot(&self) -> (String, bool) {
+        let capture = self
+            .capture
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let start = capture.data.len().saturating_sub(MAX_HOOK_OUTPUT_BYTES);
+        let truncated = capture.truncated || start > 0;
+        (
+            String::from_utf8_lossy(&capture.data[start..]).into_owned(),
+            truncated,
+        )
+    }
+}
+
+/// Kill a hook that is still running. On Unix the hook leads its own
+/// process group, so everything it started in that group goes with it and
+/// nothing outside the group is touched. The hook has not been reaped yet,
+/// so its PID (and group ID) cannot have been reused.
+fn kill_hook(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    {
+        let group = child.id() as libc::pid_t;
+        if group > 1 && unsafe { libc::killpg(group, libc::SIGKILL) } == 0 {
+            return;
+        }
+    }
+    let _ = child.kill();
+}
+
+/// Reap a hook that was just killed without ever waiting unboundedly.
+fn reap_hook(child: &mut std::process::Child) {
+    let deadline = Instant::now() + HOOK_REAP_GRACE;
+    while let Ok(None) = child.try_wait() {
+        if Instant::now() >= deadline {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// Run a lifecycle hook command and return structured result.
 /// Hooks run synchronously with a wall-clock timeout — a hung
 /// `pre_start` / `pre_stop` / `checkpoint_cmd` / `post_stop` used
 /// to deadlock the entire service-management surface (and via
 /// `cmd_stop_all`, the whole shutdown) because the call was
-/// `Command::output()` with no deadline. We now spawn, drain via
-/// background threads, and kill on timeout.
+/// `Command::output()` with no deadline. Both output streams are read
+/// while the hook runs, so a chatty hook cannot stall on a full pipe, and
+/// only a bounded tail of each is kept. On timeout the hook's process
+/// group is killed and the hook reaped; collecting output never waits
+/// longer than a short grace, even if a process the hook left behind
+/// still holds the pipes.
 fn run_hook(hook_name: &str, command: &str, timeout_secs: u64) -> Value {
     let start = Instant::now();
     let shell_cmd = build_shell_command(command);
-    let spawn_result = Command::new(&shell_cmd.0)
-        .args(&shell_cmd.1)
+    let mut hook = Command::new(&shell_cmd.0);
+    hook.args(&shell_cmd.1)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn();
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        hook.process_group(0);
+    }
+    let spawn_result = hook.spawn();
 
     let mut child = match spawn_result {
         Ok(c) => c,
@@ -624,23 +831,48 @@ fn run_hook(hook_name: &str, command: &str, timeout_secs: u64) -> Value {
         }
     };
 
+    let readers = match (child.stdout.take(), child.stderr.take()) {
+        (Some(out), Some(err)) => {
+            HookStream::start(out).and_then(|out| HookStream::start(err).map(|err| (out, err)))
+        }
+        _ => Err(std::io::Error::other("hook output pipes unavailable")),
+    };
+    let (stdout_stream, stderr_stream) = match readers {
+        Ok(streams) => streams,
+        Err(e) => {
+            kill_hook(&mut child);
+            reap_hook(&mut child);
+            return json!({
+                "step": hook_name,
+                "status": "error",
+                "error": format!("cannot read hook output: {e}"),
+                "duration_ms": start.elapsed().as_millis() as u64,
+            });
+        }
+    };
+
     // Poll for the child to exit while honouring the deadline.
     // `try_wait` is non-blocking; this loop keeps the parent
     // responsive without burning CPU.
-    let deadline = Instant::now() + Duration::from_secs(timeout_secs.max(1));
-    let mut timed_out = false;
+    let deadline = Instant::now() + Duration::from_secs(timeout_secs.clamp(1, MAX_WAIT_SECS));
+    let mut exit_status = None;
     loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(status)) => {
+                exit_status = Some(status);
+                break;
+            }
             Ok(None) => {
                 if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    timed_out = true;
+                    kill_hook(&mut child);
+                    reap_hook(&mut child);
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(50));
             }
             Err(e) => {
+                kill_hook(&mut child);
+                reap_hook(&mut child);
                 return json!({
                     "step": hook_name,
                     "status": "error",
@@ -651,40 +883,38 @@ fn run_hook(hook_name: &str, command: &str, timeout_secs: u64) -> Value {
         }
     }
 
-    let output = match child.wait_with_output() {
-        Ok(o) => o,
-        Err(e) => {
-            return json!({
-                "step": hook_name,
-                "status": "error",
-                "error": format!("wait_with_output failed: {e}"),
-                "duration_ms": start.elapsed().as_millis() as u64,
-            });
-        }
-    };
+    let output_deadline = Instant::now() + HOOK_OUTPUT_GRACE;
+    stdout_stream.wait_until(output_deadline);
+    stderr_stream.wait_until(output_deadline);
+    let (stdout, stdout_truncated) = stdout_stream.snapshot();
+    let (stderr, stderr_truncated) = stderr_stream.snapshot();
     let duration_ms = start.elapsed().as_millis() as u64;
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
 
-    if timed_out {
-        return json!({
+    let mut result = match exit_status {
+        None => json!({
             "step": hook_name,
             "status": "timeout",
             "timeout_secs": timeout_secs,
             "stdout": stdout.trim(),
             "stderr": stderr.trim(),
             "duration_ms": duration_ms,
-        });
+        }),
+        Some(status) => json!({
+            "step": hook_name,
+            "status": if status.success() { "ok" } else { "failed" },
+            "exit_code": status.code(),
+            "stdout": stdout.trim(),
+            "stderr": stderr.trim(),
+            "duration_ms": duration_ms,
+        }),
+    };
+    if stdout_truncated {
+        result["stdout_truncated"] = json!(true);
     }
-
-    json!({
-        "step": hook_name,
-        "status": if output.status.success() { "ok" } else { "failed" },
-        "exit_code": output.status.code(),
-        "stdout": stdout.trim(),
-        "stderr": stderr.trim(),
-        "duration_ms": duration_ms,
-    })
+    if stderr_truncated {
+        result["stderr_truncated"] = json!(true);
+    }
+    result
 }
 
 /// Build the shell command tuple (program, args) for running a hook command.
@@ -1222,25 +1452,42 @@ fn cmd_status(args: &[String]) -> Result<Value, String> {
 }
 
 /// Health check a service, optionally auto-restarting if unhealthy.
+///
+/// A service without a health URL reports `"configured": false` with a null
+/// `healthy` and is never restarted. A check that could not be run on this
+/// machine is an error, not an unhealthy service.
 fn cmd_health(args: &[String]) -> Result<Value, String> {
     let name = args.first().ok_or("usage: yu service health <name>")?;
     require_service(name)?;
     let def = find_service(name)?;
     let auto_restart = !args.contains(&"--no-restart".to_string());
 
-    let healthy = check_service_health(&def).unwrap_or(false);
-
-    if healthy {
-        return Ok(json!({
-            "name": name,
-            "healthy": true,
-        }));
+    match probe_service_health(&def) {
+        HealthProbe::NotConfigured => {
+            return Ok(json!({
+                "name": name,
+                "healthy": null,
+                "configured": false,
+                "status": "not_configured",
+                "hint": "no health check URL is configured for this service",
+            }));
+        }
+        HealthProbe::Healthy => {
+            return Ok(json!({
+                "name": name,
+                "healthy": true,
+            }));
+        }
+        HealthProbe::Unavailable(reason) => {
+            return Err(format!("health check for {name} could not be run: {reason}"));
+        }
+        HealthProbe::Unhealthy => {}
     }
 
     // Not healthy
     if auto_restart {
         let result = cmd_restart(args)?;
-        let now_healthy = check_service_health(&def).unwrap_or(false);
+        let now_healthy = probe_service_health(&def) == HealthProbe::Healthy;
         return Ok(json!({
             "name": name,
             "healthy": now_healthy,

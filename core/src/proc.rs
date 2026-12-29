@@ -2422,24 +2422,86 @@ fn read_from_offset(path: &str, offset: u64) -> (String, u64) {
         Err(_) => return (String::new(), offset),
     };
     buf.truncate(n);
+    // When the byte cap (not end-of-file) ended this chunk in the middle of
+    // a UTF-8 character, leave that character for the next increment so the
+    // returned offset always resumes on a character boundary.
+    if offset + (n as u64) < file_len {
+        let keep = buf.len() - incomplete_utf8_suffix_len(&buf);
+        if keep > 0 {
+            buf.truncate(keep);
+        }
+    }
+    let consumed = buf.len() as u64;
     let content = String::from_utf8_lossy(&buf).to_string();
-    (content, offset + n as u64)
+    (content, offset + consumed)
+}
+
+/// Number of trailing bytes that form the start of a UTF-8 character whose
+/// remaining bytes are missing. Returns 0 for complete or simply invalid
+/// endings, so non-UTF-8 data is never held back.
+fn incomplete_utf8_suffix_len(buf: &[u8]) -> usize {
+    let len = buf.len();
+    for back in 1..=len.min(3) {
+        let byte = buf[len - back];
+        if byte & 0xC0 == 0x80 {
+            continue;
+        }
+        let expected = match byte {
+            0xC2..=0xDF => 2,
+            0xE0..=0xEF => 3,
+            0xF0..=0xF4 => 4,
+            _ => return 0,
+        };
+        return if expected > back { back } else { 0 };
+    }
+    0
+}
+
+/// Read at most the last `max_bytes` bytes of `path` without loading the
+/// whole file. Returns the bytes and whether earlier content was dropped.
+/// A cut that lands inside a UTF-8 character drops that partial character.
+pub(crate) fn read_tail_bytes(
+    path: &std::path::Path,
+    max_bytes: usize,
+) -> std::io::Result<(Vec<u8>, bool)> {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let mut file = fs::File::open(path)?;
+    let file_len = file.metadata()?.len();
+    let cap = max_bytes as u64;
+    let truncated = file_len > cap;
+    if truncated {
+        file.seek(SeekFrom::Start(file_len - cap))?;
+    }
+    let mut buf = Vec::new();
+    file.take(cap).read_to_end(&mut buf)?;
+    if truncated {
+        let skip = buf
+            .iter()
+            .take(3)
+            .take_while(|byte| **byte & 0xC0 == 0x80)
+            .count();
+        if skip > 0 {
+            buf.drain(..skip);
+        }
+    }
+    Ok((buf, truncated))
 }
 
 fn read_capped(path: &str, tail_lines: Option<usize>) -> String {
-    let content = match fs::read_to_string(path) {
-        Ok(c) => c,
+    let (bytes, truncated) = match read_tail_bytes(std::path::Path::new(path), MAX_OUTPUT_BYTES) {
+        Ok(read) => read,
         Err(_) => return String::new(),
     };
+    let text = String::from_utf8_lossy(&bytes);
 
-    let content = if content.len() > MAX_OUTPUT_BYTES {
-        let truncated = &content[content.len() - MAX_OUTPUT_BYTES..];
+    let content = if truncated {
         format!(
-            "[truncated, showing last {}KB]\n{truncated}",
+            "[truncated, showing last {}KB]\n{text}",
             MAX_OUTPUT_BYTES / 1024
         )
     } else {
-        content
+        text.into_owned()
     };
 
     if let Some(n) = tail_lines {
