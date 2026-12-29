@@ -15,6 +15,7 @@ use yuos_agent_protocol::{
 
 use super::{ExternalState, permission_decision};
 use crate::bridge::{bridge_url, validate_response_protocol, versioned_request};
+use crate::bridge_state::BridgeState;
 use crate::fl;
 
 const MAX_COMPUTER_BYTES: usize = 1024 * 1024;
@@ -23,8 +24,9 @@ const MAX_PHONE_FIELDS: usize = 256;
 const MAX_PHONE_ID_BYTES: usize = 256;
 const MAX_PHONE_KIND_BYTES: usize = 64;
 const MAX_TITLE_BYTES: usize = 1024;
-/// A card that just appeared, changed or moved cannot be allowed yet, so the
-/// second click of a double click never allows what took the first one's place.
+/// How long a card that just appeared or changed cannot be allowed, and how long
+/// no card can be answered after cards moved. The second click of a double click
+/// must not answer whatever took the place of the first one's card.
 const SETTLE: Duration = Duration::from_millis(400);
 
 static SERIAL: AtomicU64 = AtomicU64::new(1);
@@ -37,6 +39,28 @@ pub struct Card {
     pub(crate) request_id: String,
     /// Zero asks about a request whose card is gone.
     pub(crate) serial: u64,
+}
+
+/// One read of the operation behind a card. Every read has its own number.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Read {
+    pub(crate) card: Card,
+    pub(crate) number: u64,
+}
+
+/// A request without a card whose last answer was not confirmed.
+#[derive(Debug, Clone)]
+pub(super) struct Unconfirmed {
+    request_id: String,
+    state: Check,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Check {
+    Due,
+    Reading(u64),
+    /// Asked again after the next reconnection, or when the user retries.
+    Failed,
 }
 
 /// What a button of a card sends.
@@ -52,21 +76,23 @@ pub struct Answer {
 #[derive(Debug, Clone)]
 pub enum Message {
     Retry(Card),
-    Loaded(Card, Result<ExternalPermissionDetails, Failure>),
+    Loaded(Read, Result<ExternalPermissionDetails, Failure>),
     Answered(Card, Result<(), Failure>),
+    /// Ask again about the requests whose answers were not confirmed.
+    Recheck(String),
     Dismiss(String),
 }
 
 impl Message {
     pub(crate) fn session(&self) -> &str {
         match self {
-            Self::Retry(card) | Self::Loaded(card, _) | Self::Answered(card, _) => &card.session,
-            Self::Dismiss(session) => session,
+            Self::Retry(card) | Self::Loaded(Read { card, .. }, _) | Self::Answered(card, _) => &card.session,
+            Self::Recheck(session) | Self::Dismiss(session) => session,
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Failure {
     /// Answered elsewhere, cancelled, or the bridge restarted.
     NotPending,
@@ -74,20 +100,11 @@ pub enum Failure {
     Changed,
     TooLong,
     /// The bridge refused the request for another reason.
-    Rejected(String),
-    /// No usable reply, so the bridge may or may not have acted.
-    Unknown(String),
-}
-
-impl Failure {
-    fn text(self) -> String {
-        match self {
-            Self::NotPending => fl!("external-approval-handled"),
-            Self::Changed => fl!("external-approval-changed"),
-            Self::TooLong => fl!("external-approval-too-long"),
-            Self::Rejected(error) | Self::Unknown(error) => error,
-        }
-    }
+    Rejected,
+    /// The bridge failed, so it may or may not have acted.
+    Unknown,
+    /// Likewise, and this endpoint may no longer be the bridge's.
+    Offline,
 }
 
 /// A checked operation as the card shows it, control characters made visible.
@@ -106,7 +123,7 @@ pub(crate) struct Operation {
 pub(crate) enum Body {
     /// To be read from the bridge.
     Unread,
-    Reading,
+    Reading(u64),
     /// Not read, or not what the request describes. It can be read again.
     Failed(String),
     TooLong,
@@ -274,9 +291,14 @@ impl PendingPermission {
         self.settled = Instant::now();
     }
 
-    /// Whether `option` refuses. The bridge looks at every option with the ID.
+    /// Whether the option's ID alone says what it does. An answer carries only
+    /// the ID, so one that options of different kinds share means nothing.
+    fn distinct(&self, option: &ExternalPermissionOption) -> bool {
+        self.options.iter().all(|other| other.id != option.id || other.kind == option.kind)
+    }
+
     fn refuses(&self, option: &ExternalPermissionOption) -> bool {
-        self.options.iter().filter(|other| other.id == option.id).all(|other| other.kind.starts_with("reject"))
+        option.kind.starts_with("reject") && self.distinct(option)
     }
 
     pub(crate) fn offers_refusal(&self) -> bool {
@@ -286,7 +308,9 @@ impl PendingPermission {
     /// The options the user may pick now: refusals always, the others only for
     /// an operation that the card shows whole.
     pub(crate) fn choices(&self) -> impl Iterator<Item = &ExternalPermissionOption> {
-        self.options.iter().filter(|option| self.refuses(option) || matches!(self.body, Body::Shown(_)))
+        self.options.iter().filter(|option| {
+            self.refuses(option) || (self.distinct(option) && matches!(self.body, Body::Shown(_)))
+        })
     }
 
     pub(crate) fn answer(&self, option: Option<&ExternalPermissionOption>) -> Answer {
@@ -309,11 +333,6 @@ impl PendingPermission {
         };
         offered && !self.sending && (answer.operation_sha256.is_none() || self.settled.elapsed() >= SETTLE)
     }
-
-    #[cfg(test)]
-    pub(crate) fn settle(&mut self) {
-        self.settled -= SETTLE;
-    }
 }
 
 impl ExternalState {
@@ -330,54 +349,97 @@ impl ExternalState {
             Some(existing) => *existing = permission,
             None => self.permissions.push(permission),
         }
+        self.shift();
+    }
+
+    /// A card came or changed its height, which moves the others. A single card
+    /// has nothing to be confused with, so it can be declined at once.
+    fn shift(&mut self) {
+        if self.permissions.len() > 1 {
+            self.shifted = Some(Instant::now());
+        }
     }
 
     fn remove_permission(&mut self, request_id: &str) {
-        if let Some(index) = self.permissions.iter().position(|permission| permission.request_id == request_id) {
-            self.permissions.remove(index);
-            for moved in &mut self.permissions[index..] {
-                moved.settled = Instant::now();
-            }
+        let before = self.permissions.len();
+        self.permissions.retain(|permission| permission.request_id != request_id);
+        self.unconfirmed.retain(|check| check.request_id != request_id);
+        if self.permissions.len() != before {
+            // Even an empty list: the next request appears in the same place.
+            self.shifted = Some(Instant::now());
         }
+    }
+
+    /// The bridge says that the request no longer waits.
+    fn request_over(&mut self, request_id: &str) {
+        self.remove_permission(request_id);
+        self.notice = Some(fl!("external-approval-handled"));
+    }
+
+    fn check_later(&mut self, request_id: String) {
+        self.unconfirmed.retain(|check| check.request_id != request_id);
+        self.unconfirmed.push(Unconfirmed { request_id, state: Check::Due });
+    }
+
+    /// Whether answers without a card are unconfirmed, and if so whether the
+    /// user can ask about them again now.
+    pub(crate) fn unconfirmed_answers(&self) -> Option<bool> {
+        (!self.unconfirmed.is_empty()).then(|| self.unconfirmed.iter().any(|check| check.state == Check::Failed))
     }
 
     /// The request is over, whoever answered it.
     pub(super) fn permission_resolved(&mut self, request_id: &str) {
-        if self.permissions.iter().any(|permission| permission.request_id == request_id && permission.unconfirmed) {
-            self.notice = Some(fl!("external-approval-handled"));
+        let unconfirmed = self.unconfirmed.iter().any(|check| check.request_id == request_id)
+            || self.permissions.iter().any(|permission| permission.request_id == request_id && permission.unconfirmed);
+        if unconfirmed {
+            self.request_over(request_id);
+        } else {
+            self.remove_permission(request_id);
         }
-        self.remove_permission(request_id);
     }
 
     /// What outlives a new event log: the notice, and the requests to ask about
     /// because an answer to them was not confirmed.
     pub(super) fn carry_approvals(&mut self, fresh: &mut Self) {
         fresh.notice = self.notice.take();
-        fresh.unconfirmed = std::mem::take(&mut self.unconfirmed);
-        let open = self.permissions.iter().filter(|permission| permission.unconfirmed);
-        fresh.unconfirmed.extend(open.map(|permission| permission.request_id.clone()));
+        fresh.shifted = if self.permissions.is_empty() { self.shifted } else { Some(Instant::now()) };
+        let checks = self.unconfirmed.drain(..).map(|check| check.request_id);
+        let cards = self.permissions.drain(..).filter(|permission| permission.unconfirmed);
+        checks.chain(cards.map(|permission| permission.request_id)).for_each(|id| fresh.check_later(id));
     }
 
     /// The operations to read from the bridge now. Each is returned once.
-    pub(crate) fn approvals_to_read(&mut self) -> Vec<Card> {
-        let session = self.id.clone();
-        let mut cards: Vec<Card> = self
-            .unconfirmed
-            .drain(..)
-            .map(|request_id| Card { session: session.clone(), request_id, serial: 0 })
-            .collect();
-        for permission in self.permissions.iter_mut().filter(|permission| permission.body == Body::Unread) {
-            permission.body = Body::Reading;
-            cards.push(permission.card());
+    pub(crate) fn approvals_to_read(&mut self) -> Vec<Read> {
+        let mut reads = Vec::new();
+        for check in self.unconfirmed.iter_mut().filter(|check| check.state == Check::Due) {
+            let number = SERIAL.fetch_add(1, Ordering::Relaxed);
+            check.state = Check::Reading(number);
+            let card = Card { session: self.id.clone(), request_id: check.request_id.clone(), serial: 0 };
+            reads.push(Read { card, number });
         }
-        cards
+        // A read during an answer would not tell what became of the answer.
+        for permission in &mut self.permissions {
+            if permission.body == Body::Unread && !permission.sending {
+                let number = SERIAL.fetch_add(1, Ordering::Relaxed);
+                permission.body = Body::Reading(number);
+                reads.push(Read { card: permission.card(), number });
+            }
+        }
+        reads
     }
 
     /// The request body for `answer`, or `None` if its card has since changed,
-    /// is already being answered, or does not offer it.
+    /// is already being answered, or does not offer it, or if cards just moved.
     pub(crate) fn decide(&mut self, answer: &Answer) -> Option<Value> {
+        if self.shifted.is_some_and(|at| at.elapsed() < SETTLE) {
+            return None;
+        }
         let permission = self.permission(&answer.card).filter(|permission| permission.accepts(answer))?;
         permission.sending = true;
+        if let Body::Reading(_) = permission.body {
+            // That read started before the answer; read again if it fails.
+            permission.body = Body::Unread;
+        }
         permission.problem = None;
         self.notice = None;
         Some(permission_decision(
@@ -396,73 +458,96 @@ impl ExternalState {
                     permission.body = Body::Unread;
                 }
             }
-            Message::Loaded(card, result) => self.loaded(&card, result),
+            Message::Loaded(read, result) => self.loaded(&read, result),
+            Message::Recheck(_) => {
+                for check in self.unconfirmed.iter_mut().filter(|check| check.state == Check::Failed) {
+                    check.state = Check::Due;
+                }
+            }
             Message::Answered(card, result) => self.answered(&card, result),
             Message::Dismiss(_) => self.notice = None,
         }
     }
 
-    fn loaded(&mut self, card: &Card, result: Result<ExternalPermissionDetails, Failure>) {
-        let gone = card.serial == 0;
-        match result {
-            Err(Failure::NotPending) if gone || self.permission(card).is_some() => {
-                self.remove_permission(&card.request_id);
-                self.notice = Some(fl!("external-approval-handled"));
-            }
-            Err(_) if gone => self.notice = Some(fl!("external-approval-unconfirmed")),
-            result => {
-                let Some(permission) = self.permission(card) else {
-                    return;
-                };
-                match result {
-                    Ok(details) => {
-                        // The request still waits, so an unconfirmed answer did not settle it.
-                        permission.unconfirmed = false;
-                        permission.read(details);
-                    }
-                    Err(failure) => {
-                        permission.body =
-                            Body::Failed(fl!("external-approval-load-failed", error = failure.text()));
-                    }
+    /// Let the pause after new, changed and moved cards pass.
+    #[cfg(test)]
+    pub(crate) fn settle_approvals(&mut self) {
+        self.shifted = None;
+        self.permissions.iter_mut().for_each(|permission| permission.settled -= SETTLE);
+    }
+
+    fn loaded(&mut self, read: &Read, result: Result<ExternalPermissionDetails, Failure>) {
+        let request_id = &read.card.request_id;
+        let waits = Body::Reading(read.number);
+        let check = self
+            .unconfirmed
+            .iter_mut()
+            .find(|check| check.request_id == *request_id && check.state == Check::Reading(read.number));
+        if let Some(check) = check {
+            match result {
+                Err(Failure::NotPending) => self.request_over(request_id),
+                Ok(details) if details.request_id == *request_id => {
+                    self.unconfirmed.retain(|check| check.request_id != *request_id);
                 }
+                _ => check.state = Check::Failed,
             }
+            return;
         }
+        // Only the latest read counts: an earlier one may predate an answer.
+        let Some(permission) = self.permission(&read.card).filter(|permission| permission.body == waits) else {
+            return;
+        };
+        match result {
+            Err(Failure::NotPending) => return self.request_over(request_id),
+            Ok(details) => {
+                // The request still waits, so an unconfirmed answer did not settle it.
+                permission.unconfirmed &= details.request_id != *request_id;
+                permission.read(details);
+            }
+            Err(_) => permission.body = Body::Failed(fl!("external-approval-load-failed")),
+        }
+        self.shift();
     }
 
     fn answered(&mut self, card: &Card, result: Result<(), Failure>) {
-        match result {
-            Ok(()) => self.remove_permission(&card.request_id),
-            Err(Failure::NotPending) => {
-                self.remove_permission(&card.request_id);
-                self.notice = Some(fl!("external-approval-handled"));
+        let failure = match result {
+            Ok(()) => return self.remove_permission(&card.request_id),
+            Err(Failure::NotPending) => return self.request_over(&card.request_id),
+            Err(failure) => failure,
+        };
+        let unknown = matches!(failure, Failure::Unknown | Failure::Offline);
+        let Some(permission) = self.permission(card) else {
+            if unknown {
+                self.check_later(card.request_id.clone());
             }
-            Err(failure) => {
-                let Some(permission) = self.permission(card) else {
-                    if matches!(failure, Failure::Unknown(_)) {
-                        self.unconfirmed.push(card.request_id.clone());
-                    }
-                    return;
-                };
-                permission.sending = false;
-                match failure {
-                    Failure::TooLong => permission.body = Body::TooLong,
-                    Failure::Changed => {
-                        permission.body = Body::Unread;
-                        permission.problem = Some(fl!("external-approval-changed"));
-                    }
-                    // Only read whether the request still waits; never send the answer again.
-                    Failure::Unknown(_) => {
-                        permission.body = Body::Unread;
-                        permission.unconfirmed = true;
-                        permission.problem = Some(fl!("external-approval-unconfirmed"));
-                    }
-                    failure => {
-                        permission.problem = Some(fl!("external-approval-failed", error = failure.text()));
-                    }
-                }
+            return;
+        };
+        permission.sending = false;
+        match failure {
+            Failure::TooLong => permission.body = Body::TooLong,
+            Failure::Changed => {
+                permission.body = Body::Unread;
+                permission.problem = Some(fl!("external-approval-changed"));
             }
+            // Only read whether the request still waits; never send the answer again.
+            _ if unknown => {
+                permission.body = Body::Unread;
+                permission.unconfirmed = true;
+                permission.problem = Some(fl!("external-approval-unconfirmed"));
+            }
+            _ => permission.problem = Some(fl!("external-approval-failed")),
         }
+        // The second click of a double click must not answer again.
+        self.shifted = Some(Instant::now());
     }
+}
+
+/// Whether to look for the bridge again because `used` did not answer. A late
+/// failure of an earlier endpoint says nothing about the current one.
+pub(crate) fn lost_bridge(bridge: &mut BridgeState, used: &BridgeEndpoint, message: &Message) -> bool {
+    matches!(message, Message::Loaded(_, Err(Failure::Offline)) | Message::Answered(_, Err(Failure::Offline)))
+        && bridge.endpoint() == Some(used)
+        && bridge.begin_connect()
 }
 
 // ------------------------------------------------------------------ HTTP
@@ -473,26 +558,30 @@ async fn send(
     path: &[&str],
     body: Option<&Value>,
 ) -> Result<Vec<u8>, Failure> {
-    let unknown = |error: anyhow::Error| Failure::Unknown(format!("{error:#}"));
-    let rejected = |error: anyhow::Error| Failure::Rejected(format!("{error:#}"));
+    // The card shows its own short text; the cause goes to the log without the URL.
+    let transport = |error: reqwest::Error| {
+        tracing::warn!(error = %error.without_url(), "the bridge did not answer about a permission request");
+        Failure::Offline
+    };
     let mut url = url::Url::parse(&bridge_url(endpoint, "/api/external-agents/sessions"))
-        .map_err(|error| rejected(error.into()))?;
+        .map_err(|_| Failure::Rejected)?;
     if let Ok(mut segments) = url.path_segments_mut() {
         segments.extend(path);
     }
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .build()
-        .map_err(|error| rejected(error.into()))?;
-    let (mut request, selected) = versioned_request(client.request(method, url), endpoint).map_err(rejected)?;
+        .map_err(|_| Failure::Rejected)?;
+    let (mut request, selected) =
+        versioned_request(client.request(method, url), endpoint).map_err(|_| Failure::Offline)?;
     request = request.bearer_auth(&endpoint.token);
     if let Some(body) = body {
         request = request.json(body);
     }
-    let response = request.send().await.map_err(|error| unknown(error.into()))?;
-    validate_response_protocol(&response, selected).map_err(unknown)?;
+    let response = request.send().await.map_err(transport)?;
+    validate_response_protocol(&response, selected).map_err(|_| Failure::Offline)?;
     let status = response.status();
-    let bytes = response.bytes().await.map_err(|error| unknown(error.into()))?;
+    let bytes = response.bytes().await.map_err(transport)?;
     if status.is_success() {
         return Ok(bytes.to_vec());
     }
@@ -501,19 +590,20 @@ async fn send(
         Some(ErrorEnvelope { code: ErrorCode::ApprovalNotPending, .. }) => Failure::NotPending,
         Some(ErrorEnvelope { code: ErrorCode::ApprovalChanged, .. }) => Failure::Changed,
         Some(ErrorEnvelope { code: ErrorCode::ApprovalTooLong, .. }) => Failure::TooLong,
-        _ if status.is_server_error() => Failure::Unknown(status.to_string()),
-        Some(envelope) => Failure::Rejected(envelope.error),
-        None => Failure::Rejected(status.to_string()),
+        // A restarted bridge has a new token.
+        _ if status == reqwest::StatusCode::UNAUTHORIZED => Failure::Offline,
+        _ if status.is_server_error() => Failure::Unknown,
+        _ => Failure::Rejected,
     })
 }
 
-/// Read the whole operation behind `card` from the local bridge.
-pub(crate) async fn load(endpoint: BridgeEndpoint, card: Card) -> Message {
-    let path = [card.session.as_str(), "permissions", &card.request_id];
-    let result = send(&endpoint, Method::GET, &path, None).await.and_then(|bytes| {
-        serde_json::from_slice(&bytes).map_err(|_| Failure::Unknown(fl!("bridge-decode-failed")))
-    });
-    Message::Loaded(card, result)
+/// Read the whole operation behind `read` from the local bridge.
+pub(crate) async fn load(endpoint: BridgeEndpoint, read: Read) -> Message {
+    let path = [read.card.session.as_str(), "permissions", &read.card.request_id];
+    let result = send(&endpoint, Method::GET, &path, None)
+        .await
+        .and_then(|bytes| serde_json::from_slice(&bytes).map_err(|_| Failure::Unknown));
+    Message::Loaded(read, result)
 }
 
 /// Send one decision, once.

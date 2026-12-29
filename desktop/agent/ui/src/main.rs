@@ -212,6 +212,8 @@ pub enum Message {
     ExternalEvent(String, yuos_agent_protocol::ExternalEvent),
     ExternalPermission(external::approval::Answer),
     ExternalApproval(external::approval::Message),
+    /// The reply of the bridge at this endpoint.
+    ExternalApprovalReply(BridgeEndpoint, external::approval::Message),
     ExternalSelectModel(String),
     ExternalSelectMode(String),
     ExternalRemoveQueued(String),
@@ -924,9 +926,18 @@ impl Application for App {
                 let Some(decision) = external.and_then(|external| external.decide(&answer)) else {
                     return Task::none();
                 };
-                Task::perform(external::approval::submit(endpoint, answer.card, decision), |message| {
-                    cosmic::Action::App(Message::ExternalApproval(message))
+                let used = endpoint.clone();
+                Task::perform(external::approval::submit(endpoint, answer.card, decision), move |message| {
+                    cosmic::Action::App(Message::ExternalApprovalReply(used, message))
                 })
+            }
+            Message::ExternalApprovalReply(used, message) => {
+                let connect = if external::approval::lost_bridge(&mut self.bridge, &used, &message) {
+                    effects::connect_bridge()
+                } else {
+                    Task::none()
+                };
+                Task::batch([connect, self.update(Message::ExternalApproval(message))])
             }
             Message::ExternalApproval(message) => {
                 let session = message.session().to_owned();
@@ -3738,9 +3749,10 @@ impl App {
         else {
             return Task::none();
         };
-        Task::batch(external.approvals_to_read().into_iter().map(|card| {
-            Task::perform(external::approval::load(endpoint.clone(), card), |message| {
-                cosmic::Action::App(Message::ExternalApproval(message))
+        Task::batch(external.approvals_to_read().into_iter().map(|read| {
+            let used = endpoint.clone();
+            Task::perform(external::approval::load(endpoint.clone(), read), move |message| {
+                cosmic::Action::App(Message::ExternalApprovalReply(used, message))
             })
         }))
     }

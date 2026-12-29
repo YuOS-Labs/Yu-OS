@@ -164,11 +164,13 @@ reviewable operation, a missing or stale digest yields HTTP 409
 The desktop card shows the full title, kind, tool call ID and every field in
 order. Control and bidirectional formatting characters appear as `\u{XXXX}`;
 this changes only the display. The card offers **Allow** once the digest
-matches, and refusal at any time. If the agent left out the tool call ID or the
+matches, and refusal at any time. For a moment after cards move, no button
+works, so a double click cannot answer the next request. Options of different
+kinds that share an ID are not offered. If the agent left out the tool call ID or the
 details, the card says so and the user can still allow what is shown. An answer
 belongs to the version of the card that was clicked. After a lost connection
-the UI only checks whether the request still waits; it never sends an answer
-again by itself.
+the UI looks for the bridge again and only checks whether the request still
+waits; it never sends an answer again by itself.
 
 In the UI, the *New chat* chevron lists Yu and the installed agents; picking an
 agent starts a session that streams text, thoughts, tool calls with results,

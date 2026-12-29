@@ -1,5 +1,6 @@
 use super::{App, Message, fl};
-use crate::external::approval::{Answer as Sent, Body, Card, Failure, Message as Approval, Operation, load, submit, visible};
+use crate::external::approval::{Answer as Sent, Body, Card, Failure, Message as Approval, Operation, Read, load, lost_bridge, submit, visible};
+use crate::bridge_state::BridgeState;
 use crate::external::{ExternalState, PendingPermission};
 use crate::session::SessionState;
 use serde_json::{Value, json};
@@ -373,14 +374,14 @@ fn computer(title: &str, body: &str, reason: ExternalReviewReason) -> (ExternalP
     (request, details)
 }
 
-fn read_one(state: &mut SessionState) -> Card {
-    let cards = external(state).approvals_to_read();
-    let [card] = cards.as_slice() else { panic!("expected one read: {cards:?}") };
-    card.clone()
+fn read_one(state: &mut SessionState) -> Read {
+    let reads = external(state).approvals_to_read();
+    let [read] = reads.as_slice() else { panic!("expected one read: {reads:?}") };
+    read.clone()
 }
 
-fn loaded(state: &mut SessionState, card: &Card, result: Result<ExternalPermissionDetails, Failure>) {
-    external(state).update_approval(Approval::Loaded(card.clone(), result));
+fn loaded(state: &mut SessionState, read: &Read, result: Result<ExternalPermissionDetails, Failure>) {
+    external(state).update_approval(Approval::Loaded(read.clone(), result));
 }
 
 fn answered(state: &mut SessionState, card: &Card, result: Result<(), Failure>) {
@@ -388,7 +389,7 @@ fn answered(state: &mut SessionState, card: &Card, result: Result<(), Failure>) 
 }
 
 fn settle(state: &mut SessionState) {
-    external(state).permissions.iter_mut().for_each(PendingPermission::settle);
+    external(state).settle_approvals();
 }
 
 /// What pressing the button for `option` on the card at `index` sends.
@@ -476,12 +477,12 @@ fn permission_full_text_that_is_not_the_requested_operation_can_only_be_read_aga
     let mut state = sessions();
     send(&mut state, SESSION, request);
     let mut card = read_one(&mut state);
-    for result in bad.into_iter().map(Ok).chain([Err(Failure::Unknown("offline".into()))]) {
+    for result in bad.into_iter().map(Ok).chain([Err(Failure::Offline)]) {
         loaded(&mut state, &card, result);
         assert_eq!(answers(only_card(&state, SESSION)), [decline()]);
         assert!(matches!(only_card(&state, SESSION).body, Body::Failed(_)));
         assert!(external(&mut state).approvals_to_read().is_empty(), "only the user retries");
-        external(&mut state).update_approval(Approval::Retry(card.clone()));
+        external(&mut state).update_approval(Approval::Retry(card.card.clone()));
         card = read_one(&mut state);
     }
     loaded(&mut state, &card, Ok(good));
@@ -508,9 +509,9 @@ fn permission_late_full_text_and_failures_do_not_touch_a_changed_or_replayed_car
     let current = read_one(&mut state);
     assert_ne!(old, current);
 
-    for result in [Err(Failure::NotPending), Err(Failure::Unknown("late".into()))] {
+    for result in [Err(Failure::NotPending), Err(Failure::Offline)] {
         loaded(&mut state, &old, result);
-        assert_eq!(only_card(&state, SESSION).body, Body::Reading);
+        assert_eq!(only_card(&state, SESSION).body, Body::Reading(current.number));
     }
     emit(&mut state, SESSION, ExternalEvent::Reset);
     send(&mut state, SESSION, request);
@@ -519,11 +520,11 @@ fn permission_late_full_text_and_failures_do_not_touch_a_changed_or_replayed_car
     let replayed = read_one(&mut state);
     loaded(&mut state, &replayed, Ok(details));
     assert!(can_allow(&state));
-    let gone = read_one_after_retry(&mut state, &replayed);
+    let gone = read_one_after_retry(&mut state, &replayed.card);
     assert!(gone.is_none(), "a shown card needs no retry");
 }
 
-fn read_one_after_retry(state: &mut SessionState, card: &Card) -> Option<Card> {
+fn read_one_after_retry(state: &mut SessionState, card: &Card) -> Option<Read> {
     external(state).update_approval(Approval::Retry(card.clone()));
     external(state).approvals_to_read().pop()
 }
@@ -603,6 +604,8 @@ fn permission_only_the_first_press_on_the_current_card_sends_a_decision() {
     let moved = press(&state, 0, Some("once"));
     assert_eq!(external(&mut state).decide(&moved), None, "a double click must not reach the next card");
     let refuse = press(&state, 0, None);
+    assert_eq!(external(&mut state).decide(&refuse), None, "nor decline it");
+    settle(&mut state);
     assert_eq!(external(&mut state).decide(&refuse), Some(json!({"request_id": "second", "option_id": null})));
 }
 
@@ -610,8 +613,46 @@ fn permission_only_the_first_press_on_the_current_card_sends_a_decision() {
 fn permission_an_option_id_shared_with_an_allowance_is_no_refusal() {
     let mut request = phone(REQUEST);
     request.options.push(refusal("once", "Reject"));
-    request.operation_json = None;
-    assert_decline_only(request);
+    let mut unread = request.clone();
+    unread.operation_json = None;
+    assert_decline_only(unread);
+    // Nor does the ID mean an allowance once the operation is shown.
+    assert_decline_only(request.clone());
+    request.options[1] = ExternalPermissionOption { kind: "allow_always".into(), ..request.options[0].clone() };
+    assert_decline_only(request.clone());
+
+    // Options with an ID of their own still work next to an ambiguous one.
+    request.options.push(ExternalPermissionOption { id: "yes".into(), name: "Yes".into(), kind: "allow_once".into() });
+    request.options.push(refusal("no", "No thanks"));
+    let mut state = sessions();
+    send(&mut state, SESSION, request);
+    assert_eq!(answers(only_card(&state, SESSION)), [("Yes".into(), Some("yes".into())), ("No thanks".into(), Some("no".into()))]);
+    let refuse = press(&state, 0, Some("no"));
+    assert_eq!(external(&mut state).decide(&refuse), Some(json!({"request_id": REQUEST, "option_id": "no"})));
+}
+
+#[test]
+fn permission_a_double_click_never_answers_the_card_that_takes_the_place() {
+    // A request that is alone can be declined at once.
+    let mut state = sessions();
+    send(&mut state, SESSION, phone(REQUEST));
+    let first = press(&state, 0, None);
+    assert!(external(&mut state).decide(&first).is_some());
+    answered(&mut state, &first.card, Ok(()));
+    // The next request appears where the first one was.
+    let mut next = phone("second");
+    next.options.push(refusal("no", "No thanks"));
+    send(&mut state, SESSION, next);
+    let refuse = press(&state, 0, Some("no"));
+    assert_eq!(external(&mut state).decide(&refuse), None);
+    std::thread::sleep(std::time::Duration::from_millis(450));
+    assert!(external(&mut state).decide(&refuse).is_some(), "the pause ends by itself");
+
+    // A lost answer: the second click must not send it again.
+    answered(&mut state, &refuse.card, Err(Failure::Offline));
+    assert_eq!(external(&mut state).decide(&refuse), None);
+    settle(&mut state);
+    assert!(external(&mut state).decide(&refuse).is_some());
 }
 
 #[test]
@@ -628,7 +669,7 @@ fn permission_failed_answers_follow_the_error_and_stay_with_their_card() {
     let card = sent(&mut state);
     answered(&mut state, &card, Err(Failure::Changed));
     assert!(!can_allow(&state));
-    assert_eq!(read_one(&mut state), card, "the operation is read again");
+    assert_eq!(read_one(&mut state).card, card, "the operation is read again");
 
     let mut state = sessions();
     let card = sent(&mut state);
@@ -638,14 +679,14 @@ fn permission_failed_answers_follow_the_error_and_stay_with_their_card() {
 
     let mut state = sessions();
     let card = sent(&mut state);
-    answered(&mut state, &card, Err(Failure::Rejected("no such option".into())));
+    answered(&mut state, &card, Err(Failure::Rejected));
     assert!(can_allow(&state) && !cards(&state, SESSION)[0].sending);
-    assert!(cards(&state, SESSION)[0].problem.as_ref().unwrap().contains("no such option"));
+    assert_eq!(cards(&state, SESSION)[0].problem, Some(fl!("external-approval-failed")));
 
     let mut state = sessions();
     let card = sent(&mut state);
     send(&mut state, SESSION, phone(REQUEST));
-    for late in [Failure::Changed, Failure::TooLong, Failure::Rejected("late".into())] {
+    for late in [Failure::Changed, Failure::TooLong, Failure::Rejected] {
         answered(&mut state, &card, Err(late));
         assert!(can_allow(&state) && cards(&state, SESSION)[0].problem.is_none());
     }
@@ -671,20 +712,21 @@ fn permission_a_lost_reply_is_checked_and_never_sent_again() {
     };
     // Still pending: the user decides whether to answer again.
     let (mut state, card) = lost();
-    answered(&mut state, &card, Err(Failure::Unknown("reset".into())));
-    assert_eq!(read_one(&mut state), card);
-    loaded(&mut state, &card, Ok(details));
+    answered(&mut state, &card, Err(Failure::Offline));
+    let check = read_one(&mut state);
+    assert_eq!(check.card, card);
+    loaded(&mut state, &check, Ok(details));
     assert!(can_allow(&state) && !only_card(&state, SESSION).sending);
     assert_eq!(only_card(&state, SESSION).problem, Some(fl!("external-approval-unconfirmed")));
 
     // The bridge was unreachable for the check too; the new log no longer has the request.
     let (mut state, card) = lost();
-    answered(&mut state, &card, Err(Failure::Unknown("reset".into())));
+    answered(&mut state, &card, Err(Failure::Offline));
     let check = read_one(&mut state);
-    loaded(&mut state, &check, Err(Failure::Unknown("refused".into())));
+    loaded(&mut state, &check, Err(Failure::Offline));
     emit(&mut state, SESSION, ExternalEvent::Reset);
     let check = read_one(&mut state);
-    assert_eq!((check.request_id.as_str(), check.serial), (REQUEST, 0));
+    assert_eq!((check.card.request_id.as_str(), check.card.serial), (REQUEST, 0));
     loaded(&mut state, &check, Err(Failure::NotPending));
     assert_eq!(external(&mut state).notice, Some(fl!("external-approval-handled")));
 
@@ -692,8 +734,8 @@ fn permission_a_lost_reply_is_checked_and_never_sent_again() {
     let (mut state, card) = lost();
     emit(&mut state, SESSION, ExternalEvent::Reset);
     assert!(external(&mut state).approvals_to_read().is_empty());
-    answered(&mut state, &card, Err(Failure::Unknown("reset".into())));
-    assert_eq!(read_one(&mut state).serial, 0);
+    answered(&mut state, &card, Err(Failure::Offline));
+    assert_eq!(read_one(&mut state).card.serial, 0);
 }
 
 /// A bridge on the loopback that serves one reply per connection and returns
@@ -739,13 +781,17 @@ fn target(id: &str) -> Card {
     Card { session: SESSION.into(), request_id: id.into(), serial: 7 }
 }
 
+fn reading(id: &str) -> Read {
+    Read { card: target(id), number: 8 }
+}
+
 #[tokio::test]
 async fn permission_full_text_is_read_from_the_versioned_local_route() {
     let (_, details) = computer("Run command", NO_FIELDS, ExternalReviewReason::MissingDetails);
     let body = serde_json::to_string(&details).unwrap();
     let (endpoint, served) = bridge(reply("200 OK", CURRENT_PROTOCOL_VERSION, &body)).await;
-    let Approval::Loaded(card, Ok(got)) = load(endpoint, target("9f/2c")).await else { panic!("expected the details") };
-    assert_eq!((card, got), (target("9f/2c"), details));
+    let Approval::Loaded(card, Ok(got)) = load(endpoint, reading("9f/2c")).await else { panic!("expected the details") };
+    assert_eq!((card, got), (reading("9f/2c"), details));
     let request = served.await.unwrap();
     assert!(request.starts_with(&format!("GET /api/external-agents/sessions/{SESSION}/permissions/9f%2F2c HTTP/1.1")));
     let head = request.to_lowercase();
@@ -753,7 +799,7 @@ async fn permission_full_text_is_read_from_the_versioned_local_route() {
     assert!(head.contains(&format!("x-yuos-agent-protocol-version: {CURRENT_PROTOCOL_VERSION}")));
 
     let (endpoint, _served) = bridge(reply("200 OK", CURRENT_PROTOCOL_VERSION - 1, &body)).await;
-    assert!(matches!(load(endpoint, target(REQUEST)).await, Approval::Loaded(_, Err(Failure::Unknown(_)))));
+    assert!(matches!(load(endpoint, reading(REQUEST)).await, Approval::Loaded(_, Err(Failure::Offline))));
 }
 
 #[tokio::test]
@@ -766,8 +812,10 @@ async fn permission_decisions_are_posted_once_and_errors_keep_their_meaning() {
         (error("409 Conflict", "approval_changed"), Err(Failure::Changed)),
         (error("409 Conflict", "approval_too_long"), Err(Failure::TooLong)),
         (error("404 Not Found", "approval_not_pending"), Err(Failure::NotPending)),
-        (error("400 Bad Request", "invalid_request"), Err(Failure::Rejected("fixture".into()))),
-        (error("409 Conflict", "from_the_future"), Err(Failure::Rejected("409 Conflict".into()))),
+        (error("400 Bad Request", "invalid_request"), Err(Failure::Rejected)),
+        (error("409 Conflict", "from_the_future"), Err(Failure::Rejected)),
+        (error("401 Unauthorized", "unauthorized"), Err(Failure::Offline)),
+        (error("500 Internal Server Error", "internal"), Err(Failure::Unknown)),
     ];
     let decision = json!({"request_id": REQUEST, "option_id": "once", "operation_sha256": DIGEST});
     for (reply, expected) in cases {
@@ -783,7 +831,7 @@ async fn permission_decisions_are_posted_once_and_errors_keep_their_meaning() {
     }
     let (endpoint, served) = bridge(String::new()).await;
     let lost = submit(endpoint, target(REQUEST), decision).await;
-    assert!(matches!(lost, Approval::Answered(_, Err(Failure::Unknown(_)))));
+    assert!(matches!(lost, Approval::Answered(_, Err(Failure::Offline))));
     served.await.unwrap();
 }
 
@@ -800,4 +848,158 @@ fn permission_cards_build_in_every_state() {
     assert!(App::permission_cards(external(&mut state)).is_none());
     external(&mut state).notice = Some("Handled".into());
     assert!(App::permission_cards(external(&mut state)).is_some());
+}
+
+/// A state whose only request was answered without a reply, after which the log
+/// restarted without it.
+fn unconfirmed_without_a_card() -> SessionState {
+    let mut state = sessions();
+    send(&mut state, SESSION, phone(REQUEST));
+    let answer = press(&state, 0, None);
+    assert!(external(&mut state).decide(&answer).is_some());
+    emit(&mut state, SESSION, ExternalEvent::Reset);
+    answered(&mut state, &answer.card, Err(Failure::Offline));
+    state
+}
+
+fn phone_details() -> ExternalPermissionDetails {
+    ExternalPermissionDetails {
+        request_id: REQUEST.into(), review: ExternalReview::Phone, review_reason: vec![],
+        operation_json: Some(BODY.into()), operation_sha256: DIGEST.into(),
+    }
+}
+
+#[test]
+fn permission_an_unconfirmed_answer_is_asked_about_until_the_bridge_replies() {
+    let mut state = unconfirmed_without_a_card();
+    let first = read_one(&mut state);
+    assert_eq!(first.card, Card { session: SESSION.into(), request_id: REQUEST.into(), serial: 0 });
+    assert_eq!(external(&mut state).unconfirmed_answers(), Some(false));
+    loaded(&mut state, &first, Err(Failure::Offline));
+    assert!(external(&mut state).approvals_to_read().is_empty(), "no loop while the bridge is away");
+    assert_eq!(external(&mut state).unconfirmed_answers(), Some(true));
+    assert!(App::permission_cards(external(&mut state)).is_some());
+
+    // The user retries, and it fails again.
+    external(&mut state).update_approval(Approval::Recheck(SESSION.into()));
+    let second = read_one(&mut state);
+    loaded(&mut state, &second, Err(Failure::Unknown));
+    // The next connection asks once more; earlier replies no longer count.
+    emit(&mut state, SESSION, ExternalEvent::Reset);
+    let third = read_one(&mut state);
+    assert_eq!(third.card, first.card);
+    loaded(&mut state, &second, Err(Failure::NotPending));
+    let mut other = phone_details();
+    other.request_id = "second".into();
+    loaded(&mut state, &third, Ok(other));
+    assert_eq!(external(&mut state).unconfirmed_answers(), Some(true), "about another request");
+    external(&mut state).update_approval(Approval::Recheck(SESSION.into()));
+    let last = read_one(&mut state);
+    loaded(&mut state, &last, Err(Failure::NotPending));
+    assert_eq!(external(&mut state).unconfirmed_answers(), None);
+    assert_eq!(external(&mut state).notice, Some(fl!("external-approval-handled")));
+    assert_eq!(state.external_mut(OTHER).unwrap().unconfirmed_answers(), None);
+
+    // Still pending: its own card stays, and nothing is left to ask.
+    let mut state = unconfirmed_without_a_card();
+    send(&mut state, SESSION, phone(REQUEST));
+    let check = read_one(&mut state);
+    loaded(&mut state, &check, Ok(phone_details()));
+    assert_eq!(external(&mut state).unconfirmed_answers(), None);
+    assert!(can_allow(&state));
+}
+
+#[test]
+fn permission_a_read_from_before_the_answer_confirms_nothing() {
+    let body = BODY.replace("git status", &"x".repeat(40 * 1024));
+    let (request, details) = computer("Run command", &body, ExternalReviewReason::TooLong);
+    for early in [Ok(details.clone()), Err(Failure::NotPending), Err(Failure::Offline)] {
+        let mut state = sessions();
+        send(&mut state, SESSION, request.clone());
+        let before = read_one(&mut state);
+        let answer = press(&state, 0, None);
+        assert!(external(&mut state).decide(&answer).is_some());
+        assert!(external(&mut state).approvals_to_read().is_empty(), "the answer comes first");
+        loaded(&mut state, &before, early.clone());
+        assert!(only_card(&state, SESSION).sending && !can_allow(&state));
+
+        answered(&mut state, &answer.card, Err(Failure::Offline));
+        let after = read_one(&mut state);
+        assert_eq!(after.card, before.card);
+        assert_ne!(after.number, before.number);
+        loaded(&mut state, &before, early);
+        assert_eq!(only_card(&state, SESSION).body, Body::Reading(after.number));
+        // Still unconfirmed: a restart of the log asks about it.
+        let mut restarted = state;
+        emit(&mut restarted, SESSION, ExternalEvent::Reset);
+        assert_eq!(read_one(&mut restarted).card.serial, 0);
+    }
+
+    // The later read has the last word.
+    let mut state = sessions();
+    send(&mut state, SESSION, request);
+    let before = read_one(&mut state);
+    let answer = press(&state, 0, None);
+    assert!(external(&mut state).decide(&answer).is_some());
+    answered(&mut state, &answer.card, Err(Failure::Offline));
+    let after = read_one(&mut state);
+    loaded(&mut state, &after, Ok(details));
+    loaded(&mut state, &before, Err(Failure::Offline));
+    assert!(can_allow(&state));
+}
+
+#[tokio::test]
+async fn permission_a_restarted_bridge_is_found_again_and_only_asked() {
+    // The old endpoint takes the answer and dies.
+    let (old, old_served) = bridge(String::new()).await;
+    let mut connection = BridgeState::connecting();
+    connection.connected(old.clone());
+    let mut state = sessions();
+    send(&mut state, SESSION, phone(REQUEST));
+    settle(&mut state);
+    let answer = press(&state, 0, Some("once"));
+    let decision = external(&mut state).decide(&answer).unwrap();
+    let lost = submit(old.clone(), answer.card, decision).await;
+    assert!(old_served.await.unwrap().starts_with("POST "));
+    assert!(lost_bridge(&mut connection, &old, &lost), "look for the bridge again");
+    assert!(connection.is_connecting());
+    assert!(!lost_bridge(&mut connection, &old, &lost), "once");
+    external(&mut state).update_approval(lost.clone());
+    let check = read_one(&mut state);
+    loaded(&mut state, &check, Err(Failure::Offline));
+
+    // The restarted bridge has another port and token, and no such request.
+    let gone = json!({"error": "fixture", "code": "approval_not_pending"}).to_string();
+    let (mut new, served) = bridge(reply("404 Not Found", CURRENT_PROTOCOL_VERSION, &gone)).await;
+    new.token = "restarted-token".into();
+    connection.connected(new.clone());
+    assert!(!lost_bridge(&mut connection, &old, &lost), "a late failure of the old endpoint");
+    assert_eq!(connection.endpoint(), Some(&new));
+    assert!(!connection.is_connecting());
+
+    emit(&mut state, SESSION, ExternalEvent::Reset);
+    let check = read_one(&mut state);
+    let result = load(connection.endpoint().unwrap().clone(), check).await;
+    assert!(!lost_bridge(&mut connection, &new, &result), "the bridge did answer");
+    external(&mut state).update_approval(result);
+    let request = served.await.unwrap();
+    assert!(request.starts_with(&format!("GET /api/external-agents/sessions/{SESSION}/permissions/{REQUEST} ")));
+    assert!(request.to_lowercase().contains("authorization: bearer restarted-token"));
+    assert!(cards(&state, SESSION).is_empty());
+    assert_eq!(external(&mut state).notice, Some(fl!("external-approval-handled")));
+}
+
+#[test]
+fn permission_a_failed_read_shows_a_short_text_and_can_be_retried() {
+    let (request, details) = computer("Run command", NO_FIELDS, ExternalReviewReason::MissingDetails);
+    let mut state = sessions();
+    send(&mut state, SESSION, request);
+    let read = read_one(&mut state);
+    loaded(&mut state, &read, Err(Failure::Offline));
+    let text = fl!("external-approval-load-failed");
+    assert!(!text.contains("http") && !text.contains(SESSION) && !text.contains('$'));
+    assert_eq!(only_card(&state, SESSION).body, Body::Failed(text));
+    let again = read_one_after_retry(&mut state, &read.card).unwrap();
+    loaded(&mut state, &again, Ok(details));
+    assert!(can_allow(&state));
 }

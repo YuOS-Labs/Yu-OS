@@ -2698,7 +2698,7 @@ impl App {
         );
         let mut notes = Column::new().spacing(6).width(Length::Fill);
         match &permission.body {
-            Body::Unread | Body::Reading => notes = notes.push(muted(fl!("external-approval-loading"), 12.0)),
+            Body::Unread | Body::Reading(_) => notes = notes.push(muted(fl!("external-approval-loading"), 12.0)),
             Body::TooLong => notes = notes.push(muted(fl!("external-approval-too-long"), 12.0)),
             Body::Failed(error) => {
                 let retry = Message::ExternalApproval(approval::Message::Retry(permission.card()));
@@ -2763,10 +2763,21 @@ impl App {
                     .align_y(Alignment::Center),
             );
         }
+        let unconfirmed = state.unconfirmed_answers();
+        if let Some(can_retry) = unconfirmed {
+            let retry = Message::ExternalApproval(approval::Message::Recheck(state.id.clone()));
+            cards = cards.push(
+                Row::new()
+                    .push(text(fl!("external-approval-unconfirmed")).size(12.0).width(Length::Fill))
+                    .push(text_button(None, fl!("retry"), Btn::Outline, 26.0, can_retry.then_some(retry)))
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+            );
+        }
         for permission in &state.permissions {
             cards = cards.push(Self::permission_card(permission));
         }
-        (state.notice.is_some() || !state.permissions.is_empty())
+        (state.notice.is_some() || unconfirmed.is_some() || !state.permissions.is_empty())
             .then(|| container(scrollable(cards).width(Length::Fill)).max_height(320.0).into())
     }
 

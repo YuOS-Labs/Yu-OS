@@ -37,8 +37,9 @@ pub(crate) struct ExternalState {
     pub(crate) cwd: String,
     pub(crate) ready: bool,
     pub(crate) permissions: Vec<PendingPermission>,
-    /// Requests without a card whose last answer was not confirmed.
-    unconfirmed: Vec<String>,
+    unconfirmed: Vec<approval::Unconfirmed>,
+    /// When permission cards last moved.
+    shifted: Option<std::time::Instant>,
     /// What became of a permission request that has no card any more.
     pub(crate) notice: Option<String>,
     pub(crate) queue: Vec<ExternalPrompt>,
