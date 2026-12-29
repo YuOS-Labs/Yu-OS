@@ -320,9 +320,6 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
         .map(|(_, app_id, _)| app_id)
         .or_else(|| app_call_prompt.map(|(_, caller_id, _)| caller_id))
         .or_else(|| calendar_invitation_subject.then_some("yuos-mail"));
-    let coarse_perm = coarse_prompt
-        .map(|(_, _, perm)| perm)
-        .or_else(|| crate::caps::AppPermission::from_verb_scope(verb, &request.scope));
     let mut subject = if let Some(app_id) = inferred_app_id {
         match super::super::app_sessions::installed_app(app_id) {
             Ok(app) => Subject {
@@ -422,6 +419,19 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
     let calendar_invitation = approvals::is_calendar_invitation_approval(&request);
     let desktop_visual =
         approvals::is_desktop_visual_approval(&capability, request.operation_digest.as_deref());
+    // Only a request for a whole App permission is shown as that permission.
+    // Restoration and the single-use requests above keep their earlier display;
+    // every other request shows the capability it actually asks for.
+    let coarse_perm = coarse_prompt.map(|(_, _, perm)| perm).or_else(|| {
+        (restoration || calendar_invitation || desktop_effect || desktop_visual)
+            .then(|| crate::caps::AppPermission::from_verb_scope(verb, &request.scope))
+            .flatten()
+    });
+    let initiator = request
+        .requester
+        .clone()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| format!("uid:{owner}"));
     let agent = request.context == Some(crate::caps::ConsentContext::Attended)
         && request.execution.is_some()
         && request.operation_digest.is_none()
@@ -445,6 +455,11 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
             ReviewDetail {
                 label: locale.pick("Requested at (Unix seconds)", "请求时间（Unix 秒）").into(),
                 value: request.requested_at.to_string(),
+            },
+            // The approval list and the phone show these rows only.
+            ReviewDetail {
+                label: locale.pick("Requested by", "请求者").into(),
+                value: initiator.clone(),
             },
         ];
         if !request.reason.trim().is_empty() {
@@ -577,11 +592,7 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
                 version: subject.version.clone(),
                 publisher: subject.publisher.clone(),
             },
-            initiator: request
-                .requester
-                .clone()
-                .filter(|value| !value.trim().is_empty())
-                .unwrap_or_else(|| format!("uid:{owner}")),
+            initiator: initiator.clone(),
             task_id: request
                 .execution
                 .as_ref()
