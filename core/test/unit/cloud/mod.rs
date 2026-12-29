@@ -1,10 +1,11 @@
 use super::*;
+use std::path::Path;
 use std::{env, fs, process::Stdio, sync::Barrier, thread, time::Instant};
 
 // M6 protocol §4.9: SHA-256 of 32 raw 0x02 bytes, before base64url encoding.
 const QR_HASH: &str = "75877bb41d393b5fb8455ce60ecd8dda001d06316496b14dfa7f895656eeca4a";
 
-fn isolated(test: fn()) {
+pub(super) fn isolated(test: fn()) {
     let paths = [
         ("HOME", "home"), ("TMPDIR", "tmp"), ("PATH", "bin"),
         ("YUOS_USER_DATA_DIR", "data"), ("YUOSD_SOCKET", "absent.sock"),
@@ -56,21 +57,21 @@ fn isolated(test: fn()) {
     );
 }
 
-fn read(file: &str) -> Value {
+pub(super) fn read(file: &str) -> Value {
     let data = fs::read(dir().join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
     serde_json::from_slice(&data).unwrap()
 }
 
-fn seed(file: &str, data: &Value) {
+pub(super) fn seed(file: &str, data: &Value) {
     fs::create_dir_all(dir()).unwrap();
     fs::write(dir().join(file), serde_json::to_vec(data).unwrap()).unwrap();
 }
 
-fn key(id: u8) -> String {
+pub(super) fn key(id: u8) -> String {
     URL_SAFE_NO_PAD.encode([id; 32])
 }
 
-fn computer() -> Config {
+pub(super) fn computer() -> Config {
     Config {
         server: "http://127.0.0.1:1".into(),
         name: "Test PC".into(),
@@ -83,7 +84,7 @@ fn computer() -> Config {
 
 // Hold the claim poll open on loopback. The real QR writer has run by then,
 // and the future is dropped before any claim or service command can run.
-fn cloud_issuer() -> impl Fn(u8) {
+pub(super) fn cloud_issuer() -> impl Fn(u8) {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     let socket = rt.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
     let mut pc = computer();
@@ -102,10 +103,21 @@ fn cloud_issuer() -> impl Fn(u8) {
     }
 }
 
-// The current entry point has no source argument. All calls here model relay handshakes.
-fn relay(id: u8, secret: Option<u8>) -> bool {
+pub(super) fn connect(id: u8, secret: Option<u8>, source: Channel) -> bool {
     let payload = secret.map(|s| json!({"bind_secret": key(s)}).to_string()).unwrap_or_default();
-    authorize_phone_key(&key(id), payload.as_bytes()).unwrap()
+    state::authorize_phone_key(&key(id), payload.as_bytes(), source).unwrap()
+}
+
+pub(super) fn relay(id: u8, secret: Option<u8>) -> bool {
+    connect(id, secret, Channel::Cloud)
+}
+
+fn load_phones() -> Result<Vec<String>, String> {
+    Ok(state::load_phones()?.into_iter().map(|phone| phone.public_key).collect())
+}
+
+fn load_pending() -> Result<Vec<Value>, String> {
+    Ok(read("pending.json").as_array().unwrap().clone())
 }
 
 #[test]
@@ -181,7 +193,6 @@ fn f1_state_two_phones_race_for_one_qr() {
 }
 
 #[test]
-#[ignore = "F-1a split computer identity and cloud binding"]
 fn f1_state_saves_v2_identity_and_cloud() {
     isolated(|| {
         let pc = computer();
@@ -200,7 +211,6 @@ fn f1_state_saves_v2_identity_and_cloud() {
 }
 
 #[test]
-#[ignore = "F-1a require re-pairing for old config.json"]
 fn f1_state_legacy_identity_is_not_migrated() {
     isolated(|| {
         seed("config.json", &json!({
@@ -213,7 +223,6 @@ fn f1_state_legacy_identity_is_not_migrated() {
 }
 
 #[test]
-#[ignore = "F-1a discard legacy phone grants"]
 fn f1_state_legacy_phone_list_is_not_an_authorization() {
     isolated(|| {
         seed("phones.json", &json!([key(10)]));
@@ -223,7 +232,6 @@ fn f1_state_legacy_phone_list_is_not_an_authorization() {
 }
 
 #[test]
-#[ignore = "F-1a discard legacy plaintext pairing secrets"]
 fn f1_state_legacy_pending_does_not_authorize() {
     isolated(|| {
         seed("pending.json", &json!([{"secret":key(2),"expires_at":now()+600}]));
@@ -233,7 +241,6 @@ fn f1_state_legacy_pending_does_not_authorize() {
 }
 
 #[test]
-#[ignore = "F-1a a new cloud QR replaces the previous cloud QR"]
 fn f1_state_cloud_reissue_invalidates_old_qr() {
     isolated(|| {
         let issue = cloud_issuer();
@@ -246,7 +253,6 @@ fn f1_state_cloud_reissue_invalidates_old_qr() {
 }
 
 #[test]
-#[ignore = "F-1a persist only the local cloud QR digest"]
 fn f1_state_cloud_qr_stores_digest_and_ten_minute_expiry() {
     isolated(|| {
         let issue = cloud_issuer();
@@ -261,7 +267,6 @@ fn f1_state_cloud_qr_stores_digest_and_ten_minute_expiry() {
 }
 
 #[test]
-#[ignore = "F-1a persist v2 phone records"]
 fn f1_state_first_cloud_grant_records_channel_and_time() {
     isolated(|| {
         let issue = cloud_issuer();
@@ -277,12 +282,11 @@ fn f1_state_first_cloud_grant_records_channel_and_time() {
     });
 }
 
-fn phone(id: u8, via: &[&str]) -> Value {
+pub(super) fn phone(id: u8, via: &[&str]) -> Value {
     json!({"public_key":key(id),"via":via,"added_at":1700000000})
 }
 
 #[test]
-#[ignore = "F-1a relay requires cloud even for a known phone"]
 fn f1_state_relay_requires_cloud_channel() {
     isolated(|| {
         save_config(&computer()).unwrap();
@@ -298,7 +302,6 @@ fn f1_state_relay_requires_cloud_channel() {
 }
 
 #[test]
-#[ignore = "F-1a channel-specific QR consumption"]
 fn f1_state_direct_qr_survives_relay_attempts_and_cloud_pairing() {
     isolated(|| {
         let issue = cloud_issuer();
@@ -322,7 +325,6 @@ fn f1_state_direct_qr_survives_relay_attempts_and_cloud_pairing() {
 }
 
 #[test]
-#[ignore = "F-1a add cloud to an existing direct phone"]
 fn f1_state_merge_cloud_at_capacity_keeps_other_grants() {
     isolated(|| {
         let issue = cloud_issuer();
@@ -344,7 +346,6 @@ fn f1_state_merge_cloud_at_capacity_keeps_other_grants() {
 }
 
 #[test]
-#[ignore = "F-1a at most sixteen distinct phone keys"]
 fn f1_state_seventeenth_phone_cannot_replace_existing_grants() {
     isolated(|| {
         let issue = cloud_issuer();

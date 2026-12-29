@@ -1,5 +1,5 @@
-//! Follows the owner's notifications and pushes each one, sealed to every
-//! authorized phone's static key, through yuos-cloud to APNs.
+//! Follows the owner's notifications and pushes each one, sealed to the static
+//! key of every phone authorized through the cloud, through yuos-cloud to APNs.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -38,7 +38,7 @@ pub(super) async fn run(ctx: Arc<Ctx>) {
             }
         };
         cursor = result["cursor"].as_u64().unwrap_or(cursor);
-        let phones = super::load_phones().unwrap_or_default();
+        let phones = super::state::cloud_phones().unwrap_or_default();
         let items: Vec<Value> = result["changes"]
             .as_array()
             .into_iter()

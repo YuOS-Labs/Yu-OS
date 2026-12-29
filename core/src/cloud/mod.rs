@@ -3,25 +3,27 @@
 
 mod push;
 mod relay;
+mod state;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::yuosd::routes::Command;
+use state::{load_config, save_config, Channel, Progress};
 
 /// Set by release builds; other builds pass `--server`.
 const DEFAULT_SERVER: Option<&str> = option_env!("YUOS_CLOUD_SERVER");
 const SERVICE: &str = "yuos-cloud.service";
-const PAIRING_TTL_SECS: u64 = 600;
 const NOISE_IK: &str = "Noise_IK_25519_ChaChaPoly_SHA256";
 
-#[derive(Clone, Serialize, Deserialize)]
+/// This computer's identity together with its cloud binding.
+#[derive(Clone, Serialize)]
 struct Config {
     server: String,
     name: String,
@@ -35,12 +37,6 @@ impl Config {
     fn authorization(&self) -> String {
         format!("Device {}:{}", self.device_id, self.device_secret)
     }
-}
-
-#[derive(Serialize, Deserialize)]
-struct PendingSecret {
-    secret: String,
-    expires_at: u64,
 }
 
 pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
@@ -77,7 +73,7 @@ async fn run_connector() -> Result<Value, String> {
 
 async fn pair(args: &[String]) -> Result<Value, String> {
     let mut server = DEFAULT_SERVER.map(String::from);
-    let mut name = crate::sysinfo::hostname();
+    let mut name = None;
     let mut json_events = false;
     let mut i = 0;
     while i < args.len() {
@@ -93,7 +89,7 @@ async fn pair(args: &[String]) -> Result<Value, String> {
             }
             "--name" => {
                 let value = args.get(i + 1).ok_or_else(|| format!("{} needs a value", args[i]))?;
-                name = value.clone();
+                name = Some(value.clone());
                 i += 2;
             }
             other => return Err(format!("unknown flag for `pair`: {other}")),
@@ -107,16 +103,14 @@ async fn pair(args: &[String]) -> Result<Value, String> {
         );
     }
 
-    let keypair = snow::Builder::new(noise_params(NOISE_IK))
-        .generate_keypair()
-        .map_err(|error| format!("generate key: {error}"))?;
+    let identity = state::ensure_identity(name.as_deref())?;
     let secret = random_secret()?;
     let created: Value = send(
         reqwest::Client::new()
             .post(format!("{server}/v1/pairings"))
             .json(&json!({
-                "name": name,
-                "pc_public_key": b64(&keypair.public),
+                "name": identity.name,
+                "pc_public_key": identity.public_key,
                 "bind_secret_hash": b64(&Sha256::digest(secret)),
             })),
     )
@@ -127,18 +121,21 @@ async fn pair(args: &[String]) -> Result<Value, String> {
             .map(String::from)
             .ok_or_else(|| format!("server response is missing {key}"))
     };
+    let pairing_id = field("pairing_id")?;
     let config = Config {
         server,
-        name,
+        name: identity.name,
         device_id: field("device_id")?,
         device_secret: field("device_secret")?,
-        public_key: b64(&keypair.public),
-        private_key: b64(&keypair.private),
+        public_key: identity.public_key,
+        private_key: identity.private_key,
     };
     save_config(&config)?;
-    let result = authorize(&config, &field("pairing_id")?, &secret, json_events).await;
-    if matches!(result, Err(ref error) if error.contains("expired")) {
-        let _ = std::fs::remove_dir_all(dir());
+    let result = authorize(&config, &pairing_id, &secret, json_events).await;
+    if result.is_err() {
+        if let Err(error) = state::abandon_cloud_pairing(&config.device_id, &secret) {
+            eprintln!("yu cloud: remove the failed binding: {error}");
+        }
     }
     result
 }
@@ -170,12 +167,9 @@ async fn authorize(
     secret: &[u8; 32],
     json_events: bool,
 ) -> Result<Value, String> {
-    let expires_at = now() + PAIRING_TTL_SECS;
-    let encoded = b64(secret);
-    update_pending(|pending| {
-        pending.push(PendingSecret { secret: encoded.clone(), expires_at });
-    })?;
-    let uri = format!("yuos://bind?p={pairing_id}&k={}&t={encoded}", config.public_key);
+    let expires_at = state::issue_secret(Channel::Cloud, secret)?;
+    let progress = || state::cloud_progress(&config.device_id, secret, expires_at);
+    let uri = format!("yuos://bind?p={pairing_id}&k={}&t={}", config.public_key, b64(secret));
     if json_events {
         println!("{}", json!({ "event": "pairing_qr", "uri": uri }));
     } else {
@@ -202,6 +196,7 @@ async fn authorize(
         if status["expired"].as_bool() == Some(true) || now() >= expires_at {
             return Err("pairing expired; run the command again".into());
         }
+        progress()?;
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
     if json_events {
@@ -219,9 +214,13 @@ async fn authorize(
 
     let mut status = "claimed";
     while now() < expires_at {
-        if !load_pending()?.iter().any(|entry| entry.secret == encoded) {
-            status = "authorized";
-            break;
+        match progress()? {
+            Progress::Waiting => {}
+            Progress::Authorized => {
+                status = "authorized";
+                break;
+            }
+            Progress::Spent => break,
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
@@ -250,9 +249,9 @@ async fn status() -> Result<Value, String> {
     let Some(config) = load_config()? else {
         return Ok(json!({ "bound": false, "approvals": approvals }));
     };
-    let phones: Vec<String> = load_phones()?
+    let phones: Vec<String> = state::load_phones()?
         .iter()
-        .map(|key| hex::encode(&Sha256::digest(key.as_bytes())[..6]))
+        .map(|phone| hex::encode(&Sha256::digest(phone.public_key.as_bytes())[..6]))
         .collect();
     Ok(json!({
         "bound": true,
@@ -266,22 +265,24 @@ async fn status() -> Result<Value, String> {
 }
 
 async fn unpair() -> Result<Value, String> {
-    let Some(config) = load_config()? else {
+    if !state::exists()? {
         return Ok(json!({ "status": "not_bound" }));
-    };
-    let response = reqwest::Client::new()
-        .delete(format!("{}/v1/devices/me", config.server))
-        .header("authorization", config.authorization())
-        .send()
-        .await
-        .map_err(|error| format!("reach {}: {error}", config.server))?;
-    if !response.status().is_success() && response.status() != reqwest::StatusCode::UNAUTHORIZED {
-        return Err(format!("server refused unbind: {}", response.status()));
+    }
+    if let Some(config) = load_config()? {
+        let response = reqwest::Client::new()
+            .delete(format!("{}/v1/devices/me", config.server))
+            .header("authorization", config.authorization())
+            .send()
+            .await
+            .map_err(|error| format!("reach {}: {error}", config.server))?;
+        if !response.status().is_success() && response.status() != reqwest::StatusCode::UNAUTHORIZED {
+            return Err(format!("server refused unbind: {}", response.status()));
+        }
     }
     for phone in approvals().await?.as_array().into_iter().flatten() {
         push::rpc(Command::PhoneApprovalRemove, json!({ "id": phone["id"] })).await?;
     }
-    std::fs::remove_dir_all(dir()).map_err(|error| format!("remove {}: {error}", dir().display()))?;
+    state::clear_all()?;
     Ok(json!({ "status": "unbound" }))
 }
 
@@ -304,86 +305,10 @@ fn command(program: &str, args: &[&str]) -> Result<String, String> {
     }
 }
 
-/// Accepts a phone key already in `phones.json`, or a new one presenting a
-/// pending bind secret in its handshake payload.
-fn authorize_phone_key(phone: &str, payload: &[u8]) -> Result<bool, String> {
-    let secret = serde_json::from_slice::<Value>(payload)
-        .ok()
-        .and_then(|value| value["bind_secret"].as_str().map(String::from));
-    let mut consumed = false;
-    if let Some(secret) = secret {
-        update_pending(|pending| {
-            let before = pending.len();
-            pending.retain(|entry| entry.secret != secret);
-            consumed = pending.len() != before;
-        })?;
-    }
-    let mut known = false;
-    update_json(&dir().join("phones.json"), |phones: &mut Vec<String>| {
-        known = phones.iter().any(|key| key == phone);
-        if !known && consumed {
-            phones.push(phone.to_string());
-        }
-    })?;
-    Ok(known || consumed)
-}
-
-fn load_phones() -> Result<Vec<String>, String> {
-    read_json(&dir().join("phones.json")).map(Option::unwrap_or_default)
-}
-
-fn load_pending() -> Result<Vec<PendingSecret>, String> {
-    read_json(&dir().join("pending.json")).map(Option::unwrap_or_default)
-}
-
-fn update_pending(change: impl FnOnce(&mut Vec<PendingSecret>)) -> Result<(), String> {
-    update_json(&dir().join("pending.json"), |pending: &mut Vec<PendingSecret>| {
-        let now = now();
-        pending.retain(|entry| entry.expires_at > now);
-        change(pending);
-    })
-}
-
 /// Per-user, independent of an App's `YUOS_DATA_DIR`, so the CLI started from
 /// any context and the user service share one binding.
 fn dir() -> PathBuf {
     crate::paths::user_data_dir().join("cloud")
-}
-
-fn load_config() -> Result<Option<Config>, String> {
-    read_json(&dir().join("config.json"))
-}
-
-fn save_config(config: &Config) -> Result<(), String> {
-    update_json(&dir().join("config.json"), |slot: &mut Option<Config>| {
-        *slot = Some(config.clone());
-    })
-}
-
-fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
-    match crate::filelock::read_locked(path)? {
-        Some(text) => serde_json::from_str(&text)
-            .map(Some)
-            .map_err(|error| format!("{}: {error}", path.display())),
-        None => Ok(None),
-    }
-}
-
-fn update_json<T>(path: &Path, change: impl FnOnce(&mut T)) -> Result<(), String>
-where
-    T: serde::de::DeserializeOwned + Serialize + Default,
-{
-    crate::storage::ensure_private_dir(&dir())
-        .map_err(|error| format!("secure {}: {error}", dir().display()))?;
-    crate::filelock::update_locked(path, |old| {
-        let mut value: T = match old {
-            Some(text) => serde_json::from_str(&text).map_err(|error| error.to_string())?,
-            None => T::default(),
-        };
-        change(&mut value);
-        serde_json::to_string_pretty(&value).map_err(|error| error.to_string())
-    })
-    .map_err(|error| format!("{}: {error}", path.display()))
 }
 
 async fn send(request: reqwest::RequestBuilder) -> Result<Value, String> {

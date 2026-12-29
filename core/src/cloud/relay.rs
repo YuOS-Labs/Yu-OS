@@ -17,6 +17,7 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 
+use super::state::{self as binding, Channel};
 use super::{b64, noise_params, unb64, Config, NOISE_IK};
 use crate::agent::web::{auth, server, state};
 
@@ -50,6 +51,18 @@ pub(super) struct Ctx {
     lan_port: Option<u16>,
 }
 
+impl Ctx {
+    pub(super) fn new(
+        config: Config,
+        router: axum::Router,
+        owner_uid: u32,
+        lan_port: Option<u16>,
+    ) -> Result<Self, String> {
+        let private_key = unb64(&config.private_key).ok_or("this computer's identity has an invalid private key")?;
+        Ok(Self { config, router, owner_uid, private_key, lan_port })
+    }
+}
+
 enum End {
     Retry(String),
     Unclaimed,
@@ -64,29 +77,39 @@ pub(super) async fn run(config: Config) -> Result<Value, String> {
     auth::ensure_signing_key()?;
     let agent = crate::config::current_snapshot().agent.clone();
     let router = server::build_app(state::AppState::new_with_locality(agent, owner_uid, false));
-    let private_key = unb64(&config.private_key).ok_or("cloud config has an invalid private key")?;
     let lan = tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, LAN_PORT)).await;
     if let Err(error) = &lan {
         eprintln!("yu cloud: direct Wi-Fi access is unavailable ({error})");
     }
     let lan_port = lan.as_ref().ok().map(|_| LAN_PORT);
-    let ctx = Arc::new(Ctx { config, router, owner_uid, private_key, lan_port });
+    let ctx = Arc::new(Ctx::new(config, router, owner_uid, lan_port)?);
     let push = tokio::spawn(super::push::run(ctx.clone()));
     let lan = lan.ok().map(|listener| tokio::spawn(serve_lan(ctx.clone(), listener)));
+    let result = stay_connected(&ctx).await;
+    push.abort();
+    if let Some(lan) = lan {
+        lan.abort();
+    }
+    result
+}
 
+/// Keeps this binding on the relay until it ends.
+pub(super) async fn stay_connected(ctx: &Arc<Ctx>) -> Result<Value, String> {
+    let device_id = &ctx.config.device_id;
     let mut backoff = 1;
-    let result = loop {
-        match session(&ctx, &mut backoff).await {
+    loop {
+        match session(ctx, &mut backoff).await {
             End::Revoked => {
                 eprintln!("yu cloud: this computer was unbound from its account; run `yu cloud pair` to bind it again");
-                let _ = std::fs::remove_dir_all(super::dir());
-                break Ok(json!({ "status": "unbound" }));
+                // Direct authorizations and a newer binding stay.
+                binding::unbind_cloud(device_id)?;
+                return Ok(json!({ "status": "unbound" }));
             }
             // The pairing waits for the account to scan, and the phone connects
             // right after the claim, so poll briefly instead of backing off.
             End::Unclaimed => {
-                if matches!(super::load_config(), Ok(None)) {
-                    break Ok(json!({ "status": "unbound" }));
+                if binding::load_config()?.is_none_or(|current| current.device_id != *device_id) {
+                    return Ok(json!({ "status": "unbound" }));
                 }
                 tokio::time::sleep(Duration::from_secs(2)).await;
             }
@@ -96,12 +119,7 @@ pub(super) async fn run(config: Config) -> Result<Value, String> {
                 backoff = (backoff * 2).min(30);
             }
         }
-    };
-    push.abort();
-    if let Some(lan) = lan {
-        lan.abort();
     }
-    result
 }
 
 async fn session(ctx: &Arc<Ctx>, backoff: &mut u64) -> End {
@@ -333,14 +351,15 @@ struct Head {
 }
 
 /// One phone connection: handshake, then multiplexed requests.
-async fn phone(
+pub(super) async fn phone(
     ctx: Arc<Ctx>,
     channel: Option<u32>,
     mut incoming: mpsc::Receiver<Vec<u8>>,
     out: mpsc::Sender<Message>,
 ) {
     let Some(first) = incoming.recv().await else { return };
-    let (transport, reply) = match handshake(&ctx, &first) {
+    let source = if channel.is_some() { Channel::Cloud } else { Channel::Direct };
+    let (transport, reply) = match handshake(&ctx, &first, source) {
         Ok(result) => result,
         Err(reason) => {
             let _ = out.send(wrap(channel, CLOSE, reason.as_bytes())).await;
@@ -400,7 +419,11 @@ async fn phone(
     let _ = link.out.send(wrap(channel, CLOSE, &[])).await;
 }
 
-fn handshake(ctx: &Ctx, message: &[u8]) -> Result<(snow::TransportState, Vec<u8>), &'static str> {
+fn handshake(
+    ctx: &Ctx,
+    message: &[u8],
+    source: Channel,
+) -> Result<(snow::TransportState, Vec<u8>), &'static str> {
     let failed = "handshake_failed";
     let mut noise = snow::Builder::new(noise_params(NOISE_IK))
         .local_private_key(&ctx.private_key)
@@ -409,7 +432,7 @@ fn handshake(ctx: &Ctx, message: &[u8]) -> Result<(snow::TransportState, Vec<u8>
     let mut buffer = vec![0u8; 65535];
     let len = noise.read_message(message, &mut buffer).map_err(|_| failed)?;
     let phone = b64(noise.get_remote_static().ok_or(failed)?);
-    if !super::authorize_phone_key(&phone, &buffer[..len]).map_err(|_| failed)? {
+    if !binding::authorize_phone_key(&phone, &buffer[..len], source).map_err(|_| failed)? {
         return Err("phone_authorization_required");
     }
     // The reply tells the phone where to reach this computer directly.
