@@ -391,9 +391,15 @@ async fn serve(
                     Some("show_choices" | "allow" | "deny" | "grant" | "revoke" | "enable" | "disable" | "set" | "overview" | "by_permission")
                 )
             {
-                let result = if is_official_gui
-                    || (endpoint.registration.owner_settings
-                        && view.caps.covers(&crate::caps::Cap::new(Verb::SYS_PERMISSIONS, crate::caps::Scope::name("manage"))))
+                // Turning a permission on is the registered system Settings
+                // window's alone; another official window may look, deny and
+                // revoke.
+                let result = if endpoint.registration.owner_settings
+                    || (is_official_gui
+                        && !super::super::app_permissions::widens_app_authority(
+                            request.params["action"].as_str().unwrap_or_default(),
+                            &request.params,
+                        ))
                 {
                     super::super::app_permissions::owner_settings(
                         request.params, endpoint.registration.owner(), &endpoint.registration.home, &daemon,

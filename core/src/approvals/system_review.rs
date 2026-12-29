@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::apps::permission_review::PermissionReview;
-use crate::caps::{AppPermission, Manifest};
+use crate::caps::Manifest;
 use crate::provenance::runtime::PackageRef;
 use crate::provenance::{PackageKind, TrustTier, VerifiedPackage};
 
@@ -529,19 +529,23 @@ fn consume_with_delivery(
             return Err("App installation requires an approved, current system review".into());
         }
         require_package(&record, package)?;
-        super::app_policy::settle_publisher_locked(owner, &record.package)?;
-        for (id, &allowed) in &record.permission_choices {
-            if let Some(permission) = AppPermission::parse(id) {
-                super::app_policy::set_coarse_permission_locked(
-                    owner,
-                    &record.package.id,
-                    permission,
-                    allowed,
-                )?;
-            }
-        }
+        // The confirmed choices land in one write, never over an answer the
+        // owner gave after confirming, and are taken back if the review
+        // itself cannot be closed.
+        let before = super::app_policy::apply_review_choices_locked(
+            owner,
+            &record.package,
+            &record.permission_choices,
+        )?;
         record.state = ReviewState::Consumed;
-        save(&record)?;
+        if let Err(error) = save(&record) {
+            return Err(
+                match super::app_policy::restore_review_locked(owner, &before) {
+                    Ok(()) => error,
+                    Err(restore) => format!("{error}; App permission choices were not restored: {restore}"),
+                },
+            );
+        }
         Ok(record)
     })
 }

@@ -2618,14 +2618,9 @@ fn authorize_coarse_app_permissions(
         }
     };
 
-    let mut declared = app.manifest.effective_permissions();
-    if let Ok(saved) = app_policy::coarse_choices(uid, app_id) {
-        for (&perm, &allowed) in &saved {
-            if allowed && !declared.contains(&perm) {
-                declared.push(perm);
-            }
-        }
-    }
+    // Only what the current manifest declares: an answer saved for an older
+    // package grants nothing the App no longer asks for.
+    let declared = app.manifest.effective_permissions();
 
     let mut granted_perms = Vec::new();
     let mut needs_prompt = Vec::new();

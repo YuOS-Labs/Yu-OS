@@ -18,7 +18,7 @@ fn coarse_permission_from_params(params: &Value) -> Option<AppPermission> {
 ///
 /// `set` counts only with an explicit `enabled: true`; without a boolean it
 /// is refused later as malformed and changes nothing.
-fn widens_app_authority(action: &str, params: &Value) -> bool {
+pub(super) fn widens_app_authority(action: &str, params: &Value) -> bool {
     match action {
         "allow" | "grant" | "enable" => true,
         "set" => params.get("enabled").and_then(Value::as_bool) == Some(true),
@@ -169,9 +169,11 @@ pub(super) async fn owner_settings(
         let package = app.require_verified()?;
         let binding = crate::provenance::runtime::PackageRef::of(package);
         app_policy::settle_publisher(uid, &binding)?;
-        let coarse = app_policy::coarse_choices(uid, &app_id)?;
+        // The revision names everything the page shows: the verified
+        // package and every saved answer, App calls included.
+        let answers = app_policy::answers_digest(uid, &app_id)?;
         let revision = crate::crypto::sha256_hex(
-            &serde_json::to_vec(&(&binding, &coarse))
+            &serde_json::to_vec(&(&binding, &answers))
                 .map_err(|error| error.to_string())?,
         );
         if show {
@@ -184,20 +186,19 @@ pub(super) async fn owner_settings(
                 "revision": revision,
             }));
         }
-        // Turning something on against a displayed revision applies only
-        // while that revision is still current: the package and the saved
-        // answers the owner was shown must be the ones being widened. A
-        // denial or revocation is never held back by a stale view.
-        if widens_app_authority(action.as_str(), &params) {
-            if let Some(shown) = params.get("revision").and_then(Value::as_str) {
-                if shown != revision {
-                    return Err(tr(
-                        "This App's permissions changed. Review them again before choosing.",
-                        "此 App 的权限已变化。请重新查看后再选择。",
-                    ).into());
-                }
-            }
+        // Turning something on always names the revision the owner was
+        // shown, and applies only while that revision is still current: the
+        // package and the saved answers on screen must be the ones being
+        // widened. A denial or revocation is never held back by a stale view.
+        let stale = || tr(
+            "This App's permissions changed. Review them again before choosing.",
+            "此 App 的权限已变化。请重新查看后再选择。",
+        );
+        let widening = widens_app_authority(action.as_str(), &params);
+        if widening && params.get("revision").and_then(Value::as_str) != Some(revision.as_str()) {
+            return Err(stale().into());
         }
+        let shown = widening.then_some(answers.as_str());
         if let Some(target) = params.get("app_call").and_then(Value::as_str) {
             let allowed = match action.as_str() {
                 "allow" | "grant" | "enable" => true,
@@ -208,7 +209,11 @@ pub(super) async fn owner_settings(
                     .ok_or("set requires boolean `enabled`")?,
                 _ => return Err(tr("Invalid App call permission choice.", "App 调用权限的选项无效。").into()),
             };
-            app_policy::set_app_call_permission(uid, &app_id, target, allowed)?;
+            if !app_policy::set_settings_choice(
+                uid, &app_id, app_policy::SettingsChoice::AppCall(target), allowed, shown,
+            )? {
+                return Err(stale().into());
+            }
             crate::provenance::audit("app.call_permission_changed", json!({
                 "owner_uid": uid,
                 "app_id": app_id,
@@ -237,7 +242,11 @@ pub(super) async fn owner_settings(
                 .ok_or("set requires boolean `enabled`")?,
             _ => return Err(tr("Invalid App permission choice.", "App 权限的选项无效。").into()),
         };
-        app_policy::set_coarse_permission(uid, &app_id, perm, allowed)?;
+        if !app_policy::set_settings_choice(
+            uid, &app_id, app_policy::SettingsChoice::Permission(perm), allowed, shown,
+        )? {
+            return Err(stale().into());
+        }
         crate::provenance::audit("app.permission_changed", json!({
             "owner_uid": uid,
             "app_id": app_id,
@@ -369,14 +378,24 @@ pub async fn control(
     if widens_app_authority(&action, &params) {
         return Err("turning on an App permission or App call needs the owner's answer on the protected system prompt or in the system Settings window; use `request` to ask the owner".into());
     }
-    if let Some(authority) = authority {
-        if authority.owner_uid() != uid {
-            return Err("App permission authority belongs to another owner".into());
+    // An ordinary owner process holds no management capability and is never
+    // official. As on `permission.apps`, it proves instead that it is not an
+    // App; what it may do here is already limited to looking, denying,
+    // revoking and asking.
+    match authority {
+        Some(authority) => {
+            if authority.owner_uid() != uid {
+                return Err("App permission authority belongs to another owner".into());
+            }
+            if authority.is_owner_process() {
+                super::app_sessions::require_non_app_caller(client).await?;
+                authority.acknowledge_owner_process()?;
+            } else {
+                let _authorized =
+                    authority.require(Cap::new(Verb::SYS_PERMISSIONS, Scope::name("manage")))?;
+            }
         }
-        let _authorized =
-            authority.require(Cap::new(Verb::SYS_PERMISSIONS, Scope::name("manage")))?;
-    } else {
-        super::app_sessions::require_non_app_caller(client).await?;
+        None => super::app_sessions::require_non_app_caller(client).await?,
     }
     let home = client.require_home_dir()?;
     crate::paths::with_user_override(uid, home, async move {

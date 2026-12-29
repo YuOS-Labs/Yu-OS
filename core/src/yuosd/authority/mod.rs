@@ -784,19 +784,174 @@ fn session_package_is_official(owner: u32, session_id: &str) -> bool {
 
 /// Is the peer a verified official caller?
 ///
-/// Official status comes only from evidence the daemon itself holds: the
-/// verified package behind a Root-held GUI endpoint or launcher relay
-/// (`app_official`), or a root-run system component. The uid an ordinary
-/// signed-in person shares with every program they start proves neither, and
-/// nothing a same-uid process reports about itself (a request field, its
-/// environment, its executable path) can be told apart from an imitation, so
-/// such a peer is never official. It keeps its ordinary, bounded access
-/// through [`mint_owner_host_grant`].
+/// Official identity comes from evidence the caller cannot write: the
+/// daemon's own registration behind a Root-held private GUI endpoint or relay
+/// (`app_official`), a root-run system component, or the display registry
+/// showing that the signed-in person's authenticated display Host started
+/// exactly this process as an official component
+/// ([`display_started_component`]). The uid an ordinary signed-in person
+/// shares with every program they start proves nothing, and neither does
+/// what such a process reports about itself in a request field or its
+/// environment, so any other peer is never official. It keeps its ordinary,
+/// bounded access through [`mint_owner_host_grant`].
 pub(crate) fn is_official_caller(client: &ClientIdentity) -> bool {
     if let Some(official) = client.app_official {
         return official;
     }
-    client.uid == Some(0)
+    client.uid == Some(0) || display_started_component(client).is_some()
+}
+
+/// The official component the display Host started as this exact peer.
+///
+/// The desktop Shell and official Apps run on the host as the signed-in
+/// person. What tells them from any other program of that person is the
+/// root-owned display registry: the peer must belong to the login whose
+/// display is authenticated there, and be either the Shell binary the display
+/// Host started itself, or the direct child of the Host's own `yu` launcher
+/// for one verified official App. A descendant of such a component, a
+/// process started any other way and a launcher for an App that does not
+/// verify as official are all ordinary callers.
+#[cfg(target_os = "linux")]
+pub(crate) fn display_started_component(client: &ClientIdentity) -> Option<String> {
+    display_started(client).map(|(app_id, _)| app_id)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn display_started_component(_client: &ClientIdentity) -> Option<String> {
+    None
+}
+
+/// Is the peer the system Settings window the display Host started?
+#[cfg(target_os = "linux")]
+pub(crate) fn is_host_settings_window(client: &ClientIdentity) -> bool {
+    display_started(client).is_some_and(|(app_id, exe)| {
+        app_id == "yuos-settings"
+            && exe.file_name().is_some_and(|name| name == "yuos-settings")
+            && std::fs::canonicalize("/usr/lib/yuos/apps/yuos-settings")
+                .is_ok_and(|root| exe.starts_with(root))
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn is_host_settings_window(_client: &ClientIdentity) -> bool {
+    false
+}
+
+#[cfg(target_os = "linux")]
+fn display_started(client: &ClientIdentity) -> Option<(String, std::path::PathBuf)> {
+    use std::os::fd::{AsFd, FromRawFd, OwnedFd};
+    use yuos_display_registry::registry::{parent_pid, Registry};
+
+    if client.app_official.is_some()
+        || client.extension_host.is_some()
+        || !client.uid.is_some_and(|uid| (1000..60_000).contains(&uid))
+    {
+        return None;
+    }
+    let registry = Registry::get().ok()?;
+    let peer = super::app_sessions::gui::kernel_peer(client).ok()?;
+    let display = registry.for_process(&peer).ok()?;
+    let display = display.lock().ok()?;
+    let parent = parent_pid(&peer).ok()?;
+    let exe = std::fs::read_link(format!("/proc/{}/exe", peer.pid())).ok()?;
+    let system_desktop = || std::fs::canonicalize("/usr/lib/yuos/system-desktop").ok();
+    let app_id = if parent == display.host.pid() {
+        display.host.assert_current().ok()?;
+        if exe != system_desktop()?.join("bin/yuos-desktop-shell") {
+            return None;
+        }
+        yuos_display_registry::SHELL_APP.to_string()
+    } else {
+        if parent <= 1 {
+            return None;
+        }
+        let raw = unsafe { libc::syscall(libc::SYS_pidfd_open, parent, 0) };
+        if raw < 0 {
+            return None;
+        }
+        let descriptor = unsafe { OwnedFd::from_raw_fd(raw as i32) };
+        let launcher =
+            yuos_display_control::ProcessIdentity::from_pidfd(descriptor.as_fd()).ok()?;
+        if launcher.uid() != peer.uid() {
+            return None;
+        }
+        // Only the display Host's own `yu` child passes; the Host wrote its
+        // arguments, and they name the one App that launcher starts.
+        display.gui_launcher(&launcher).ok().flatten()?;
+        drop(display);
+        let arguments = yuos_display_control::identity::read_bounded(
+            &format!("/proc/{}/cmdline", launcher.pid()),
+            16 * 1024,
+        )
+        .ok()?;
+        launcher.assert_current().ok()?;
+        let mut arguments = arguments.split('\0').skip(1);
+        if arguments.next() != Some("app") {
+            return None;
+        }
+        match (arguments.next()?, arguments.next()) {
+            ("--system-desktop", _) => {
+                if !exe.starts_with(system_desktop()?) {
+                    return None;
+                }
+                yuos_display_registry::SHELL_APP.to_string()
+            }
+            (app_id, Some("--gui")) => {
+                if !verified_official_app(app_id) {
+                    return None;
+                }
+                app_id.to_string()
+            }
+            _ => return None,
+        }
+    };
+    if parent_pid(&peer).ok()? != parent {
+        return None;
+    }
+    peer.assert_current().ok()?;
+    Some((app_id, exe))
+}
+
+/// Does this id name an installed App whose package verifies as official?
+///
+/// A verified answer is reused for a few seconds, since a host component is
+/// asked about on every request it makes.
+#[cfg(target_os = "linux")]
+fn verified_official_app(app_id: &str) -> bool {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    const FRESH: Duration = Duration::from_secs(5);
+    static RECENT: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
+
+    // These two names are accepted without a package, so they are never
+    // taken from a launcher's arguments.
+    if app_id.is_empty()
+        || app_id.len() > 128
+        || !app_id.starts_with(|c: char| c.is_ascii_lowercase())
+        || !app_id
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'-' | b'_'))
+        || matches!(app_id, "desktop-shell" | "yuos-host")
+    {
+        return false;
+    }
+    let recent = RECENT.get_or_init(Default::default);
+    if recent
+        .lock()
+        .is_ok_and(|recent| recent.get(app_id).is_some_and(|at| at.elapsed() < FRESH))
+    {
+        return true;
+    }
+    if !is_official_app_id(app_id) {
+        return false;
+    }
+    if let Ok(mut recent) = recent.lock() {
+        recent.retain(|_, at| at.elapsed() < FRESH);
+        recent.insert(app_id.to_string(), Instant::now());
+    }
+    true
 }
 
 pub(crate) fn detect_host_official_app_id(mut pid: u32) -> Option<String> {
@@ -924,7 +1079,9 @@ fn mint_host_official_app_grant_with_app(
     if !is_official_caller(client) {
         return None;
     }
-    let app_id = requested_app.or_else(|| detect_host_official_app_id(pid));
+    let app_id = requested_app
+        .or_else(|| display_started_component(client))
+        .or_else(|| detect_host_official_app_id(pid));
     let start_time_ticks = client
         .start_time_ticks
         .or_else(|| crate::proc::read_start_time_ticks_pub(pid))
