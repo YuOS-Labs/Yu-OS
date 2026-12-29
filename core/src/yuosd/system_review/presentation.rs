@@ -419,11 +419,10 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
     let calendar_invitation = approvals::is_calendar_invitation_approval(&request);
     let desktop_visual =
         approvals::is_desktop_visual_approval(&capability, request.operation_digest.as_deref());
-    // Only a request for a whole App permission is shown as that permission.
-    // Restoration and the single-use requests above keep their earlier display;
-    // every other request shows the capability it actually asks for.
+    // Only asking for a whole App permission, or restoring one, is shown as
+    // that permission. Every other request shows the capability it asks for.
     let coarse_perm = coarse_prompt.map(|(_, _, perm)| perm).or_else(|| {
-        (restoration || calendar_invitation || desktop_effect || desktop_visual)
+        restoration
             .then(|| crate::caps::AppPermission::from_verb_scope(verb, &request.scope))
             .flatten()
     });
