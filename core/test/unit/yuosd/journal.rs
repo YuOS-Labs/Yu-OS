@@ -48,7 +48,7 @@ fn a_mutation_route_is_bracketed_before_dispatch() {
 }
 
 #[test]
-fn a_start_the_journal_cannot_record_proceeds_without_a_bracket() {
+fn a_start_the_journal_cannot_record_refuses_dispatch() {
     let harness = Harness::new();
     let route = Command::SystemPackageInstall.route();
 
@@ -56,7 +56,7 @@ fn a_start_the_journal_cannot_record_proceeds_without_a_bracket() {
     let result = begin(route, &request_id(), None, &client(harness.owner_uid()));
     crate::session::journal::faults::disarm();
 
-    assert!(result.unwrap().is_none());
+    assert!(result.is_err());
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn a_handler_failure_is_recorded_as_failed() {
 }
 
 #[test]
-fn a_handler_indeterminate_stays_unresolved_and_replay_is_not_journaled() {
+fn a_handler_indeterminate_stays_unresolved_and_replay_is_refused() {
     let harness = Harness::new();
     let route = Command::SystemPackageControl.route();
     let peer = client(harness.owner_uid());
@@ -106,11 +106,11 @@ fn a_handler_indeterminate_stays_unresolved_and_replay_is_not_journaled() {
     let partition = Partition::this_week(harness.owner_uid());
     let view = projection::build(&partition, harness.owner_uid()).unwrap();
     assert_eq!(view.mutations[0].status, "indeterminate");
-    assert!(begin(route, &request_id(), None, &peer).unwrap().is_none());
+    assert!(begin(route, &request_id(), None, &peer).is_err());
     for _ in 0..2 {
         harness.cold_restart();
         crate::session::journal::startup_recovery(crate::session::journal::RecoverySource::DaemonStart).unwrap();
-        assert!(begin(route, &request_id(), None, &peer).unwrap().is_none());
+        assert!(begin(route, &request_id(), None, &peer).is_err());
     }
 }
 
@@ -124,14 +124,14 @@ fn an_unrecordable_provider_indeterminate_flag_does_not_resolve_the_start() {
     let response = Response::indeterminate(request_id(), "package_apply_indeterminate", "commit unknown");
     assert!(finish(guard, &request_id(), &response).is_some());
     crate::session::journal::faults::disarm();
-    assert!(begin(route, &request_id(), None, &peer).unwrap().is_none());
+    assert!(begin(route, &request_id(), None, &peer).is_err());
     harness.cold_restart();
     crate::session::journal::startup_recovery(crate::session::journal::RecoverySource::DaemonStart).unwrap();
-    assert!(begin(route, &request_id(), None, &peer).unwrap().is_none());
+    assert!(begin(route, &request_id(), None, &peer).is_err());
 }
 
 #[test]
-fn a_completion_that_cannot_be_recorded_preserves_the_handler_response() {
+fn a_completion_that_cannot_be_recorded_is_indeterminate() {
     let harness = Harness::new();
     let route = Command::SystemPackageControl.route();
     let guard = begin(route, &request_id(), None, &client(harness.owner_uid()))
@@ -146,12 +146,8 @@ fn a_completion_that_cannot_be_recorded_preserves_the_handler_response() {
     );
     crate::session::journal::faults::disarm();
 
-    assert!(replacement.is_none());
-    assert!(
-        begin(route, &request_id(), None, &client(harness.owner_uid()))
-            .unwrap()
-            .is_none()
-    );
+    assert_eq!(replacement.unwrap().error.unwrap().code, "indeterminate");
+    assert!(begin(route, &request_id(), None, &client(harness.owner_uid())).is_err());
 }
 
 #[test]
@@ -173,7 +169,7 @@ fn a_replayed_unresolved_mutation_does_not_open_a_second_bracket() {
     let mut restarted = client(harness.owner_uid());
     restarted.pid = Some(peer.pid.unwrap() + 1);
     restarted.start_time_ticks = Some(999_999);
-    assert!(begin(route, &request_id(), None, &restarted).unwrap().is_none());
+    assert!(begin(route, &request_id(), None, &restarted).is_err());
 
     // A different operation key is a different operation.
     let other = RequestId::parse("req-2").unwrap();
@@ -198,7 +194,7 @@ fn unresolved_replay_detection_survives_repeated_daemon_restarts() {
             crate::session::journal::RecoverySource::DaemonStart,
         )
         .expect("recovery");
-        assert!(begin(route, &request_id(), None, &peer).unwrap().is_none());
+        assert!(begin(route, &request_id(), None, &peer).is_err());
     }
 }
 
@@ -214,7 +210,7 @@ fn an_operator_resolution_allows_a_new_journal_bracket() {
     harness.cold_restart();
     crate::session::journal::startup_recovery(crate::session::journal::RecoverySource::DaemonStart)
         .expect("recovery");
-    assert!(begin(route, &request_id(), None, &peer).unwrap().is_none());
+    assert!(begin(route, &request_id(), None, &peer).is_err());
 
     resolve(
         &serde_json::json!({
