@@ -4,7 +4,9 @@
 //! fingerprint or the screen lock. The public key is stored here, root-only,
 //! once the owner confirmed it on this computer through the approval helper.
 //! Each approval signs one statement describing exactly the shown request;
-//! statements live in memory, expire after a minute and work once. Permanent
+//! statements live in memory, expire after a minute and work once. A request
+//! that changed since, or that a statement cannot show whole, is refused with
+//! an [`ApprovalCode`] the phone acts on. Permanent
 //! grants, administrator requests and App reviews stay on the computer.
 
 use std::collections::BTreeMap;
@@ -54,11 +56,103 @@ const MAX_PHONES: usize = 16;
 const MAX_CHALLENGES: usize = 256;
 const ENROLLMENT_SECS: u64 = 5 * 60;
 pub(crate) const ENROLLMENT_CODE_VERSION: u64 = 2;
-const CHALLENGE_LIFETIME: Duration = Duration::from_secs(60);
+pub(crate) const STATEMENT_VERSION: u64 = 2;
+const MAX_STATEMENT_BYTES: usize = 64 * 1024;
+const CHALLENGE_SECS: u64 = 60;
+const CHALLENGE_LIFETIME: Duration = Duration::from_secs(CHALLENGE_SECS);
 const NOT_AVAILABLE: LocalizedStr =
     LocalizedStr::new("This phone request is no longer available").zh("此手机请求已不再可用");
 const ON_COMPUTER: LocalizedStr =
     LocalizedStr::new("Decide this request on the computer").zh("请在电脑上决定此请求");
+const TOO_LONG: LocalizedStr =
+    LocalizedStr::new("This request is too long to show in full and can only be declined")
+        .zh("内容过长，无法完整显示，只能拒绝");
+const CHANGED: LocalizedStr =
+    LocalizedStr::new("The request changed. Review it again.").zh("请求已变化，请重新查看。");
+const NOT_PENDING: LocalizedStr =
+    LocalizedStr::new("This request was already answered or cancelled").zh("此请求已处理或已取消");
+const EXPIRED: LocalizedStr =
+    LocalizedStr::new("This approval expired. Try again.").zh("此批准已过期，请重试。");
+
+/// Why an approval was refused, in the words the phone acts on.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ApprovalCode {
+    Changed,
+    ComputerOnly,
+    TooLong,
+    Expired,
+    NotPending,
+}
+
+impl ApprovalCode {
+    const ALL: [Self; 5] =
+        [Self::Changed, Self::ComputerOnly, Self::TooLong, Self::Expired, Self::NotPending];
+
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Changed => "approval_changed",
+            Self::ComputerOnly => "approval_computer_only",
+            Self::TooLong => "approval_too_long",
+            Self::Expired => "approval_expired",
+            Self::NotPending => "approval_not_pending",
+        }
+    }
+
+    pub(crate) const fn http_status(self) -> u16 {
+        match self {
+            Self::Changed | Self::ComputerOnly | Self::TooLong => 409,
+            Self::Expired => 410,
+            Self::NotPending => 404,
+        }
+    }
+
+    /// The known code in the `code` field of a structured error, if any.
+    pub(crate) fn of(error: &Value) -> Option<Self> {
+        let code = error["code"].as_str()?;
+        Self::ALL.into_iter().find(|known| known.as_str() == code)
+    }
+}
+
+/// A refused call. Only a known code ever accompanies the message.
+#[derive(Debug)]
+pub(crate) struct Refusal {
+    pub(super) code: Option<ApprovalCode>,
+    pub(super) message: String,
+}
+
+impl Refusal {
+    pub(super) fn new(code: ApprovalCode, message: impl Into<String>) -> Self {
+        Self { code: Some(code), message: message.into() }
+    }
+}
+
+impl From<String> for Refusal {
+    fn from(message: String) -> Self {
+        Self { code: None, message }
+    }
+}
+
+impl From<&str> for Refusal {
+    fn from(message: &str) -> Self {
+        message.to_owned().into()
+    }
+}
+
+impl From<Refusal> for String {
+    fn from(refusal: Refusal) -> Self {
+        refusal.message
+    }
+}
+
+impl From<Refusal> for BrokerError {
+    fn from(refusal: Refusal) -> Self {
+        match refusal.code {
+            Some(code) => Self::with_data(refusal.message, json!({"code": code.as_str()}))
+                .classified(code.as_str()),
+            None => Self::authorization(refusal.message),
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -116,7 +210,45 @@ enum Decision {
         session: String,
         request_id: String,
         option_id: String,
+        operation_sha256: String,
     },
+}
+
+/// What the phone signs, as JSON. `subject` holds the fields of the request.
+#[derive(Serialize)]
+struct Statement<'a, T> {
+    purpose: &'a str,
+    challenge: &'a str,
+    phone: &'a str,
+    computer: String,
+    issued_at: u64,
+    expires_at: u64,
+    choice: PermissionChoice,
+    #[serde(flatten)]
+    subject: T,
+}
+
+impl<'a, T: Serialize> Statement<'a, T> {
+    fn build(
+        purpose: &'a str,
+        challenge: &'a str,
+        phone: &'a Phone,
+        choice: PermissionChoice,
+        subject: T,
+    ) -> Result<Value, String> {
+        let issued_at = now();
+        serde_json::to_value(Self {
+            purpose,
+            challenge,
+            phone: &phone.id,
+            computer: crate::sysinfo::hostname(),
+            issued_at,
+            expires_at: issued_at + CHALLENGE_SECS,
+            choice,
+            subject,
+        })
+        .map_err(|error| format!("encode approval statement: {error}"))
+    }
 }
 
 struct Challenge {
@@ -125,6 +257,15 @@ struct Challenge {
     decision: Decision,
     statement: Vec<u8>,
     issued: Instant,
+    issued_at: u64,
+}
+
+impl Challenge {
+    /// The monotonic clock stops while the computer sleeps and the wall clock
+    /// can be set back, so the minute must not have passed on either.
+    fn is_live(&self, elapsed: Duration, now: u64) -> bool {
+        elapsed < CHALLENGE_LIFETIME && now < self.issued_at + CHALLENGE_SECS
+    }
 }
 
 static CHALLENGES: Mutex<BTreeMap<String, Challenge>> = Mutex::new(BTreeMap::new());
@@ -312,7 +453,7 @@ async fn owner_call<B, F>(
 ) -> Result<Value, BrokerError>
 where
     B: serde::de::DeserializeOwned + Send + 'static,
-    F: FnOnce(u32, B) -> Result<Value, String> + Send + 'static,
+    F: FnOnce(u32, B) -> Result<Value, Refusal> + Send + 'static,
 {
     super::app_sessions::require_non_app_caller(client)
         .await
@@ -323,7 +464,7 @@ where
     tokio::task::spawn_blocking(move || run(owner, body))
         .await
         .map_err(|error| BrokerError::unavailable(format!("phone approval failed: {error}")))?
-        .map_err(BrokerError::authorization)
+        .map_err(BrokerError::from)
 }
 
 pub async fn list(params: Value, client: &ClientIdentity) -> Result<Value, BrokerError> {
@@ -426,11 +567,15 @@ fn issue(
     decision: Decision,
     id: String,
     statement: Value,
-) -> Result<Value, String> {
+) -> Result<Value, Refusal> {
     let statement = statement.to_string().into_bytes();
+    if statement.len() > MAX_STATEMENT_BYTES {
+        // The computer still shows the whole request.
+        return Err(Refusal::new(ApprovalCode::ComputerOnly, ON_COMPUTER.current()));
+    }
     let result = json!({"challenge": id, "statement": URL_SAFE_NO_PAD.encode(&statement)});
     let mut challenges = CHALLENGES.lock().unwrap_or_else(PoisonError::into_inner);
-    challenges.retain(|_, challenge| challenge.issued.elapsed() < CHALLENGE_LIFETIME);
+    challenges.retain(|_, challenge| challenge.is_live(challenge.issued.elapsed(), now()));
     if challenges.len() >= MAX_CHALLENGES {
         return Err(tr(
             "Too many approvals are waiting for a phone",
@@ -446,9 +591,32 @@ fn issue(
             decision,
             statement,
             issued: Instant::now(),
+            issued_at: now(),
         },
     );
     Ok(result)
+}
+
+/// The review `id` while it still waits in the `revision` the phone showed.
+fn waiting_review(owner: u32, id: &str, revision: u64) -> Result<SystemReview, Refusal> {
+    use crate::approvals::{status_for_owner, RequestStatus};
+
+    let not_pending = || Refusal::new(ApprovalCode::NotPending, NOT_PENDING.current());
+    let review = presentation::get(owner, id).map_err(|error| {
+        // Another decision may be moving the request right now.
+        if status_for_owner(id, Some(owner)) == RequestStatus::Pending {
+            error.into()
+        } else {
+            not_pending()
+        }
+    })?;
+    match review.status {
+        ReviewStatus::Pending | ReviewStatus::Stale if review.revision != revision => {
+            Err(Refusal::new(ApprovalCode::Changed, CHANGED.current()))
+        }
+        ReviewStatus::Pending => Ok(review),
+        _ => Err(not_pending()),
+    }
 }
 
 pub async fn challenge(params: Value, client: &ClientIdentity) -> Result<Value, BrokerError> {
@@ -457,24 +625,21 @@ pub async fn challenge(params: Value, client: &ClientIdentity) -> Result<Value, 
         client,
         |owner, body: body::PhoneApprovalChallenge| {
             let phone = enrolled(owner, body.phone.as_str())?;
-            let review = presentation::get(owner, body.id.as_str())?;
+            let review = waiting_review(owner, body.id.as_str(), body.revision)?;
+            review.validate().map_err(|error| error.to_string())?;
             let choice: PermissionChoice = serde_json::from_value(json!(body.choice))
                 .map_err(|_| "unknown permission choice")?;
-            let [permission] = review.permissions.as_slice() else {
-                return Err(ON_COMPUTER.current().into());
-            };
-            if review.kind != ReviewKind::Capability
-                || review.requires_administrator
-                || !phone.method.allows(choice)
-            {
-                return Err(ON_COMPUTER.current().into());
-            }
+            let display = review
+                .capability_display()
+                .map_err(|error| error.to_string())?
+                .filter(|_| !review.requires_administrator && phone.method.allows(choice))
+                .ok_or_else(|| Refusal::new(ApprovalCode::ComputerOnly, ON_COMPUTER.current()))?;
             let decision = ReviewDecision {
                 id: review.id.clone(),
                 revision: body.revision,
                 action: ReviewAction::ApplyChoices,
                 choices: vec![PermissionSelection {
-                    permission_id: permission.id.clone(),
+                    permission_id: display.id.clone(),
                     choice,
                 }],
             };
@@ -482,17 +647,8 @@ pub async fn challenge(params: Value, client: &ClientIdentity) -> Result<Value, 
                 .validate_for(&review)
                 .map_err(|error| error.to_string())?;
             let id = random_id();
-            let statement = json!({
-                "purpose": "yuos-phone-approval-v1",
-                "challenge": id,
-                "computer": crate::sysinfo::hostname(),
-                "id": review.id,
-                "revision": review.revision.to_string(),
-                "label": permission.label,
-                "target": permission.scope.description,
-                "risk": permission.risk,
-                "choice": choice,
-            });
+            let statement =
+                Statement::build("yuos-phone-approval-v2", &id, &phone, choice, display)?;
             issue(owner, phone, Decision::Review(decision), id, statement)
         },
     )
@@ -509,27 +665,50 @@ pub async fn challenge_agent(params: Value, client: &ClientIdentity) -> Result<V
             let session = body.session.as_str();
             let request_id = body.request.as_str();
             let request = external_agents::pending_permission(owner, session, request_id)?;
+            match request["review"].as_str() {
+                Some("phone") => {}
+                Some("computer") => {
+                    return Err(Refusal::new(ApprovalCode::ComputerOnly, ON_COMPUTER.current()))
+                }
+                Some("none") => {
+                    return Err(Refusal::new(ApprovalCode::TooLong, TOO_LONG.current()))
+                }
+                _ => return Err(external_agents::MALFORMED.into()),
+            }
+            let operation_sha256 = body.operation_sha256.as_str();
+            if request["operation_sha256"].as_str() != Some(operation_sha256) {
+                return Err(Refusal::new(ApprovalCode::Changed, CHANGED.current()));
+            }
+            let operation_json = request["operation_json"]
+                .as_str()
+                .filter(|json| crate::crypto::sha256_hex(json.as_bytes()) == operation_sha256)
+                .ok_or(external_agents::MALFORMED)?;
             let option = request["options"]
                 .as_array()
                 .into_iter()
                 .flatten()
                 .find(|option| option["kind"] == "allow_once")
-                .ok_or_else(|| ON_COMPUTER.current())?;
+                .ok_or_else(|| Refusal::new(ApprovalCode::ComputerOnly, ON_COMPUTER.current()))?;
             let option_id = option["id"].as_str().ok_or("the request has no option")?;
             let id = random_id();
-            let statement = json!({
-                "purpose": "yuos-phone-agent-permission-v1",
-                "challenge": id,
-                "computer": crate::sysinfo::hostname(),
-                "session": session,
-                "id": request_id,
-                "label": request["title"],
-                "choice": "allow_once",
-            });
+            let statement = Statement::build(
+                "yuos-phone-agent-permission-v2",
+                &id,
+                &phone,
+                PermissionChoice::AllowOnce,
+                json!({
+                    "session": session,
+                    "id": request_id,
+                    "option_id": option_id,
+                    "operation_json": operation_json,
+                    "operation_sha256": operation_sha256,
+                }),
+            )?;
             let decision = Decision::Agent {
                 session: session.into(),
                 request_id: request_id.into(),
                 option_id: option_id.into(),
+                operation_sha256: operation_sha256.into(),
             };
             issue(owner, phone, decision, id, statement)
         },
@@ -539,14 +718,15 @@ pub async fn challenge_agent(params: Value, client: &ClientIdentity) -> Result<V
 
 pub async fn sign(params: Value, client: &ClientIdentity) -> Result<Value, BrokerError> {
     owner_call(params, client, |owner, body: body::PhoneApprovalSign| {
-        let challenge = CHALLENGES
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(body.challenge.as_str())
-            .filter(|challenge| {
-                challenge.owner == owner && challenge.issued.elapsed() < CHALLENGE_LIFETIME
-            })
-            .ok_or_else(|| tr("This approval expired. Try again.", "此批准已过期，请重试。"))?;
+        let id = body.challenge.as_str();
+        let mut challenges = CHALLENGES.lock().unwrap_or_else(PoisonError::into_inner);
+        // Another user's attempt must not use up this one.
+        let owned = challenges.get(id).is_some_and(|challenge| challenge.owner == owner);
+        let challenge = owned.then(|| challenges.remove(id)).flatten();
+        drop(challenges);
+        let challenge = challenge
+            .filter(|challenge| challenge.is_live(challenge.issued.elapsed(), now()))
+            .ok_or_else(|| Refusal::new(ApprovalCode::Expired, EXPIRED.current()))?;
         let phone = enrolled(owner, &challenge.phone)?;
         verify(
             &phone.public_key,
@@ -559,12 +739,25 @@ pub async fn sign(params: Value, client: &ClientIdentity) -> Result<Value, Broke
                 session,
                 request_id,
                 option_id,
+                operation_sha256,
             } => {
-                external_agents::decide_permission(owner, session, request_id, option_id)?;
+                external_agents::decide_permission(
+                    owner,
+                    session,
+                    request_id,
+                    option_id,
+                    operation_sha256,
+                )?;
                 return Ok(json!({"id": request_id, "status": ReviewStatus::Completed}));
             }
         };
-        let review = apply_decision(owner, decision, false)?;
+        waiting_review(owner, &decision.id, decision.revision)?;
+        let review = apply_decision(owner, decision, false).map_err(|error| {
+            // The request may have changed or been answered in between.
+            waiting_review(owner, &decision.id, decision.revision)
+                .err()
+                .unwrap_or_else(|| error.into())
+        })?;
         Ok(json!({"id": review.id, "status": review.status}))
     })
     .await

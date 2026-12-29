@@ -16,10 +16,13 @@ use serde_json::{json, Value};
 use crate::agent::service::{Job, JobStatus, Store};
 use crate::agent::tools::agents::ExternalRequest;
 
+use super::phone_approvals::{ApprovalCode, Refusal};
+
 const TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_ENDPOINT_BYTES: u64 = 4096;
 const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
-pub(crate) const PROTOCOL_VERSION: &str = "5";
+pub(crate) const PROTOCOL_VERSION: &str = "6";
+pub(super) const MALFORMED: &str = "the desktop Agent bridge reply is malformed";
 const MAX_TITLE_CHARS: usize = 60;
 
 pub(crate) struct Endpoint {
@@ -35,8 +38,23 @@ fn owned_dir(path: &Path, uid: u32) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(not(test))]
+fn runtime_dir(uid: u32) -> PathBuf {
+    PathBuf::from(format!("/run/user/{uid}"))
+}
+
+/// Unit tests look for a bridge only in their own temporary data directory, so
+/// none can reach the one the developer is running.
+#[cfg(test)]
+fn runtime_dir(uid: u32) -> PathBuf {
+    std::env::var_os("YUOS_DATA_DIR")
+        .map(PathBuf::from)
+        .filter(|data| data.starts_with(std::env::temp_dir()))
+        .map_or_else(|| "/nonexistent".into(), |data| data.join(format!("run-user-{uid}")))
+}
+
 pub(crate) fn endpoint(uid: u32) -> Result<Endpoint, String> {
-    let runtime = PathBuf::from(format!("/run/user/{uid}"));
+    let runtime = runtime_dir(uid);
     let dir = runtime.join("yuos-agent-bridge");
     owned_dir(&runtime, uid)?;
     owned_dir(&dir, uid)?;
@@ -73,7 +91,7 @@ fn listener_owner(port: u16) -> Option<u32> {
     })
 }
 
-fn call(uid: u32, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
+fn call(uid: u32, method: &str, path: &str, body: Option<&Value>) -> Result<Value, Refusal> {
     let endpoint = endpoint(uid)?;
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, endpoint.port));
     let mut stream = TcpStream::connect_timeout(&address, TIMEOUT).map_err(|_| "the desktop Agent bridge is not reachable")?;
@@ -92,12 +110,15 @@ fn call(uid: u32, method: &str, path: &str, body: Option<&Value>) -> Result<Valu
         .read_to_end(&mut response)
         .map_err(|error| format!("reading the desktop Agent bridge reply: {error}"))?;
     let response = String::from_utf8_lossy(&response);
-    let (head, body) = response.split_once("\r\n\r\n").ok_or("the desktop Agent bridge reply is malformed")?;
+    let (head, body) = response.split_once("\r\n\r\n").ok_or(MALFORMED)?;
     let status: u16 = head.split_whitespace().nth(1).and_then(|code| code.parse().ok()).unwrap_or(0);
     let value: Value = if body.trim().is_empty() { Value::Null } else { serde_json::from_str(body).unwrap_or(Value::String(body.to_string())) };
     if !(200..300).contains(&status) {
         let message = value["error"].as_str().map(str::to_owned);
-        return Err(message.unwrap_or_else(|| format!("the desktop Agent bridge refused the request ({status})")));
+        return Err(Refusal {
+            code: ApprovalCode::of(&value),
+            message: message.unwrap_or_else(|| format!("the desktop Agent bridge refused the request ({status})")),
+        });
     }
     Ok(value)
 }
@@ -121,25 +142,33 @@ fn owned_session(uid: u32, parent: &str, session: &str) -> Result<Value, String>
 }
 
 /// The permission request `request_id` that `session` is waiting on.
-pub(super) fn pending_permission(uid: u32, session: &str, request_id: &str) -> Result<Value, String> {
+pub(super) fn pending_permission(uid: u32, session: &str, request_id: &str) -> Result<Value, Refusal> {
     valid_session_id(session)?;
     let status = call(uid, "GET", &format!("/external-agents/sessions/{session}/status"), None)?;
     status["pending_permissions"]
         .as_array()
-        .into_iter()
-        .flatten()
+        .ok_or(MALFORMED)?
+        .iter()
         .find(|request| request["request_id"].as_str() == Some(request_id))
         .cloned()
-        .ok_or_else(|| "the permission request is no longer pending".into())
+        .ok_or_else(|| Refusal::new(ApprovalCode::NotPending, "the permission request is no longer pending"))
 }
 
-pub(super) fn decide_permission(uid: u32, session: &str, request_id: &str, option_id: &str) -> Result<(), String> {
+/// Allow `option_id`, provided the request still describes the operation with
+/// digest `operation_sha256`; the bridge compares them as it takes the request.
+pub(super) fn decide_permission(
+    uid: u32,
+    session: &str,
+    request_id: &str,
+    option_id: &str,
+    operation_sha256: &str,
+) -> Result<(), Refusal> {
     valid_session_id(session)?;
     call(
         uid,
         "POST",
         &format!("/external-agents/sessions/{session}/permission"),
-        Some(&json!({ "request_id": request_id, "option_id": option_id })),
+        Some(&json!({ "request_id": request_id, "option_id": option_id, "operation_sha256": operation_sha256 })),
     )
     .map(drop)
 }
@@ -160,8 +189,8 @@ fn prompt(uid: u32, session: &str, message: &str, images: &Value) -> Result<(), 
         "POST",
         &format!("/external-agents/sessions/{session}/prompt"),
         Some(&json!({ "text": message, "attachments": images, "report": true })),
-    )
-    .map(drop)
+    )?;
+    Ok(())
 }
 
 /// The images the user attached to this turn, or else to the conversation's
@@ -236,4 +265,9 @@ pub(super) fn handle(store: &Store, job: &Job, parent: &str, request: ExternalRe
             Ok(json!({ "session": session, "cancelled": true }))
         }
     }
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/test/unit/yuosd/external_agents.rs"));
 }

@@ -36,6 +36,7 @@ pub async fn handler(State(state): State<AppState>) -> Json<Value> {
 
 fn features() -> Value {
     json!({
+        "approval_statement": crate::yuosd::phone_approvals::STATEMENT_VERSION,
         "enrollment_code": crate::yuosd::phone_approvals::ENROLLMENT_CODE_VERSION,
         "file_digest": 1,
     })

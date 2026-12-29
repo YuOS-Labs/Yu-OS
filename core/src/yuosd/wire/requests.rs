@@ -20,7 +20,7 @@
 //! except fields this module declared, so a handler cannot reach a
 //! value the boundary did not validate.
 
-use serde::{Deserialize, Serialize};
+use serde::{de::Error as _, Deserialize, Deserializer, Serialize};
 
 use super::bounded::{Name, NoParams, Structured, Text, TextList, Token, WaitMillis};
 
@@ -1428,6 +1428,8 @@ pub struct PhoneApprovalChallenge {
     pub revision: u64,
     pub choice: Name,
     pub phone: Token,
+    #[serde(deserialize_with = "statement_version")]
+    pub statement_version: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1436,6 +1438,29 @@ pub struct PhoneApprovalChallengeAgent {
     pub session: Token,
     pub request: Token,
     pub phone: Token,
+    #[serde(deserialize_with = "statement_version")]
+    pub statement_version: u64,
+    /// Digest of the operation the phone showed.
+    #[serde(deserialize_with = "sha256_hex")]
+    pub operation_sha256: String,
+}
+
+fn statement_version<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
+    let version = u64::deserialize(deserializer)?;
+    if version == crate::yuosd::phone_approvals::STATEMENT_VERSION {
+        Ok(version)
+    } else {
+        Err(D::Error::custom("unsupported approval statement version"))
+    }
+}
+
+fn sha256_hex<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let digest = String::deserialize(deserializer)?;
+    if digest.len() == 64 && digest.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')) {
+        Ok(digest)
+    } else {
+        Err(D::Error::custom("expected a lowercase SHA-256 digest"))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

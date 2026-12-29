@@ -704,10 +704,21 @@ fn f3_core_wire_round_trip(command: crate::yuosd::routes::Command, params: serde
             assert_eq!(decode(invalid), Err(Fault::InvalidParams), "mistyped {field}");
         }
     }
+    for (field, unsupported) in [
+        ("statement_version", json!(1)),
+        ("statement_version", json!(3)),
+        ("operation_sha256", json!("AB".repeat(32))),
+        ("operation_sha256", json!("ab".repeat(31))),
+    ] {
+        let mut invalid = params.clone();
+        if let Some(value) = invalid.get_mut(field) {
+            *value = unsupported;
+            assert_eq!(decode(invalid), Err(Fault::InvalidParams), "unsupported {field}");
+        }
+    }
 }
 
 #[test]
-#[ignore = "F-3 carry the statement version and exact revision through the broker route"]
 fn f3_core_wire_capability_challenge_v2() {
     f3_core_wire_round_trip(
         crate::yuosd::routes::Command::PhoneApprovalChallenge,
@@ -717,7 +728,6 @@ fn f3_core_wire_capability_challenge_v2() {
 }
 
 #[test]
-#[ignore = "F-3 bind the agent challenge to the operation shown on the phone"]
 fn f3_core_wire_agent_challenge_v2() {
     f3_core_wire_round_trip(
         crate::yuosd::routes::Command::PhoneApprovalChallengeAgent,

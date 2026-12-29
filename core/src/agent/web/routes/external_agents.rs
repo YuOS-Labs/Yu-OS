@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 
 use crate::agent::web::state::AppState;
 use crate::yuosd::external_agents::{endpoint, valid_session_id, PROTOCOL_VERSION};
+use crate::yuosd::phone_approvals::ApprovalCode;
 
 type ApiError = (StatusCode, Json<Value>);
 type Reply = Result<Json<Value>, ApiError>;
@@ -56,12 +57,16 @@ async fn send(
         return Ok(response);
     }
     let error: Value = response.json().await.unwrap_or_default();
-    Err(failure(
+    let (status, Json(mut body)) = failure(
         status,
         error["error"]
             .as_str()
             .unwrap_or("the desktop Agent bridge refused the request"),
-    ))
+    );
+    if let Some(code) = ApprovalCode::of(&error) {
+        body["code"] = json!(code.as_str());
+    }
+    Err((status, Json(body)))
 }
 
 async fn call(state: &AppState, method: Method, path: &str, body: Option<&Value>) -> Reply {

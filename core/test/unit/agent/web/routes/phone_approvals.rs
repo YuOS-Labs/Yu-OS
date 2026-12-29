@@ -62,6 +62,7 @@ async fn f3_core_isolated<F: std::future::Future<Output = ()>>(test: impl FnOnce
     child.args(["--exact", name, "--include-ignored", "--test-threads=1"])
         .current_dir(dir.path())
         .env_clear()
+        .env("TMPDIR", std::env::temp_dir())
         .env("HOME", dir.path())
         .env("YUOS_F3_CORE_WEB", name)
         .env("YUOSD_SOCKET", dir.path().join("test.sock"))
@@ -134,7 +135,6 @@ async fn f3_core_exchange(
 }
 
 #[tokio::test]
-#[ignore = "F-3 reject unsupported statement versions before contacting yuosd"]
 async fn f3_core_web_requires_integer_two_on_both_challenges() {
     f3_core_isolated(|listener| async move {
         let mut forwarded = Vec::new();
@@ -208,7 +208,6 @@ async fn f3_core_web_does_not_infer_approval_errors_from_messages_or_unrelated_d
 }
 
 #[tokio::test]
-#[ignore = "F-3 map structured approval codes to Web errors independently of the display text"]
 async fn f3_core_web_propagates_all_five_approval_errors() {
     f3_core_isolated(|listener| async move {
         let mut mismatches = Vec::new();
