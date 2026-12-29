@@ -223,10 +223,11 @@ fn system_review_attended_choices_follow_the_authoritys_actual_risk_limits() {
                     review.permissions[0].supported_choices,
                     vec![PermissionChoice::Deny, PermissionChoice::AllowOnce]
                 );
-                assert!(review
-                    .disclosures
-                    .iter()
-                    .any(|detail| detail.value.contains("until you sign out")));
+                assert!(
+                    review.disclosures.is_empty(),
+                    "one-use agent request must not promise a retained permission: {:?}",
+                    review.disclosures
+                );
             });
     });
 }

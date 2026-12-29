@@ -158,10 +158,32 @@ fn daemon_operation_call_preserves_the_selected_calendar_provider() {
     let path = app_sources::app_dir("calendar").join("app.json");
     let app = app_from(&std::fs::read_to_string(path).unwrap());
     let delegation = delegation(CapSet::new());
-    let (_, effective) = operation_call(&app, "today", &args(&["--provider", "local"]), &delegation)
-        .expect("local provider");
-    assert_eq!(effective.values["provider"], "local");
-    assert!(operation_call(&app, "today", &args(&["--provider", "invalid"]), &delegation).is_err());
+    let tool = crate::apps::mcp_tool_for_command(&app.manifest, "list").unwrap();
+    let call = |argv: &[String]| -> Result<BTreeMap<String, Value>, String> {
+        let supplied = crate::caps::args::bind_supplied_cli_args(&tool.args, argv)
+            .map_err(|error| error.to_string())?;
+        app.manifest
+            .resolve_mcp_tool_call(&tool.name, &supplied, &delegation.paths)
+            .map(|effective| effective.values)
+            .map_err(|error| error.to_string())
+    };
+    let omitted = call(&args(&[])).expect("omitted provider");
+    assert!(!omitted.contains_key("provider"));
+    let local = call(&args(&[
+        "2026-12-29",
+        "2026-12-30",
+        "personal",
+        "local",
+    ]))
+    .expect("local provider");
+    assert_eq!(local["provider"], "local");
+    assert!(call(&args(&[
+        "2026-12-29",
+        "2026-12-30",
+        "personal",
+        "invalid",
+    ]))
+    .is_err());
 }
 
 #[test]

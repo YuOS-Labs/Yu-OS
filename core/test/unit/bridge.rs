@@ -616,12 +616,38 @@ fn explicit_email_provider_and_host_round_trip_through_argv() {
 fn explicit_calendar_provider_round_trips_through_argv() {
     let app_dir = app_sources::app_dir("calendar");
     let manifest = load_manifest(&app_dir).unwrap().unwrap();
-    let operation = &manifest.operations["today"];
-    assert!(bind_operation_args(operation, &[]).is_err());
-    let bound = bind_operation_args(operation, &["--provider".into(), "local".into()]).unwrap();
-    assert_eq!(bound.values["provider"], "local");
-    let google = bind_operation_args(operation, &["--provider".into(), "google".into()]).unwrap();
-    assert_eq!(google.values["provider"], "google");
+    let tool = crate::apps::mcp_tool_for_command(&manifest, "list").unwrap();
+    let bind = |raw: &[String]| -> Result<BTreeMap<String, serde_json::Value>, String> {
+        let supplied = crate::caps::args::bind_supplied_cli_args(&tool.args, raw)?;
+        manifest
+            .resolve_mcp_tool_args(&tool.name, &supplied)
+            .map_err(|error| error.to_string())
+    };
+    let omitted = bind(&[]).unwrap();
+    assert!(!omitted.contains_key("provider"));
+    let local = bind(&[
+        "2026-12-29".into(),
+        "2026-12-30".into(),
+        "personal".into(),
+        "local".into(),
+    ])
+    .unwrap();
+    assert_eq!(local["provider"], "local");
+    let google = bind(&[
+        "2026-12-29".into(),
+        "2026-12-30".into(),
+        "personal".into(),
+        "google".into(),
+    ])
+    .unwrap();
+    assert_eq!(google["provider"], "google");
+    assert!(bind(&[
+        "2026-12-29".into(),
+        "2026-12-30".into(),
+        "personal".into(),
+        "invalid".into(),
+    ])
+    .is_err());
 }
 
 
