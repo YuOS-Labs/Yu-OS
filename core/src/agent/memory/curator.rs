@@ -1839,13 +1839,19 @@ impl MemoryCurator {
 
         let mut proposed = fact_raw.as_deref().map(parse_facts).unwrap_or_default();
         proposed.truncate(self.config.max_facts_per_run);
-        // The summary pass is authoritative. When it did not run or returned
-        // no usable summary, the fact pass's summary of the owner's own
-        // messages is kept.
+        // The summary pass is authoritative. The fact pass read neither the
+        // previous cumulative summary nor the rest of the transcript, so its
+        // summary may stand in only while there is no cumulative summary to
+        // lose; otherwise an unusable summary pass leaves the stored one as is.
         let summary = summary_raw
             .as_deref()
             .and_then(parse_session_summary)
-            .or_else(|| fact_raw.as_deref().and_then(parse_session_summary));
+            .or_else(|| {
+                if previous_summary.is_some() {
+                    return None;
+                }
+                fact_raw.as_deref().and_then(parse_session_summary)
+            });
 
         let today = today_yyyymmdd();
 
