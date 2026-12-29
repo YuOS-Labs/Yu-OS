@@ -455,6 +455,37 @@ pub fn dispatch_with_stdin_typed(
         .map_err(|message| CommandError::execution(command, message))
 }
 
+/// The audit name of a credential command. Anything outside the known set is
+/// caller-supplied text and is recorded under one fixed name.
+fn credential_audit_command(command: &str) -> &'static str {
+    match command {
+        "store" => "store",
+        "load" => "load",
+        "revoke" => "revoke",
+        "list" => "list",
+        "match" => "match",
+        "set-access" => "set-access",
+        "bundle" => "bundle",
+        "load-bundle" => "load-bundle",
+        "oauth-login" => "oauth-login",
+        "oauth-refresh" => "oauth-refresh",
+        _ => "unknown",
+    }
+}
+
+/// The audit class of a credential failure. The message itself can quote
+/// arguments, so only the class is recorded.
+fn credential_audit_error(kind: credential::CredentialErrorKind) -> &'static str {
+    match kind {
+        credential::CredentialErrorKind::InvalidInput => "invalid_input",
+        credential::CredentialErrorKind::NotAuthorized => "not_authorized",
+        credential::CredentialErrorKind::Unavailable => "unavailable",
+        credential::CredentialErrorKind::Corrupt => "corrupt",
+        credential::CredentialErrorKind::NotFound => "not_found",
+        credential::CredentialErrorKind::External => "external",
+    }
+}
+
 fn dispatch_credential_typed(args: &[String]) -> CommandResult<Option<String>> {
     let app_name = "credential";
     let help_only = args.len() == 1
@@ -482,9 +513,10 @@ fn dispatch_credential_typed(args: &[String]) -> CommandResult<Option<String>> {
 
     let start = std::time::Instant::now();
     let audit_p = audit_path();
+    let audit_command = credential_audit_command(command);
     match credential::run_typed(command, &cmd_args) {
         Ok(value) => {
-            audit::log_entry(&audit_p, app_name, command, &cmd_args, start, "ok", None);
+            audit::log_entry(&audit_p, app_name, audit_command, &[], start, "ok", None);
             if value.is_null() {
                 Ok(None)
             } else {
@@ -496,11 +528,11 @@ fn dispatch_credential_typed(args: &[String]) -> CommandResult<Option<String>> {
             audit::log_entry(
                 &audit_p,
                 app_name,
-                command,
-                &cmd_args,
+                audit_command,
+                &[],
                 start,
                 "error",
-                Some(&raw),
+                Some(credential_audit_error(error.kind())),
             );
             let message = if let Some(recovery) = recovery_hint(&raw) {
                 let mut output = json!({

@@ -165,10 +165,12 @@ impl ProgressSink for RecordingProgressSink {
         bytes_returned: usize,
         content_preview: &str,
     ) {
-        let error = (!ok).then_some(content_preview);
+        // A failure preview is stored for diagnosis and may quote whatever the
+        // tool was handling, so it is always redacted, whatever `redact` says.
+        let error = (!ok).then(|| crate::audit_policy::error_text(content_preview));
         if let Err(record_error) =
             self.db
-                .record_tool_result(&self.session_id, id, ok, latency_ms, error)
+                .record_tool_result(&self.session_id, id, ok, latency_ms, error.as_deref())
         {
             tracing::warn!(
                 session_id = %self.session_id,
