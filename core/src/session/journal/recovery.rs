@@ -83,6 +83,12 @@ pub fn run(lease: &WriterLease, detected_by: RecoverySource) -> Result<Report, J
                 quarantine(&partition);
                 report.quarantined.push(partition.key());
             }
+            Ok(PartitionOutcome::Unrecorded { unresolved, detail }) => {
+                alarm::raise(alarm::Class::IntegrityFailed, &partition.key(), &detail);
+                quarantine(&partition);
+                report.quarantined.push(partition.key());
+                report.orphans.extend(unresolved);
+            }
             Err(error) => {
                 alarm::raise(
                     alarm::Class::IntegrityFailed,
@@ -100,6 +106,14 @@ pub fn run(lease: &WriterLease, detected_by: RecoverySource) -> Result<Report, J
 enum PartitionOutcome {
     Verified(Vec<Unresolved>),
     Quarantined(String),
+    /// The chain verified, but the pass could not write its own records.
+    /// The partition is quarantined like any other failure; what it holds
+    /// unresolved is still reported, so those brackets keep refusing
+    /// their replay in the owner's other chains.
+    Unrecorded {
+        unresolved: Vec<Unresolved>,
+        detail: String,
+    },
 }
 
 /// Every bracket in `records` that no definite outcome or operator
@@ -173,7 +187,26 @@ fn recover_partition(
     let owner_uid = chain.anchor.owner_uid;
     let unresolved = unresolved_in(partition, &chain.records);
 
-    for entry in &unresolved {
+    match record_scan(lease, partition, detected_by, &chain, owner_uid, &unresolved) {
+        Ok(()) => Ok(PartitionOutcome::Verified(unresolved)),
+        Err(error) => Ok(PartitionOutcome::Unrecorded {
+            unresolved,
+            detail: error.to_string(),
+        }),
+    }
+}
+
+/// Flag what is newly orphaned and record that the pass examined the
+/// chain.
+fn record_scan(
+    lease: &WriterLease,
+    partition: &Partition,
+    detected_by: RecoverySource,
+    chain: &reader::Chain,
+    owner_uid: u32,
+    unresolved: &[Unresolved],
+) -> Result<(), JournalError> {
+    for entry in unresolved {
         // Flag each bracket exactly once. A second orphan record for the
         // same operation on every restart would grow the chain without
         // saying anything new — and the refusal comes from the bracket
@@ -225,7 +258,7 @@ fn recover_partition(
         context_ingest: false,
     })?;
 
-    Ok(PartitionOutcome::Verified(unresolved))
+    Ok(())
 }
 
 fn owner_hint(partition: &Partition) -> u32 {

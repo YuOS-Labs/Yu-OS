@@ -29,7 +29,8 @@
 use serde_json::Value;
 
 use crate::session::journal::{
-    self, EventSource, JournalEvent, MutationBracket, MutationStart, Partition, Resolution,
+    self, EventSource, JournalError, JournalEvent, MutationBracket, MutationStart, Partition,
+    Resolution, UnresolvedMutation,
 };
 use crate::session::SessionId;
 
@@ -105,19 +106,6 @@ pub fn begin(
     let (partition, owner_uid) = partition_for(decision, client);
     let request_key = request_key(owner_uid, id);
 
-    // A request that replays a bracket whose outcome is still unknown is
-    // refused rather than re-run: the effect may have landed, and
-    // `system.package.install` is not idempotent. The refusal survives
-    // restarts and is only lifted by an operator's typed resolution.
-    if journal::replays_unresolved(&partition, route.name, &request_key) {
-        tracing::warn!(
-            route = route.name,
-            partition = %partition,
-            "proceeding despite unresolved journal mutation state"
-        );
-        return Ok(None);
-    }
-
     let start = MutationStart {
         partition,
         owner_uid,
@@ -127,20 +115,41 @@ pub fn begin(
         session_mutation: None,
         context_ingest: route.command == Command::ContextEventAppend,
     };
-    match journal::begin_mutation(start) {
+    // A request that replays a bracket that is still running, or whose
+    // outcome is still unknown, is refused rather than re-run: the effect
+    // may have landed, and `system.package.install` is not idempotent.
+    // The journal checks and claims the identity in one step, so two
+    // copies of a request cannot both start. The refusal survives
+    // restarts and is only lifted by that operation's own outcome or an
+    // operator's typed resolution of it.
+    match journal::begin_mutation_once(start) {
         Ok(bracket) => Ok(Some(MutationGuard {
             bracket,
             command: route.name,
             owner_uid,
         })),
+        Err(JournalError::UnresolvedReplay { partition }) => {
+            tracing::error!(
+                route = route.name,
+                partition = %partition,
+                "refusing a request that replays an unresolved mutation"
+            );
+            Err(Fault::DuplicateRequest)
+        }
+        // Anything else is the journal failing to record the start. It
+        // is not evidence that the request was served before.
         Err(error) => {
-            tracing::warn!(
+            tracing::error!(
                 route = route.name,
                 class = error.class(),
-                %error,
-                "proceeding without session journal bracket"
+                "refusing a mutation the journal could not record"
             );
-            Ok(None)
+            journal::alarm::raise(
+                journal::alarm::Class::AppendFailed,
+                route.name,
+                &format!("{} was refused before dispatch: {error}", route.name),
+            );
+            Err(fault_for(&error))
         }
     }
 }
@@ -170,7 +179,10 @@ pub fn finish(guard: MutationGuard, id: &RequestId, response: &Response) -> Opti
         return Some(Response::indeterminate(
             id.clone(),
             "mutation_indeterminate",
-            unresolved.detail,
+            outcome_unknown(
+                &unresolved,
+                "the provider could not establish a durable outcome",
+            ),
         ));
     }
     let outcome = if response.ok {
@@ -192,16 +204,45 @@ pub fn finish(guard: MutationGuard, id: &RequestId, response: &Response) -> Opti
             None
         }
         Err(unresolved) => {
-            tracing::warn!(
+            // The effect ran and the chain cannot say how it ended. The
+            // bracket stays open and keeps refusing its replay; the
+            // handler's answer is not passed on as if it were settled.
+            super::system_journal::record_journal_mutation(
                 command,
-                partition = %partition,
-                operation = %operation,
-                detail = %unresolved.detail,
-                "session journal completion was not recorded; preserving response"
+                &partition,
+                &operation,
+                start_seq,
+                "indeterminate",
+                owner_uid,
             );
-            None
+            Some(Response::indeterminate(
+                id.clone(),
+                "mutation_indeterminate",
+                outcome_unknown(
+                    &unresolved,
+                    "its completion was not recorded in the session journal",
+                ),
+            ))
         }
     }
+}
+
+/// What a peer is told when an outcome is unknown.
+///
+/// Built from the operation id and a fixed reason only. The journal's
+/// own detail quotes the underlying error, which can name files under
+/// the journal root; that stays in the alarm channel and the daemon log.
+fn outcome_unknown(unresolved: &UnresolvedMutation, reason: &'static str) -> String {
+    tracing::error!(
+        partition = %unresolved.partition,
+        operation = %unresolved.operation,
+        detail = %unresolved.detail,
+        "a mutation was left unresolved"
+    );
+    format!(
+        "the outcome of operation {} is unknown ({reason}); recovery is required",
+        unresolved.operation
+    )
 }
 
 /// A failure the journal may record: the route's own stable class, and
@@ -234,6 +275,14 @@ fn failure_facts(response: &Response) -> (&'static str, String) {
 /// under its root-only key. It selects nothing and authorizes nothing.
 fn request_key(owner_uid: u32, id: &RequestId) -> String {
     format!("{owner_uid}|{}", id.as_str())
+}
+
+/// The refusal a peer sees when a start could not be recorded.
+fn fault_for(error: &JournalError) -> Fault {
+    match error {
+        JournalError::Forbidden { .. } => Fault::NotAuthorized,
+        _ => Fault::JournalUnavailable,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -370,7 +419,12 @@ pub fn resolve(params: &serde_json::Value, client: &ClientIdentity) -> Result<Va
         Some("rolled-back") => Resolution::RolledBack,
         _ => return Err("outcome must be abandoned, committed or rolled-back".to_string()),
     };
-    let owner_uid = partition.owner_uid().unwrap_or(0);
+    // The chain's owner is not the administrator recording the
+    // resolution, and is never taken from the request: an owner chain is
+    // named after its account, and a session's comes from its verified
+    // head. A session with no verifiable head is refused.
+    let owner_uid = journal::partition_owner(&partition)
+        .map_err(|error| error.class().to_string())?;
     let appended = journal::resolve_mutation(&partition, owner_uid, operation, outcome, uid)
         .map_err(|error| error.class().to_string())?;
     Ok(serde_json::json!({
