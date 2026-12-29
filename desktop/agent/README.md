@@ -71,7 +71,7 @@ cross-Workspace selection is closed to exact note/tag/file IDs, an existing
 Job/conversation and expiry. Root owns all privacy, grants and persistence.
 See [Workspaces](../../docs/workspaces.md).
 
-Presentation protocol v5 pairs UI and bridge so interrupted speech and semantic
+Presentation protocol v6 pairs UI and bridge so interrupted speech and semantic
 associations cannot be discarded by an older client. It re-exports the renderer-independent
 `yuosd-client::workspaces` DTOs; no privileged Agent implementation is linked
 into the UI.
@@ -138,8 +138,29 @@ transcript, which reopening replays through `session/load`.
 | `DELETE …/:id/queue/:prompt_id` | Drop a queued prompt |
 | `GET …/:id/status` | Running state, latest reply, pending permissions |
 | `POST …/:id/cancel` | `session/cancel`, clearing the queue |
+| `GET …/:id/permissions/:request_id` | Local review details for a pending permission request |
 | `POST …/:id/permission` | Answer a `session/request_permission` |
 | `POST …/:id/model`, `…/:id/mode` | `session/set_model`, `session/set_mode` |
+
+Protocol v6 binds each external agent approval to the operation described by
+`operation_json` (tool call ID, kind, title and ordered fields). Both
+`permission_request` events and `pending_permissions` entries carry
+`operation_sha256`, the SHA-256 digest of that string's UTF-8 bytes. If the
+operation changes, the bridge sends a new event with the same `request_id`.
+Clients must replace the pending card and discard the previous review.
+
+Before offering **Allow**, a desktop client must recompute the digest of the
+full description, match it against the current request and show the operation
+to the user. The event includes the description for `review: "phone"`. For
+`review: "computer"`, the client must fetch it from the local details route.
+For `review: "none"`, the request can only be declined.
+
+An allow decision must include the digest of the description the user reviewed.
+The bridge checks that digest and resolves the request under one lock. For a
+reviewable operation, a missing or stale digest yields HTTP 409
+`approval_changed` and leaves the request pending. Refusal needs no digest.
+The current desktop card shows only the title, so it offers only rejection
+options.
 
 In the UI, the *New chat* chevron lists Yu and the installed agents; picking an
 agent starts a session that streams text, thoughts, tool calls with results,
@@ -170,9 +191,10 @@ The bridge and approval applet share `crates/yuosd-client` for canonical
 `YUOSD_SOCKET` discovery (`YUOS_YUOSD_SOCKET` remains a compatibility alias),
 v2 broker envelopes and request correlation, `CBK1` length-prefixed framing,
 deadlines, bounds, and typed transport/protocol errors. This broker wire
-version is independent of desktop HTTP/SSE presentation protocol v5. The
-paired UI/bridge minimum is v5 so interrupted speech and semantic Workspace
-associations cannot be silently discarded. The v3 image and durable viewer-detachment guarantees remain. Activity detail
+version is independent of desktop HTTP/SSE presentation protocol v6. The
+paired UI/bridge minimum is v6. The guarantees for interrupted speech,
+semantic Workspace associations, v3 image attachments and durable viewer
+detachment remain in place. Activity detail
 also carries the shared `activity.attention` projection; the bridge validates
 its Activity identity and derives the legacy pending-approval presentation only
 from exact pending decisions in that projection. Grouped notification
@@ -258,7 +280,7 @@ items drop attachments). Steering with a queue puts the message first and stops
 only the running Job. Stopping the current Job leaves follow-ups queued; the
 terminal event triggers attachment to the next Job.
 
-Native image attachment uses desktop presentation protocol v3. The file chooser
+Native image attachment retains the format introduced in v3. The file chooser
 reads only an explicitly selected PNG/JPEG/GIF/WebP image, enforces the shared
 four-image/20-MiB decoded-total bounds, and sends original inline bytes through
 32-MiB Chat/follow-up frames to the canonical `task.submit` attachment contract.
@@ -587,7 +609,7 @@ The native UI reads this file and attaches the token to every bridge request.
 
 ## Protocol compatibility
 
-Protocol v1 uses the `x-yuos-agent-protocol-version` request and response
+Protocol v6 uses the `x-yuos-agent-protocol-version` request and response
 header. Discovery also publishes `min_protocol_version` and
 `protocol_version`. Missing, malformed, or unsupported versions fail with HTTP
 426 and a typed
@@ -596,10 +618,12 @@ selects the highest version in the intersection of its compiled range and the
 bridge discovery range. The bridge validates that selected version and echoes
 it on every response; the UI rejects a missing or different echo.
 
-The current binaries support exactly v3 (`min=3`, `current=3`), while the
-intersection policy permits a future `min=3,current=4` bridge to serve a v3 UI.
-No-overlap requests fail with HTTP 426 and headers advertising the bridge
-range. Additive fields within v3 must have Serde defaults so older v3 payloads
+The UI and bridge support exactly v6 (`min=6`, `current=6`). A future bridge
+with `min=6,current=7` would negotiate v6 with this UI. If the ranges do not
+overlap, the UI requires an upgrade. The bridge advertises its supported
+range in the HTTP 426 response headers.
+
+Additive fields within v6 must have Serde defaults so older v6 payloads
 remain readable. Renames retain a deserialization alias. Removing a field,
 changing its meaning or type, or changing an SSE event name is incompatible
 and advances the current version; the minimum advances only when older
@@ -669,13 +693,13 @@ suppressing live tool arguments except for `yu_clarify` and `yu_todo`, whose
 model-authored input is the question card or task list the UI renders. Tool results expose status, latency and
 returned-byte count; only failed tools may carry a secondarily redacted,
 2-KiB-bounded error preview. Successful result bodies remain inside the Agent
-runtime/history trajectory. Unknown future event names are ignored by v3
+runtime/history trajectory. Unknown future event names are ignored by v6
 clients; malformed known events fail decoding. Provider announcements are
 Preparing, runtime dispatch is Running, and unmatched/unfinished outcomes
 remain Unconfirmed. Cancelled or nonterminal Jobs cannot become successful
 `done` events.
 
-Activity endpoints use the same bearer authentication, v3 negotiation, and
+Activity endpoints use the same bearer authentication, v6 negotiation, and
 typed error envelopes as chat. Request DTOs accept no owner or capability
 fields: yuosd derives ownership from the bridge's kernel identity. The
 translation module validates the broker's Activity schema and removes private
@@ -683,7 +707,7 @@ job fields before emitting presentation DTOs. Object-state entries retain the
 contract's typed server-supplied `owner_uid`; it is never a caller selector.
 Execution-limit and capability-policy replies also retain it and are checked against the same
 process-identity helper used for private bridge discovery. Other Activity views omit owner internals. Additive job/session/approval fields
-retain their defaults within presentation protocol v3. Continuity remains
+retain their defaults within presentation protocol v6. Continuity remains
 intentionally non-additive: its complete shape is exact and unknown fields fail.
 
 ## License
