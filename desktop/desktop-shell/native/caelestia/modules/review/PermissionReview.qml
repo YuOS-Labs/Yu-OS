@@ -38,7 +38,10 @@ Scope {
         return session.startsWith("app-coarse:") || session.startsWith("app-call:");
     }
     // A whole App permission, asked for or restored, rather than one operation.
-    readonly property bool wholePermission: standing || detail("Session").startsWith("app-permission:")
+    readonly property bool wholePermission: {
+        const session = detail("Session");
+        return session.startsWith("app-coarse:") || session.startsWith("app-permission:");
+    }
     // The shortest first, which is also the one that is picked.
     readonly property var terms: {
         if (!singleDirect)
