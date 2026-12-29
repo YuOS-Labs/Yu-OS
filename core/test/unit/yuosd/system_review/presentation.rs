@@ -292,3 +292,83 @@ fn f3_view_legacy_and_get_expose_the_execution_task_id() {
         assert_eq!(wire.get("task_id"), Some(&json!(task)));
     });
 }
+
+#[test]
+fn f3_view_phone_storage_stops_without_a_temporary_data_directory() {
+    use crate::test_env::TestEnvVarGuard;
+    use crate::yuosd::phone_approvals::ROOT;
+    use std::path::PathBuf;
+
+    // Only resolves the path; nothing here opens it.
+    let resolve = || std::panic::catch_unwind(|| PathBuf::from(ROOT));
+    isolated(|root| {
+        assert_eq!(resolve().unwrap(), root.join("data/phone-approvals"));
+        {
+            let _unset = TestEnvVarGuard::remove("YUOS_DATA_DIR");
+            assert!(resolve().is_err());
+        }
+        let _system = TestEnvVarGuard::set("YUOS_DATA_DIR", "/var/lib/yuos");
+        assert!(resolve().is_err());
+    });
+}
+
+#[test]
+fn f3_view_pending_mixes_phone_and_capability_reviews_in_test_storage() {
+    use crate::yuosd::{client_identity::ClientIdentity, phone_approvals};
+
+    isolated(|root| {
+        let owner = 42_102;
+        let client = ClientIdentity {
+            uid: Some(owner),
+            ..ClientIdentity::unknown()
+        };
+        let enroll = json!({
+            "name": "Test phone",
+            "public_key": format!("{}BAQ", "BAQE".repeat(21)),
+            "method": "face",
+            "code_version": 2,
+        });
+        let phone = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(phone_approvals::enroll(enroll, &client))
+            .unwrap();
+        let phone = phone["id"].as_str().unwrap();
+        let file = root.join(format!("data/phone-approvals/{owner}.json"));
+        assert!(std::fs::read_to_string(&file).unwrap().contains(phone));
+
+        approvals::LocalApprovalInvocation::new("task-f3-43")
+            .unwrap()
+            .sync_scope(|| {
+                let capability = approvals::submit_owned_with_context(
+                    Verb::SYS_OBSERVE,
+                    crate::caps::Scope::name("hardware"),
+                    "session-f3-47",
+                    "Check the hardware",
+                    None,
+                    Some(owner),
+                    Some(crate::caps::ConsentContext::Attended),
+                )
+                .unwrap();
+                let list = pending(owner, 100).unwrap();
+                assert_eq!(list.reviews.len(), 2);
+                let find = |id: &str| list.reviews.iter().find(|review| review.id == id).unwrap();
+                assert_eq!(find(phone).kind, ReviewKind::PhoneApproval);
+                assert_eq!(find(phone).task_id, None);
+                assert_eq!(find(&capability).task_id.as_deref(), Some("task-f3-43"));
+                // Waiting also creates and watches the phone directory.
+                assert_eq!(wait(owner, 100, &[]).unwrap(), list);
+                assert!(pending(owner + 1, 100).unwrap().reviews.is_empty());
+            });
+
+        let decision = yuosd_client::system_review::ReviewDecision {
+            id: phone.into(),
+            revision: get(owner, phone).unwrap().revision,
+            action: ReviewAction::ConfirmPhone,
+            choices: Vec::new(),
+        };
+        let decided = phone_approvals::decide(owner, &decision).unwrap();
+        assert_eq!(decided.status, ReviewStatus::Completed);
+        assert!(std::fs::read_to_string(&file).unwrap().contains("completed"));
+    });
+}

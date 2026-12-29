@@ -8,7 +8,7 @@
 //! grants, administrator requests and App reviews stay on the computer.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -29,7 +29,26 @@ use super::system_review::{apply_decision, presentation};
 use super::wire::requests as body;
 use crate::i18n::{tr, LocalizedStr};
 
+#[cfg(not(test))]
 pub(super) const ROOT: &str = "/var/lib/yuos/phone-approvals";
+#[cfg(test)]
+pub(super) const ROOT: TestRoot = TestRoot;
+
+/// Unit tests keep phones in their own temporary data directory. Without one
+/// they stop here, so none can reach the computer's real phones.
+#[cfg(test)]
+pub(super) struct TestRoot;
+
+#[cfg(test)]
+impl From<TestRoot> for PathBuf {
+    fn from(_: TestRoot) -> Self {
+        let data = std::env::var_os("YUOS_DATA_DIR").map(PathBuf::from);
+        data.filter(|data| data.starts_with(std::env::temp_dir()))
+            .expect("phone approval tests need YUOS_DATA_DIR in a temporary directory")
+            .join("phone-approvals")
+    }
+}
+
 const MAX_BYTES: u64 = 64 * 1024;
 const MAX_PHONES: usize = 16;
 const MAX_CHALLENGES: usize = 256;
@@ -111,7 +130,7 @@ struct Challenge {
 static CHALLENGES: Mutex<BTreeMap<String, Challenge>> = Mutex::new(BTreeMap::new());
 
 fn path(owner: u32) -> PathBuf {
-    Path::new(ROOT).join(format!("{owner}.json"))
+    PathBuf::from(ROOT).join(format!("{owner}.json"))
 }
 
 fn load(owner: u32) -> Result<Store, String> {
@@ -125,7 +144,7 @@ fn update<T>(
     owner: u32,
     change: impl FnOnce(&mut Store) -> Result<T, String>,
 ) -> Result<T, String> {
-    crate::storage::ensure_private_dir(Path::new(ROOT)).map_err(|error| error.to_string())?;
+    crate::storage::ensure_private_dir(&PathBuf::from(ROOT)).map_err(|error| error.to_string())?;
     let path = path(owner);
     crate::filelock::with_exclusive_path_lock(&path, || {
         let mut store = load(owner)?;
