@@ -184,7 +184,7 @@ fn visible_conversations(
         {
             continue;
         }
-        let presentation = read_presentation(&meta.id)?;
+        let presentation = read_listed_presentation(&meta.id)?;
         let mut metadata = presentation_metadata(&meta, presentation, summary.metadata)?;
         if let Some((parent, path)) = agent_paths.get(meta.id.as_str()) {
             if metadata.parent_id.is_none() {
@@ -413,7 +413,7 @@ fn lookup_session(lookup: &ConversationLookup, owner_uid: u32) -> Result<Convers
                 if !is_conversation(&meta, owner_uid) {
                     continue;
                 }
-                let presentation = read_presentation(&meta.id)?;
+                let presentation = read_listed_presentation(&meta.id)?;
                 let candidate = presentation
                     .presentation_id
                     .unwrap_or_else(|| derive_presentation_id(&meta.id));
@@ -537,14 +537,29 @@ fn derive_presentation_id(id: &SessionId) -> PresentationId {
 }
 
 fn read_presentation(id: &SessionId) -> Result<Presentation, String> {
+    let mut presentation = read_stored_presentation(id)?;
+    presentation.title = presentation.title.map(validate_title).transpose()?;
+    Ok(presentation)
+}
+
+/// Presentation of one conversation among many being scanned. An invalid
+/// stored title is dropped so the entry falls back to its automatic title
+/// instead of failing the whole scan; every other field and error is kept.
+fn read_listed_presentation(id: &SessionId) -> Result<Presentation, String> {
+    let mut presentation = read_stored_presentation(id)?;
+    presentation.title = presentation
+        .title
+        .and_then(|title| validate_title(title).ok());
+    Ok(presentation)
+}
+
+fn read_stored_presentation(id: &SessionId) -> Result<Presentation, String> {
     let value = session::read_state(id, PRESENTATION_NAMESPACE).map_err(|err| err.to_string())?;
     if value.is_null() {
         Ok(Presentation::default())
     } else {
-        let mut presentation: Presentation = serde_json::from_value(value)
-            .map_err(|err| format!("invalid conversation presentation state for {id}: {err}"))?;
-        presentation.title = presentation.title.map(validate_title).transpose()?;
-        Ok(presentation)
+        serde_json::from_value(value)
+            .map_err(|err| format!("invalid conversation presentation state for {id}: {err}"))
     }
 }
 
