@@ -212,3 +212,152 @@ fn enrollment_reply_contains_only_id_and_five_minute_deadline() {
     enrollment.phone.added_at = now() - 300;
     assert_eq!(status(&enrollment), ReviewStatus::Expired);
 }
+
+#[test]
+#[ignore = "F-3 negotiate desktop bridge protocol 6 from Core"]
+fn f3_core_external_agents_use_bridge_version_six() {
+    assert_eq!(external_agents::PROTOCOL_VERSION, "6");
+}
+
+fn f3_core_decision(id: &str, revision: u64) -> Decision {
+    Decision::Review(ReviewDecision {
+        id: id.into(),
+        revision,
+        action: ReviewAction::ApplyChoices,
+        choices: vec![PermissionSelection {
+            permission_id: id.into(),
+            choice: PermissionChoice::AllowOnce,
+        }],
+    })
+}
+
+fn f3_core_issue_bytes(size: usize) {
+    let phone = prepare(request_v2()).unwrap().0.phone;
+    let id = random_id();
+    let mut statement = json!({
+        "purpose":"yuos-phone-approval-v2", "id":"ap-17", "challenge":id, "phone":phone.id,
+        "revision":"9007199254740993", "reason":"核对\n\"report\" >>>???", "description":""
+    });
+    statement["description"] = json!("x".repeat(size - serde_json::to_vec(&statement).unwrap().len()));
+    let raw = serde_json::to_vec(&statement).unwrap();
+    assert_eq!(raw.len(), size);
+    let decision = f3_core_decision("ap-17", 9_007_199_254_740_993);
+    let result = issue(42_103, phone, decision, id.clone(), statement);
+    // Remove only this fixture's entry, even when an oversized issue unexpectedly succeeded.
+    let stored = CHALLENGES.lock().unwrap().remove(&id);
+    if size > 65_536 {
+        assert!(result.is_err() && stored.is_none(), "issued an oversized statement");
+        return;
+    }
+    let reply = result.unwrap();
+    assert_eq!(reply["challenge"], id);
+    let encoded = reply["statement"].as_str().unwrap();
+    // The runs of '>' and '?' exercise both URL-specific alphabet entries.
+    assert!(encoded.contains('-') && encoded.contains('_') && !encoded.contains('='));
+    assert!(URL_SAFE_NO_PAD.decode(encoded).unwrap() == raw);
+    assert!(stored.unwrap().statement == raw);
+}
+
+#[test]
+fn f3_core_issue_preserves_raw_utf8_through_64_kib_inclusive() {
+    f3_core_issue_bytes(65_535);
+    f3_core_issue_bytes(65_536);
+}
+
+#[test]
+#[ignore = "F-3 refuse statements larger than 64 KiB before storing a challenge"]
+fn f3_core_issue_rejects_one_byte_over_limit() {
+    f3_core_issue_bytes(65_537);
+}
+
+async fn f3_core_signed_approval(v2: bool) {
+    use crate::caps::{Scope, Verb};
+    use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_ASN1_SIGNING};
+
+    let thread = std::thread::current();
+    let name = thread.name().unwrap();
+    if std::env::var("YUOS_F3_CORE_SIGN").as_deref() != Ok(name) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut child = tokio::process::Command::new(std::env::current_exe().unwrap());
+        child.args(["--exact", name, "--include-ignored", "--test-threads=1"])
+            .current_dir(dir.path()).env_clear()
+            .env("YUOS_F3_CORE_SIGN", name)
+            .env("HOME", dir.path())
+            .env("YUOS_DATA_DIR", dir.path().join("data"))
+            .env("YUOS_CAPS_DATA_DIR", dir.path().join("caps"))
+            .env("YUOSD_SOCKET", dir.path().join("unbound.sock"))
+            .kill_on_drop(true);
+        let output = tokio::time::timeout(Duration::from_secs(10), child.output()).await.unwrap().unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success() && stdout.contains("1 passed;"),
+            "{stdout}{}", String::from_utf8_lossy(&output.stderr));
+        return;
+    }
+    let dir = std::env::current_dir().unwrap();
+    assert!(dir.starts_with(std::env::temp_dir()));
+    assert_eq!(crate::paths::data_dir(), dir.join("data"));
+    assert_eq!(crate::paths::caps_data_dir(), dir.join("caps"));
+    assert_eq!(crate::yuosd::config::socket_path(), dir.join("unbound.sock"));
+    let owner = 42_104;
+    let client = ClientIdentity { uid: Some(owner), ..ClientIdentity::unknown() };
+    let rng = ring::rand::SystemRandom::new();
+    let alg = &ECDSA_P256_SHA256_ASN1_SIGNING;
+    let bytes = EcdsaKeyPair::generate_pkcs8(alg, &rng).unwrap();
+    let key = EcdsaKeyPair::from_pkcs8(alg, bytes.as_ref(), &rng).unwrap();
+    let mut body = enroll_body();
+    body["code_version"] = json!(2);
+    body["public_key"] = json!(URL_SAFE_NO_PAD.encode(key.public_key().as_ref()));
+    let phone = prepare(body).unwrap().0.phone;
+    update(owner, |store| { store.phones.push(phone.clone()); Ok(()) }).unwrap();
+    let id = crate::approvals::submit_owned(Verb::SYS_OBSERVE, Scope::name("hardware"),
+        "session-f3", "Review\n清单", None, Some(owner)).unwrap();
+    let review = presentation::get(owner, &id).unwrap();
+    let reply = if v2 {
+        let params = json!({"phone":phone.id, "id":id, "revision":review.revision,
+                            "statement_version":2, "choice":"allow_once"});
+        challenge(params, &client).await.expect("issue the v2 capability statement")
+    } else {
+        let nonce = random_id();
+        let statement = json!({"challenge":nonce, "id":id, "reason":"Review\n清单"});
+        issue(owner, phone.clone(), f3_core_decision(&id, review.revision), nonce, statement).unwrap()
+    };
+    let nonce = reply["challenge"].as_str().unwrap();
+    assert!(nonce.len() == 32 && nonce.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    let encoded = reply["statement"].as_str().unwrap();
+    let raw = URL_SAFE_NO_PAD.decode(encoded).unwrap();
+    if v2 {
+        let statement: Value = serde_json::from_slice(&raw).unwrap();
+        let display = serde_json::to_value(review.capability_display().unwrap().unwrap()).unwrap();
+        for (field, value) in display.as_object().unwrap() {
+            assert_eq!(statement.get(field), Some(value), "{field}");
+        }
+        assert_eq!(statement["purpose"], "yuos-phone-approval-v2");
+        assert_eq!(statement["phone"], phone.id);
+        assert_eq!(statement["challenge"], reply["challenge"]);
+        assert_eq!(statement["choice"], "allow_once");
+        assert!(statement["computer"].is_string());
+        assert_eq!(statement["expires_at"].as_u64().unwrap(), statement["issued_at"].as_u64().unwrap() + 60);
+    }
+    let signature = URL_SAFE_NO_PAD.encode(key.sign(&rng, &raw).unwrap().as_ref());
+    assert!(verify(&phone.public_key, encoded.as_bytes(), &signature).is_err());
+    assert!(verify(&phone.public_key, &raw, &format!("{signature}=")).is_err());
+    let submission = json!({"challenge":nonce, "signature":signature});
+    let accepted = sign(submission.clone(), &client).await.unwrap();
+    assert_eq!(accepted, json!({"id":id, "status":"completed"}));
+    assert!(!CHALLENGES.lock().unwrap().contains_key(nonce));
+    let replay = sign(submission, &client).await.unwrap_err();
+    if v2 {
+        assert_eq!(replay.data.unwrap()["code"], "approval_expired");
+    }
+}
+
+#[tokio::test]
+async fn f3_core_sign_consumes_one_raw_statement_only_once() {
+    f3_core_signed_approval(false).await;
+}
+
+#[tokio::test]
+#[ignore = "F-3 issue the complete capability display and classify repeated signatures as expired"]
+async fn f3_core_v2_capability_display_and_replay_code() {
+    f3_core_signed_approval(true).await;
+}
