@@ -17,9 +17,10 @@ use yuos_agent_protocol::{
 };
 
 use crate::bridge::{bridge_url, response_error, validate_response_protocol, versioned_request};
+use crate::bridge_state::BridgeState;
 use crate::fl;
 use crate::presented;
-use crate::session::{ChatMessage, ChatRole, LocalSession};
+use crate::session::{ChatMessage, ChatRole, LocalSession, SessionState};
 
 pub(crate) mod approval;
 pub(crate) use approval::PendingPermission;
@@ -397,53 +398,132 @@ impl Hash for StreamKey {
     }
 }
 
-/// Live events of one session; reconnects and replays after drops.
-pub(crate) fn subscription(endpoint: BridgeEndpoint, id: String) -> Subscription<(String, ExternalEvent)> {
-    Subscription::run_with(StreamKey { id, endpoint }, |key| events(key.clone()))
+/// The pause before the stream is opened again.
+#[cfg(not(test))]
+const REOPEN: Duration = Duration::from_secs(2);
+#[cfg(test)]
+const REOPEN: Duration = Duration::from_millis(50);
+/// Tries between two reports of the same failure, about 30 seconds.
+const REPORT_EVERY: u32 = 15;
+
+/// What the event stream of one session at one endpoint reports.
+#[derive(Debug, Clone)]
+pub struct StreamUpdate {
+    pub(crate) endpoint: BridgeEndpoint,
+    pub(crate) session: String,
+    pub(crate) change: StreamChange,
 }
 
-fn events(key: StreamKey) -> impl futures::Stream<Item = (String, ExternalEvent)> {
-    async_stream::stream! {
-        loop {
-            if let Ok(response) = open(&key).await {
-                yield (key.id.clone(), ExternalEvent::Reset);
-                let mut bytes = response.bytes_stream();
-                let mut buffer = Vec::new();
-                while let Some(Ok(chunk)) = bytes.next().await {
-                    buffer.extend_from_slice(&chunk);
-                    while let Some(end) = buffer.windows(2).position(|window| window == b"\n\n") {
-                        let block: Vec<u8> = buffer.drain(..end + 2).collect();
-                        let block = String::from_utf8_lossy(&block);
-                        let data: String = block
-                            .lines()
-                            .filter_map(|line| line.strip_prefix("data:"))
-                            .map(str::trim_start)
-                            .collect();
-                        if let Ok(event) = serde_json::from_str::<ExternalEvent>(&data) {
-                            yield (key.id.clone(), event);
-                        }
-                    }
-                }
+#[derive(Debug, Clone)]
+pub(crate) enum StreamChange {
+    Event(ExternalEvent),
+    /// Events may be missing until the stream opens again. `offline` if the
+    /// bridge no longer answers at this endpoint, not if a stream just ended or
+    /// the bridge refused this session.
+    Interrupted { offline: bool },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Received {
+    Nothing,
+    /// The session shows something new.
+    Changed,
+    /// Look for the bridge again.
+    BridgeLost,
+}
+
+/// Apply `update` unless it comes from an endpoint that is no longer in use.
+pub(crate) fn receive(bridge: &mut BridgeState, sessions: &mut SessionState, update: StreamUpdate) -> Received {
+    if bridge.endpoint() != Some(&update.endpoint) {
+        return Received::Nothing;
+    }
+    match update.change {
+        StreamChange::Event(event) => {
+            if sessions.apply_external(&update.session, event) { Received::Changed } else { Received::Nothing }
+        }
+        StreamChange::Interrupted { offline } => {
+            if let Some(external) = sessions.external_mut(&update.session) {
+                external.recheck_permissions();
             }
-            tokio::time::sleep(Duration::from_secs(2)).await;
+            if offline && begin_reconnect(bridge, &update.endpoint) { Received::BridgeLost } else { Received::Nothing }
         }
     }
 }
 
-async fn open(key: &StreamKey) -> Result<reqwest::Response> {
-    let url = bridge_url(&key.endpoint, &format!("/api/external-agents/sessions/{}/events", key.id));
+/// Start looking for the bridge again because `used` did not answer. A late
+/// failure of an earlier endpoint says nothing about the current one.
+fn begin_reconnect(bridge: &mut BridgeState, used: &BridgeEndpoint) -> bool {
+    bridge.endpoint() == Some(used) && bridge.begin_connect()
+}
+
+/// Live events of one session; reconnects and replays after drops.
+pub(crate) fn subscription(endpoint: BridgeEndpoint, id: String) -> Subscription<StreamUpdate> {
+    Subscription::run_with(StreamKey { id, endpoint }, |key| events(key.endpoint.clone(), key.id.clone()))
+}
+
+pub(crate) fn events(endpoint: BridgeEndpoint, session: String) -> impl futures::Stream<Item = StreamUpdate> {
+    async_stream::stream! {
+        let update = |change| StreamUpdate { endpoint: endpoint.clone(), session: session.clone(), change };
+        let mut failed: Option<(bool, u32)> = None;
+        loop {
+            match open(&endpoint, &session).await {
+                Ok(response) => {
+                    failed = None;
+                    yield update(StreamChange::Event(ExternalEvent::Reset));
+                    let mut bytes = response.bytes_stream();
+                    let mut buffer = Vec::new();
+                    while let Some(Ok(chunk)) = bytes.next().await {
+                        buffer.extend_from_slice(&chunk);
+                        while let Some(end) = buffer.windows(2).position(|window| window == b"\n\n") {
+                            let block: Vec<u8> = buffer.drain(..end + 2).collect();
+                            let block = String::from_utf8_lossy(&block);
+                            let data: String = block
+                                .lines()
+                                .filter_map(|line| line.strip_prefix("data:"))
+                                .map(str::trim_start)
+                                .collect();
+                            if let Ok(event) = serde_json::from_str::<ExternalEvent>(&data) {
+                                yield update(StreamChange::Event(event));
+                            }
+                        }
+                    }
+                    // Whether the bridge is gone shows when the stream opens again.
+                    yield update(StreamChange::Interrupted { offline: false });
+                }
+                Err(offline) => {
+                    let tries = match failed {
+                        Some((before, tries)) if before == offline => tries + 1,
+                        _ => 0,
+                    };
+                    failed = Some((offline, tries));
+                    if tries % REPORT_EVERY == 0 {
+                        yield update(StreamChange::Interrupted { offline });
+                    }
+                }
+            }
+            tokio::time::sleep(REOPEN).await;
+        }
+    }
+}
+
+/// Open the event stream; the error says whether the bridge is not at `endpoint`.
+async fn open(endpoint: &BridgeEndpoint, session: &str) -> Result<reqwest::Response, bool> {
+    let url = bridge_url(endpoint, &format!("/api/external-agents/sessions/{session}/events"));
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(5))
-        .build()?;
-    let (request, selected) = versioned_request(client.get(&url), &key.endpoint)?;
+        .build()
+        .map_err(|_| false)?;
+    let (request, selected) = versioned_request(client.get(&url), endpoint).map_err(|_| true)?;
     let response = request
-        .bearer_auth(&key.endpoint.token)
+        .bearer_auth(&endpoint.token)
         .header("Accept", "text/event-stream")
         .send()
-        .await?;
-    validate_response_protocol(&response, selected)?;
-    if !response.status().is_success() {
-        return Err(response_error(response, &url).await);
+        .await
+        .map_err(|_| true)?;
+    validate_response_protocol(&response, selected).map_err(|_| true)?;
+    match response.status() {
+        status if status.is_success() => Ok(response),
+        // A restarted bridge has a new token.
+        status => Err(status == reqwest::StatusCode::UNAUTHORIZED),
     }
-    Ok(response)
 }

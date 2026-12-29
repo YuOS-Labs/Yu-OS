@@ -13,7 +13,7 @@ use yuos_agent_protocol::{
     ExternalPermissionRequest, ExternalReview, ExternalReviewReason, external_operation_sha256,
 };
 
-use super::{ExternalState, permission_decision};
+use super::{ExternalState, begin_reconnect, permission_decision};
 use crate::bridge::{bridge_url, validate_response_protocol, versioned_request};
 use crate::bridge_state::BridgeState;
 use crate::fl;
@@ -408,6 +408,14 @@ impl ExternalState {
         checks.chain(cards.map(|permission| permission.request_id)).for_each(|id| fresh.check_later(id));
     }
 
+    /// The event stream broke, so the cards may be out of date: read each again
+    /// before it can be allowed. A request that is over then disappears.
+    pub(super) fn recheck_permissions(&mut self) {
+        for permission in &mut self.permissions {
+            permission.body = Body::Unread;
+        }
+    }
+
     /// The operations to read from the bridge now. Each is returned once.
     pub(crate) fn approvals_to_read(&mut self) -> Vec<Read> {
         let mut reads = Vec::new();
@@ -542,12 +550,10 @@ impl ExternalState {
     }
 }
 
-/// Whether to look for the bridge again because `used` did not answer. A late
-/// failure of an earlier endpoint says nothing about the current one.
+/// Whether to look for the bridge again because `used` did not answer.
 pub(crate) fn lost_bridge(bridge: &mut BridgeState, used: &BridgeEndpoint, message: &Message) -> bool {
     matches!(message, Message::Loaded(_, Err(Failure::Offline)) | Message::Answered(_, Err(Failure::Offline)))
-        && bridge.endpoint() == Some(used)
-        && bridge.begin_connect()
+        && begin_reconnect(bridge, used)
 }
 
 // ------------------------------------------------------------------ HTTP

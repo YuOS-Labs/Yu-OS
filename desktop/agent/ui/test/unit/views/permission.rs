@@ -1,8 +1,9 @@
 use super::{App, Message, fl};
 use crate::external::approval::{Answer as Sent, Body, Card, Failure, Message as Approval, Operation, Read, load, lost_bridge, submit, visible};
 use crate::bridge_state::BridgeState;
-use crate::external::{ExternalState, PendingPermission};
+use crate::external::{ExternalState, PendingPermission, Received, StreamChange, StreamUpdate, events, receive};
 use crate::session::SessionState;
+use futures::StreamExt;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use yuos_agent_protocol::{
@@ -1002,4 +1003,268 @@ fn permission_a_failed_read_shows_a_short_text_and_can_be_retried() {
     let again = read_one_after_retry(&mut state, &read.card).unwrap();
     loaded(&mut state, &again, Ok(details));
     assert!(can_allow(&state));
+}
+
+// ------------------------------------------------ the event stream
+
+/// A bridge on the loopback that answers every request with `answer(request)`
+/// until it is dropped. A reply without a length ends the connection when
+/// `hold` is false, and otherwise keeps it open like a live event stream.
+struct Bridge {
+    endpoint: BridgeEndpoint,
+    requests: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    serving: tokio::task::JoinHandle<()>,
+}
+
+impl Bridge {
+    async fn start(token: &str, hold: bool, answer: impl Fn(&str, usize) -> String + Send + Sync + 'static) -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = BridgeEndpoint {
+            port: listener.local_addr().unwrap().port(),
+            token: token.into(),
+            protocol_version: ProtocolVersion::CURRENT,
+            min_protocol_version: ProtocolVersion::CURRENT,
+        };
+        let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = requests.clone();
+        let answer = std::sync::Arc::new(answer);
+        let serving = tokio::spawn(async move {
+            // Dropped with this task, which closes every connection.
+            let mut open = tokio::task::JoinSet::new();
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let (log, answer) = (log.clone(), answer.clone());
+                open.spawn(async move {
+                    let mut request = Vec::new();
+                    while !request.windows(4).any(|end| end == b"\r\n\r\n") {
+                        assert_ne!(stream.read_buf(&mut request).await.unwrap(), 0);
+                    }
+                    let request = String::from_utf8(request).unwrap();
+                    let line = request.lines().next().unwrap().to_string();
+                    let earlier = log.lock().unwrap().iter().filter(|seen| **seen == line).count();
+                    log.lock().unwrap().push(line);
+                    let reply = answer(&request, earlier);
+                    stream.write_all(reply.as_bytes()).await.unwrap();
+                    if hold && !reply.contains("content-length") {
+                        std::future::pending::<()>().await;
+                    }
+                });
+            }
+        });
+        Self { endpoint, requests, serving }
+    }
+
+    fn requests(&self) -> Vec<String> {
+        self.requests.lock().unwrap().clone()
+    }
+
+    async fn stop(self) -> Vec<String> {
+        self.serving.abort();
+        let _ = self.serving.await;
+        let requests = self.requests.lock().unwrap().clone();
+        requests
+    }
+}
+
+/// An open event stream that has sent `log`.
+fn stream_of(log: &[ExternalEvent]) -> String {
+    let events: String =
+        log.iter().map(|event| format!("event: external\ndata: {}\n\n", serde_json::to_string(event).unwrap())).collect();
+    format!(
+        "HTTP/1.1 200 OK\r\nx-yuos-agent-protocol-version: {CURRENT_PROTOCOL_VERSION}\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n{events}"
+    )
+}
+
+fn error_reply(status: &str, code: &str) -> String {
+    reply(status, CURRENT_PROTOCOL_VERSION, &json!({"error": "fixture", "code": code}).to_string())
+}
+
+async fn next(stream: &mut (impl futures::Stream<Item = StreamUpdate> + Unpin)) -> StreamUpdate {
+    tokio::time::timeout(std::time::Duration::from_secs(5), stream.next()).await.expect("an update").unwrap()
+}
+
+/// No update for several tries to open the stream.
+async fn assert_quiet(stream: &mut (impl futures::Stream<Item = StreamUpdate> + Unpin)) {
+    let update = tokio::time::timeout(std::time::Duration::from_millis(400), stream.next()).await;
+    assert!(update.is_err(), "unexpected {update:?}");
+}
+
+/// Take updates as the App does until the first card can be allowed.
+async fn until_reviewed(
+    stream: &mut (impl futures::Stream<Item = StreamUpdate> + Unpin),
+    connection: &mut BridgeState,
+    state: &mut SessionState,
+) {
+    while cards(state, SESSION).is_empty() {
+        let update = next(stream).await;
+        assert_eq!(receive(connection, state, update), Received::Changed);
+    }
+    read_all(connection, state).await;
+    assert!(can_allow(state));
+}
+
+async fn read_all(connection: &mut BridgeState, state: &mut SessionState) -> bool {
+    let mut lost = false;
+    for read in external(state).approvals_to_read() {
+        let used = connection.endpoint().unwrap().clone();
+        let message = load(used.clone(), read).await;
+        lost |= lost_bridge(connection, &used, &message);
+        external(state).update_approval(message);
+    }
+    lost
+}
+
+/// Runs in a process of its own, whose private runtime directory holds the
+/// discovery file and whose empty PATH keeps `systemctl` out of reach.
+#[tokio::test]
+async fn permission_a_bridge_that_restarts_while_the_user_reads_is_found_through_the_stream() {
+    const NAME: &str = "views::tests::permission::permission_a_bridge_that_restarts_while_the_user_reads_is_found_through_the_stream";
+    const CHILD: &str = "YUOS_TEST_RESTARTED_BRIDGE";
+    use std::os::unix::fs::PermissionsExt;
+    if std::env::var_os(CHILD).is_none() {
+        let runtime = std::env::temp_dir().join(format!("yuos-agent-ui-test-{}", std::process::id()));
+        let dir = runtime.join("yuos-agent-bridge");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME, "--nocapture"])
+            .env(CHILD, "1")
+            .env("XDG_RUNTIME_DIR", &runtime)
+            .env("PATH", "")
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&runtime).unwrap();
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success() && text.contains("1 passed"), "{text}{}", String::from_utf8_lossy(&output.stderr));
+        return;
+    }
+    let body = BODY.replace("git status", &"x".repeat(40 * 1024));
+    let (long, details) = computer("Run command", &body, ExternalReviewReason::TooLong);
+    for (request, details) in [(phone(REQUEST), phone_details()), (long, details)] {
+        let log = [ExternalEvent::PermissionRequest(request)];
+        let old = Bridge::start("old-token-0123456789abcdef-0123456789", true, move |request, _| {
+            if request.contains("/events ") {
+                stream_of(&log)
+            } else {
+                reply("200 OK", CURRENT_PROTOCOL_VERSION, &serde_json::to_string(&details).unwrap())
+            }
+        })
+        .await;
+        let old_endpoint = old.endpoint.clone();
+        let mut connection = BridgeState::connecting();
+        connection.connected(old_endpoint.clone());
+        let mut state = sessions();
+        let mut stream = std::pin::pin!(events(old_endpoint.clone(), SESSION.into()));
+        until_reviewed(&mut stream, &mut connection, &mut state).await;
+        settle(&mut state);
+        let before = press(&state, 0, Some("once"));
+
+        // The bridge restarts with another port and token; nothing else is in flight.
+        let old_requests = old.stop().await;
+        let new = Bridge::start("new-token-0123456789abcdef-0123456789", true, |request, _| {
+            if request.contains("/events ") {
+                stream_of(&[ExternalEvent::Status { running: false, ready: true }])
+            } else if request.contains("/api/health ") {
+                reply("200 OK", CURRENT_PROTOCOL_VERSION, "{}")
+            } else {
+                error_reply("404 Not Found", "approval_not_pending")
+            }
+        })
+        .await;
+        let file = std::path::Path::new(&std::env::var_os("XDG_RUNTIME_DIR").unwrap()).join("yuos-agent-bridge/endpoint.json");
+        std::fs::write(&file, serde_json::to_vec(&new.endpoint).unwrap()).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+        let ended = next(&mut stream).await;
+        assert!(matches!(ended.change, StreamChange::Interrupted { offline: false }));
+        assert_eq!(receive(&mut connection, &mut state, ended), Received::Nothing);
+        assert!(!can_allow(&state), "the card may be out of date");
+        assert_eq!(external(&mut state).decide(&before), None);
+        let offline = next(&mut stream).await;
+        assert!(matches!(offline.change, StreamChange::Interrupted { offline: true }));
+        assert_eq!(receive(&mut connection, &mut state, offline.clone()), Received::BridgeLost);
+        assert_eq!(receive(&mut connection, &mut state, offline.clone()), Received::Nothing, "already looking");
+        assert_quiet(&mut stream).await;
+
+        // What the App runs for `BridgeLost`, then its subscription for the endpoint found.
+        connection.connected(crate::bridge::ensure_bridge_endpoint().await.unwrap());
+        assert_eq!(connection.endpoint(), Some(&new.endpoint));
+        assert!(!read_all(&mut connection, &mut state).await);
+        assert!(cards(&state, SESSION).is_empty(), "the new bridge has no such request");
+        // Late news from the old endpoint changes nothing.
+        let late = StreamUpdate { change: StreamChange::Event(ExternalEvent::PermissionRequest(phone("late"))), ..offline.clone() };
+        for update in [offline, late] {
+            assert_eq!(receive(&mut connection, &mut state, update), Received::Nothing);
+        }
+        assert!(cards(&state, SESSION).is_empty() && !connection.is_connecting());
+        assert_eq!(connection.endpoint(), Some(&new.endpoint));
+
+        let mut stream = std::pin::pin!(events(connection.endpoint().unwrap().clone(), SESSION.into()));
+        for _ in 0..2 {
+            let update = next(&mut stream).await;
+            assert_eq!(receive(&mut connection, &mut state, update), Received::Changed);
+        }
+        assert!(external(&mut state).ready && cards(&state, SESSION).is_empty());
+        let requests = [old_requests, new.stop().await].concat();
+        assert!(requests.iter().all(|request| request.starts_with("GET ")), "nothing was submitted: {requests:?}");
+    }
+}
+
+#[tokio::test]
+async fn permission_a_replayed_log_alone_removes_a_card_that_is_over() {
+    // The first stream breaks; the next one no longer has the request.
+    let served = Bridge::start("fixture-token", false, |request, earlier| match (request.contains("/events "), earlier) {
+        (true, 0) => stream_of(&[ExternalEvent::PermissionRequest(phone(REQUEST))]),
+        (true, _) => stream_of(&[]),
+        _ => error_reply("503 Service Unavailable", "service_unavailable"),
+    })
+    .await;
+    let mut connection = BridgeState::connecting();
+    connection.connected(served.endpoint.clone());
+    let mut state = sessions();
+    let mut stream = std::pin::pin!(events(served.endpoint.clone(), SESSION.into()));
+    until_reviewed(&mut stream, &mut connection, &mut state).await;
+    let ended = next(&mut stream).await;
+    assert_eq!(receive(&mut connection, &mut state, ended), Received::Nothing);
+    assert!(!read_all(&mut connection, &mut state).await, "the bridge answered");
+    assert_eq!(answers(only_card(&state, SESSION)), [decline()]);
+    let replayed = next(&mut stream).await;
+    assert_eq!(receive(&mut connection, &mut state, replayed), Received::Changed);
+    assert!(cards(&state, SESSION).is_empty() && !connection.is_connecting());
+}
+
+#[tokio::test]
+async fn permission_an_ended_stream_or_missing_session_is_no_lost_bridge() {
+    for (status, code) in [("404 Not Found", "not_found"), ("500 Internal Server Error", "internal")] {
+        let served = Bridge::start("fixture-token", false, move |request, earlier| match (request.contains("/events "), earlier) {
+            (true, 0) => stream_of(&[ExternalEvent::PermissionRequest(phone(REQUEST))]),
+            (true, _) => error_reply(status, code),
+            _ => error_reply("404 Not Found", "approval_not_pending"),
+        })
+        .await;
+        let mut connection = BridgeState::connecting();
+        connection.connected(served.endpoint.clone());
+        let mut state = sessions();
+        send(&mut state, OTHER, phone(REQUEST));
+        let mut stream = std::pin::pin!(events(served.endpoint.clone(), SESSION.into()));
+        until_reviewed(&mut stream, &mut connection, &mut state).await;
+        // The end of the stream, then the refusal to open another: each reported once.
+        for _ in 0..2 {
+            let update = next(&mut stream).await;
+            assert!(matches!(update.change, StreamChange::Interrupted { offline: false }));
+            assert_eq!(receive(&mut connection, &mut state, update), Received::Nothing);
+            assert!(!can_allow_any(&state));
+            assert!(!read_all(&mut connection, &mut state).await);
+            assert!(cards(&state, SESSION).is_empty());
+        }
+        assert_quiet(&mut stream).await;
+        assert!(served.requests().len() > 4, "still trying");
+        assert!(!connection.is_connecting());
+        assert_eq!(connection.endpoint(), Some(&served.endpoint));
+        assert_eq!(answers(only_card(&state, OTHER)).len(), 2, "another session keeps its card");
+    }
+}
+
+fn can_allow_any(state: &SessionState) -> bool {
+    cards(state, SESSION).iter().any(|card| answers(card).iter().any(|(_, id)| id.is_some()))
 }

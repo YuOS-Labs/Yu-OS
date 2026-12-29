@@ -168,7 +168,8 @@ matches, and refusal at any time. For a moment after cards move, no button
 works, so a double click cannot answer the next request. Options of different
 kinds that share an ID are not offered. If the agent left out the tool call ID or the
 details, the card says so and the user can still allow what is shown. An answer
-belongs to the version of the card that was clicked. After a lost connection
+belongs to the version of the card that was clicked. When the event stream
+breaks, a card must be read again before it can be allowed. After a lost connection
 the UI looks for the bridge again and only checks whether the request still
 waits; it never sends an answer again by itself.
 

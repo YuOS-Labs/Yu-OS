@@ -209,7 +209,7 @@ pub enum Message {
     NewExternalAgentSession(String),
     ExternalAgentsFetched(Result<Vec<yuos_agent_protocol::ExternalAgentInfo>, String>),
     ExternalSessionsFetched(Result<Vec<yuos_agent_protocol::ExternalSession>, String>, Option<String>),
-    ExternalEvent(String, yuos_agent_protocol::ExternalEvent),
+    ExternalStream(external::StreamUpdate),
     ExternalPermission(external::approval::Answer),
     ExternalApproval(external::approval::Message),
     /// The reply of the bridge at this endpoint.
@@ -907,14 +907,15 @@ impl Application for App {
                 self.sessions.select(previous);
                 self.update(Message::SelectSession(index))
             }
-            Message::ExternalEvent(id, event) => {
+            Message::ExternalStream(update) => {
+                let id = update.session.clone();
                 let active = self.active_session().and_then(|session| session.external_id()) == Some(id.as_str());
-                let applied = self.sessions.apply_external(&id, event);
+                let received = external::receive(&mut self.bridge, &mut self.sessions, update);
                 let read = self.read_approvals(&id);
-                if applied && active {
-                    Task::batch([self.snap_bottom(), read])
-                } else {
-                    read
+                match received {
+                    external::Received::Changed if active => Task::batch([self.snap_bottom(), read]),
+                    external::Received::BridgeLost => Task::batch([effects::connect_bridge(), read]),
+                    _ => read,
                 }
             }
             Message::ExternalPermission(answer) => {
@@ -2725,8 +2726,7 @@ impl Application for App {
             )
         {
             subscriptions.push(
-                external::subscription(endpoint, id.to_string())
-                    .map(|(id, event)| Message::ExternalEvent(id, event)),
+                external::subscription(endpoint, id.to_string()).map(Message::ExternalStream),
             );
         }
         if self.flags.overlay {
