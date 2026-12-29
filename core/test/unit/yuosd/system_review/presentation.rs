@@ -230,3 +230,66 @@ fn system_review_attended_choices_follow_the_authoritys_actual_risk_limits() {
             });
     });
 }
+
+fn f3_view_attended(check: impl FnOnce(&approvals::Request, &SystemReview)) {
+    isolated(|_| {
+        let owner = 42_100;
+        approvals::LocalApprovalInvocation::new("task-f3-17")
+            .unwrap()
+            .sync_scope(|| {
+                let id = approvals::submit_owned_with_context(
+                    Verb::SYS_OBSERVE,
+                    crate::caps::Scope::name("hardware"),
+                    "session-f3-29",
+                    "Check the report\n核对硬件清单",
+                    Some("test-agent".into()),
+                    Some(owner),
+                    Some(crate::caps::ConsentContext::Attended),
+                )
+                .unwrap();
+                let LegacyReview::Pending(request) =
+                    approvals::presentation::legacy_get(owner, &id).unwrap()
+                else {
+                    panic!("expected a pending capability request");
+                };
+                let binding = request.execution.as_ref().unwrap();
+                assert_eq!(binding.identity.task_id, "task-f3-17");
+                assert_ne!(binding.identity.task_id, request.session);
+                let direct = legacy(owner, LegacyReview::Pending(request.clone())).unwrap();
+                let stored = get(owner, &id).unwrap();
+                assert_eq!(direct, stored);
+                assert!(get(owner + 1, &id).is_err());
+                check(&request, &stored);
+            });
+    });
+}
+
+#[test]
+fn f3_view_attended_context_and_choices_remain_owner_scoped() {
+    f3_view_attended(|request, review| {
+        assert_eq!(review.id, request.id);
+        assert_eq!(review.kind, ReviewKind::Capability);
+        assert_eq!(review.status, ReviewStatus::Pending);
+        assert_eq!(
+            review.permissions[0].supported_choices,
+            [PermissionChoice::Deny, PermissionChoice::AllowOnce]
+        );
+        assert!(review
+            .context
+            .iter()
+            .any(|row| row.label == "Session" && row.value == request.session));
+        assert!(review.context.iter().any(|row| {
+            row.label == "Requester-supplied reason" && row.value == request.reason
+        }));
+    });
+}
+
+#[test]
+#[ignore = "F-3 SystemReview must carry the execution task ID"]
+fn f3_view_legacy_and_get_expose_the_execution_task_id() {
+    f3_view_attended(|request, review| {
+        let wire = serde_json::to_value(review).unwrap();
+        let task = &request.execution.as_ref().unwrap().identity.task_id;
+        assert_eq!(wire.get("task_id"), Some(&json!(task)));
+    });
+}
