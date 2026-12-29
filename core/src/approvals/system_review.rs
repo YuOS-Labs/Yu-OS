@@ -530,8 +530,10 @@ fn consume_with_delivery(
         }
         require_package(&record, package)?;
         // The confirmed choices land in one write, never over an answer the
-        // owner gave after confirming, and are taken back if the review
-        // itself cannot be closed.
+        // owner gave after confirming. Closing the review is what commits
+        // them: if that cannot be done, the review is put back as approved
+        // and the choices are taken back with it, so the two never disagree.
+        let approved = record.clone();
         let before = super::app_policy::apply_review_choices_locked(
             owner,
             &record.package,
@@ -539,12 +541,21 @@ fn consume_with_delivery(
         )?;
         record.state = ReviewState::Consumed;
         if let Err(error) = save(&record) {
-            return Err(
-                match super::app_policy::restore_review_locked(owner, &before) {
-                    Ok(()) => error,
-                    Err(restore) => format!("{error}; App permission choices were not restored: {restore}"),
-                },
-            );
+            // The failed write may already have replaced the record.
+            let reopened = save(&approved);
+            if get(owner, id).is_ok_and(|saved| saved.state == ReviewState::Consumed) {
+                // The review stayed closed, so its choices stay with it.
+                tracing::warn!(review = id, %error, "system review closed without a confirmed commit");
+                return Ok(record);
+            }
+            let restored = super::app_policy::restore_review_locked(owner, &before);
+            return Err(match (reopened, restored) {
+                (_, Err(restore)) => {
+                    format!("{error}; App permission choices were not restored: {restore}")
+                }
+                (Err(reopen), Ok(())) => format!("{error}; reopening the review: {reopen}"),
+                (Ok(()), Ok(())) => error,
+            });
         }
         Ok(record)
     })

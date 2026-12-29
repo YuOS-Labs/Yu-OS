@@ -801,16 +801,24 @@ pub(crate) fn is_official_caller(client: &ClientIdentity) -> bool {
     client.uid == Some(0) || display_started_component(client).is_some()
 }
 
-/// The official component the display Host started as this exact peer.
+/// The official component this peer is, or is the `yu` client of.
 ///
 /// The desktop Shell and official Apps run on the host as the signed-in
-/// person. What tells them from any other program of that person is the
-/// root-owned display registry: the peer must belong to the login whose
-/// display is authenticated there, and be either the Shell binary the display
-/// Host started itself, or the direct child of the Host's own `yu` launcher
-/// for one verified official App. A descendant of such a component, a
-/// process started any other way and a launcher for an App that does not
-/// verify as official are all ordinary callers.
+/// person, and reach the daemon through the protected `yu` client they
+/// start. What tells them from any other program of that person is read from
+/// the kernel and the root-owned display registry, never from the request:
+///
+/// - the peer belongs to the login whose display is authenticated there;
+/// - the peer is the component itself, or the root-owned `/usr/local/bin/yu`
+///   started directly by it (for the Shell, also by one of the Shell's own
+///   scripts under the system interpreter);
+/// - the component is the Shell binary the display Host started itself, the
+///   direct child of the Host's own `yu` launcher for a verified official
+///   App, or the installed entry binary of a verified official App.
+///
+/// Every executable is matched by the file the process really runs, and must
+/// be root-owned. Any other descendant of a component, and any program that
+/// only names one, is an ordinary caller.
 #[cfg(target_os = "linux")]
 pub(crate) fn display_started_component(client: &ClientIdentity) -> Option<String> {
     display_started(client).map(|(app_id, _)| app_id)
@@ -839,8 +847,8 @@ pub(crate) fn is_host_settings_window(_client: &ClientIdentity) -> bool {
 
 #[cfg(target_os = "linux")]
 fn display_started(client: &ClientIdentity) -> Option<(String, std::path::PathBuf)> {
-    use std::os::fd::{AsFd, FromRawFd, OwnedFd};
-    use yuos_display_registry::registry::{parent_pid, Registry};
+    use std::path::Path;
+    use yuos_display_registry::registry::Registry;
 
     if client.app_official.is_some()
         || client.extension_host.is_some()
@@ -851,65 +859,162 @@ fn display_started(client: &ClientIdentity) -> Option<(String, std::path::PathBu
     let registry = Registry::get().ok()?;
     let peer = super::app_sessions::gui::kernel_peer(client).ok()?;
     let display = registry.for_process(&peer).ok()?;
-    let display = display.lock().ok()?;
-    let parent = parent_pid(&peer).ok()?;
-    let exe = std::fs::read_link(format!("/proc/{}/exe", peer.pid())).ok()?;
-    let system_desktop = || std::fs::canonicalize("/usr/lib/yuos/system-desktop").ok();
-    let app_id = if parent == display.host.pid() {
-        display.host.assert_current().ok()?;
-        if exe != system_desktop()?.join("bin/yuos-desktop-shell") {
-            return None;
+    // The component, followed by a Shell script between it and its client.
+    let mut above = Vec::new();
+    if protected_exe(&peer)? == Path::new("/usr/local/bin/yu") {
+        let parent = parent_process(&peer)?;
+        if runs_shell_script(&parent) {
+            above.push(parent_process(&parent)?);
         }
-        yuos_display_registry::SHELL_APP.to_string()
-    } else {
-        if parent <= 1 {
-            return None;
-        }
-        let raw = unsafe { libc::syscall(libc::SYS_pidfd_open, parent, 0) };
-        if raw < 0 {
-            return None;
-        }
-        let descriptor = unsafe { OwnedFd::from_raw_fd(raw as i32) };
-        let launcher =
-            yuos_display_control::ProcessIdentity::from_pidfd(descriptor.as_fd()).ok()?;
-        if launcher.uid() != peer.uid() {
-            return None;
-        }
-        // Only the display Host's own `yu` child passes; the Host wrote its
-        // arguments, and they name the one App that launcher starts.
-        display.gui_launcher(&launcher).ok().flatten()?;
-        drop(display);
-        let arguments = yuos_display_control::identity::read_bounded(
-            &format!("/proc/{}/cmdline", launcher.pid()),
-            16 * 1024,
-        )
-        .ok()?;
-        launcher.assert_current().ok()?;
-        let mut arguments = arguments.split('\0').skip(1);
-        if arguments.next() != Some("app") {
-            return None;
-        }
-        match (arguments.next()?, arguments.next()) {
-            ("--system-desktop", _) => {
-                if !exe.starts_with(system_desktop()?) {
-                    return None;
-                }
-                yuos_display_registry::SHELL_APP.to_string()
-            }
-            (app_id, Some("--gui")) => {
-                if !verified_official_app(app_id) {
-                    return None;
-                }
-                app_id.to_string()
-            }
-            _ => return None,
-        }
-    };
-    if parent_pid(&peer).ok()? != parent {
+        above.insert(0, parent);
+    }
+    let through_script = above.len() == 2;
+    let component = above.last().unwrap_or(&peer);
+    if component.uid() != peer.uid()
+        || !std::sync::Arc::ptr_eq(&registry.for_process(component).ok()?, &display)
+    {
         return None;
     }
-    peer.assert_current().ok()?;
+    let exe = protected_exe(component)?;
+    let app_id = host_component(component, &exe, &display)?;
+    if through_script && app_id != yuos_display_registry::SHELL_APP {
+        return None;
+    }
+    for process in above.iter().chain([&peer]) {
+        process.assert_current().ok()?;
+    }
     Some((app_id, exe))
+}
+
+/// The executable a process really runs, if it is a root-owned file nobody
+/// else can write. The path is only believed when it names that same file
+/// here, so a private mount cannot dress another program up as it.
+#[cfg(target_os = "linux")]
+fn protected_exe(process: &yuos_display_control::ProcessIdentity) -> Option<std::path::PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+
+    let link = format!("/proc/{}/exe", process.pid());
+    let path = std::fs::read_link(&link).ok()?;
+    let running = std::fs::metadata(&link).ok()?;
+    let named = std::fs::metadata(&path).ok()?;
+    process.assert_current().ok()?;
+    (running.dev() == named.dev()
+        && running.ino() == named.ino()
+        && named.is_file()
+        && named.uid() == 0
+        && named.mode() & 0o022 == 0)
+        .then_some(path)
+}
+
+/// The live parent of a process, pinned while it is still that parent.
+#[cfg(target_os = "linux")]
+fn parent_process(
+    process: &yuos_display_control::ProcessIdentity,
+) -> Option<yuos_display_control::ProcessIdentity> {
+    use std::os::fd::{AsFd, FromRawFd, OwnedFd};
+    use yuos_display_registry::registry::parent_pid;
+
+    let pid = parent_pid(process).ok()?;
+    if pid <= 1 {
+        return None;
+    }
+    let raw = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+    if raw < 0 {
+        return None;
+    }
+    let descriptor = unsafe { OwnedFd::from_raw_fd(raw as i32) };
+    let parent = yuos_display_control::ProcessIdentity::from_pidfd(descriptor.as_fd()).ok()?;
+    if parent_pid(process).ok()? != pid {
+        return None;
+    }
+    process.assert_current().ok()?;
+    Some(parent)
+}
+
+/// Is this the system interpreter running one of the Shell's own scripts?
+#[cfg(target_os = "linux")]
+fn runs_shell_script(process: &yuos_display_control::ProcessIdentity) -> bool {
+    let Some(exe) = protected_exe(process) else {
+        return false;
+    };
+    if !std::fs::canonicalize("/usr/bin/python3").is_ok_and(|python| python == exe) {
+        return false;
+    }
+    let Ok(arguments) = yuos_display_control::identity::read_bounded(
+        &format!("/proc/{}/cmdline", process.pid()),
+        16 * 1024,
+    ) else {
+        return false;
+    };
+    let Some(script) = arguments.split('\0').nth(1) else {
+        return false;
+    };
+    let scripts = "/usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/utils/scripts";
+    match (std::fs::canonicalize(script), std::fs::canonicalize(scripts)) {
+        (Ok(script), Ok(scripts)) => script.parent() == Some(scripts.as_path()),
+        _ => false,
+    }
+}
+
+/// Which official component this process is, by how it was started and what
+/// it runs.
+#[cfg(target_os = "linux")]
+fn host_component(
+    component: &yuos_display_control::ProcessIdentity,
+    exe: &std::path::Path,
+    display: &std::sync::Mutex<yuos_display_registry::registry::Display>,
+) -> Option<String> {
+    use yuos_display_registry::registry::parent_pid;
+    use yuos_display_registry::SHELL_APP;
+
+    let system_desktop = std::fs::canonicalize("/usr/lib/yuos/system-desktop").ok();
+    let parent = parent_pid(component).ok()?;
+    {
+        let display = display.lock().ok()?;
+        if parent == display.host.pid() {
+            display.host.assert_current().ok()?;
+            if system_desktop
+                .as_ref()
+                .is_some_and(|root| exe == root.join("bin/yuos-desktop-shell"))
+            {
+                return Some(SHELL_APP.to_string());
+            }
+        } else if let Some(launcher) = parent_process(component) {
+            // Only the display Host's own `yu` child passes; the Host wrote
+            // its arguments, and they name the one App that launcher starts.
+            if display.gui_launcher(&launcher).ok().flatten().is_some() {
+                drop(display);
+                let arguments = yuos_display_control::identity::read_bounded(
+                    &format!("/proc/{}/cmdline", launcher.pid()),
+                    16 * 1024,
+                )
+                .ok()?;
+                launcher.assert_current().ok()?;
+                let mut arguments = arguments.split('\0').skip(1);
+                if arguments.next() != Some("app") {
+                    return None;
+                }
+                return match (arguments.next()?, arguments.next()) {
+                    ("--system-desktop", _) => system_desktop
+                        .is_some_and(|root| exe.starts_with(root))
+                        .then(|| SHELL_APP.to_string()),
+                    (app_id, Some("--gui")) => {
+                        verified_official_app(app_id).then(|| app_id.to_string())
+                    }
+                    _ => None,
+                };
+            }
+        }
+    }
+    // The entry binary of an installed official App, as the display Host and
+    // the Shell start it. A terminal runs whatever its owner types, so it
+    // never lends its standing to the programs inside it.
+    let app_id = exe.file_name()?.to_str()?;
+    if app_id == "yuos-term" || !verified_official_app(app_id) {
+        return None;
+    }
+    let root = std::fs::canonicalize(std::path::Path::new("/usr/lib/yuos/apps").join(app_id)).ok()?;
+    (exe == root.join("bin").join(app_id)).then(|| app_id.to_string())
 }
 
 /// Does this id name an installed App whose package verifies as official?
