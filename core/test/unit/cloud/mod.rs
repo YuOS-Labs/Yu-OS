@@ -1,9 +1,13 @@
 use super::*;
+use super::state::Channel;
 use std::path::Path;
 use std::{env, fs, process::Stdio, sync::Barrier, thread, time::Instant};
 
 // M6 protocol §4.9: SHA-256 of 32 raw 0x02 bytes, before base64url encoding.
 const QR_HASH: &str = "75877bb41d393b5fb8455ce60ecd8dda001d06316496b14dfa7f895656eeca4a";
+
+/// Seconds the cloud module's clock runs ahead, to expire codes without waiting.
+pub(super) static CLOCK_AHEAD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub(super) fn isolated(test: fn()) {
     let paths = [

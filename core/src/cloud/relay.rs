@@ -100,9 +100,8 @@ pub(super) async fn stay_connected(ctx: &Arc<Ctx>) -> Result<Value, String> {
     loop {
         match session(ctx, &mut backoff).await {
             End::Revoked => {
-                eprintln!("yu cloud: this computer was unbound from its account; run `yu cloud pair` to bind it again");
                 // Direct authorizations and a newer binding stay.
-                binding::unbind_cloud(device_id)?;
+                eprintln!("yu cloud: {}", revoked_message(binding::unbind_cloud(device_id)?));
                 return Ok(json!({ "status": "unbound" }));
             }
             // The pairing waits for the account to scan, and the phone connects
@@ -119,6 +118,15 @@ pub(super) async fn stay_connected(ctx: &Arc<Ctx>) -> Result<Value, String> {
                 backoff = (backoff * 2).min(30);
             }
         }
+    }
+}
+
+/// `unbound` is false when the rejected binding was no longer the current one.
+pub(super) fn revoked_message(unbound: bool) -> &'static str {
+    if unbound {
+        "this computer was unbound from its account; run `yu cloud pair` to bind it again"
+    } else {
+        "the connection of an earlier binding ended"
     }
 }
 

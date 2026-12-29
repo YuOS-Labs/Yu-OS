@@ -1,9 +1,9 @@
 use super::*;
-use crate::cloud::relay::{phone as serve_phone, stay_connected, Ctx};
+use crate::cloud::relay::{phone as serve_phone, revoked_message, stay_connected, Ctx};
 use crate::cloud::tests::{
-    cloud_issuer, computer, connect, isolated, key, phone, read, relay, seed,
+    cloud_issuer, computer, connect, isolated, key, phone, read, relay, seed, CLOCK_AHEAD,
 };
-use crate::cloud::{authorize, pair, run};
+use crate::cloud::{authorize, authorize_phone, pair, run};
 use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -18,7 +18,16 @@ fn direct(id: u8, secret: Option<u8>) -> bool {
 }
 
 fn issue_direct(id: u8) {
-    issue_secret(Channel::Direct, &[id; 32]).unwrap();
+    issue_direct_secret(&[id; 32]).unwrap();
+}
+
+fn issue_cloud(id: u8) -> u64 {
+    let device_id = read(CLOUD)["device_id"].as_str().unwrap().to_string();
+    issue_cloud_secret(&device_id, &[id; 32]).unwrap()
+}
+
+fn advance_clock(seconds: u64) {
+    CLOCK_AHEAD.fetch_add(seconds, std::sync::atomic::Ordering::SeqCst);
 }
 
 fn via(id: u8) -> Value {
@@ -155,8 +164,9 @@ fn f1_state_removal_by_channel_drops_only_empty_phones() {
         assert!(remove_phone(&key(13), None).unwrap());
         assert_eq!(via(13), Value::Null);
 
+        save_config(&computer()).unwrap();
         issue_direct(2);
-        issue_secret(Channel::Cloud, &[3; 32]).unwrap();
+        issue_cloud(3);
         assert!(remove_channel(Channel::Direct).unwrap());
         assert!(!direct(10, None) && !direct(14, Some(2)));
         assert_eq!(cloud_phones().unwrap(), [key(11), key(12)]);
@@ -268,17 +278,18 @@ fn f1_state_progress_tells_use_from_replacement_and_unbinding() {
     isolated(|| {
         save_config(&computer()).unwrap();
         let progress = |id: u8, expires_at| cloud_progress("fixture-pc", &[id; 32], expires_at);
-        let expires_at = issue_secret(Channel::Cloud, &[2; 32]).unwrap();
+        let expires_at = issue_cloud(2);
         assert_eq!(progress(2, expires_at).unwrap(), Progress::Waiting);
         issue_direct(4);
         assert_eq!(progress(2, expires_at).unwrap(), Progress::Waiting);
-        issue_secret(Channel::Cloud, &[3; 32]).unwrap();
+        issue_cloud(3);
         assert!(progress(2, expires_at).unwrap_err().contains("newer QR code"));
         assert_eq!(progress(2, now()).unwrap(), Progress::Waiting);
         assert!(relay(10, Some(3)));
         assert_eq!(progress(3, expires_at).unwrap(), Progress::Authorized);
+        assert!(progress(2, expires_at).unwrap_err().contains("newer QR code"), "used by 3, not 2");
         remove_phone(&key(10), None).unwrap();
-        assert_eq!(progress(3, expires_at).unwrap(), Progress::Spent);
+        assert!(progress(3, expires_at).unwrap_err().contains("removed"));
         assert!(unbind_cloud("fixture-pc").unwrap());
         assert!(progress(3, expires_at).unwrap_err().contains("no longer bound"));
     });
@@ -288,7 +299,7 @@ fn f1_state_progress_tells_use_from_replacement_and_unbinding() {
 fn f1_state_failed_pairing_keeps_a_binding_in_use() {
     isolated(|| {
         save_config(&computer()).unwrap();
-        issue_secret(Channel::Cloud, &[2; 32]).unwrap();
+        issue_cloud(2);
         assert!(!abandon_cloud_pairing("other", &[2; 32]).unwrap());
         assert!(!abandon_cloud_pairing("fixture-pc", &[3; 32]).unwrap(), "a newer code is waiting");
         assert!(relay(10, Some(2)));
@@ -335,6 +346,9 @@ fn pair_with(outcome: (u16, Value)) -> (Result<Value, String>, Value) {
                 let cloud = pending.as_array().unwrap().iter().find(|e| e["via"] == "cloud").unwrap();
                 assert_eq!(cloud["secret_sha256"], hex::encode(unb64(&hash).unwrap()));
                 assert_eq!(read(CLOUD)["device_id"], "D1");
+                if outcome.1["claimed"] == true {
+                    advance_clock(600);
+                }
                 outcome.clone()
             }
             other => panic!("unexpected request {other:?}"),
@@ -354,11 +368,19 @@ fn f1_state_expired_or_failed_cloud_pairing_keeps_identity_and_direct() {
         assert!(direct(10, Some(2)));
         issue_direct(4);
         let (saved, phones, pending) = (read(IDENTITY), read(PHONES), read(PENDING));
+        // Outlives the clock change below; its own expiry is tested elsewhere.
+        let mut pending = pending;
+        pending[0]["expires_at"] = json!(now() + 3600);
+        seed(PENDING, &pending);
         for (outcome, message) in [
             ((200, json!({"claimed": false, "expired": true})), "pairing expired"),
             ((500, json!({"error": "fixture"})), "fixture"),
+            // Claimed, but the phone never completes the handshake.
+            ((200, json!({"claimed": true})), "pairing expired"),
         ] {
+            let claimed = outcome.1["claimed"] == true;
             let (result, sent) = pair_with(outcome);
+            assert_eq!(CLOCK_AHEAD.load(std::sync::atomic::Ordering::SeqCst) > 0, claimed);
             assert!(result.unwrap_err().contains(message));
             assert_eq!(sent["pc_public_key"], identity.public_key);
             assert_eq!(sent["name"], "Studio");
@@ -376,7 +398,7 @@ fn f1_state_replaced_qr_ends_the_older_command() {
         let mut pc = computer();
         runtime().block_on(async {
             pc.server = cloud_stand_in(|_, _, _| {
-                issue_secret(Channel::Cloud, &[3; 32]).unwrap();
+                issue_cloud(3);
                 (200, json!({"claimed": false, "expired": false}))
             })
             .await;
@@ -386,6 +408,145 @@ fn f1_state_replaced_qr_ends_the_older_command() {
         });
         assert!(relay(10, Some(3)));
     });
+}
+
+#[test]
+fn f1_state_qr_used_before_the_claim_is_seen_reports_authorized() {
+    isolated(|| {
+        let mut pc = computer();
+        runtime().block_on(async {
+            pc.server = cloud_stand_in(|_, _, _| {
+                assert!(relay(10, Some(2)));
+                // The command looks only after the code's lifetime.
+                advance_clock(601);
+                (200, json!({"claimed": true}))
+            })
+            .await;
+            save_config(&pc).unwrap();
+            let result = authorize(&pc, "P1", &[2; 32], true).await.unwrap();
+            assert_eq!(result["status"], "authorized");
+        });
+    });
+}
+
+#[test]
+fn f1_state_replaced_qr_is_not_authorized_by_the_newer_one() {
+    isolated(|| {
+        let mut pc = computer();
+        runtime().block_on(async {
+            // The newer code is issued and used before the older command looks.
+            pc.server = cloud_stand_in(|_, _, _| {
+                issue_cloud(3);
+                assert!(relay(10, Some(3)));
+                (200, json!({"claimed": true}))
+            })
+            .await;
+            save_config(&pc).unwrap();
+            let error = authorize(&pc, "P1", &[2; 32], true).await.unwrap_err();
+            assert!(error.contains("newer QR code"), "{error}");
+        });
+        assert_eq!(cloud_phones().unwrap(), [key(10)]);
+    });
+}
+
+#[test]
+fn f1_state_late_issue_response_leaves_the_new_binding_alone() {
+    isolated(|| {
+        runtime().block_on(async {
+            let mut old = computer();
+            old.device_id = "D1".into();
+            // D1 is replaced by D2, with its own code, while the server answers.
+            old.server = cloud_stand_in(|method, path, _| {
+                assert_eq!((method, path), ("POST", "/v1/devices/D1/pairings"));
+                assert!(unbind_cloud("D1").unwrap());
+                let mut new = computer();
+                new.device_id = "D2".into();
+                save_config(&new).unwrap();
+                issue_cloud(3);
+                (200, json!({"pairing_id": "P1"}))
+            })
+            .await;
+            save_config(&old).unwrap();
+            let error = authorize_phone(&["--json-events".into()]).await.unwrap_err();
+            assert!(error.contains("binding changed"), "{error}");
+        });
+        assert_eq!(read(PENDING).as_array().unwrap().len(), 1);
+        assert_eq!(cloud_progress("D2", &[3; 32], now() + 600).unwrap(), Progress::Waiting);
+        assert!(relay(10, Some(3)));
+    });
+}
+
+/// Makes writing `file` fail until the returned directory is removed.
+fn block_writes(file: &str) -> PathBuf {
+    let obstacle = dir().join(file).with_extension("tmp");
+    fs::create_dir(&obstacle).unwrap();
+    obstacle
+}
+
+#[test]
+fn f1_state_failed_writes_never_split_use_and_authorization() {
+    isolated(|| {
+        save_config(&computer()).unwrap();
+        issue_cloud(9);
+        assert!(relay(30, Some(9)), "another authorized phone");
+        let use_code = |id: u8, secret: u8| {
+            let payload = json!({"bind_secret": key(secret)}).to_string();
+            authorize_phone_key(&key(id), payload.as_bytes(), Channel::Cloud)
+        };
+        for (round, file) in [USED, PHONES, PENDING].into_iter().enumerate() {
+            let (first, second, secret) = (10 + round as u8, 20 + round as u8, 2 + round as u8);
+            let expires_at = issue_cloud(secret);
+            let progress = || cloud_progress("fixture-pc", &[secret; 32], expires_at);
+            let phones = read(PHONES);
+            let obstacle = block_writes(file);
+            assert!(use_code(first, secret).is_err(), "{file}");
+            if file == USED {
+                // Nothing was decided: the code is still free.
+                assert_eq!(progress().unwrap(), Progress::Waiting);
+                assert_eq!(read(PHONES), phones);
+            } else {
+                assert!(use_code(second, secret).is_err(), "{file}");
+                assert!(progress().is_err(), "{file}");
+            }
+            fs::remove_dir(obstacle).unwrap();
+            if file != USED {
+                assert!(!use_code(second, secret).unwrap(), "{file}: decided for the first phone");
+            }
+            assert!(use_code(first, secret).unwrap(), "{file}");
+            assert!(!use_code(second, secret).unwrap(), "{file}");
+            assert_eq!(progress().unwrap(), Progress::Authorized);
+            assert_eq!(read(PENDING), json!([]));
+            assert_eq!(load_phones().unwrap().len(), 2 + round);
+        }
+        // A completed use is not applied again.
+        assert!(remove_phone(&key(12), None).unwrap());
+        assert!(!relay(12, Some(4)));
+        assert_eq!(load_phones().unwrap().len(), 3);
+        assert!(!fs::read_to_string(dir().join(USED)).unwrap().contains(&key(4)));
+    });
+}
+
+#[test]
+fn f1_state_unfinished_use_is_dropped_by_a_full_reset() {
+    isolated(|| {
+        save_config(&computer()).unwrap();
+        issue_direct(2);
+        let obstacle = block_writes(PHONES);
+        let payload = json!({"bind_secret": key(2)}).to_string();
+        assert!(authorize_phone_key(&key(10), payload.as_bytes(), Channel::Direct).is_err());
+        assert_eq!(read(USED)[0]["applied"], false);
+        fs::remove_dir(obstacle).unwrap();
+        clear_all().unwrap();
+        assert!(!exists().unwrap());
+        assert!(!direct(10, Some(2)));
+    });
+}
+
+#[test]
+fn f1_state_only_a_real_unbinding_asks_to_pair_again() {
+    assert!(revoked_message(true).contains("yu cloud pair"));
+    let late = revoked_message(false);
+    assert!(!late.contains("pair") && !late.contains("unbound"));
 }
 
 fn context(config: Config) -> Arc<Ctx> {
@@ -409,7 +570,7 @@ fn f1_state_relay_401_removes_only_the_rejected_binding() {
             save_config(&old).unwrap();
             seed(PHONES, &phones);
             issue_direct(2);
-            issue_secret(Channel::Cloud, &[3; 32]).unwrap();
+            issue_cloud(3);
             let identity = read(IDENTITY);
             let unbound = json!({"status": "unbound"});
             assert_eq!(stay_connected(&context(old.clone())).await.unwrap(), unbound);
@@ -426,7 +587,7 @@ fn f1_state_relay_401_removes_only_the_rejected_binding() {
             new.device_id = "D2".into();
             save_config(&new).unwrap();
             seed(PHONES, &phones);
-            issue_secret(Channel::Cloud, &[4; 32]).unwrap();
+            issue_cloud(4);
             let before = (read(CLOUD), read(PHONES), read(PENDING), read(IDENTITY));
             assert_eq!(stay_connected(&context(old)).await.unwrap(), unbound);
             assert_eq!((read(CLOUD), read(PHONES), read(PENDING), read(IDENTITY)), before);
@@ -491,7 +652,7 @@ fn f1_state_real_handshakes_pass_their_own_channel() {
             use Channel::{Cloud, Direct};
 
             issue_direct(2);
-            issue_secret(Cloud, &[3; 32]).unwrap();
+            issue_cloud(3);
             let pending = read(PENDING);
             assert_eq!(shake(&ctx, &a.private, &computer, Cloud, Some(2)).await, refused);
             assert_eq!(shake(&ctx, &a.private, &computer, Direct, Some(3)).await, refused);

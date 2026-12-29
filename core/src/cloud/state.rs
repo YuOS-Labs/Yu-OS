@@ -24,6 +24,11 @@ const IDENTITY: &str = "identity.json";
 const CLOUD: &str = "cloud.json";
 const PHONES: &str = "phones.json";
 const PENDING: &str = "pending.json";
+/// Which phone used which pairing secret: lets an interrupted authorization be
+/// completed and tells a waiting command about its own QR code.
+const USED: &str = "used_secrets.json";
+/// Keeps a use long enough for the waiting command to see it after expiry.
+const USED_GRACE_SECS: u64 = 60;
 /// Held identity and binding together before version 2; only ever removed.
 const LEGACY_CONFIG: &str = "config.json";
 
@@ -91,13 +96,22 @@ struct PendingSecret {
     expires_at: u64,
 }
 
+#[derive(Serialize, Deserialize)]
+struct UsedSecret {
+    secret_sha256: String,
+    via: Channel,
+    expires_at: u64,
+    phone: String,
+    used_at: u64,
+    /// Whether `phones.json` and `pending.json` already reflect this use.
+    applied: bool,
+}
+
 /// What became of a pairing secret shown in a cloud QR code.
 #[derive(Debug, PartialEq)]
 pub(super) enum Progress {
     Waiting,
     Authorized,
-    /// Used, but no phone holds a cloud authorization.
-    Spent,
 }
 
 /// The identity and cloud binding together, or `None` without a binding.
@@ -179,22 +193,26 @@ pub(super) fn save_config(config: &Config) -> Result<(), String> {
     })
 }
 
-/// Makes `secret` the only valid pairing secret of its channel and returns when
-/// it expires. Only its digest is stored.
-pub(super) fn issue_secret(channel: Channel, secret: &[u8; 32]) -> Result<u64, String> {
+/// Makes `secret` the only valid direct pairing secret and returns when it
+/// expires. Only its digest is stored.
+pub(super) fn issue_direct_secret(secret: &[u8; 32]) -> Result<u64, String> {
+    locked(|| issue(Channel::Direct, secret))
+}
+
+/// Like [`issue_direct_secret`] for the cloud binding `device_id`. Refuses a
+/// server response that arrives after the computer was bound under another id.
+pub(super) fn issue_cloud_secret(device_id: &str, secret: &[u8; 32]) -> Result<u64, String> {
     locked(|| {
-        let now = now();
-        let expires_at = now + channel.pairing_ttl_secs();
-        let mut pending = read_pending()?;
-        pending.retain(|entry| entry.expires_at > now && entry.via != channel);
-        pending.push(PendingSecret { secret_sha256: digest(secret), via: channel, expires_at });
-        write(PENDING, &pending)?;
-        Ok(expires_at)
+        if !is_bound_to(device_id)? {
+            return Err("this computer's cloud binding changed; run the command again".into());
+        }
+        issue(Channel::Cloud, secret)
     })
 }
 
-/// Follows a cloud pairing secret issued for `device_id`. Fails once the
-/// binding is gone or a newer QR code has replaced this one.
+/// Follows a cloud pairing secret issued for `device_id`. Only a phone that
+/// used this very secret counts. Fails once the binding is gone, a newer QR
+/// code has replaced this one or that phone was removed again.
 pub(super) fn cloud_progress(
     device_id: &str,
     secret: &[u8; 32],
@@ -205,17 +223,25 @@ pub(super) fn cloud_progress(
             return Err("this computer is no longer bound; run `yu cloud pair`".into());
         }
         let digest = digest(secret);
-        let pending = read_pending()?;
+        if let Some(used) = read_used()?.into_iter().find(|used| used.secret_sha256 == digest) {
+            let authorized = read_phones()?
+                .iter()
+                .any(|phone| phone.public_key == used.phone && phone.may_connect(Channel::Cloud));
+            return if authorized {
+                Ok(Progress::Authorized)
+            } else {
+                Err("the phone's authorization was removed".into())
+            };
+        }
         // Another command may already have dropped an expired secret, which
-        // must not be mistaken for a used one.
-        if now() >= expires_at || pending.iter().any(|entry| entry.secret_sha256 == digest) {
-            return Ok(Progress::Waiting);
+        // must not be mistaken for a replaced one.
+        if now() >= expires_at
+            || read_pending()?.iter().any(|entry| entry.secret_sha256 == digest)
+        {
+            Ok(Progress::Waiting)
+        } else {
+            Err("a newer QR code replaced this one".into())
         }
-        if pending.iter().any(|entry| entry.via == Channel::Cloud) {
-            return Err("a newer QR code replaced this one".into());
-        }
-        let authorized = read_phones()?.iter().any(|phone| phone.may_connect(Channel::Cloud));
-        Ok(if authorized { Progress::Authorized } else { Progress::Spent })
     })
 }
 
@@ -233,39 +259,35 @@ pub(super) fn authorize_phone_key(
         .filter(|secret| secret.len() == 32)
         .map(|secret| digest(&secret));
     locked(|| {
-        let mut phones = read_phones()?;
-        let known = phones.iter().position(|entry| entry.public_key == phone);
-        let allowed = known.is_some_and(|index| phones[index].may_connect(source));
+        let phones = read_phones()?;
+        let known = phones.iter().find(|entry| entry.public_key == phone);
+        let allowed = known.is_some_and(|entry| entry.may_connect(source));
         let Some(secret) = secret else { return Ok(allowed) };
 
         let now = now();
-        let mut pending = read_pending()?;
-        pending.retain(|entry| entry.expires_at > now);
-        let Some(used) =
-            pending.iter().position(|entry| entry.via == source && entry.secret_sha256 == secret)
-        else {
+        let pending = read_pending()?;
+        let Some(entry) = pending.iter().find(|entry| {
+            entry.via == source && entry.secret_sha256 == secret && entry.expires_at > now
+        }) else {
             return Ok(allowed);
         };
         if known.is_none() && phones.len() >= MAX_PHONES {
             return Ok(false);
         }
-        // Use the secret up first: an interruption between the two writes then
-        // costs a new QR code instead of leaving a used secret valid.
-        pending.remove(used);
-        write(PENDING, &pending)?;
-        match known {
-            Some(index) if phones[index].via.contains(&source) => return Ok(true),
-            Some(index) => {
-                phones[index].via.push(source);
-                phones[index].via.sort();
-            }
-            None => phones.push(Phone {
-                public_key: phone.to_string(),
-                via: vec![source],
-                added_at: now,
-            }),
-        }
-        write_phones(phones)?;
+        // This one write decides which phone gets the secret. If a later write
+        // fails, the next operation completes it before doing anything else.
+        let mut used = read_used()?;
+        used.retain(|used| used.expires_at + USED_GRACE_SECS > now);
+        used.push(UsedSecret {
+            secret_sha256: secret,
+            via: source,
+            expires_at: entry.expires_at,
+            phone: phone.to_string(),
+            used_at: now,
+            applied: false,
+        });
+        write(USED, &used)?;
+        apply_used()?;
         Ok(true)
     })
 }
@@ -318,7 +340,7 @@ pub(super) fn abandon_cloud_pairing(device_id: &str, secret: &[u8; 32]) -> Resul
 /// Whether any binding file is left, including one from an older version.
 pub(super) fn exists() -> Result<bool, String> {
     snapshot(|| {
-        Ok([IDENTITY, CLOUD, PHONES, PENDING, LEGACY_CONFIG]
+        Ok([IDENTITY, CLOUD, PHONES, PENDING, USED, LEGACY_CONFIG]
             .iter()
             .any(|file| dir().join(file).exists()))
     })
@@ -326,9 +348,10 @@ pub(super) fn exists() -> Result<bool, String> {
 
 /// Forgets the identity, the binding, all phones and unused pairing secrets.
 pub(super) fn clear_all() -> Result<(), String> {
-    locked(|| {
+    with_lock(|| {
+        // Uses go first, so that none is applied again after an interruption.
         // The identity goes last, so an interrupted run can be repeated.
-        [PHONES, PENDING, CLOUD, LEGACY_CONFIG, IDENTITY].into_iter().try_for_each(remove)
+        [USED, PHONES, PENDING, CLOUD, LEGACY_CONFIG, IDENTITY].into_iter().try_for_each(remove)
     })
 }
 
@@ -372,6 +395,53 @@ fn read_pending() -> Result<Vec<PendingSecret>, String> {
         .collect()
 }
 
+fn read_used() -> Result<Vec<UsedSecret>, String> {
+    Ok(read(USED)?.unwrap_or_default())
+}
+
+fn issue(channel: Channel, secret: &[u8; 32]) -> Result<u64, String> {
+    let now = now();
+    let expires_at = now + channel.pairing_ttl_secs();
+    let mut pending = read_pending()?;
+    pending.retain(|entry| entry.expires_at > now && entry.via != channel);
+    pending.push(PendingSecret { secret_sha256: digest(secret), via: channel, expires_at });
+    write(PENDING, &pending)?;
+    Ok(expires_at)
+}
+
+/// Brings the phones and pending secrets up to date with recorded uses. Safe
+/// to repeat: no other operation runs while a use is not applied.
+fn apply_used() -> Result<(), String> {
+    let mut used = read_used()?;
+    if used.iter().all(|used| used.applied) {
+        return Ok(());
+    }
+    let before = read_phones()?;
+    let mut phones = before.clone();
+    let mut pending = read_pending()?;
+    for used in used.iter_mut().filter(|used| !used.applied) {
+        match phones.iter_mut().find(|phone| phone.public_key == used.phone) {
+            Some(phone) if phone.via.contains(&used.via) => {}
+            Some(phone) => {
+                phone.via.push(used.via);
+                phone.via.sort();
+            }
+            None => phones.push(Phone {
+                public_key: used.phone.clone(),
+                via: vec![used.via],
+                added_at: used.used_at,
+            }),
+        }
+        pending.retain(|entry| entry.secret_sha256 != used.secret_sha256);
+        used.applied = true;
+    }
+    if phones != before {
+        write_phones(phones)?;
+    }
+    write(PENDING, &pending)?;
+    write(USED, &used)
+}
+
 /// Clears `cloud.json` last, so that an interrupted run is repeated on the
 /// server's next rejection.
 fn clear_cloud() -> Result<(), String> {
@@ -407,7 +477,15 @@ fn digest(secret: &[u8]) -> String {
     hex::encode(Sha256::digest(secret))
 }
 
+/// Runs `operation` under the lock, after completing an interrupted one.
 fn locked<T>(operation: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    with_lock(|| {
+        apply_used()?;
+        operation()
+    })
+}
+
+fn with_lock<T>(operation: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     let dir = dir();
     crate::storage::ensure_private_dir(&dir)
         .map_err(|error| format!("secure {}: {error}", dir.display()))?;

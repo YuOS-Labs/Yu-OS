@@ -15,11 +15,12 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::yuosd::routes::Command;
-use state::{load_config, save_config, Channel, Progress};
+use state::{load_config, save_config, Progress};
 
 /// Set by release builds; other builds pass `--server`.
 const DEFAULT_SERVER: Option<&str> = option_env!("YUOS_CLOUD_SERVER");
 const SERVICE: &str = "yuos-cloud.service";
+const PAIRING_EXPIRED: &str = "pairing expired; run the command again";
 const NOISE_IK: &str = "Noise_IK_25519_ChaChaPoly_SHA256";
 
 /// This computer's identity together with its cloud binding.
@@ -132,12 +133,14 @@ async fn pair(args: &[String]) -> Result<Value, String> {
     };
     save_config(&config)?;
     let result = authorize(&config, &pairing_id, &secret, json_events).await;
-    if result.is_err() {
-        if let Err(error) = state::abandon_cloud_pairing(&config.device_id, &secret) {
-            eprintln!("yu cloud: remove the failed binding: {error}");
-        }
+    if matches!(&result, Ok(value) if value["status"] == "authorized") {
+        return result;
     }
-    result
+    if let Err(error) = state::abandon_cloud_pairing(&config.device_id, &secret) {
+        eprintln!("yu cloud: remove the failed binding: {error}");
+    }
+    // Claimed, but no phone completed the handshake in time.
+    result.and(Err(PAIRING_EXPIRED.into()))
 }
 
 async fn authorize_phone(args: &[String]) -> Result<Value, String> {
@@ -167,7 +170,7 @@ async fn authorize(
     secret: &[u8; 32],
     json_events: bool,
 ) -> Result<Value, String> {
-    let expires_at = state::issue_secret(Channel::Cloud, secret)?;
+    let expires_at = state::issue_cloud_secret(&config.device_id, secret)?;
     let progress = || state::cloud_progress(&config.device_id, secret, expires_at);
     let uri = format!("yuos://bind?p={pairing_id}&k={}&t={}", config.public_key, b64(secret));
     if json_events {
@@ -194,7 +197,7 @@ async fn authorize(
             break;
         }
         if status["expired"].as_bool() == Some(true) || now() >= expires_at {
-            return Err("pairing expired; run the command again".into());
+            return Err(PAIRING_EXPIRED.into());
         }
         progress()?;
         tokio::time::sleep(Duration::from_secs(2)).await;
@@ -212,18 +215,15 @@ async fn authorize(
     }
     let _ = command("systemctl", &["--user", "start", SERVICE]);
 
-    let mut status = "claimed";
-    while now() < expires_at {
+    let status = loop {
+        // Read before the check, so that a use just before expiry is seen.
+        let expired = now() >= expires_at;
         match progress()? {
-            Progress::Waiting => {}
-            Progress::Authorized => {
-                status = "authorized";
-                break;
-            }
-            Progress::Spent => break,
+            Progress::Authorized => break "authorized",
+            Progress::Waiting if expired => break "claimed",
+            Progress::Waiting => tokio::time::sleep(Duration::from_secs(1)).await,
         }
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }
+    };
     Ok(json!({
         "status": status,
         "name": config.name,
@@ -344,10 +344,13 @@ fn unb64(text: &str) -> Option<Vec<u8>> {
 }
 
 fn now() -> u64 {
-    SystemTime::now()
+    let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_secs())
-        .unwrap_or(0)
+        .unwrap_or(0);
+    #[cfg(test)]
+    let now = now + tests::CLOCK_AHEAD.load(std::sync::atomic::Ordering::SeqCst);
+    now
 }
 
 #[cfg(test)]
