@@ -742,8 +742,8 @@ original execution/conversation evidence remains owner-readable.
 
 Upgrade `yu`, `yuosd` and `yuos-agentd` together for private worker protocol
 21, which adds bounded background Job submission from a foreground Agent.
-The native Agent bridge/UI use presentation protocol 4 and must remain
-paired. The release-security policy records these same generations; a mixed
+The native Agent bridge/UI use presentation protocol 6 and must remain
+paired. The release-security policy must record these same generations; a mixed
 cohort fails closed. Workspace deletion revokes sharing, stops related
 automatic work and cancels associated Jobs without deleting original files,
 goals or evidence. Unconfirmed resource retirement remains visible as pending.

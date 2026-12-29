@@ -210,7 +210,8 @@ pub enum Message {
     ExternalAgentsFetched(Result<Vec<yuos_agent_protocol::ExternalAgentInfo>, String>),
     ExternalSessionsFetched(Result<Vec<yuos_agent_protocol::ExternalSession>, String>, Option<String>),
     ExternalEvent(String, yuos_agent_protocol::ExternalEvent),
-    ExternalPermission(String, Option<String>),
+    ExternalPermission(external::approval::Answer),
+    ExternalApproval(external::approval::Message),
     ExternalSelectModel(String),
     ExternalSelectMode(String),
     ExternalRemoveQueued(String),
@@ -906,17 +907,34 @@ impl Application for App {
             }
             Message::ExternalEvent(id, event) => {
                 let active = self.active_session().and_then(|session| session.external_id()) == Some(id.as_str());
-                if self.sessions.apply_external(&id, event) && active {
-                    self.snap_bottom()
+                let applied = self.sessions.apply_external(&id, event);
+                let read = self.read_approvals(&id);
+                if applied && active {
+                    Task::batch([self.snap_bottom(), read])
                 } else {
-                    Task::none()
+                    read
                 }
             }
-            Message::ExternalPermission(request_id, option_id) => self.external_action(
-                reqwest::Method::POST,
-                "permission".into(),
-                Some(external::permission_decision(&request_id, option_id.as_deref())),
-            ),
+            Message::ExternalPermission(answer) => {
+                let Some(endpoint) = self.bridge.endpoint().cloned() else {
+                    self.error = Some(fl!("bridge-offline"));
+                    return Task::none();
+                };
+                let external = self.sessions.external_mut(&answer.card.session);
+                let Some(decision) = external.and_then(|external| external.decide(&answer)) else {
+                    return Task::none();
+                };
+                Task::perform(external::approval::submit(endpoint, answer.card, decision), |message| {
+                    cosmic::Action::App(Message::ExternalApproval(message))
+                })
+            }
+            Message::ExternalApproval(message) => {
+                let session = message.session().to_owned();
+                if let Some(external) = self.sessions.external_mut(&session) {
+                    external.update_approval(message);
+                }
+                self.read_approvals(&session)
+            }
             Message::ExternalSelectModel(value) => {
                 self.external_menu = None;
                 self.external_action(
@@ -3711,6 +3729,20 @@ impl App {
             },
             |result| cosmic::Action::App(Message::ExternalSessionsFetched(result.map_err(|error| format!("{error:#}")), None)),
         )
+    }
+
+    /// Read the operations that the cards of `session` still miss.
+    fn read_approvals(&mut self, session: &str) -> Task<Message> {
+        let (Some(endpoint), Some(external)) =
+            (self.bridge.endpoint().cloned(), self.sessions.external_mut(session))
+        else {
+            return Task::none();
+        };
+        Task::batch(external.approvals_to_read().into_iter().map(|card| {
+            Task::perform(external::approval::load(endpoint.clone(), card), |message| {
+                cosmic::Action::App(Message::ExternalApproval(message))
+            })
+        }))
     }
 
     /// POST/DELETE a sub-path of the active external session.

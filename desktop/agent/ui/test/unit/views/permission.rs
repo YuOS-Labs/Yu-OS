@@ -1,9 +1,13 @@
 use super::{App, Message, fl};
-use crate::{external::PendingPermission, session::SessionState};
-use serde_json::json;
+use crate::external::approval::{Answer as Sent, Body, Card, Failure, Message as Approval, Operation, load, submit, visible};
+use crate::external::{ExternalState, PendingPermission};
+use crate::session::SessionState;
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use yuos_agent_protocol::{
-    ExternalEvent, ExternalPermissionOption, ExternalPermissionRequest, ExternalReview,
-    ExternalReviewReason, external_operation_sha256,
+    BridgeEndpoint, CURRENT_PROTOCOL_VERSION, ExternalEvent, ExternalPermissionDetails,
+    ExternalPermissionOption, ExternalPermissionRequest, ExternalReview, ExternalReviewReason,
+    ProtocolVersion, external_operation_sha256,
 };
 
 const SESSION: &str = "aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -84,9 +88,9 @@ fn answers(card: &PendingPermission) -> Vec<Answer> {
     App::permission_answers(card)
         .into_iter()
         .map(|(label, _, message)| match message {
-            Message::ExternalPermission(id, option) => {
-                assert_eq!(id, card.request_id);
-                (label, option)
+            Message::ExternalPermission(answer) => {
+                assert_eq!(answer.card.request_id, card.request_id);
+                (label, answer.option_id)
             }
             other => panic!("unexpected permission button message: {other:?}"),
         })
@@ -134,7 +138,6 @@ fn permission_phone_keeps_a_separate_decline_or_the_agents_explicit_refusal() {
 }
 
 #[test]
-#[ignore = "F-3 offer Allow once after reviewing the complete phone operation"]
 fn permission_verified_phone_offers_allow_once_and_an_independent_decline() {
     let mut state = sessions();
     send(&mut state, SESSION, phone(REQUEST));
@@ -191,7 +194,6 @@ fn permission_phone_cannot_exceed_any_review_limit_even_with_a_matching_digest()
 }
 
 #[test]
-#[ignore = "F-3 offer Allow once at the inclusive phone review limits"]
 fn permission_phone_at_all_five_limits_is_still_reviewable() {
     let title = "é".repeat(512);
     let body = BODY
@@ -237,7 +239,6 @@ fn permission_updated_command_with_the_previous_digest_loses_allow() {
 }
 
 #[test]
-#[ignore = "F-3 restore Allow once for the verified replacement operation"]
 fn permission_updated_command_with_its_own_digest_allows_and_keeps_explicit_refusal() {
     let mut state = sessions();
     let mut request = phone(REQUEST);
@@ -348,4 +349,455 @@ fn permission_resolved_and_reset_remove_only_the_target_sessions_pending_request
     let other = only_card(&state, OTHER);
     assert_eq!(other.request_id, REQUEST);
     assert_eq!(answers(other), before);
+}
+
+// ------------------------------------------------ reading, showing, answering
+
+fn external(state: &mut SessionState) -> &mut ExternalState {
+    state.external_mut(SESSION).unwrap()
+}
+
+/// A request to review on the computer, and the whole operation behind it.
+fn computer(title: &str, body: &str, reason: ExternalReviewReason) -> (ExternalPermissionRequest, ExternalPermissionDetails) {
+    let mut request = with_body(title, body.into());
+    request.review = ExternalReview::Computer;
+    request.review_reason = vec![reason];
+    request.operation_json = None;
+    let details = ExternalPermissionDetails {
+        request_id: request.request_id.clone(),
+        review: request.review,
+        review_reason: request.review_reason.clone(),
+        operation_json: Some(body.into()),
+        operation_sha256: request.operation_sha256.clone(),
+    };
+    (request, details)
+}
+
+fn read_one(state: &mut SessionState) -> Card {
+    let cards = external(state).approvals_to_read();
+    let [card] = cards.as_slice() else { panic!("expected one read: {cards:?}") };
+    card.clone()
+}
+
+fn loaded(state: &mut SessionState, card: &Card, result: Result<ExternalPermissionDetails, Failure>) {
+    external(state).update_approval(Approval::Loaded(card.clone(), result));
+}
+
+fn answered(state: &mut SessionState, card: &Card, result: Result<(), Failure>) {
+    external(state).update_approval(Approval::Answered(card.clone(), result));
+}
+
+fn settle(state: &mut SessionState) {
+    external(state).permissions.iter_mut().for_each(PendingPermission::settle);
+}
+
+/// What pressing the button for `option` on the card at `index` sends.
+fn press(state: &SessionState, index: usize, option: Option<&str>) -> Sent {
+    App::permission_answers(&cards(state, SESSION)[index])
+        .into_iter()
+        .find_map(|(_, _, message)| match message {
+            Message::ExternalPermission(answer) if answer.option_id.as_deref() == option => Some(answer),
+            _ => None,
+        })
+        .expect("the card offers this answer")
+}
+
+fn shown(card: &PendingPermission) -> &Operation {
+    let Body::Shown(operation) = &card.body else { panic!("nothing to review: {:?}", card.body) };
+    operation
+}
+
+fn can_allow(state: &SessionState) -> bool {
+    answers(&cards(state, SESSION)[0]).iter().any(|(_, id)| id.as_deref() == Some("once"))
+}
+
+fn field(name: &str, value: &str) -> (String, String) {
+    (name.into(), value.into())
+}
+
+#[test]
+fn permission_computer_full_text_replaces_the_shortened_title_and_allows_its_digest() {
+    let title = "t".repeat(2000);
+    let body = BODY.replace("Run command", &title).replace("git status", &"x".repeat(40 * 1024));
+    let preview = format!("{}…", "t".repeat(1021));
+    let (request, details) = computer(&preview, &body, ExternalReviewReason::TooLong);
+    let mut state = sessions();
+    send(&mut state, SESSION, request);
+    let card = read_one(&mut state);
+    assert!(external(&mut state).approvals_to_read().is_empty(), "one read per card");
+    assert!(!can_allow(&state));
+    loaded(&mut state, &card, Ok(details));
+
+    let shown_card = only_card(&state, SESSION);
+    assert_eq!(shown_card.heading(), title);
+    let operation = shown(shown_card);
+    assert_eq!(operation.fields[0], field("input.command", &"x".repeat(40 * 1024)));
+    assert_eq!(operation.fields[1], field("input.cwd", "/home/me/project"));
+    assert!(!operation.incomplete);
+    settle(&mut state);
+    let allow = press(&state, 0, Some("once"));
+    assert_eq!(
+        external(&mut state).decide(&allow),
+        Some(json!({"request_id": REQUEST, "option_id": "once", "operation_sha256": external_operation_sha256(&body)}))
+    );
+}
+
+#[test]
+fn permission_incomplete_operations_say_so_list_every_value_and_can_be_allowed() {
+    let repeated = r#"{"tool_call_id":"","kind":"","title":"Run command","fields":[{"name":"input.b","value":""},{"name":"location","value":"/a"},{"name":"location","value":"/a"}]}"#;
+    for (body, reason, fields) in [
+        (NO_FIELDS, ExternalReviewReason::MissingDetails, vec![]),
+        (repeated, ExternalReviewReason::MissingToolCall, vec![field("input.b", ""), field("location", "/a"), field("location", "/a")]),
+    ] {
+        let mut state = sessions();
+        let (request, details) = computer("Run command", body, reason);
+        send(&mut state, SESSION, request);
+        let card = read_one(&mut state);
+        loaded(&mut state, &card, Ok(details));
+        let operation = shown(only_card(&state, SESSION));
+        assert!(operation.incomplete);
+        assert_eq!(operation.fields, fields);
+        assert_allow_and_refusal(only_card(&state, SESSION), decline());
+    }
+}
+
+#[test]
+fn permission_full_text_that_is_not_the_requested_operation_can_only_be_read_again() {
+    let body = BODY.replace("git status", &"x".repeat(40 * 1024));
+    let (request, good) = computer("Run command", &body, ExternalReviewReason::TooLong);
+    let other = body.replace("/home/me/project", "/home/me/other");
+    let bad = [
+        ExternalPermissionDetails { operation_json: Some(other.clone()), ..good.clone() },
+        ExternalPermissionDetails { operation_sha256: external_operation_sha256(&other), operation_json: Some(other), ..good.clone() },
+        ExternalPermissionDetails { request_id: "second".into(), ..good.clone() },
+        ExternalPermissionDetails { review: ExternalReview::Phone, ..good.clone() },
+        ExternalPermissionDetails { operation_json: None, ..good.clone() },
+    ];
+    let mut state = sessions();
+    send(&mut state, SESSION, request);
+    let mut card = read_one(&mut state);
+    for result in bad.into_iter().map(Ok).chain([Err(Failure::Unknown("offline".into()))]) {
+        loaded(&mut state, &card, result);
+        assert_eq!(answers(only_card(&state, SESSION)), [decline()]);
+        assert!(matches!(only_card(&state, SESSION).body, Body::Failed(_)));
+        assert!(external(&mut state).approvals_to_read().is_empty(), "only the user retries");
+        external(&mut state).update_approval(Approval::Retry(card.clone()));
+        card = read_one(&mut state);
+    }
+    loaded(&mut state, &card, Ok(good));
+    assert!(can_allow(&state));
+
+    let (request, details) = computer("Read file", &body, ExternalReviewReason::TooLong);
+    send(&mut state, SESSION, request);
+    let card = read_one(&mut state);
+    loaded(&mut state, &card, Ok(details));
+    assert!(!can_allow(&state), "a title that is no preview of the full one");
+}
+
+#[test]
+fn permission_late_full_text_and_failures_do_not_touch_a_changed_or_replayed_card() {
+    let body = BODY.replace("git status", &"x".repeat(40 * 1024));
+    let (request, details) = computer("Run command", &body, ExternalReviewReason::TooLong);
+    let mut state = sessions();
+    send(&mut state, SESSION, request.clone());
+    let old = read_one(&mut state);
+    let (changed, _) = computer("Run command", &body.replace("/home/me/project", "/"), ExternalReviewReason::TooLong);
+    send(&mut state, SESSION, changed);
+    loaded(&mut state, &old, Ok(details.clone()));
+    assert!(!can_allow(&state));
+    let current = read_one(&mut state);
+    assert_ne!(old, current);
+
+    for result in [Err(Failure::NotPending), Err(Failure::Unknown("late".into()))] {
+        loaded(&mut state, &old, result);
+        assert_eq!(only_card(&state, SESSION).body, Body::Reading);
+    }
+    emit(&mut state, SESSION, ExternalEvent::Reset);
+    send(&mut state, SESSION, request);
+    loaded(&mut state, &current, Ok(details.clone()));
+    assert!(!can_allow(&state), "the replayed card reads for itself");
+    let replayed = read_one(&mut state);
+    loaded(&mut state, &replayed, Ok(details));
+    assert!(can_allow(&state));
+    let gone = read_one_after_retry(&mut state, &replayed);
+    assert!(gone.is_none(), "a shown card needs no retry");
+}
+
+fn read_one_after_retry(state: &mut SessionState, card: &Card) -> Option<Card> {
+    external(state).update_approval(Approval::Retry(card.clone()));
+    external(state).approvals_to_read().pop()
+}
+
+#[test]
+fn permission_a_card_that_is_gone_when_read_disappears_with_a_notice() {
+    let (request, _) = computer("Run command", NO_FIELDS, ExternalReviewReason::MissingDetails);
+    let mut state = sessions();
+    send(&mut state, SESSION, request);
+    let card = read_one(&mut state);
+    loaded(&mut state, &card, Err(Failure::NotPending));
+    assert!(cards(&state, SESSION).is_empty());
+    assert_eq!(external(&mut state).notice, Some(fl!("external-approval-handled")));
+    external(&mut state).update_approval(Approval::Dismiss(SESSION.into()));
+    assert_eq!(external(&mut state).notice, None);
+}
+
+#[test]
+fn permission_control_characters_are_written_out_only_for_display() {
+    assert_eq!(visible("a\tb\nc"), "a\tb\nc");
+    assert_eq!(visible("\u{1b}[2K\r\u{7f}\u{85}"), r"\u{001B}[2K\u{000D}\u{007F}\u{0085}");
+    for ch in ['\u{61c}', '\u{200e}', '\u{200f}', '\u{202a}', '\u{202e}', '\u{2066}', '\u{2069}'] {
+        assert_eq!(visible(&format!("x{ch}")), format!("x\\u{{{:04X}}}", ch as u32));
+    }
+    let body = BODY
+        .replace("Run command", r"Run \u202ecommand")
+        .replace("git status", r"git\r\u001b[2Kstatus\n\tend")
+        .replace("input.cwd", r"input.\u2066cwd");
+    let mut request = with_body("Run \u{202e}command", body.clone());
+    request.options[0].name = "Allow\u{202e} once".into();
+    let mut state = sessions();
+    send(&mut state, SESSION, request);
+    let card = only_card(&state, SESSION);
+    assert_eq!(card.heading(), r"Run \u{202E}command");
+    assert_eq!(shown(card).fields, [
+        field("input.command", "git\\u{000D}\\u{001B}[2Kstatus\n\tend"),
+        field(r"input.\u{2066}cwd", "/home/me/project"),
+    ]);
+    assert_eq!(answers(card)[0].0, r"Allow\u{202E} once");
+    let allow = press(&state, 0, Some("once"));
+    assert_eq!(allow.operation_sha256, Some(external_operation_sha256(&body)));
+}
+
+#[test]
+fn permission_only_the_first_press_on_the_current_card_sends_a_decision() {
+    let mut state = sessions();
+    send(&mut state, SESSION, phone(REQUEST));
+    send(&mut state, SESSION, phone("second"));
+    let early = press(&state, 0, Some("once"));
+    assert_eq!(external(&mut state).decide(&early), None, "the card has only just appeared");
+    settle(&mut state);
+    let stale = press(&state, 0, Some("once"));
+    let stale_decline = press(&state, 0, None);
+    let mut changed = with_body("Run command", BODY.replace("git status", "git push"));
+    changed.options.push(refusal("no", "No thanks"));
+    send(&mut state, SESSION, changed);
+    settle(&mut state);
+    assert_eq!(external(&mut state).decide(&stale), None);
+    assert_eq!(external(&mut state).decide(&stale_decline), None);
+
+    let refuse = press(&state, 0, Some("no"));
+    let allow = press(&state, 0, Some("once"));
+    let mut forged = allow.clone();
+    forged.operation_sha256 = Some(DIGEST.into());
+    assert_eq!(external(&mut state).decide(&forged), None);
+    forged.operation_sha256 = None;
+    assert_eq!(external(&mut state).decide(&forged), None);
+    assert_eq!(
+        external(&mut state).decide(&allow),
+        Some(json!({"request_id": REQUEST, "option_id": "once", "operation_sha256": UPDATED_DIGEST}))
+    );
+    assert_eq!(external(&mut state).decide(&allow), None, "pressed twice");
+    assert_eq!(external(&mut state).decide(&refuse), None, "already answering");
+
+    answered(&mut state, &allow.card, Ok(()));
+    assert_eq!(only_card(&state, SESSION).request_id, "second");
+    let moved = press(&state, 0, Some("once"));
+    assert_eq!(external(&mut state).decide(&moved), None, "a double click must not reach the next card");
+    let refuse = press(&state, 0, None);
+    assert_eq!(external(&mut state).decide(&refuse), Some(json!({"request_id": "second", "option_id": null})));
+}
+
+#[test]
+fn permission_an_option_id_shared_with_an_allowance_is_no_refusal() {
+    let mut request = phone(REQUEST);
+    request.options.push(refusal("once", "Reject"));
+    request.operation_json = None;
+    assert_decline_only(request);
+}
+
+#[test]
+fn permission_failed_answers_follow_the_error_and_stay_with_their_card() {
+    let sent = |state: &mut SessionState| {
+        send(state, SESSION, phone(REQUEST));
+        send(state, SESSION, phone("second"));
+        settle(state);
+        let answer = press(state, 0, Some("once"));
+        assert!(external(state).decide(&answer).is_some());
+        answer.card
+    };
+    let mut state = sessions();
+    let card = sent(&mut state);
+    answered(&mut state, &card, Err(Failure::Changed));
+    assert!(!can_allow(&state));
+    assert_eq!(read_one(&mut state), card, "the operation is read again");
+
+    let mut state = sessions();
+    let card = sent(&mut state);
+    answered(&mut state, &card, Err(Failure::TooLong));
+    assert_eq!(answers(&cards(&state, SESSION)[0]), [decline()]);
+    assert_eq!(cards(&state, SESSION)[0].body, Body::TooLong);
+
+    let mut state = sessions();
+    let card = sent(&mut state);
+    answered(&mut state, &card, Err(Failure::Rejected("no such option".into())));
+    assert!(can_allow(&state) && !cards(&state, SESSION)[0].sending);
+    assert!(cards(&state, SESSION)[0].problem.as_ref().unwrap().contains("no such option"));
+
+    let mut state = sessions();
+    let card = sent(&mut state);
+    send(&mut state, SESSION, phone(REQUEST));
+    for late in [Failure::Changed, Failure::TooLong, Failure::Rejected("late".into())] {
+        answered(&mut state, &card, Err(late));
+        assert!(can_allow(&state) && cards(&state, SESSION)[0].problem.is_none());
+    }
+    answered(&mut state, &card, Err(Failure::NotPending));
+    assert_eq!(only_card(&state, SESSION).request_id, "second");
+    assert_eq!(external(&mut state).notice, Some(fl!("external-approval-handled")));
+    assert!(state.external_mut(OTHER).unwrap().notice.is_none());
+}
+
+#[test]
+fn permission_a_lost_reply_is_checked_and_never_sent_again() {
+    let lost = || {
+        let mut state = sessions();
+        send(&mut state, SESSION, phone(REQUEST));
+        settle(&mut state);
+        let answer = press(&state, 0, Some("once"));
+        assert!(external(&mut state).decide(&answer).is_some());
+        (state, answer.card)
+    };
+    let details = ExternalPermissionDetails {
+        request_id: REQUEST.into(), review: ExternalReview::Phone, review_reason: vec![],
+        operation_json: Some(BODY.into()), operation_sha256: DIGEST.into(),
+    };
+    // Still pending: the user decides whether to answer again.
+    let (mut state, card) = lost();
+    answered(&mut state, &card, Err(Failure::Unknown("reset".into())));
+    assert_eq!(read_one(&mut state), card);
+    loaded(&mut state, &card, Ok(details));
+    assert!(can_allow(&state) && !only_card(&state, SESSION).sending);
+    assert_eq!(only_card(&state, SESSION).problem, Some(fl!("external-approval-unconfirmed")));
+
+    // The bridge was unreachable for the check too; the new log no longer has the request.
+    let (mut state, card) = lost();
+    answered(&mut state, &card, Err(Failure::Unknown("reset".into())));
+    let check = read_one(&mut state);
+    loaded(&mut state, &check, Err(Failure::Unknown("refused".into())));
+    emit(&mut state, SESSION, ExternalEvent::Reset);
+    let check = read_one(&mut state);
+    assert_eq!((check.request_id.as_str(), check.serial), (REQUEST, 0));
+    loaded(&mut state, &check, Err(Failure::NotPending));
+    assert_eq!(external(&mut state).notice, Some(fl!("external-approval-handled")));
+
+    // The log restarted before the reply was lost.
+    let (mut state, card) = lost();
+    emit(&mut state, SESSION, ExternalEvent::Reset);
+    assert!(external(&mut state).approvals_to_read().is_empty());
+    answered(&mut state, &card, Err(Failure::Unknown("reset".into())));
+    assert_eq!(read_one(&mut state).serial, 0);
+}
+
+/// A bridge on the loopback that serves one reply per connection and returns
+/// the request it got. An empty reply drops the connection.
+async fn bridge(reply: String) -> (BridgeEndpoint, tokio::task::JoinHandle<String>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = BridgeEndpoint {
+        port: listener.local_addr().unwrap().port(),
+        token: "fixture-token".into(),
+        protocol_version: ProtocolVersion::CURRENT,
+        min_protocol_version: ProtocolVersion::CURRENT,
+    };
+    let served = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut request = Vec::new();
+        loop {
+            let text = String::from_utf8_lossy(&request).to_lowercase();
+            if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                let length = head.lines().find_map(|line| line.strip_prefix("content-length: "));
+                if body.len() >= length.map_or(0, |length| length.parse().unwrap()) {
+                    break;
+                }
+            }
+            assert_ne!(stream.read_buf(&mut request).await.unwrap(), 0);
+        }
+        stream.write_all(reply.as_bytes()).await.unwrap();
+        drop(stream);
+        let again = tokio::time::timeout(std::time::Duration::from_millis(300), listener.accept()).await;
+        assert!(again.is_err(), "the request was sent again");
+        String::from_utf8(request).unwrap()
+    });
+    (endpoint, served)
+}
+
+fn reply(status: &str, version: u16, body: &str) -> String {
+    format!(
+        "HTTP/1.1 {status}\r\nx-yuos-agent-protocol-version: {version}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+fn target(id: &str) -> Card {
+    Card { session: SESSION.into(), request_id: id.into(), serial: 7 }
+}
+
+#[tokio::test]
+async fn permission_full_text_is_read_from_the_versioned_local_route() {
+    let (_, details) = computer("Run command", NO_FIELDS, ExternalReviewReason::MissingDetails);
+    let body = serde_json::to_string(&details).unwrap();
+    let (endpoint, served) = bridge(reply("200 OK", CURRENT_PROTOCOL_VERSION, &body)).await;
+    let Approval::Loaded(card, Ok(got)) = load(endpoint, target("9f/2c")).await else { panic!("expected the details") };
+    assert_eq!((card, got), (target("9f/2c"), details));
+    let request = served.await.unwrap();
+    assert!(request.starts_with(&format!("GET /api/external-agents/sessions/{SESSION}/permissions/9f%2F2c HTTP/1.1")));
+    let head = request.to_lowercase();
+    assert!(head.contains("authorization: bearer fixture-token"));
+    assert!(head.contains(&format!("x-yuos-agent-protocol-version: {CURRENT_PROTOCOL_VERSION}")));
+
+    let (endpoint, _served) = bridge(reply("200 OK", CURRENT_PROTOCOL_VERSION - 1, &body)).await;
+    assert!(matches!(load(endpoint, target(REQUEST)).await, Approval::Loaded(_, Err(Failure::Unknown(_)))));
+}
+
+#[tokio::test]
+async fn permission_decisions_are_posted_once_and_errors_keep_their_meaning() {
+    let error = |status: &str, code: &str| {
+        reply(status, CURRENT_PROTOCOL_VERSION, &json!({"error": "fixture", "code": code}).to_string())
+    };
+    let cases = [
+        (reply("204 No Content", CURRENT_PROTOCOL_VERSION, ""), Ok(())),
+        (error("409 Conflict", "approval_changed"), Err(Failure::Changed)),
+        (error("409 Conflict", "approval_too_long"), Err(Failure::TooLong)),
+        (error("404 Not Found", "approval_not_pending"), Err(Failure::NotPending)),
+        (error("400 Bad Request", "invalid_request"), Err(Failure::Rejected("fixture".into()))),
+        (error("409 Conflict", "from_the_future"), Err(Failure::Rejected("409 Conflict".into()))),
+    ];
+    let decision = json!({"request_id": REQUEST, "option_id": "once", "operation_sha256": DIGEST});
+    for (reply, expected) in cases {
+        let (endpoint, served) = bridge(reply).await;
+        let Approval::Answered(card, result) = submit(endpoint, target(REQUEST), decision.clone()).await else {
+            panic!("expected an answer")
+        };
+        assert_eq!((card, result), (target(REQUEST), expected));
+        let request = served.await.unwrap();
+        assert!(request.starts_with(&format!("POST /api/external-agents/sessions/{SESSION}/permission HTTP/1.1")));
+        let (_, body) = request.split_once("\r\n\r\n").unwrap();
+        assert_eq!(serde_json::from_str::<Value>(body).unwrap(), decision);
+    }
+    let (endpoint, served) = bridge(String::new()).await;
+    let lost = submit(endpoint, target(REQUEST), decision).await;
+    assert!(matches!(lost, Approval::Answered(_, Err(Failure::Unknown(_)))));
+    served.await.unwrap();
+}
+
+#[test]
+fn permission_cards_build_in_every_state() {
+    let mut state = sessions();
+    let (request, _) = computer("Run command", NO_FIELDS, ExternalReviewReason::MissingDetails);
+    for mut request in [phone("a"), request, { let mut none = phone("c"); none.review = ExternalReview::None; none }] {
+        request.request_id.push('x');
+        send(&mut state, SESSION, request);
+    }
+    assert!(App::permission_cards(external(&mut state)).is_some());
+    emit(&mut state, SESSION, ExternalEvent::Reset);
+    assert!(App::permission_cards(external(&mut state)).is_none());
+    external(&mut state).notice = Some("Handled".into());
+    assert!(App::permission_cards(external(&mut state)).is_some());
 }

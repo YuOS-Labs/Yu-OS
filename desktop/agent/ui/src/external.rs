@@ -12,7 +12,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use yuos_agent_protocol::{
     BridgeEndpoint, ChatAttachment, ExternalAgentInfo, ExternalChoice, ExternalEvent,
-    ExternalPermissionOption, ExternalPrompt, ExternalSession, ToolCallView, ToolPhase,
+    ExternalPrompt, ExternalSession, ToolCallView, ToolPhase,
     ToolResultView,
 };
 
@@ -21,17 +21,12 @@ use crate::fl;
 use crate::presented;
 use crate::session::{ChatMessage, ChatRole, LocalSession};
 
+pub(crate) mod approval;
+pub(crate) use approval::PendingPermission;
+
 #[derive(serde::Deserialize)]
 struct Changes {
     cursor: String,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct PendingPermission {
-    pub(crate) request_id: String,
-    pub(crate) title: String,
-    /// The agent's own refusals; it may offer none.
-    pub(crate) options: Vec<ExternalPermissionOption>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -42,6 +37,10 @@ pub(crate) struct ExternalState {
     pub(crate) cwd: String,
     pub(crate) ready: bool,
     pub(crate) permissions: Vec<PendingPermission>,
+    /// Requests without a card whose last answer was not confirmed.
+    unconfirmed: Vec<String>,
+    /// What became of a permission request that has no card any more.
+    pub(crate) notice: Option<String>,
     pub(crate) queue: Vec<ExternalPrompt>,
     pub(crate) models: Vec<ExternalChoice>,
     pub(crate) model: Option<String>,
@@ -104,13 +103,14 @@ pub(crate) fn apply(session: &mut LocalSession, event: ExternalEvent) {
     match event {
         ExternalEvent::Reset => {
             let state = state(session);
-            let fresh = ExternalState {
+            let mut fresh = ExternalState {
                 id: state.id.clone(),
                 agent: state.agent.clone(),
                 agent_name: state.agent_name.clone(),
                 cwd: state.cwd.clone(),
                 ..ExternalState::default()
             };
+            state.carry_approvals(&mut fresh);
             *state = fresh;
             session.messages.clear();
             session.running = false;
@@ -213,23 +213,8 @@ pub(crate) fn apply(session: &mut LocalSession, event: ExternalEvent) {
                 phase: Some(ToolPhase::Completed),
             });
         }
-        ExternalEvent::PermissionRequest(request) => {
-            // The card shows only the title, so the user has not reviewed the
-            // operation and may not allow it from here.
-            let permission = PendingPermission {
-                request_id: request.request_id,
-                title: request.title,
-                options: request.options.into_iter().filter(|option| option.kind.starts_with("reject")).collect(),
-            };
-            let permissions = &mut state(session).permissions;
-            match permissions.iter_mut().find(|existing| existing.request_id == permission.request_id) {
-                Some(existing) => *existing = permission,
-                None => permissions.push(permission),
-            }
-        }
-        ExternalEvent::PermissionResolved { request_id } => {
-            state(session).permissions.retain(|permission| permission.request_id != request_id);
-        }
+        ExternalEvent::PermissionRequest(request) => state(session).request_permission(request),
+        ExternalEvent::PermissionResolved { request_id } => state(session).permission_resolved(&request_id),
         ExternalEvent::Queue { prompts } => state(session).queue = prompts,
         ExternalEvent::Models { available, current } => {
             let state = state(session);
@@ -368,9 +353,18 @@ pub(crate) async fn prompt(
     .map(|_| ())
 }
 
-/// The answer to one permission request; no option declines it.
-pub(crate) fn permission_decision(request_id: &str, option_id: Option<&str>) -> Value {
-    json!({"request_id": request_id, "option_id": option_id})
+/// The answer to one permission request; no option declines it. Anything but a
+/// refusal names the digest of the operation that the user saw.
+pub(crate) fn permission_decision(
+    request_id: &str,
+    option_id: Option<&str>,
+    operation_sha256: Option<&str>,
+) -> Value {
+    let mut decision = json!({"request_id": request_id, "option_id": option_id});
+    if let Some(sha256) = operation_sha256 {
+        decision["operation_sha256"] = sha256.into();
+    }
+    decision
 }
 
 /// `action` is a session sub-path such as `cancel` or `queue/<id>`.

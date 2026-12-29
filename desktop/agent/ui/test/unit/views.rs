@@ -43,7 +43,7 @@ fn a_permission_without_a_refusal_option_can_still_be_declined_alone() {
         let state = sessions.iter().nth(index).unwrap().external.as_ref().unwrap();
         state.permissions.iter().map(|permission| {
             App::permission_answers(permission).into_iter().map(|(label, _, message)| match message {
-                Message::ExternalPermission(id, option) => (label, id, option),
+                Message::ExternalPermission(answer) => (label, answer.card.request_id, answer.option_id),
                 _ => panic!("a permission button must answer its request"),
             }).collect()
         }).collect()
@@ -52,7 +52,7 @@ fn a_permission_without_a_refusal_option_can_still_be_declined_alone() {
     assert_eq!(shown[0], [(fl!("external-decline"), "a".to_string(), None)]);
     assert_eq!(shown[1], [("No".to_string(), "b".to_string(), Some("no".to_string()))]);
     assert_eq!(
-        crate::external::permission_decision("a", None),
+        crate::external::permission_decision("a", None, None),
         serde_json::json!({"request_id":"a", "option_id":null})
     );
 

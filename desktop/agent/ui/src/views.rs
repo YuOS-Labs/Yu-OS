@@ -11,6 +11,7 @@ use cosmic::{Element, theme, widget};
 use crate::agent_mark::{self, Activity};
 use crate::presented;
 use crate::bridge::{ModelsResponse, SessionSearchHit, ToolCallView, ToolPhase, ToolResultView};
+use crate::external::approval::{self, Body, visible};
 use crate::fl;
 use crate::icons::{self, lucide};
 use crate::session::{ChatMessage, ChatRole, HistoryState, LocalSession, MessageSegment, TokenUsage};
@@ -2648,47 +2649,125 @@ impl App {
         .into()
     }
 
-    /// The buttons of a permission card. Declining needs no option, so a request
-    /// whose agent offers no refusal still gets a button for that.
+    /// The buttons of a permission card: only refusals until the card shows the
+    /// whole operation. Declining needs no option, so a request whose agent
+    /// offers no refusal still gets a button for that.
     fn permission_answers(permission: &crate::external::PendingPermission) -> Vec<(String, Btn, Message)> {
-        let answer = |option: Option<String>| Message::ExternalPermission(permission.request_id.clone(), option);
         let mut answers: Vec<_> = permission
-            .options
-            .iter()
+            .choices()
             .map(|option| {
                 let kind = if option.kind.starts_with("allow") { Btn::Primary } else { Btn::Outline };
-                (option.name.clone(), kind, answer(Some(option.id.clone())))
+                (visible(&option.name).into_owned(), kind, Message::ExternalPermission(permission.answer(Some(option))))
             })
             .collect();
-        if !permission.options.iter().any(|option| option.kind.starts_with("reject")) {
-            answers.push((fl!("external-decline"), Btn::Outline, answer(None)));
+        if !permission.offers_refusal() {
+            answers.push((fl!("external-decline"), Btn::Outline, Message::ExternalPermission(permission.answer(None))));
         }
         answers
     }
 
-    /// Orca's question card: the question, then numbered answer tiles. A pick
-    /// sends at once; the composer below takes any other answer.
+    /// A name and its exact value. Long words wrap, so nothing is cut off.
+    fn permission_field<'a>(name: impl Into<std::borrow::Cow<'a, str>> + 'a, value: &'a str) -> Element<'a, Message> {
+        let value = if value.is_empty() {
+            muted(fl!("external-approval-empty"), 12.5)
+        } else {
+            text(value).size(12.5).font(cosmic::font::mono())
+        };
+        Column::new()
+            .push(muted(name, 11.5).wrapping(Wrapping::WordOrGlyph).width(Length::Fill))
+            .push(value.wrapping(Wrapping::WordOrGlyph).width(Length::Fill))
+            .spacing(2)
+            .into()
+    }
+
+    /// The operation an external agent asks to run, whole and scrollable, then
+    /// the answers. The answers stay in view however long the operation is.
     fn permission_card(permission: &crate::external::PendingPermission) -> Element<'_, Message> {
-        let options: Vec<Element<'_, Message>> = Self::permission_answers(permission)
-            .into_iter()
-            .map(|(label, kind, message)| text_button(None, label, kind, 30.0, Some(message)).into())
-            .collect();
-        container(
-            Column::new()
+        let mut details = Column::new().spacing(8).width(Length::Fill).push(
+            Row::new()
+                .push(lucide(icons::SHIELD_CHECK, 15))
                 .push(
+                    text(permission.heading())
+                        .size(14.0)
+                        .font(semibold())
+                        .wrapping(Wrapping::WordOrGlyph)
+                        .width(Length::Fill),
+                )
+                .spacing(8)
+                .align_y(Alignment::Start),
+        );
+        let mut notes = Column::new().spacing(6).width(Length::Fill);
+        match &permission.body {
+            Body::Unread | Body::Reading => notes = notes.push(muted(fl!("external-approval-loading"), 12.0)),
+            Body::TooLong => notes = notes.push(muted(fl!("external-approval-too-long"), 12.0)),
+            Body::Failed(error) => {
+                let retry = Message::ExternalApproval(approval::Message::Retry(permission.card()));
+                notes = notes.push(
                     Row::new()
-                        .push(lucide(icons::SHIELD_CHECK, 15))
-                        .push(text(permission.title.clone()).size(14.0).font(semibold()).width(Length::Fill))
+                        .push(muted(error.as_str(), 12.0).width(Length::Fill))
+                        .push(text_button(None, fl!("retry"), Btn::Outline, 26.0, Some(retry)))
                         .spacing(8)
                         .align_y(Alignment::Center),
+                );
+            }
+            Body::Shown(operation) => {
+                details = details
+                    .push(Self::permission_field(fl!("external-approval-kind"), &operation.kind))
+                    .push(Self::permission_field(fl!("external-approval-tool-call"), &operation.tool_call_id));
+                for (name, value) in &operation.fields {
+                    details = details.push(Self::permission_field(name.as_str(), value));
+                }
+                if operation.incomplete {
+                    notes = notes.push(text(fl!("external-approval-incomplete")).size(12.0));
+                }
+                notes = notes.push(muted(fl!("external-approval-fields", count = operation.fields.len()), 12.0));
+            }
+        }
+        if let Some(problem) = &permission.problem {
+            notes = notes.push(text(problem.as_str()).size(12.0));
+        }
+        let answers: Vec<Element<'_, Message>> = Self::permission_answers(permission)
+            .into_iter()
+            .map(|(label, kind, message)| {
+                text_button(None, label, kind, 30.0, (!permission.sending).then_some(message)).into()
+            })
+            .collect();
+        let card = container(
+            Column::new()
+                .push(
+                    container(scrollable(container(details).padding([0, 12, 0, 0])).width(Length::Fill))
+                        .max_height(200.0),
                 )
-                .push(widget::flex_row(options).column_spacing(8).row_spacing(8))
+                .push(notes)
+                .push(widget::flex_row(answers).column_spacing(8).row_spacing(8))
                 .spacing(10)
                 .padding(14),
         )
         .width(Length::Fill)
-        .class(theme::Container::custom(styles::question_card))
-        .into()
+        .class(theme::Container::custom(styles::question_card));
+        // A changed request is a new widget: it starts at the top, and a press
+        // that began on the old buttons does not count.
+        widget::id_container(card, widget::Id::new(format!("external-approval-{}", permission.serial()))).into()
+    }
+
+    /// All pending permission cards, which scroll together when they do not fit.
+    fn permission_cards(state: &crate::external::ExternalState) -> Option<Element<'_, Message>> {
+        let mut cards = Column::new().spacing(8).width(Length::Fill);
+        if let Some(notice) = &state.notice {
+            let dismiss = Message::ExternalApproval(approval::Message::Dismiss(state.id.clone()));
+            cards = cards.push(
+                Row::new()
+                    .push(container(Self::warning_card(notice)).width(Length::Fill))
+                    .push(icon_button(icons::X, 12, 22.0, Btn::Ghost, Some(dismiss)))
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+            );
+        }
+        for permission in &state.permissions {
+            cards = cards.push(Self::permission_card(permission));
+        }
+        (state.notice.is_some() || !state.permissions.is_empty())
+            .then(|| container(scrollable(cards).width(Length::Fill)).max_height(320.0).into())
     }
 
     fn question_card(question: presented::Question) -> Element<'static, Message> {
@@ -3221,8 +3300,8 @@ impl App {
                     .class(theme::Container::custom(styles::card)),
                 );
             }
-            for permission in &state.permissions {
-                content = content.push(Self::permission_card(permission));
+            if let Some(cards) = Self::permission_cards(state) {
+                content = content.push(cards);
             }
             if !state.ready && !external_running {
                 content = content.push(

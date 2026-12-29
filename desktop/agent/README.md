@@ -50,6 +50,7 @@ desktop/agent/
     │   ├── bridge_state.rs #   Connection/model lifecycle state
     │   ├── effects.rs      #   Async bridge and stream effects
     │   ├── external.rs     #   External agent sessions → transcript, live events
+    │   ├── external/       #   Permission review, digest checks and answers
     │   ├── voice.rs        #   Recording/transcription lifecycle state
     │   ├── overlay.rs      #   Activation and layer-window state
     │   ├── views.rs        #   Read-only widget composition
@@ -159,8 +160,15 @@ An allow decision must include the digest of the description the user reviewed.
 The bridge checks that digest and resolves the request under one lock. For a
 reviewable operation, a missing or stale digest yields HTTP 409
 `approval_changed` and leaves the request pending. Refusal needs no digest.
-The current desktop card shows only the title, so it offers only rejection
-options.
+
+The desktop card shows the full title, kind, tool call ID and every field in
+order. Control and bidirectional formatting characters appear as `\u{XXXX}`;
+this changes only the display. The card offers **Allow** once the digest
+matches, and refusal at any time. If the agent left out the tool call ID or the
+details, the card says so and the user can still allow what is shown. An answer
+belongs to the version of the card that was clicked. After a lost connection
+the UI only checks whether the request still waits; it never sends an answer
+again by itself.
 
 In the UI, the *New chat* chevron lists Yu and the installed agents; picking an
 agent starts a session that streams text, thoughts, tool calls with results,

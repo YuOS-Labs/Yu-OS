@@ -705,6 +705,22 @@ external-output-limit = The agent reached its output limit.
 external-turn-limit = The agent reached its turn limit.
 external-refusal = The agent declined this request.
 external-decline = Decline
+external-approval-loading = Reading the full operation…
+external-approval-load-failed = The full operation could not be read: { $error }
+external-approval-unverified = The operation does not match this request, so it cannot be allowed. Read it again or decline.
+external-approval-too-long = The content is too long to show in full. It can only be declined.
+external-approval-incomplete = The agent did not provide the complete operation. Everything it provided is shown.
+external-approval-changed = The operation changed. Review it again.
+external-approval-handled = The permission request was already answered or cancelled.
+external-approval-unconfirmed = The connection was lost before your answer was confirmed. It is not sent again automatically.
+external-approval-failed = The answer was not accepted: { $error }
+external-approval-kind = Kind
+external-approval-tool-call = Tool call ID
+external-approval-empty = (empty)
+external-approval-fields = { $count ->
+        [one] 1 field. Scroll to read all of it.
+       *[other] { $count } fields. Scroll to read all of them.
+    }
 
 app-calendar = Calendar
 app-editor = Editor
