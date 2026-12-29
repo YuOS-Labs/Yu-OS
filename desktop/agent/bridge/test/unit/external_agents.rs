@@ -751,3 +751,260 @@ async fn revoked_and_unknown_requests_are_not_pending() {
     check_error(http(&session, "GET", "two/permissions/x", None).await, 404, "approval_not_pending");
     assert_eq!(session.manager.live.lock().unwrap().len(), 1);
 }
+
+impl Session {
+    /// One line as the agent writes it, through the same parser and dispatch.
+    fn receive(&self, line: &str) {
+        let message = parse_message(line.as_bytes()).unwrap();
+        match message.get("id").cloned() {
+            Some(id) => self.live.handle_request(&self.conn, id, message["method"].as_str().unwrap(), &message["params"]),
+            None => self.live.handle_update(&self.manager, &message["params"]["update"]),
+        }
+    }
+
+    fn ask(&self, rpc: u64, call: Value) {
+        self.receive(&json!({
+            "jsonrpc":"2.0", "id":rpc, "method":"session/request_permission", "params":{
+                "toolCall":call, "options":[{"optionId":"once","kind":"allow_once","name":"Allow once"}]
+            }
+        }).to_string());
+    }
+
+    fn pending_all(&self) -> Vec<Value> {
+        let status = serde_json::to_value(self.live.status()).unwrap();
+        status["pending_permissions"].as_array().unwrap().clone()
+    }
+
+    /// The cards a viewer ends up with after each event, as the desktop applies them.
+    fn viewer(events: Vec<ExternalEvent>) -> Vec<Value> {
+        let mut cards: Vec<Value> = Vec::new();
+        for event in events {
+            let event = serde_json::to_value(event).unwrap();
+            let index = cards.iter().position(|card| card["request_id"] == event["request_id"]);
+            match (event["type"].as_str().unwrap(), index) {
+                ("permission_request", Some(index)) => cards[index] = event,
+                ("permission_request", None) => cards.push(event),
+                ("permission_resolved", Some(index)) => drop(cards.remove(index)),
+                _ => {}
+            }
+        }
+        cards
+    }
+}
+
+fn field(card: &Value, index: usize) -> Value {
+    operation(card)["fields"][index]["value"].clone()
+}
+
+#[tokio::test]
+async fn adjacent_big_numbers_are_different_operations() {
+    for (old, new) in [
+        ("18446744073709551616", "18446744073709551617"),
+        ("-9223372036854775809", "-9223372036854775810"),
+        ("0.10000000000000000001", "0.10000000000000000002"),
+    ] {
+        for (before, after) in [
+            (format!(r#"{{"amount":{old}}}"#), format!(r#"{{"amount":{new}}}"#)),
+            (format!(r#"{{"nested":[{{"amount":{old}}}]}}"#), format!(r#"{{"nested":[{{"amount":{new}}}]}}"#)),
+        ] {
+            let mut session = Session::new("one");
+            session.receive(&format!(concat!(
+                r#"{{"jsonrpc":"2.0","id":37,"method":"session/request_permission","params":{{"#,
+                r#""toolCall":{{"toolCallId":"x","rawInput":{}}},"#,
+                r#""options":[{{"optionId":"once","kind":"allow_once","name":"Allow once"}}]}}}}"#
+            ), before));
+            let first = session.next_card();
+            assert!(field(&first, 0).as_str().unwrap().contains(old));
+            session.receive(&format!(concat!(
+                r#"{{"jsonrpc":"2.0","method":"session/update","params":{{"update":"#,
+                r#"{{"sessionUpdate":"tool_call_update","toolCallId":"x","rawInput":{}}}}}}}"#
+            ), after));
+            let second = session.next_card();
+            assert!(field(&second, 0).as_str().unwrap().contains(new));
+            let stale = first["operation_sha256"].as_str();
+            check_error(decide(&session, &first, Some("once"), stale).await, 409, "approval_changed");
+            assert!(session.replies.is_empty());
+            let current = second["operation_sha256"].as_str();
+            assert_eq!(decide(&session, &second, Some("once"), current).await.0, 204);
+            assert_eq!(session.replies.try_recv().unwrap()["id"], 37);
+        }
+    }
+}
+
+#[test]
+fn numbers_in_events_still_round_trip() {
+    for event in [
+        ExternalEvent::Usage { used: u64::MAX, size: 7 },
+        ExternalEvent::UserMessage { text: "t".into(), images: 2 },
+        ExternalEvent::ToolCall {
+            id: "x".into(), title: "T".into(), kind: "k".into(), status: "pending".into(),
+            input: serde_json::from_str(r#"{"a":1.5,"b":18446744073709551617,"c":-3}"#).unwrap(),
+        },
+    ] {
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<ExternalEvent>(&text).unwrap(), event);
+    }
+}
+
+#[tokio::test]
+async fn ordinary_tool_events_preview_operations_that_are_too_long() {
+    for (bytes, review) in [(40 * 1024, "computer"), (1024 * 1024 + 1, "none")] {
+        let text = "x".repeat(bytes);
+        let title = "t".repeat(bytes);
+        let content = json!([{"type":"content","content":{"type":"text","text":text}}]);
+        for (new, call) in [
+            (true, json!({"toolCallId":"x","title":"T","rawInput":{"command":text}})),
+            (true, json!({"toolCallId":"x","title":title,"kind":title,"rawInput":"v"})),
+            (true, json!({"toolCallId":title,"title":"T","rawInput":"v"})),
+            (false, json!({"toolCallId":"x","title":title})),
+            (false, json!({"toolCallId":"x","rawInput":{"list":vec!["y".repeat(1000); bytes / 1000 + 1]}})),
+            (false, json!({"toolCallId":"x","content":content})),
+            (false, json!({"toolCallId":"x","content":[{"type":"diff","path":"/a","oldText":"","newText":text}]})),
+        ] {
+            let mut session = Session::new("one");
+            if !new {
+                session.update("tool_call", json!({"toolCallId":"x","title":"T","rawInput":"v"}));
+            }
+            session.update(if new { "tool_call" } else { "tool_call_update" }, call.clone());
+            session.ask(37, json!({"toolCallId":call["toolCallId"]}));
+            session.update("tool_call_update", json!({"toolCallId":call["toolCallId"],"status":"in_progress"}));
+
+            let (log, _) = session.live.subscribe();
+            for event in &log {
+                let size = serde_json::to_string(event).unwrap().len();
+                assert!(size < 20 * 1024, "{size} bytes in one event");
+            }
+            let ids: Vec<_> = log.iter().filter_map(|event| match event {
+                ExternalEvent::ToolCall { id, .. } | ExternalEvent::ToolCallUpdate { id, .. } => Some(id),
+                _ => None,
+            }).collect();
+            assert!(ids.windows(2).all(|pair| pair[0] == pair[1]), "one ID for the whole call");
+
+            // The review keeps the original; only the events are shorter.
+            let card = session.next_card();
+            assert_eq!(card["review"], review);
+            let (_, full) = details(&session, &card).await;
+            assert_eq!(full["operation_sha256"], card["operation_sha256"]);
+            assert_eq!(full["operation_json"].is_null(), review == "none");
+            if let Some(json) = full["operation_json"].as_str() {
+                assert!(json.len() > bytes);
+                assert_eq!(card["operation_sha256"], yuos_agent_protocol::external_operation_sha256(json));
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn shortened_tool_events_say_so_and_short_ones_are_unchanged() {
+    let session = Session::new("one");
+    let mut long = sample_call();
+    long["rawInput"]["command"] = json!("x".repeat(40 * 1024));
+    session.update("tool_call", long);
+    session.update("tool_call", sample_call());
+    session.update("tool_call_update", json!({
+        "toolCallId":"call_7","content":[{"type":"content","content":{"type":"text","text":"done"}}]
+    }));
+    let (log, _) = session.live.subscribe();
+    let log = serde_json::to_value(log).unwrap();
+    assert!(log[0]["input"]["command"].as_str().unwrap().ends_with("x…"));
+    assert_eq!(log[0]["input"]["cwd"], "/home/me/project");
+    assert_eq!(log[1]["input"], sample_call()["rawInput"]);
+    assert_eq!(log[2]["output"], "done");
+}
+
+#[tokio::test]
+async fn a_restarted_call_drops_cached_details_from_every_pending_request() {
+    let mut session = Session::new("one");
+    session.update("tool_call", json!({"toolCallId":"x","title":"A","rawInput":{"command":"first"}}));
+    session.ask(37, json!({"toolCallId":"x"}));
+    session.ask(38, json!({"toolCallId":"x","rawInput":{"command":"own"}}));
+    session.ask(39, json!({"toolCallId":"y","rawInput":"other"}));
+    let before = session.pending_all();
+    session.permission_events();
+    session.update("tool_call", json!({"toolCallId":"x","title":"A2"}));
+    let after = session.pending_all();
+    assert_eq!(after[0]["request_id"], before[0]["request_id"]);
+    assert_eq!(after[0]["review_reason"], json!(["missing_details"]));
+    assert_eq!(after[0]["title"], "A2");
+    assert_eq!(field(&after[1], 0), "own", "the request's own input stays");
+    assert_eq!(after[2], before[2]);
+    assert_eq!(session.permission_events(), after[..2]);
+
+    session.ask(40, json!({"toolCallId":"x"}));
+    let last = session.pending_all().pop().unwrap();
+    assert_eq!(last["operation_sha256"], after[0]["operation_sha256"]);
+    let stale = before[0]["operation_sha256"].as_str();
+    check_error(decide(&session, &before[0], Some("once"), stale).await, 409, "approval_changed");
+}
+
+#[tokio::test]
+async fn explicit_input_refreshes_requests_that_relied_on_the_cache() {
+    let mut session = Session::new("one");
+    session.update("tool_call", json!({"toolCallId":"x","title":"A","rawInput":{"command":"first"}}));
+    session.ask(37, json!({"toolCallId":"x"}));
+    session.ask(38, json!({"toolCallId":"x","rawInput":{"command":"second"}}));
+    session.permission_events();
+    let second = session.pending_all();
+    assert_eq!((field(&second[0], 0), field(&second[1], 0)), (json!("second"), json!("second")));
+
+    session.ask(39, json!({"toolCallId":"x","rawInput":{"command":"third"}}));
+    let third = session.pending_all();
+    assert_eq!(field(&third[0], 0), "third");
+    assert_eq!(third[1], second[1], "its explicit input outranks another request's");
+    assert_eq!(session.permission_events(), [third[0].clone(), third[2].clone()]);
+    let stale = second[0]["operation_sha256"].as_str();
+    check_error(decide(&session, &second[0], Some("once"), stale).await, 409, "approval_changed");
+    assert!(session.replies.is_empty());
+
+    // A later update replaces explicit fields too.
+    session.update("tool_call_update", json!({"toolCallId":"x","rawInput":{"command":"fourth"}}));
+    assert!(session.pending_all().iter().all(|card| field(card, 0) == "fourth"));
+}
+
+#[tokio::test]
+async fn replay_live_events_and_status_agree_on_the_cards_and_their_order() {
+    let mut session = Session::new("one");
+    session.ask(37, json!({"toolCallId":"a","title":"A","rawInput":"a"}));
+    session.ask(38, json!({"toolCallId":"b","title":"B","rawInput":"b"}));
+    session.update("tool_call_update", json!({"toolCallId":"a","title":"A2"}));
+    let status = session.pending_all();
+    assert_eq!([&status[0]["title"], &status[1]["title"]], ["A2", "B"]);
+    let mut live = Vec::new();
+    while let Ok(event) = session.events.try_recv() {
+        live.push(event);
+    }
+    assert_eq!(Session::viewer(live), status);
+    let cards = |log: Vec<ExternalEvent>| -> Vec<Value> {
+        let log = log.into_iter().map(|event| serde_json::to_value(event).unwrap());
+        log.filter(|event| event["type"].as_str().unwrap().starts_with("permission_")).collect()
+    };
+    assert_eq!(cards(session.live.subscribe().0), status);
+
+    // Declining one request, with no option, leaves the other alone.
+    let body = json!({"request_id":status[0]["request_id"],"option_id":null});
+    assert_eq!(http(&session, "POST", "one/permission", Some(body)).await.0, 204);
+    assert_eq!(session.replies.try_recv().unwrap(), json!({
+        "jsonrpc":"2.0", "id":37, "result":{"outcome":{"outcome":"cancelled"}}
+    }));
+    assert!(session.replies.is_empty());
+    assert_eq!(session.pending_all(), status[1..]);
+    assert_eq!(cards(session.live.subscribe().0), status[1..], "no resolved card in a replay");
+}
+
+#[tokio::test]
+async fn malformed_decisions_get_the_common_error_body() {
+    let mut session = Session::new("one");
+    let card = session.request(sample_call());
+    for body in [
+        json!({"request_id":card["request_id"],"option_id":"once","operation_sha256":123}),
+        json!({"request_id":card["request_id"],"option_id":7}),
+        json!({"request_id":card["request_id"],"extra":true}),
+        json!({"option_id":"once"}),
+        json!([]),
+    ] {
+        check_error(http(&session, "POST", "one/permission", Some(body)).await, 400, "invalid_request");
+    }
+    assert!(session.replies.is_empty());
+    assert!(session.permission_events().is_empty());
+    assert_eq!(session.pending(), card);
+}

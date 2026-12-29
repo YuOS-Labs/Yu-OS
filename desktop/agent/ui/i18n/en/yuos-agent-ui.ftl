@@ -704,6 +704,7 @@ external-images = [{ $count ->
 external-output-limit = The agent reached its output limit.
 external-turn-limit = The agent reached its turn limit.
 external-refusal = The agent declined this request.
+external-decline = Decline
 
 app-calendar = Calendar
 app-editor = Editor

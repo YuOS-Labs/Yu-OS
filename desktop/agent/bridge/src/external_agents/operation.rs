@@ -2,8 +2,8 @@
 //! which devices can show all of it.
 
 use serde::Serialize;
-use serde_json::Value;
-use yuos_agent_protocol::{ExternalReview, ExternalReviewReason, external_operation_sha256};
+use serde_json::{Map, Value};
+use yuos_agent_protocol::{ExternalEvent, ExternalReview, ExternalReviewReason, external_operation_sha256};
 
 const MAX_COMPUTER_BYTES: usize = 1024 * 1024;
 const MAX_PHONE_BYTES: usize = 32 * 1024;
@@ -11,6 +11,9 @@ const MAX_PHONE_FIELDS: usize = 256;
 const MAX_PHONE_ID_BYTES: usize = 256;
 const MAX_PHONE_KIND_BYTES: usize = 64;
 const MAX_TITLE_BYTES: usize = 1024;
+/// What a transcript event may show of an operation that is too long.
+const MAX_PREVIEW_BYTES: usize = 16 * 1024;
+const MAX_PREVIEW_ITEMS: usize = 64;
 
 #[derive(Serialize)]
 struct Field {
@@ -38,17 +41,32 @@ pub(super) struct Operation {
     pub(super) sha256: String,
 }
 
-/// Copy what `delta` says about a tool call into `call`. ACP omits a field or
-/// sends null when it did not change.
-pub(super) fn merge(call: &mut Value, delta: &Value) {
-    for key in ["title", "kind", "status"] {
-        if delta[key].is_string() {
-            call[key] = delta[key].clone();
-        }
+impl Operation {
+    pub(super) fn too_long(&self) -> bool {
+        self.reasons.contains(&ExternalReviewReason::TooLong)
     }
-    for key in ["rawInput", "locations", "content"] {
-        if !delta[key].is_null() {
-            call[key] = delta[key].clone();
+}
+
+/// The fields that `delta` gives a value. ACP omits a field or sends null when
+/// it did not change.
+fn given(delta: &Value) -> impl Iterator<Item = &'static str> {
+    let texts = ["title", "kind", "status"].into_iter().filter(|key| delta[*key].is_string());
+    let values = ["rawInput", "locations", "content"].into_iter().filter(|key| !delta[*key].is_null());
+    texts.chain(values)
+}
+
+/// Copy what `delta` says about a tool call into `call`.
+pub(super) fn merge(call: &mut Value, delta: &Value) {
+    for key in given(delta) {
+        call[key] = delta[key].clone();
+    }
+}
+
+/// Drop from `call` the fields that the newer `delta` replaces.
+pub(super) fn supersede(call: &mut Value, delta: &Value) {
+    if let Some(call) = call.as_object_mut() {
+        for key in given(delta) {
+            call.remove(key);
         }
     }
 }
@@ -95,15 +113,68 @@ fn known_content(item: &Value) -> Option<Vec<(&'static str, String)>> {
     }
 }
 
-fn shorten(title: &str) -> String {
-    if title.len() <= MAX_TITLE_BYTES {
-        return title.to_string();
+/// `text` in at most `max` bytes, ending in `…` when shortened.
+fn shorten(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_string();
     }
-    let mut end = MAX_TITLE_BYTES - '…'.len_utf8();
-    while !title.is_char_boundary(end) {
+    let mut end = max - '…'.len_utf8();
+    while !text.is_char_boundary(end) {
         end -= 1;
     }
-    format!("{}…", &title[..end])
+    format!("{}…", &text[..end])
+}
+
+/// Long strings and lists cut short and marked with `…`.
+fn preview(value: &Value) -> Value {
+    match value {
+        Value::String(text) => shorten(text, MAX_TITLE_BYTES).into(),
+        Value::Array(items) => {
+            let mut short: Vec<_> = items.iter().take(MAX_PREVIEW_ITEMS).map(preview).collect();
+            if items.len() > MAX_PREVIEW_ITEMS {
+                short.push("…".into());
+            }
+            short.into()
+        }
+        Value::Object(entries) => {
+            let mut short: Map<_, _> =
+                entries.iter().take(MAX_PREVIEW_ITEMS).map(|(key, value)| (key.clone(), preview(value))).collect();
+            if entries.len() > MAX_PREVIEW_ITEMS {
+                short.insert("…".into(), "…".into());
+            }
+            short.into()
+        }
+        other => other.clone(),
+    }
+}
+
+/// Cut a transcript event of a too long operation down to a preview. Only the
+/// desktop's review route returns such an operation whole.
+pub(super) fn abridge(event: &mut ExternalEvent) {
+    match event {
+        ExternalEvent::ToolCall { title, kind, status, input, .. } => {
+            *title = shorten(title, MAX_TITLE_BYTES);
+            *kind = shorten(kind, MAX_PHONE_KIND_BYTES);
+            *status = shorten(status, MAX_PHONE_KIND_BYTES);
+            *input = preview(input);
+            if input.to_string().len() > MAX_PREVIEW_BYTES {
+                *input = Value::Null;
+            }
+        }
+        ExternalEvent::ToolCallUpdate { title, status, output, .. } => {
+            let cut = |text: &mut Option<String>, max| *text = text.take().map(|text| shorten(&text, max));
+            cut(title, MAX_TITLE_BYTES);
+            cut(status, MAX_PHONE_KIND_BYTES);
+            cut(output, MAX_PREVIEW_BYTES);
+        }
+        _ => {}
+    }
+}
+
+/// The ID that events give a tool call: a digest stands in for one that is too
+/// long to show, so every event of the call still agrees.
+pub(super) fn event_id(id: &str) -> String {
+    if id.len() > MAX_PHONE_ID_BYTES { external_operation_sha256(id) } else { id.to_string() }
 }
 
 pub(super) fn describe(call: &Value) -> Operation {
@@ -168,7 +239,7 @@ pub(super) fn describe(call: &Value) -> Operation {
         ExternalReview::Computer
     };
     Operation {
-        title: shorten(title),
+        title: shorten(title, MAX_TITLE_BYTES),
         review,
         reasons,
         sha256: external_operation_sha256(&json),

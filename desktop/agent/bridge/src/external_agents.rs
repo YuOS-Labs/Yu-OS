@@ -27,13 +27,12 @@ use tokio::sync::{Notify, broadcast, mpsc, oneshot, watch};
 use yuos_agent_protocol::{
     ExternalAgentInfo, ExternalChoice, ExternalEvent, ExternalPermissionDecision,
     ExternalPermissionDetails, ExternalPermissionOption, ExternalPermissionRequest,
-    ExternalPlanEntry, ExternalPrompt, ExternalPromptRequest, ExternalReview, ExternalReviewReason,
-    ExternalSession,
+    ExternalPlanEntry, ExternalPrompt, ExternalPromptRequest, ExternalReview, ExternalSession,
 };
 
 mod operation;
 
-use operation::{Operation, describe, merge};
+use operation::{Operation, abridge, describe, event_id, merge, supersede};
 
 const IDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
@@ -509,6 +508,34 @@ struct LiveState {
     user_message_id: Option<String>,
 }
 
+impl LiveState {
+    /// The recorded tool call overlaid with what `explicit` says about it.
+    fn tool_call(&self, explicit: &Value) -> Value {
+        let known = tool_call_id(explicit).and_then(|id| self.tool_calls.get(id));
+        let mut call = known.cloned().unwrap_or_else(|| json!({"toolCallId": explicit["toolCallId"]}));
+        merge(&mut call, explicit);
+        call
+    }
+
+    /// Describe the pending requests for tool call `id` again and return the
+    /// events of those that changed.
+    fn refresh(&mut self, id: &str) -> Vec<ExternalEvent> {
+        let mut events = Vec::new();
+        for index in 0..self.permissions.len() {
+            if self.permissions[index].explicit["toolCallId"] != id {
+                continue;
+            }
+            let operation = describe(&self.tool_call(&self.permissions[index].explicit));
+            let permission = &mut self.permissions[index];
+            if operation != permission.operation {
+                permission.operation = operation;
+                events.push(permission.event());
+            }
+        }
+        events
+    }
+}
+
 /// A session's progress as seen by a delegating agent.
 #[derive(Debug, Serialize)]
 pub struct Status {
@@ -524,8 +551,9 @@ pub struct Status {
 struct PendingPermission {
     request_id: String,
     rpc_id: Value,
-    /// The tool call as this request knows it.
-    call: Value,
+    /// The tool call fields that the request itself gave and no later update
+    /// replaced. The session's record of the call supplies the others.
+    explicit: Value,
     options: Vec<ExternalPermissionOption>,
     operation: Operation,
 }
@@ -639,12 +667,14 @@ impl Live {
             }
             (_, ExternalEvent::UserChunk { text }) => log.push(ExternalEvent::UserMessage { text: text.clone(), images: 0 }),
             (_, ExternalEvent::Reset) => log.clear(),
+            // The log holds just the pending cards, in the order of the status.
             (_, ExternalEvent::PermissionRequest(request)) => {
-                log.retain(|entry| {
-                    !matches!(entry, ExternalEvent::PermissionRequest(old) if old.request_id == request.request_id)
-                });
-                log.push(event);
+                match log.iter_mut().find(|entry| is_card(entry, &request.request_id)) {
+                    Some(card) => *card = event,
+                    None => log.push(event),
+                }
             }
+            (_, ExternalEvent::PermissionResolved { request_id }) => log.retain(|entry| !is_card(entry, request_id)),
             _ => log.push(event),
         }
     }
@@ -864,23 +894,23 @@ impl Live {
                 return;
             }
             let tool_id = tool_call_id(call);
-            let known = tool_id.and_then(|tool_id| state.tool_calls.get(tool_id)).cloned();
-            let announced = known.is_some();
-            let mut merged = known.unwrap_or_else(|| json!({"toolCallId": tool_id}));
-            merge(&mut merged, call);
+            let mut explicit = json!({"toolCallId": tool_id});
+            merge(&mut explicit, call);
+            let merged = state.tool_call(&explicit);
             let operation = describe(&merged);
             if let Some(tool_id) = tool_id {
-                state.tool_calls.insert(tool_id.to_string(), merged.clone());
-                if !operation.reasons.contains(&ExternalReviewReason::TooLong) {
-                    self.publish(&mut state, tool_call_event(tool_id, &merged));
-                } else if !announced {
-                    // Keep the long text out of the event stream here too.
-                    let short = json!({"title": operation.title, "status": merged["status"]});
-                    self.publish(&mut state, tool_call_event(tool_id, &short));
+                let mut event = tool_call_event(tool_id, &merged);
+                if operation.too_long() {
+                    abridge(&mut event);
+                }
+                self.publish(&mut state, event);
+                state.tool_calls.insert(tool_id.to_string(), merged);
+                for event in state.refresh(tool_id) {
+                    self.publish(&mut state, event);
                 }
             }
             let permission =
-                PendingPermission { request_id: request_id.clone(), rpc_id: id, call: merged, options, operation };
+                PendingPermission { request_id: request_id.clone(), rpc_id: id, explicit, options, operation };
             let event = permission.event();
             state.permissions.push(permission);
             self.publish(&mut state, event);
@@ -921,7 +951,7 @@ impl Live {
             }
             "tool_call_update" => {
                 let event = ExternalEvent::ToolCallUpdate {
-                    id: update["toolCallId"].as_str().unwrap_or_default().to_string(),
+                    id: event_id(update["toolCallId"].as_str().unwrap_or_default()),
                     title: update["title"].as_str().map(ToOwned::to_owned),
                     status: update["status"].as_str().map(ToOwned::to_owned),
                     output: tool_output(update),
@@ -963,25 +993,22 @@ impl Live {
 
     /// Remember what the agent said about a tool call, and publish again each
     /// pending request whose operation it changed. `new` starts the call over.
-    fn update_tool_call(&self, update: &Value, new: bool, event: ExternalEvent) {
+    fn update_tool_call(&self, update: &Value, new: bool, mut event: ExternalEvent) {
         let mut state = self.state.lock().unwrap();
-        let mut events = vec![event];
-        if let Some(id) = tool_call_id(update) {
-            let call = state.tool_calls.entry(id.to_string()).or_insert(Value::Null);
-            if new || call.is_null() {
-                *call = json!({"toolCallId": id});
-            }
-            merge(call, update);
-            for permission in state.permissions.iter_mut().filter(|permission| permission.call["toolCallId"] == id) {
-                merge(&mut permission.call, update);
-                let operation = describe(&permission.call);
-                if operation != permission.operation {
-                    permission.operation = operation;
-                    events.push(permission.event());
-                }
-            }
+        let id = tool_call_id(update);
+        let known = id.filter(|_| !new).and_then(|id| state.tool_calls.remove(id));
+        let mut call = known.unwrap_or_else(|| json!({"toolCallId": id}));
+        merge(&mut call, update);
+        if describe(&call).too_long() {
+            abridge(&mut event);
         }
-        for event in events {
+        self.publish(&mut state, event);
+        let Some(id) = id else { return };
+        state.tool_calls.insert(id.to_string(), call);
+        for permission in state.permissions.iter_mut().filter(|permission| permission.explicit["toolCallId"] == id) {
+            supersede(&mut permission.explicit, update);
+        }
+        for event in state.refresh(id) {
             self.publish(&mut state, event);
         }
     }
@@ -1015,13 +1042,17 @@ impl Live {
     }
 }
 
+fn is_card(event: &ExternalEvent, request_id: &str) -> bool {
+    matches!(event, ExternalEvent::PermissionRequest(card) if card.request_id == request_id)
+}
+
 fn tool_call_id(call: &Value) -> Option<&str> {
     call["toolCallId"].as_str().filter(|id| !id.is_empty())
 }
 
 fn tool_call_event(id: &str, call: &Value) -> ExternalEvent {
     ExternalEvent::ToolCall {
-        id: id.to_string(),
+        id: event_id(id),
         title: call["title"].as_str().unwrap_or("Tool").to_string(),
         kind: call["kind"].as_str().unwrap_or_default().to_string(),
         status: call["status"].as_str().unwrap_or("pending").to_string(),
@@ -1245,6 +1276,10 @@ enum Incoming {
     Response(Reply, Result<Value, String>),
 }
 
+fn parse_message(line: &[u8]) -> Option<Value> {
+    serde_json::from_slice(line).ok()
+}
+
 struct Conn {
     writer: mpsc::UnboundedSender<Value>,
     pending: Arc<Pending>,
@@ -1292,7 +1327,7 @@ impl Conn {
                     Ok(_) if line.len() > MAX_LINE_BYTES => break,
                     Ok(_) => {}
                 }
-                let Ok(message) = serde_json::from_slice::<Value>(&line) else {
+                let Some(message) = parse_message(&line) else {
                     continue;
                 };
                 if message.get("method").is_some() {

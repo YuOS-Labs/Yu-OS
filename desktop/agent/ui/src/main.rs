@@ -915,7 +915,7 @@ impl Application for App {
             Message::ExternalPermission(request_id, option_id) => self.external_action(
                 reqwest::Method::POST,
                 "permission".into(),
-                Some(serde_json::json!({"request_id": request_id, "option_id": option_id})),
+                Some(external::permission_decision(&request_id, option_id.as_deref())),
             ),
             Message::ExternalSelectModel(value) => {
                 self.external_menu = None;

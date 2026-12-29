@@ -2648,20 +2648,31 @@ impl App {
         .into()
     }
 
+    /// The buttons of a permission card. Declining needs no option, so a request
+    /// whose agent offers no refusal still gets a button for that.
+    fn permission_answers(permission: &crate::external::PendingPermission) -> Vec<(String, Btn, Message)> {
+        let answer = |option: Option<String>| Message::ExternalPermission(permission.request_id.clone(), option);
+        let mut answers: Vec<_> = permission
+            .options
+            .iter()
+            .map(|option| {
+                let kind = if option.kind.starts_with("allow") { Btn::Primary } else { Btn::Outline };
+                (option.name.clone(), kind, answer(Some(option.id.clone())))
+            })
+            .collect();
+        if !permission.options.iter().any(|option| option.kind.starts_with("reject")) {
+            answers.push((fl!("external-decline"), Btn::Outline, answer(None)));
+        }
+        answers
+    }
+
     /// Orca's question card: the question, then numbered answer tiles. A pick
     /// sends at once; the composer below takes any other answer.
     fn permission_card(permission: &crate::external::PendingPermission) -> Element<'_, Message> {
-        let mut options: Vec<Element<'_, Message>> = Vec::new();
-        for option in &permission.options {
-            let kind = if option.kind.starts_with("allow") { Btn::Primary } else { Btn::Outline };
-            options.push(text_button(
-                None,
-                option.name.clone(),
-                kind,
-                30.0,
-                Some(Message::ExternalPermission(permission.request_id.clone(), Some(option.id.clone()))),
-            ).into());
-        }
+        let options: Vec<Element<'_, Message>> = Self::permission_answers(permission)
+            .into_iter()
+            .map(|(label, kind, message)| text_button(None, label, kind, 30.0, Some(message)).into())
+            .collect();
         container(
             Column::new()
                 .push(

@@ -4,7 +4,7 @@ use std::convert::Infallible;
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, State, rejection::JsonRejection},
     http::StatusCode,
     response::sse::{Event, KeepAlive, Sse},
 };
@@ -189,8 +189,9 @@ pub async fn permission_details(
 pub async fn permission(
     State(state): State<AppState>,
     Path(id): Path<String>,
-    Json(request): Json<ExternalPermissionDecision>,
+    request: Result<Json<ExternalPermissionDecision>, JsonRejection>,
 ) -> Result<StatusCode, ApiError> {
+    let Json(request) = request.map_err(|_| bad_request("Invalid permission decision"))?;
     waiting(&state, &id)?.decide_permission(request)?;
     Ok(StatusCode::NO_CONTENT)
 }

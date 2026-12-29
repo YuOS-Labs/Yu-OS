@@ -702,6 +702,7 @@ external-images = [已附加 { $count } 张图片]
 external-output-limit = Agent 已达到输出上限。
 external-turn-limit = Agent 已达到轮次上限。
 external-refusal = Agent 拒绝了此请求。
+external-decline = 拒绝
 
 app-calendar = 日历
 app-editor = 文本编辑器

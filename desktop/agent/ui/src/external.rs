@@ -30,6 +30,7 @@ struct Changes {
 pub(crate) struct PendingPermission {
     pub(crate) request_id: String,
     pub(crate) title: String,
+    /// The agent's own refusals; it may offer none.
     pub(crate) options: Vec<ExternalPermissionOption>,
 }
 
@@ -365,6 +366,11 @@ pub(crate) async fn prompt(
     )
     .await
     .map(|_| ())
+}
+
+/// The answer to one permission request; no option declines it.
+pub(crate) fn permission_decision(request_id: &str, option_id: Option<&str>) -> Value {
+    json!({"request_id": request_id, "option_id": option_id})
 }
 
 /// `action` is a session sub-path such as `cancel` or `queue/<id>`.
