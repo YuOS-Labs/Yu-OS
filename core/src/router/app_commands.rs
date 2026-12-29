@@ -834,93 +834,339 @@ fn install_cmd_with_publisher(
 ///     `cli`/`both` it includes a sample `operations` entry; for
 ///     `desktop`/`both` it includes a `desktop` block so `yu app
 ///     install` will emit a launcher.
-///   * `main.py` — a Python entry exposing `run(command, args)`. When a
-///     desktop surface is requested the stub branches on
-///     `gui.is_gui_launch()` to enter a GUI loop vs. handle an op.
+///   * `main.py` — a Python entry with the selected `@command` and/or
+///     `@desktop` stubs.
 ///
-/// The generated `app.json` is parsed back through
-/// `Manifest::from_json` + `validate()` before anything is written, so
-/// the scaffold can never produce a manifest the kernel would reject.
+/// Validate the manifest before writing. Even with `--force`, only an
+/// empty directory or a complete, unedited scaffold for this id is eligible.
 pub(super) fn create_cmd(args: &[String]) -> Result<Option<String>, String> {
-    let id = args
-        .iter()
-        .find(|a| !a.starts_with("--"))
-        .cloned()
-        .ok_or_else(|| {
-            "usage: yu app create <id> [--kind cli|desktop|both] [--dir <parent>] [--force]"
-                .to_string()
-        })?;
-    if !is_scaffold_id(&id) {
+    let (mut id, mut kind, mut parent) = (None, None, None);
+    let mut force = false;
+    let mut args = args.iter().map(String::as_str);
+    while let Some(arg) = args.next() {
+        match arg {
+            "--kind" | "--dir" => {
+                let slot = if arg == "--kind" {
+                    &mut kind
+                } else {
+                    &mut parent
+                };
+                if slot.is_some() {
+                    return Err(format!("{arg} may only be provided once"));
+                }
+                let value = args
+                    .next()
+                    .filter(|s| !s.trim().is_empty() && !s.starts_with('-') && !s.contains('\0'))
+                    .ok_or_else(|| format!("{arg} requires a value"))?;
+                *slot = Some(value);
+            }
+            "--force" if !force => force = true,
+            "--force" => return Err("--force may only be provided once".into()),
+            flag if flag.starts_with('-') => {
+                return Err(format!("unknown flag `{flag}` for `yu app create`"));
+            }
+            _ if id.is_some() => return Err("yu app create requires exactly one app id".into()),
+            _ => id = Some(arg),
+        }
+    }
+    let id = id.ok_or(
+        "usage: yu app create <id> [--kind cli|desktop|both] [--dir <parent>] [--force]",
+    )?;
+    if !is_scaffold_id(id) {
         return Err(format!(
             "invalid app id `{id}`: must match [a-z][a-z0-9_-]*"
         ));
     }
 
-    let kind = flag_value(args, "--kind").unwrap_or_else(|| "cli".to_string());
-    let (want_ops, want_desktop) = match kind.as_str() {
-        "cli" => (true, false),
-        "desktop" => (false, true),
-        "both" => (true, true),
-        other => {
-            return Err(format!(
-                "unknown --kind `{other}`: expected cli, desktop, or both"
-            ));
-        }
-    };
-    let force = args.iter().any(|a| a == "--force");
-    let parent = flag_value(args, "--dir")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    let dest = parent.join(&id);
-
-    if dest.exists() {
-        if !force {
-            return Err(format!(
-                "destination `{}` already exists. Re-run with --force to overwrite.",
-                dest.display()
-            ));
-        }
-        std::fs::remove_dir_all(&dest)
-            .map_err(|e| format!("remove existing {}: {e}", dest.display()))?;
-    }
-
-    let manifest_body = scaffold_app_json(&id, want_ops, want_desktop);
-    // Fail before writing if the template wouldn't parse/validate.
+    let kind = kind.unwrap_or("cli");
+    let &(_, want_ops, want_desktop) = SCAFFOLD_KINDS
+        .iter()
+        .find(|(name, _, _)| *name == kind)
+        .ok_or_else(|| format!("unknown --kind `{kind}`: expected cli, desktop, or both"))?;
+    let dest = Path::new(parent.unwrap_or(".")).join(id);
+    let manifest_body = scaffold_app_json(id, want_ops, want_desktop);
+    let entry_body = scaffold_main_py(id, want_ops, want_desktop);
     let manifest = apps::AppManifest::from_json(&manifest_body)
         .map_err(|e| format!("internal: generated manifest is invalid: {e}"))?;
     manifest
         .validate()
         .map_err(|e| format!("internal: generated manifest failed validation: {e}"))?;
-    let entry_body = scaffold_main_py(&id, want_ops, want_desktop);
+    let warning = scaffold::publish(&dest, id, kind, force, &manifest_body, &entry_body)
+        .map_err(|e| {
+            format!(
+                "cannot create `{}`: {e}. Check the destination manually.",
+                dest.display()
+            )
+        })?;
 
-    std::fs::create_dir_all(&dest).map_err(|e| format!("create {}: {e}", dest.display()))?;
-    let manifest_path = dest.join("app.json");
-    std::fs::write(&manifest_path, &manifest_body)
-        .map_err(|e| format!("write {}: {e}", manifest_path.display()))?;
-    let entry_path = dest.join("main.py");
-    std::fs::write(&entry_path, &entry_body)
-        .map_err(|e| format!("write {}: {e}", entry_path.display()))?;
-
-    let envelope = json!({
+    let mut envelope = json!({
         "app": id,
         "created": true,
         "kind": kind,
         "dir": dest.display().to_string(),
         "files": [
-            manifest_path.display().to_string(),
-            entry_path.display().to_string(),
+            dest.join("app.json").display().to_string(),
+            dest.join("main.py").display().to_string(),
         ],
         "next": format!("Edit the stubs, then run `yu app install {}`.", dest.display()),
     });
+    if let Some(message) = warning {
+        envelope["warning"] = json!(message);
+    }
     Ok(Some(envelope.to_string()))
 }
 
-/// Read the value following a `--flag` in an argv slice, if present.
-fn flag_value(args: &[String], flag: &str) -> Option<String> {
-    args.iter()
-        .position(|a| a == flag)
-        .and_then(|i| args.get(i + 1))
-        .cloned()
+const SCAFFOLD_KINDS: [(&str, bool, bool); 3] = [
+    ("cli", true, false),
+    ("desktop", false, true),
+    ("both", true, true),
+];
+
+#[cfg(target_os = "linux")]
+mod scaffold {
+    use super::{scaffold_app_json, scaffold_main_py, SCAFFOLD_KINDS};
+    use crate::provenance::fsec::DirHandle;
+    use std::ffi::CString;
+    use std::fs;
+    use std::io::{self, Write};
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    use std::path::{Component, Path, PathBuf};
+
+    fn pinned(dir: &DirHandle) -> PathBuf {
+        PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()))
+    }
+
+    // Both files must come from the same unedited template for this exact id.
+    // Bound the inventory and reads even when the destination is unrelated.
+    fn inspect(dir: &DirHandle, id: &str) -> io::Result<Option<&'static str>> {
+        let entries = dir.entries_bounded(None, 2)?;
+        if entries.is_empty() {
+            return Ok(None);
+        }
+        let reject = || {
+            io::Error::other("--force requires an empty directory or an unedited scaffold")
+        };
+        let [(app, manifest), (py, entry)] = entries.as_slice() else {
+            return Err(reject());
+        };
+        if app != "app.json"
+            || py != "main.py"
+            || entries
+                .iter()
+                .any(|(_, file)| !file.is_file || file.nlink != 1)
+        {
+            return Err(reject());
+        }
+        let json_file = dir.open_file(app)?;
+        let entry_file = dir.open_file(py)?;
+        if json_file.meta() != *manifest || entry_file.meta() != *entry {
+            return Err(reject());
+        }
+        for (kind, ops, desktop) in SCAFFOLD_KINDS {
+            let json = scaffold_app_json(id, ops, desktop);
+            let python = scaffold_main_py(id, ops, desktop);
+            if manifest.size == json.len() as u64
+                && entry.size == python.len() as u64
+                && json_file.read_bounded(manifest.size)? == json.as_bytes()
+                && entry_file.read_bounded(entry.size)? == python.as_bytes()
+            {
+                return Ok(Some(kind));
+            }
+        }
+        Err(reject())
+    }
+
+    fn recheck(path: &Path, dir: &DirHandle, id: &str, kind: Option<&str>) -> io::Result<()> {
+        let expected = fs::metadata(pinned(dir))?;
+        let current = fs::symlink_metadata(path)?;
+        if (expected.dev(), expected.ino()) != (current.dev(), current.ino())
+            || inspect(dir, id)? != kind
+        {
+            return Err(io::Error::other("destination changed during creation"));
+        }
+        Ok(())
+    }
+
+    // Track only the names we actually created. Never recursively remove a
+    // directory, even when unwinding a partial write in the private staging area.
+    struct Pending {
+        stage: DirHandle,
+        files: Vec<PathBuf>,
+        dirs: Vec<PathBuf>,
+    }
+
+    impl Pending {
+        fn prepare(staging: &Path, suffix: &Path, manifest: &str, entry: &str) -> io::Result<Self> {
+            fs::DirBuilder::new().mode(0o700).create(staging)?;
+            let stage = DirHandle::open(staging).inspect_err(|_| {
+                let _ = fs::remove_dir(staging);
+            })?;
+            let mut pending = Self {
+                stage,
+                files: Vec::new(),
+                dirs: vec![staging.to_owned()],
+            };
+            let mut app = pinned(&pending.stage);
+            for component in Path::new("tree").join(suffix).iter() {
+                app.push(component);
+                fs::create_dir(&app)?;
+                pending.dirs.push(app.clone());
+            }
+            for (name, body) in [("app.json", manifest), ("main.py", entry)] {
+                let path = app.join(name);
+                let mut file = fs::File::create_new(&path)?;
+                pending.files.push(path);
+                file.write_all(body.as_bytes())?;
+                file.sync_all()?;
+            }
+            Ok(pending)
+        }
+    }
+
+    impl Drop for Pending {
+        fn drop(&mut self) {
+            for file in &self.files {
+                let _ = fs::remove_file(file);
+            }
+            for dir in self.dirs.iter().rev() {
+                let _ = fs::remove_dir(dir);
+            }
+        }
+    }
+
+    fn rename(from: &Path, to: &Path, flags: libc::c_uint) -> io::Result<()> {
+        let from = CString::new(from.as_os_str().as_bytes())?;
+        let to = CString::new(to.as_os_str().as_bytes())?;
+        // Both absolute paths start at pinned directory descriptors. The C
+        // strings remain live throughout this single atomic operation.
+        let result = unsafe {
+            libc::syscall(
+                libc::SYS_renameat2,
+                libc::AT_FDCWD,
+                from.as_ptr(),
+                libc::AT_FDCWD,
+                to.as_ptr(),
+                flags,
+            )
+        };
+        if result == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+
+    pub(super) fn publish(
+        dest: &Path,
+        id: &str,
+        kind: &str,
+        force: bool,
+        manifest: &str,
+        entry: &str,
+    ) -> io::Result<Option<String>> {
+        // Walk one component at a time with O_DIRECTORY | O_NOFOLLOW. Stage
+        // the entire missing suffix, including any new --dir components.
+        let base = if dest.is_absolute() { "/" } else { "." };
+        let mut parent = DirHandle::open(Path::new(base))?;
+        let mut parts = dest.components();
+        let (target, previous) = loop {
+            let part = parts.next().expect("destination ends in a validated app id");
+            if matches!(part, Component::RootDir | Component::CurDir) {
+                continue;
+            }
+            let path = pinned(&parent).join(part);
+            match DirHandle::open(&path) {
+                Ok(dir) if !parts.as_path().as_os_str().is_empty() => parent = dir,
+                Ok(_) if !force => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        "destination already exists. Use --force only for an unedited scaffold",
+                    ));
+                }
+                Ok(dir) => {
+                    let old_kind = inspect(&dir, id)?;
+                    if old_kind == Some(kind) {
+                        return Ok(None);
+                    }
+                    break (path, Some((dir, old_kind)));
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => break (path, None),
+                Err(e) => return Err(e),
+            }
+        };
+        let suffix = parts.as_path();
+        if suffix
+            .components()
+            .any(|c| !matches!(c, Component::Normal(_)))
+        {
+            return Err(io::Error::other("ambiguous --dir after a missing directory"));
+        }
+
+        let name = format!(".yu-create-{}", uuid::Uuid::new_v4());
+        let staging = pinned(&parent).join(&name);
+        let mut pending = Pending::prepare(&staging, suffix, manifest, entry)?;
+        let tree = pinned(&pending.stage).join("tree");
+
+        let Some((original, old_kind)) = previous else {
+            rename(&tree, &target, libc::RENAME_NOREPLACE)?;
+            pending.files.clear();
+            pending.dirs.truncate(1);
+            return Ok(None);
+        };
+        let next = DirHandle::open(&tree)?;
+        recheck(&target, &original, id, old_kind)?;
+        rename(&tree, &target, libc::RENAME_EXCHANGE)?;
+        // The staged name now refers to an existing directory. Recheck the
+        // actual tree received in the exchange before unlinking anything.
+        pending.files.clear();
+        pending.dirs.clear();
+        let display = dest.with_file_name(name);
+        if let Err(changed) = recheck(&tree, &original, id, old_kind) {
+            let rollback = || -> io::Result<()> {
+                recheck(&target, &next, id, Some(kind))?;
+                rename(&tree, &target, libc::RENAME_EXCHANGE)?;
+                recheck(&tree, &next, id, Some(kind))?;
+                retire(&next, true, &tree, &staging)
+            };
+            rollback().map_err(|e| {
+                io::Error::other(format!(
+                    "{changed}, inspect {} manually: {e}",
+                    display.display()
+                ))
+            })?;
+            return Err(changed);
+        }
+        // Publication succeeded even if the old directory cannot be removed.
+        Ok(retire(&original, old_kind.is_some(), &tree, &staging)
+            .err()
+            .map(|e| format!("Check {} manually after creation: {e}", display.display())))
+    }
+
+    fn retire(dir: &DirHandle, has_files: bool, tree: &Path, staging: &Path) -> io::Result<()> {
+        if has_files {
+            fs::remove_file(pinned(dir).join("app.json"))?;
+            fs::remove_file(pinned(dir).join("main.py"))?;
+        }
+        fs::remove_dir(tree)?;
+        fs::remove_dir(staging)
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+mod scaffold {
+    pub(super) fn publish(
+        _: &std::path::Path,
+        _: &str,
+        _: &str,
+        _: bool,
+        _: &str,
+        _: &str,
+    ) -> std::io::Result<Option<String>> {
+        Err(std::io::Error::other(
+            "safe scaffold publication requires Linux",
+        ))
+    }
 }
 
 /// Same id rule the manifest validator enforces (`[a-z][a-z0-9_-]*`),
