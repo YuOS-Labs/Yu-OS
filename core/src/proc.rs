@@ -386,17 +386,39 @@ fn load_registry() -> Registry {
     }
 }
 
+/// Whether the registry file exists. Only a definite "no such file" counts
+/// as absent; a path that cannot be examined, or that is not a regular
+/// file, is an error rather than an empty registry.
+fn registry_file_exists(path: &std::path::Path) -> Result<bool, String> {
+    match fs::metadata(path) {
+        Ok(meta) if meta.is_file() => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        _ => Err("process registry could not be read".to_string()),
+    }
+}
+
 /// Registry read for commands that report whether a session exited. Unlike
 /// [`load_registry`], an unreadable or corrupt registry is an error here, so
 /// it can never look like "that session does not exist". A registry file
 /// that does not exist yet is simply empty. The message carries no local
 /// path.
 fn try_load_registry() -> Result<Registry, String> {
-    match crate::filelock::read_locked(&registry_path()) {
+    let path = registry_path();
+    if !registry_file_exists(&path)? {
+        return Ok(Registry::default());
+    }
+    match crate::filelock::read_locked(&path) {
         Ok(Some(data)) => serde_json::from_str(&data)
             .map_err(|_| "process registry could not be parsed".to_string()),
-        Ok(None) => Ok(Registry::default()),
-        Err(_) => Err("process registry could not be read".to_string()),
+        // The file was there a moment ago. Treat it as empty only if it is
+        // now definitely gone; anything else is a failed read.
+        Ok(None) | Err(_) => {
+            if registry_file_exists(&path)? {
+                Err("process registry could not be read".to_string())
+            } else {
+                Ok(Registry::default())
+            }
+        }
     }
 }
 
@@ -1890,6 +1912,21 @@ fn kill_process(pid: u32) -> Result<(), String> {
     }
 }
 
+/// A wait target that was registered but has no process yet.
+fn wait_target_is_unbound(info: &SessionInfo) -> bool {
+    info.pid == 0 && info.pending_bind
+}
+
+/// Whether `latest` is the registration `target` was taken from, as opposed
+/// to a later registration that reused the session ID. Binding a process
+/// changes none of these fields.
+fn same_registration(latest: &SessionInfo, target: &SessionInfo) -> bool {
+    latest.started_at == target.started_at
+        && latest.group == target.group
+        && latest.parent == target.parent
+        && latest.app_id == target.app_id
+}
+
 fn cmd_wait(args: &[String]) -> Result<Value, String> {
     require_or_json(Verb::PROC_OBSERVE, Scope::wild()).map_err(|v| v.to_string())?;
     let mut timeout: Option<u64> = None;
@@ -1949,17 +1986,35 @@ fn cmd_wait(args: &[String]) -> Result<Value, String> {
     let timeout_dur = timeout.map(Duration::from_secs);
 
     loop {
-        // A session that is still being bound has no PID yet; pick up the
-        // one it is bound to as soon as the registry records it.
-        if targets.iter().any(pending_bind_is_fresh) {
+        // A target that has no process yet takes the one its registration
+        // is bound to, read fresh on every poll so a bind is never missed
+        // because the bind window ran out between polls. Once a target has
+        // a process its identity is fixed: it is never refreshed, so a
+        // later registration under the same session ID cannot stand in for
+        // the process being waited on.
+        if targets.iter().any(wait_target_is_unbound) {
             let latest = try_load_registry()?;
             for target in targets.iter_mut() {
-                if let Some(info) = latest
+                if !wait_target_is_unbound(target) {
+                    continue;
+                }
+                let current = latest
                     .sessions
                     .iter()
                     .find(|s| s.session_id == target.session_id)
-                {
-                    *target = info.clone();
+                    .filter(|info| same_registration(info, target));
+                match current {
+                    Some(info) => *target = info.clone(),
+                    // The registration is gone or was replaced before it
+                    // was bound. Inside the bind window that is not an
+                    // exit; afterwards it had already lapsed.
+                    None if pending_bind_is_fresh(target) => {
+                        return Err(format!(
+                            "session {} was removed or re-registered before it was bound",
+                            target.session_id
+                        ));
+                    }
+                    None => {}
                 }
             }
         }
@@ -1968,14 +2023,20 @@ fn cmd_wait(args: &[String]) -> Result<Value, String> {
         if all_dead {
             // Auto-capture ended_at for all exited sessions
             let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
-            let target_ids = targets
+            let exited = targets
                 .iter()
-                .map(|info| info.session_id.clone())
+                .map(|info| (info.session_id.clone(), info.pid, info.start_time_ticks))
                 .collect::<Vec<_>>();
             update_registry(|mut latest| {
-                for sid in &target_ids {
+                for (sid, pid, start_time_ticks) in &exited {
                     if let Some(info) = latest.sessions.iter_mut().find(|s| &s.session_id == sid) {
-                        if info.ended_at.is_none() && !registry_session_is_active(info) {
+                        // Only the registration that was waited on; a
+                        // newer one under the same ID is left alone.
+                        if info.pid == *pid
+                            && info.start_time_ticks == *start_time_ticks
+                            && info.ended_at.is_none()
+                            && !registry_session_is_active(info)
+                        {
                             info.ended_at = Some(now.clone());
                         }
                     }
@@ -1984,25 +2045,21 @@ fn cmd_wait(args: &[String]) -> Result<Value, String> {
             })?;
 
             // Build results with output tails for each exited session
-            let reg = load_registry();
             let results: Vec<Value> = targets
                 .iter()
                 .map(|target| {
-                    let sid = &target.session_id;
                     let mut v = json!({
-                        "session_id": sid,
+                        "session_id": target.session_id,
                         "pid": target.pid,
                         "status": "exited",
                     });
-                    if let Some(info) = reg.sessions.iter().find(|s| &s.session_id == sid) {
-                        let stdout_tail = read_capped(&info.stdout_path, Some(10));
-                        let stderr_tail = read_capped(&info.stderr_path, Some(10));
-                        if !stdout_tail.is_empty() {
-                            v["stdout_tail"] = json!(stdout_tail);
-                        }
-                        if !stderr_tail.is_empty() {
-                            v["stderr_tail"] = json!(stderr_tail);
-                        }
+                    let stdout_tail = read_capped(&target.stdout_path, Some(10));
+                    let stderr_tail = read_capped(&target.stderr_path, Some(10));
+                    if !stdout_tail.is_empty() {
+                        v["stdout_tail"] = json!(stdout_tail);
+                    }
+                    if !stderr_tail.is_empty() {
+                        v["stderr_tail"] = json!(stderr_tail);
                     }
                     v
                 })

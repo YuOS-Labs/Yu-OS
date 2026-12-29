@@ -901,53 +901,61 @@ fn hook_already_reaped(error: &std::io::Error) -> bool {
     }
 }
 
-/// Kill and reap one hook, re-sending the kill until the hook is reaped or
-/// `deadline` passes. Returns true once nothing is left to reap.
-fn kill_and_reap_hook(child: &mut std::process::Child, deadline: Option<Instant>) -> bool {
-    loop {
-        kill_hook(child);
-        match child.try_wait() {
-            Ok(Some(_)) => return true,
-            Ok(None) => {}
-            Err(e) if hook_already_reaped(&e) => return true,
-            Err(_) => {}
-        }
-        if let Some(limit) = deadline {
-            if Instant::now() >= limit {
-                return false;
-            }
-        }
-        std::thread::sleep(Duration::from_millis(20));
+/// Hooks that were killed but not yet reaped when their caller had to
+/// return. They stay owned here, never dropped unreaped, until a sweep
+/// reaps them.
+static UNREAPED_HOOKS: std::sync::Mutex<Vec<std::process::Child>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Kill a hook and try once to reap it. Returns true once nothing is left
+/// to reap.
+fn try_reap_hook(child: &mut std::process::Child) -> bool {
+    kill_hook(child);
+    match child.try_wait() {
+        Ok(Some(_)) => true,
+        Ok(None) => false,
+        Err(e) => hook_already_reaped(&e),
     }
 }
 
+/// Try to reap every parked hook; returns how many are still unreaped.
+/// Never blocks.
+fn sweep_unreaped_hooks() -> usize {
+    let mut parked = UNREAPED_HOOKS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    parked.retain_mut(|child| !try_reap_hook(child));
+    parked.len()
+}
+
 /// Take a hook that must not keep running out of service: kill it and reap
-/// it. The caller waits at most `HOOK_REAP_GRACE`; if the hook is still not
-/// reaped by then, a background reaper keeps ownership of it and keeps
-/// killing and waiting until it is, so the hook is never abandoned.
-fn retire_hook(child: std::process::Child) {
-    let slot = std::sync::Arc::new(std::sync::Mutex::new(child));
-    let mut owned = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let reaped = kill_and_reap_hook(&mut owned, Some(Instant::now() + HOOK_REAP_GRACE));
-    drop(owned);
-    if reaped {
-        return;
+/// it. The caller waits at most `HOOK_REAP_GRACE`. A hook still unreaped by
+/// then is parked in `UNREAPED_HOOKS`, which keeps owning it: a background
+/// reaper sweeps the list until it is empty, and if that thread cannot be
+/// started the list is swept again by every later hook run.
+fn retire_hook(mut child: std::process::Child) {
+    let deadline = Instant::now() + HOOK_REAP_GRACE;
+    loop {
+        if try_reap_hook(&mut child) {
+            return;
+        }
+        if Instant::now() >= deadline {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
     }
-    let handed_over = std::sync::Arc::clone(&slot);
-    let reaper = std::thread::Builder::new()
+    UNREAPED_HOOKS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .push(child);
+    // Failing to start the reaper loses nothing: the hook stays parked.
+    let _ = std::thread::Builder::new()
         .name("service-hook-reaper".into())
-        .spawn(move || {
-            let mut child = handed_over
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            kill_and_reap_hook(&mut child, None);
+        .spawn(|| {
+            while sweep_unreaped_hooks() > 0 {
+                std::thread::sleep(Duration::from_millis(100));
+            }
         });
-    if reaper.is_err() {
-        // No reaper could be started. Make one more bounded attempt here
-        // rather than block the caller without limit.
-        let mut child = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        kill_and_reap_hook(&mut child, Some(Instant::now() + HOOK_REAP_GRACE));
-    }
 }
 
 /// Run a lifecycle hook command and return structured result.
@@ -962,6 +970,8 @@ fn retire_hook(child: std::process::Child) {
 /// longer than a short grace, even if a process the hook left behind
 /// still holds the pipes.
 fn run_hook(hook_name: &str, command: &str, timeout_secs: u64) -> Value {
+    // Finish reaping any earlier hook that outlived its bounded wait.
+    sweep_unreaped_hooks();
     let start = Instant::now();
     let shell_cmd = build_shell_command(command);
     let mut hook = Command::new(&shell_cmd.0);
