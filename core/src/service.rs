@@ -420,11 +420,15 @@ fn probe_health_url(url: &str, timeout: u64) -> HealthProbe {
             Ok(Some(status)) => break status,
             Ok(None) => {
                 if Instant::now() >= deadline {
-                    // The checker overran its own limit: the service did
-                    // not answer in time.
+                    // curl enforces the limit itself and reports it as a
+                    // failed check. Having to stop it here means the
+                    // checker misbehaved, which says nothing about the
+                    // service.
                     let _ = child.kill();
                     let _ = child.wait();
-                    return HealthProbe::Unhealthy;
+                    return HealthProbe::Unavailable(
+                        "curl did not finish within its time limit".to_string(),
+                    );
                 }
                 std::thread::sleep(Duration::from_millis(25));
             }
@@ -441,46 +445,66 @@ fn probe_health_url(url: &str, timeout: u64) -> HealthProbe {
             use std::io::Read;
             // curl has exited, so its short status line is already complete.
             let mut code = String::new();
-            if let Some(stdout) = child.stdout.take() {
-                let _ = stdout.take(64).read_to_string(&mut code);
+            let read = match child.stdout.take() {
+                Some(stdout) => stdout.take(64).read_to_string(&mut code).map(|_| ()),
+                None => Err(std::io::Error::other("no output pipe")),
+            };
+            if let Err(e) = read {
+                return HealthProbe::Unavailable(format!("cannot read curl result: {e}"));
             }
             let code = code.trim();
-            if code.starts_with('2') || code.starts_with('3') {
-                HealthProbe::Healthy
-            } else {
-                HealthProbe::Unhealthy
+            let is_http_status = code.len() == 3 && code.bytes().all(|b| b.is_ascii_digit());
+            match code.as_bytes().first().copied() {
+                Some(b'2' | b'3') if is_http_status => HealthProbe::Healthy,
+                Some(b'1' | b'4' | b'5') if is_http_status => HealthProbe::Unhealthy,
+                // No HTTP answer was reported (for example a non-HTTP URL).
+                _ => HealthProbe::Unavailable("curl reported no HTTP status".to_string()),
             }
         }
-        // curl could not start the request at all: unsupported protocol,
-        // failed initialisation, malformed URL, missing feature, no memory.
-        Some(code @ (1 | 2 | 3 | 4 | 27)) => {
+        // Only exits that mean "the service was contacted, or should have
+        // been reachable, and did not answer properly" count as a failed
+        // check: connection refused (7), malformed reply (8), HTTP/2 or
+        // HTTP/3 errors (16, 92, 95, 96), short transfer (18), timed out
+        // (28), TLS handshake failed (35), empty reply (52), send or
+        // receive failure (55, 56).
+        Some(7 | 8 | 16 | 18 | 28 | 35 | 52 | 55 | 56 | 92 | 95 | 96) => HealthProbe::Unhealthy,
+        // Everything else is curl being unable to carry out the check on
+        // this machine: bad URL or options, missing features, name lookup,
+        // proxy, local files such as the CA bundle, memory, and so on.
+        Some(code) => {
             HealthProbe::Unavailable(format!("curl could not run the check (exit {code})"))
         }
-        // Any other exit is the request itself failing: refused, reset,
-        // unresolved, or timed out.
-        Some(_) => HealthProbe::Unhealthy,
         None => HealthProbe::Unavailable("curl was terminated by a signal".to_string()),
     }
 }
 
+/// The URL and time limit of the service's health check, or `None` when it
+/// has no usable one. A blank URL is the same as no URL.
+fn health_check_target(def: &ServiceDef) -> Option<(&str, u64)> {
+    let health = def.health.as_ref()?;
+    let url = health.url.as_deref()?.trim();
+    if url.is_empty() {
+        return None;
+    }
+    Some((url, health.timeout_secs))
+}
+
 fn probe_service_health(def: &ServiceDef) -> HealthProbe {
-    let Some(health) = def.health.as_ref() else {
-        return HealthProbe::NotConfigured;
-    };
-    match health.url.as_deref().map(str::trim) {
-        Some(url) if !url.is_empty() => probe_health_url(url, health.timeout_secs),
-        _ => HealthProbe::NotConfigured,
+    match health_check_target(def) {
+        Some((url, timeout)) => probe_health_url(url, timeout),
+        None => HealthProbe::NotConfigured,
     }
 }
 
-/// `None` when no health URL is configured, otherwise whether the check
-/// passed. A check that could not be run counts as not passed here; callers
-/// that must tell the two apart use [`probe_service_health`].
-fn check_service_health(def: &ServiceDef) -> Option<bool> {
-    match probe_service_health(def) {
-        HealthProbe::NotConfigured => None,
-        HealthProbe::Healthy => Some(true),
-        HealthProbe::Unhealthy | HealthProbe::Unavailable(_) => Some(false),
+/// How a probe is shown in command results: the `healthy` value (null when
+/// there is no check or it could not be run) and, only when the check could
+/// not be run, the reason to report as `health_error`.
+fn health_report(probe: HealthProbe) -> (Option<bool>, Option<String>) {
+    match probe {
+        HealthProbe::NotConfigured => (None, None),
+        HealthProbe::Healthy => (Some(true), None),
+        HealthProbe::Unhealthy => (Some(false), None),
+        HealthProbe::Unavailable(reason) => (None, Some(reason)),
     }
 }
 
@@ -693,37 +717,92 @@ const MAX_HOOK_OUTPUT_BYTES: usize = 64 * 1024;
 /// How long a finished hook's output is still collected when something it
 /// started keeps the pipes open.
 const HOOK_OUTPUT_GRACE: Duration = Duration::from_secs(1);
-/// How long to wait for a killed hook to be reaped.
+/// How long to wait for a killed hook to be reaped before a background
+/// reaper takes it over.
 const HOOK_REAP_GRACE: Duration = Duration::from_secs(2);
+/// How often an output reader looks at its stop request while idle.
+#[cfg(unix)]
+const HOOK_READ_POLL_MS: libc::c_int = 100;
+/// How long to wait for a stopped output reader to finish.
+const HOOK_READER_STOP_GRACE: Duration = Duration::from_millis(500);
+
+#[cfg(unix)]
+trait HookPipe: std::io::Read + std::os::unix::io::AsRawFd + Send + 'static {}
+#[cfg(unix)]
+impl<T: std::io::Read + std::os::unix::io::AsRawFd + Send + 'static> HookPipe for T {}
+#[cfg(not(unix))]
+trait HookPipe: std::io::Read + Send + 'static {}
+#[cfg(not(unix))]
+impl<T: std::io::Read + Send + 'static> HookPipe for T {}
 
 #[derive(Default)]
 struct HookCapture {
     data: Vec<u8>,
     truncated: bool,
+    /// Why reading stopped early, if it failed.
+    error: Option<String>,
 }
 
 /// One hook output stream, read on its own thread so the hook can never
 /// block on a full pipe. Only the last `MAX_HOOK_OUTPUT_BYTES` are kept.
+/// The thread ends at end-of-stream, on a read error, or when asked to
+/// stop; ending closes this side of the pipe. On Unix the stop request is
+/// noticed within `HOOK_READ_POLL_MS` even while a leftover process keeps
+/// the pipe open; elsewhere it is noticed only after the next read returns.
 struct HookStream {
     capture: std::sync::Arc<std::sync::Mutex<HookCapture>>,
-    /// Disconnects when the reader thread has seen end-of-stream.
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Disconnects when the reader thread has ended.
     done: std::sync::mpsc::Receiver<()>,
 }
 
 impl HookStream {
-    fn start<R>(mut source: R) -> std::io::Result<Self>
-    where
-        R: std::io::Read + Send + 'static,
-    {
+    fn start<R: HookPipe>(mut source: R) -> std::io::Result<Self> {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
         let capture = std::sync::Arc::new(std::sync::Mutex::new(HookCapture::default()));
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
         let (finished, done) = std::sync::mpsc::channel::<()>();
         let shared = std::sync::Arc::clone(&capture);
+        let stop_requested = std::sync::Arc::clone(&stop);
         std::thread::Builder::new()
             .name("service-hook-output".into())
             .spawn(move || {
                 let _finished = finished;
+                let fail = |error: std::io::Error| {
+                    shared
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .error = Some(error.to_string());
+                };
                 let mut chunk = [0u8; 8192];
                 loop {
+                    if stop_requested.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    #[cfg(unix)]
+                    {
+                        // Wait for data with a short limit so the stop
+                        // request is always seen; a read after this never
+                        // blocks.
+                        let mut ready = libc::pollfd {
+                            fd: source.as_raw_fd(),
+                            events: libc::POLLIN,
+                            revents: 0,
+                        };
+                        let polled = unsafe { libc::poll(&mut ready, 1, HOOK_READ_POLL_MS) };
+                        if polled == 0 {
+                            continue;
+                        }
+                        if polled < 0 {
+                            let error = std::io::Error::last_os_error();
+                            if error.kind() == std::io::ErrorKind::Interrupted {
+                                continue;
+                            }
+                            fail(error);
+                            break;
+                        }
+                    }
                     match source.read(&mut chunk) {
                         Ok(0) => break,
                         Ok(read) => {
@@ -737,23 +816,36 @@ impl HookStream {
                             }
                         }
                         Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                        Err(_) => break,
+                        Err(e) => {
+                            fail(e);
+                            break;
+                        }
                     }
                 }
             })?;
-        Ok(Self { capture, done })
+        Ok(Self {
+            capture,
+            stop,
+            done,
+        })
     }
 
     /// Wait until the stream ends or `deadline` passes, whichever is first.
     fn wait_until(&self, deadline: Instant) {
         let remaining = deadline.saturating_duration_since(Instant::now());
-        // Only a disconnect is ever delivered; a timeout leaves the reader
-        // running detached, still draining whatever holds the pipe.
+        // Nothing is ever sent; the channel only disconnects when the
+        // reader thread ends.
         let _ = self.done.recv_timeout(remaining);
     }
 
-    /// The retained text and whether earlier output was dropped.
-    fn snapshot(&self) -> (String, bool) {
+    /// Tell the reader thread to stop reading and release the pipe.
+    fn request_stop(&self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The retained text, whether earlier output was dropped, and the read
+    /// error if reading failed.
+    fn snapshot(&self) -> (String, bool, Option<String>) {
         let capture = self
             .capture
             .lock()
@@ -763,33 +855,98 @@ impl HookStream {
         (
             String::from_utf8_lossy(&capture.data[start..]).into_owned(),
             truncated,
+            capture.error.clone(),
         )
+    }
+}
+
+impl Drop for HookStream {
+    /// No reader thread outlives the hook call that started it.
+    fn drop(&mut self) {
+        self.request_stop();
     }
 }
 
 /// Kill a hook that is still running. On Unix the hook leads its own
 /// process group, so everything it started in that group goes with it and
 /// nothing outside the group is touched. The hook has not been reaped yet,
-/// so its PID (and group ID) cannot have been reused.
+/// so its PID (and group ID) cannot have been reused. The hook itself is
+/// always signalled directly as well, in case the group signal failed.
 fn kill_hook(child: &mut std::process::Child) {
     #[cfg(unix)]
     {
         let group = child.id() as libc::pid_t;
-        if group > 1 && unsafe { libc::killpg(group, libc::SIGKILL) } == 0 {
-            return;
+        if group > 1 {
+            unsafe {
+                libc::killpg(group, libc::SIGKILL);
+            }
         }
     }
+    // Fails only when the hook has already exited, which the reaping
+    // that always follows then observes.
     let _ = child.kill();
 }
 
-/// Reap a hook that was just killed without ever waiting unboundedly.
-fn reap_hook(child: &mut std::process::Child) {
-    let deadline = Instant::now() + HOOK_REAP_GRACE;
-    while let Ok(None) = child.try_wait() {
-        if Instant::now() >= deadline {
-            return;
+/// True when there is no child left for this process to reap (it was
+/// already collected), so retrying can never succeed.
+fn hook_already_reaped(error: &std::io::Error) -> bool {
+    #[cfg(unix)]
+    {
+        error.raw_os_error() == Some(libc::ECHILD)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = error;
+        false
+    }
+}
+
+/// Kill and reap one hook, re-sending the kill until the hook is reaped or
+/// `deadline` passes. Returns true once nothing is left to reap.
+fn kill_and_reap_hook(child: &mut std::process::Child, deadline: Option<Instant>) -> bool {
+    loop {
+        kill_hook(child);
+        match child.try_wait() {
+            Ok(Some(_)) => return true,
+            Ok(None) => {}
+            Err(e) if hook_already_reaped(&e) => return true,
+            Err(_) => {}
         }
-        std::thread::sleep(Duration::from_millis(10));
+        if let Some(limit) = deadline {
+            if Instant::now() >= limit {
+                return false;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Take a hook that must not keep running out of service: kill it and reap
+/// it. The caller waits at most `HOOK_REAP_GRACE`; if the hook is still not
+/// reaped by then, a background reaper keeps ownership of it and keeps
+/// killing and waiting until it is, so the hook is never abandoned.
+fn retire_hook(child: std::process::Child) {
+    let slot = std::sync::Arc::new(std::sync::Mutex::new(child));
+    let mut owned = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let reaped = kill_and_reap_hook(&mut owned, Some(Instant::now() + HOOK_REAP_GRACE));
+    drop(owned);
+    if reaped {
+        return;
+    }
+    let handed_over = std::sync::Arc::clone(&slot);
+    let reaper = std::thread::Builder::new()
+        .name("service-hook-reaper".into())
+        .spawn(move || {
+            let mut child = handed_over
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            kill_and_reap_hook(&mut child, None);
+        });
+    if reaper.is_err() {
+        // No reaper could be started. Make one more bounded attempt here
+        // rather than block the caller without limit.
+        let mut child = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        kill_and_reap_hook(&mut child, Some(Instant::now() + HOOK_REAP_GRACE));
     }
 }
 
@@ -840,8 +997,7 @@ fn run_hook(hook_name: &str, command: &str, timeout_secs: u64) -> Value {
     let (stdout_stream, stderr_stream) = match readers {
         Ok(streams) => streams,
         Err(e) => {
-            kill_hook(&mut child);
-            reap_hook(&mut child);
+            retire_hook(child);
             return json!({
                 "step": hook_name,
                 "status": "error",
@@ -855,40 +1011,61 @@ fn run_hook(hook_name: &str, command: &str, timeout_secs: u64) -> Value {
     // `try_wait` is non-blocking; this loop keeps the parent
     // responsive without burning CPU.
     let deadline = Instant::now() + Duration::from_secs(timeout_secs.clamp(1, MAX_WAIT_SECS));
-    let mut exit_status = None;
-    loop {
+    let waited = loop {
         match child.try_wait() {
-            Ok(Some(status)) => {
-                exit_status = Some(status);
-                break;
-            }
+            Ok(Some(status)) => break Ok(Some(status)),
             Ok(None) => {
                 if Instant::now() >= deadline {
-                    kill_hook(&mut child);
-                    reap_hook(&mut child);
-                    break;
+                    break Ok(None);
                 }
                 std::thread::sleep(Duration::from_millis(50));
             }
-            Err(e) => {
-                kill_hook(&mut child);
-                reap_hook(&mut child);
-                return json!({
-                    "step": hook_name,
-                    "status": "error",
-                    "error": format!("wait failed: {e}"),
-                    "duration_ms": start.elapsed().as_millis() as u64,
-                });
-            }
+            Err(e) => break Err(e),
         }
-    }
+    };
+    // `None` means the hook ran out of time and was killed.
+    let exit_status = match waited {
+        Ok(Some(status)) => Some(status),
+        Ok(None) => {
+            retire_hook(child);
+            None
+        }
+        Err(e) => {
+            retire_hook(child);
+            return json!({
+                "step": hook_name,
+                "status": "error",
+                "error": format!("wait failed: {e}"),
+                "duration_ms": start.elapsed().as_millis() as u64,
+            });
+        }
+    };
 
+    // Collect what the hook wrote. Once the grace is over the readers are
+    // stopped, so nothing started for this hook stays behind even when a
+    // process the hook left running still holds the pipes.
     let output_deadline = Instant::now() + HOOK_OUTPUT_GRACE;
     stdout_stream.wait_until(output_deadline);
     stderr_stream.wait_until(output_deadline);
-    let (stdout, stdout_truncated) = stdout_stream.snapshot();
-    let (stderr, stderr_truncated) = stderr_stream.snapshot();
+    stdout_stream.request_stop();
+    stderr_stream.request_stop();
+    let stop_deadline = Instant::now() + HOOK_READER_STOP_GRACE;
+    stdout_stream.wait_until(stop_deadline);
+    stderr_stream.wait_until(stop_deadline);
+    let (stdout, stdout_truncated, stdout_error) = stdout_stream.snapshot();
+    let (stderr, stderr_truncated, stderr_error) = stderr_stream.snapshot();
     let duration_ms = start.elapsed().as_millis() as u64;
+
+    // Output that could not be read is an error, as it was when the hook's
+    // output was collected in one call, whatever the exit status.
+    if let Some(e) = stdout_error.or(stderr_error) {
+        return json!({
+            "step": hook_name,
+            "status": "error",
+            "error": format!("wait_with_output failed: {e}"),
+            "duration_ms": duration_ms,
+        });
+    }
 
     let mut result = match exit_status {
         None => json!({
@@ -981,13 +1158,17 @@ fn cmd_start_locked(args: &[String]) -> Result<Value, String> {
     // as "already running".
     if let Some((pid, start_time)) = read_pid(name) {
         if crate::proc::is_alive_with_start_time(pid, start_time) {
-            let healthy = check_service_health(&def);
-            return Ok(json!({
+            let (healthy, health_error) = health_report(probe_service_health(&def));
+            let mut result = json!({
                 "name": name,
                 "status": "already_running",
                 "pid": pid,
                 "healthy": healthy,
-            }));
+            });
+            if let Some(reason) = health_error {
+                result["health_error"] = json!(reason);
+            }
+            return Ok(result);
         }
     }
 
@@ -1104,27 +1285,47 @@ fn cmd_start_locked(args: &[String]) -> Result<Value, String> {
     }));
 
     // 3. If health check is configured, wait for it to pass
-    let healthy = if let Some(ref health) = def.health {
-        if health.url.is_some() {
-            let grace = health.start_grace_secs;
-            let polls = grace * 2; // poll every 500ms
-            let mut ready = false;
-            let health_start = Instant::now();
-            for _ in 0..polls {
-                std::thread::sleep(std::time::Duration::from_millis(500));
-                if check_service_health(&def) == Some(true) {
+    let mut health_error: Option<String> = None;
+    let healthy = if health_check_target(&def).is_some() {
+        let grace = def.health.as_ref().map_or(0, |h| h.start_grace_secs);
+        let polls = grace.saturating_mul(2); // poll every 500ms
+        let mut ready = false;
+        let health_start = Instant::now();
+        for _ in 0..polls {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            match probe_service_health(&def) {
+                HealthProbe::Healthy => {
                     ready = true;
                     break;
                 }
+                // The check cannot be run here, so waiting longer cannot
+                // show the service healthy or unhealthy.
+                HealthProbe::Unavailable(reason) => {
+                    health_error = Some(reason);
+                    break;
+                }
+                HealthProbe::Unhealthy | HealthProbe::NotConfigured => {}
             }
-            steps.push(json!({
-                "step": "health_wait",
-                "status": if ready { "healthy" } else { "timeout" },
-                "duration_ms": health_start.elapsed().as_millis() as u64,
-            }));
-            Some(ready)
-        } else {
+        }
+        let mut step = json!({
+            "step": "health_wait",
+            "status": if ready {
+                "healthy"
+            } else if health_error.is_some() {
+                "unavailable"
+            } else {
+                "timeout"
+            },
+            "duration_ms": health_start.elapsed().as_millis() as u64,
+        });
+        if let Some(ref reason) = health_error {
+            step["error"] = json!(reason);
+        }
+        steps.push(step);
+        if health_error.is_some() {
             None
+        } else {
+            Some(ready)
         }
     } else {
         None
@@ -1133,7 +1334,9 @@ fn cmd_start_locked(args: &[String]) -> Result<Value, String> {
     // 4. Run post_start hook (if configured and service is healthy or no health check)
     let should_run_post = match healthy {
         Some(false) => false, // health check timed out — don't run post_start
-        _ => true,
+        // Health is unknown because the check could not be run: the service
+        // was not shown healthy, so post_start does not run either.
+        _ => health_error.is_none(),
     };
     if should_run_post {
         if let Some(cmd) = hooks.and_then(|h| h.post_start.as_ref()) {
@@ -1156,6 +1359,9 @@ fn cmd_start_locked(args: &[String]) -> Result<Value, String> {
         "log": log.to_string_lossy(),
         "steps": steps,
     });
+    if let Some(reason) = health_error {
+        result["health_error"] = json!(reason);
+    }
     if !injected_creds.is_empty() {
         result["credentials_injected"] = json!(injected_creds);
     }
@@ -1425,10 +1631,10 @@ fn cmd_status(args: &[String]) -> Result<Value, String> {
     let alive = pid_pair
         .map(|(p, st)| crate::proc::is_alive_with_start_time(p, st))
         .unwrap_or(false);
-    let healthy = if alive {
-        check_service_health(&def)
+    let (healthy, health_error) = if alive {
+        health_report(probe_service_health(&def))
     } else {
-        Some(false)
+        (Some(false), None)
     };
 
     let mut result = json!({
@@ -1437,6 +1643,9 @@ fn cmd_status(args: &[String]) -> Result<Value, String> {
         "running": alive,
         "healthy": healthy,
     });
+    if let Some(reason) = health_error {
+        result["health_error"] = json!(reason);
+    }
 
     if let Some((p, _st)) = pid_pair {
         result["pid"] = json!(p);
@@ -1487,13 +1696,17 @@ fn cmd_health(args: &[String]) -> Result<Value, String> {
     // Not healthy
     if auto_restart {
         let result = cmd_restart(args)?;
-        let now_healthy = probe_service_health(&def) == HealthProbe::Healthy;
-        return Ok(json!({
+        let (now_healthy, health_error) = health_report(probe_service_health(&def));
+        let mut outcome = json!({
             "name": name,
             "healthy": now_healthy,
             "action": "restarted",
             "restart_result": result,
-        }));
+        });
+        if let Some(reason) = health_error {
+            outcome["health_error"] = json!(reason);
+        }
+        return Ok(outcome);
     }
 
     Ok(json!({
@@ -1515,10 +1728,10 @@ fn cmd_list(_args: &[String]) -> Result<Value, String> {
             let alive = pid_pair
                 .map(|(p, st)| crate::proc::is_alive_with_start_time(p, st))
                 .unwrap_or(false);
-            let healthy = if alive {
-                check_service_health(def)
+            let (healthy, health_error) = if alive {
+                health_report(probe_service_health(def))
             } else {
-                None
+                (None, None)
             };
 
             let mut entry = json!({
@@ -1531,6 +1744,9 @@ fn cmd_list(_args: &[String]) -> Result<Value, String> {
             }
             if let Some(h) = healthy {
                 entry["healthy"] = json!(h);
+            }
+            if let Some(reason) = health_error {
+                entry["health_error"] = json!(reason);
             }
             entry
         })

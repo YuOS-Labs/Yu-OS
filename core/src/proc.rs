@@ -386,6 +386,20 @@ fn load_registry() -> Registry {
     }
 }
 
+/// Registry read for commands that report whether a session exited. Unlike
+/// [`load_registry`], an unreadable or corrupt registry is an error here, so
+/// it can never look like "that session does not exist". A registry file
+/// that does not exist yet is simply empty. The message carries no local
+/// path.
+fn try_load_registry() -> Result<Registry, String> {
+    match crate::filelock::read_locked(&registry_path()) {
+        Ok(Some(data)) => serde_json::from_str(&data)
+            .map_err(|_| "process registry could not be parsed".to_string()),
+        Ok(None) => Ok(Registry::default()),
+        Err(_) => Err("process registry could not be read".to_string()),
+    }
+}
+
 /// Atomic read-modify-write on the proc registry. Every mutation goes
 /// through this helper so a stale reader cannot overwrite a concurrent
 /// spawn, bind, status update, or cleanup.
@@ -1538,7 +1552,7 @@ fn cmd_spawn(args: &[String]) -> Result<Value, String> {
 fn cmd_status(args: &[String]) -> Result<Value, String> {
     require_or_json(Verb::PROC_OBSERVE, Scope::wild()).map_err(|v| v.to_string())?;
     let sid = args.first().ok_or("usage: yu proc status <session-id>")?;
-    let mut reg = load_registry();
+    let mut reg = try_load_registry()?;
     let idx = reg
         .sessions
         .iter()
@@ -1902,14 +1916,17 @@ fn cmd_wait(args: &[String]) -> Result<Value, String> {
         }
     }
 
-    let reg = load_registry();
+    let reg = try_load_registry()?;
 
-    // Collect PIDs and session IDs to wait on
-    let targets: Vec<(String, u32)> = if let Some(g) = group_name {
+    // Collect the sessions to wait on. The whole registry row is kept so
+    // liveness uses the same identity rules as `yu proc status`: a session
+    // still waiting to be bound is live, and a PID that now belongs to a
+    // different process counts as exited.
+    let mut targets: Vec<SessionInfo> = if let Some(g) = group_name {
         reg.sessions
             .iter()
             .filter(|s| s.group.as_deref() == Some(g))
-            .map(|s| (s.session_id.clone(), s.pid))
+            .cloned()
             .collect()
     } else if let Some(sid) = session_id {
         let info = reg
@@ -1917,7 +1934,7 @@ fn cmd_wait(args: &[String]) -> Result<Value, String> {
             .iter()
             .find(|s| s.session_id == sid)
             .ok_or_else(|| session_not_found(sid))?;
-        vec![(info.session_id.clone(), info.pid)]
+        vec![info.clone()]
     } else {
         return Err("usage: yu proc wait <session-id> [--timeout N] or --group <name>".into());
     };
@@ -1932,13 +1949,28 @@ fn cmd_wait(args: &[String]) -> Result<Value, String> {
     let timeout_dur = timeout.map(Duration::from_secs);
 
     loop {
-        let all_dead = targets.iter().all(|(_, pid)| !is_alive(*pid));
+        // A session that is still being bound has no PID yet; pick up the
+        // one it is bound to as soon as the registry records it.
+        if targets.iter().any(pending_bind_is_fresh) {
+            let latest = try_load_registry()?;
+            for target in targets.iter_mut() {
+                if let Some(info) = latest
+                    .sessions
+                    .iter()
+                    .find(|s| s.session_id == target.session_id)
+                {
+                    *target = info.clone();
+                }
+            }
+        }
+
+        let all_dead = targets.iter().all(|info| !registry_session_is_active(info));
         if all_dead {
             // Auto-capture ended_at for all exited sessions
             let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
             let target_ids = targets
                 .iter()
-                .map(|(sid, _)| sid.clone())
+                .map(|info| info.session_id.clone())
                 .collect::<Vec<_>>();
             update_registry(|mut latest| {
                 for sid in &target_ids {
@@ -1955,10 +1987,11 @@ fn cmd_wait(args: &[String]) -> Result<Value, String> {
             let reg = load_registry();
             let results: Vec<Value> = targets
                 .iter()
-                .map(|(sid, pid)| {
+                .map(|target| {
+                    let sid = &target.session_id;
                     let mut v = json!({
                         "session_id": sid,
-                        "pid": pid,
+                        "pid": target.pid,
                         "status": "exited",
                     });
                     if let Some(info) = reg.sessions.iter().find(|s| &s.session_id == sid) {
@@ -1985,11 +2018,18 @@ fn cmd_wait(args: &[String]) -> Result<Value, String> {
             if elapsed >= td {
                 let results: Vec<Value> = targets
                     .iter()
-                    .map(|(sid, pid)| {
+                    .map(|info| {
+                        let status = if pending_bind_is_fresh(info) {
+                            "binding"
+                        } else if is_alive_for_info(info) {
+                            "running"
+                        } else {
+                            "exited"
+                        };
                         json!({
-                            "session_id": sid,
-                            "pid": pid,
-                            "status": if is_alive(*pid) { "running" } else { "exited" },
+                            "session_id": info.session_id,
+                            "pid": info.pid,
+                            "status": status,
                         })
                     })
                     .collect();

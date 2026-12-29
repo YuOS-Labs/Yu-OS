@@ -823,7 +823,8 @@ enum SourceProbe {
 }
 
 /// Has the process session exited? `yu proc status` reports a missing
-/// session as an error, which is not an exit.
+/// session as an error, which is not an exit, and an unreadable registry as
+/// a different error, which is not a missing session.
 fn probe_proc_source(session: &str) -> SourceProbe {
     match crate::proc::run("status", &[session.to_string()]) {
         Ok(v) => {
@@ -836,7 +837,10 @@ fn probe_proc_source(session: &str) -> SourceProbe {
             }
         }
         Err(e) if e.starts_with("session not found") => SourceProbe::NotConfigured(e),
-        Err(e) => SourceProbe::QueryError(e),
+        // The underlying message can name local registry or lock files and
+        // this result is written to the watch history, so only the fact
+        // that the query failed is reported.
+        Err(_) => SourceProbe::QueryError("process state could not be queried".to_string()),
     }
 }
 
