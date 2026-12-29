@@ -43,6 +43,12 @@ impl ConfigLoadError {
              YUOS_USER_CONFIG_DIR override): {self}, then retry."
         )
     }
+
+    fn report(&self, owner_uid: Option<u32>) -> String {
+        let message = self.message();
+        tracing::error!(?owner_uid, "{message}");
+        message
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1082,7 +1088,7 @@ impl YuConfig {
     // through the CLI. They must have no provider, tools or discovery, even
     // when the machine has local inference models installed.
     fn unavailable(error: ConfigLoadError) -> Self {
-        tracing::error!("{}", error.message());
+        error.report(crate::paths::current_owner_uid_override());
         let mut cfg = Self {
             load_error: Some(error),
             ..Self::default()
@@ -1227,8 +1233,19 @@ tokio::task_local! {
 
 /// Load an immutable snapshot of `<home>/.config/yuos/config.json`.
 pub fn load_for_home(home: &Path) -> Arc<YuConfig> {
-    let path = crate::paths::user_config_path_for(home);
-    Arc::new(load_from_path(&path))
+    Arc::new(read_for_home(home).unwrap_or_else(YuConfig::unavailable))
+}
+
+fn read_for_home(home: &Path) -> Result<YuConfig, ConfigLoadError> {
+    read_config(&crate::paths::user_config_path_for(home))
+}
+
+/// Jobs load before entering the owner scope. Use the job's numeric owner
+/// for the log only, and return a sanitized error before starting the job.
+pub(crate) fn load_for_job(home: &Path, owner_uid: Option<u32>) -> Result<Arc<YuConfig>, String> {
+    read_for_home(home)
+        .map(Arc::new)
+        .map_err(|error| error.report(owner_uid))
 }
 
 /// Re-read the standard user config (`~/.config/yuos/config.json` or

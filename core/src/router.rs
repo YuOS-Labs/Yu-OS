@@ -1830,7 +1830,7 @@ fn dispatch_agent(args: &[String]) -> Result<Option<String>, String> {
                 // modality picker — `yu agent` not being ready almost
                 // always means the conversational LLM isn't configured.
                 rewritten.push("setup".into());
-                rewritten.push("text".into());
+                rewritten.push("llm".into());
             }
             return dispatch_builtin(&rewritten, "agent", agent::run);
         }

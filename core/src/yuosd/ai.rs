@@ -44,8 +44,14 @@ pub async fn chat(
     crate::paths::with_user_override(authority.owner_uid(), home, async {
         // Only daemon configuration is consulted. Client environment fields
         // are neither transported nor installed in this request scope.
-        // Chat output is unlimited; the gate detects a silent model instead.
-        crate::config::with_snapshot(crate::config::load_user_config(), async {
+        let mut config = crate::config::load_user_config();
+        if config.load_error.is_some() {
+            // As in inference, let the gate authorize the configured slot.
+            // It rejects this reserved name before constructing a provider.
+            std::sync::Arc::make_mut(&mut config).agent.model =
+                crate::caps::manifest::CONFIGURED_AI_MODEL.into();
+        }
+        crate::config::with_snapshot(config, async {
             gate::chat_authorized(req, authority, output.as_ref())
                 .await
                 .map_err(|error| error_reply(&app_id, error))
@@ -69,6 +75,8 @@ pub async fn infer(
     authority.require_app(body.app_id.as_str()).map_err(BrokerError::authorization)?;
     let home = client.require_home_dir()?;
     crate::paths::with_user_override(authority.owner_uid(), home.clone(), async {
+        // An unavailable snapshot has no inference targets. The inference
+        // gate checks the configured slot before reporting a provider error.
         crate::config::with_snapshot(crate::config::load_user_config(), async {
             tokio::time::timeout(
                 INFERENCE_TIMEOUT,
@@ -83,7 +91,14 @@ pub async fn infer(
     .await
 }
 
-fn error_reply(app_id: &str, error: gate::AiError) -> BrokerError {
+fn error_reply(app_id: &str, mut error: gate::AiError) -> BrokerError {
+    // Both gates must exercise the model capability before returning any
+    // configuration details. Preserve permission and request errors.
+    if matches!(error, gate::AiError::Provider(_)) {
+        if let Err(message) = crate::config::current_snapshot().ensure_valid() {
+            error = gate::AiError::Provider(message);
+        }
+    }
     let mut detail = match &error {
         gate::AiError::Denied(detail) => detail.clone(),
         _ => serde_json::json!({}),

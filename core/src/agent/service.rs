@@ -3958,7 +3958,10 @@ async fn run_one_routed_job(job: &Job) -> FinishOutcome {
     // `/home/<user>/.local/share/yuos/credentials/...`.
     if let Some(home) = job.owner_home.as_deref() {
         let home_path = std::path::PathBuf::from(home);
-        let cfg = crate::config::load_for_home(&home_path);
+        let cfg = match crate::config::load_for_job(&home_path, job.owner_uid) {
+            Ok(cfg) => cfg,
+            Err(message) => return FinishOutcome::Error(message),
+        };
         let run = crate::config::with_snapshot(cfg, run_one_job_inner(job));
         match job.owner_uid {
             Some(0) => run.await,
@@ -4240,6 +4243,9 @@ pub(crate) async fn execute_job_with_worker_tools(
     }
 
     let current_config = crate::config::current_snapshot();
+    if let Err(message) = current_config.ensure_valid() {
+        return FinishOutcome::Error(message);
+    }
     let cfg = match job_config(&current_config.agent, &job) {
         Ok(config) => config,
         Err(error) => {
