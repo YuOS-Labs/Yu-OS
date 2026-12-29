@@ -1249,3 +1249,11 @@ impl Conn {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test/unit/external_agents.rs"
+    ));
+}
