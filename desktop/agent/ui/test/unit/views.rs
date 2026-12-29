@@ -60,3 +60,7 @@ fn a_permission_without_a_refusal_option_can_still_be_declined_alone() {
     sessions.apply_external("s", serde_json::from_value(resolved).unwrap());
     assert_eq!(cards(&sessions), shown[1..]);
 }
+
+mod permission {
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/test/unit/views/permission.rs"));
+}
