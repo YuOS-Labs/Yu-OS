@@ -717,7 +717,7 @@ const MAX_HOOK_OUTPUT_BYTES: usize = 64 * 1024;
 /// How long a finished hook's output is still collected when something it
 /// started keeps the pipes open.
 const HOOK_OUTPUT_GRACE: Duration = Duration::from_secs(1);
-/// How long to wait for a killed hook to be reaped before a background
+/// How long to wait for a killed hook to be reaped before its standby
 /// reaper takes it over.
 const HOOK_REAP_GRACE: Duration = Duration::from_secs(2);
 /// How often an output reader looks at its stop request while idle.
@@ -901,12 +901,6 @@ fn hook_already_reaped(error: &std::io::Error) -> bool {
     }
 }
 
-/// Hooks that were killed but not yet reaped when their caller had to
-/// return. They stay owned here, never dropped unreaped, until a sweep
-/// reaps them.
-static UNREAPED_HOOKS: std::sync::Mutex<Vec<std::process::Child>> =
-    std::sync::Mutex::new(Vec::new());
-
 /// Kill a hook and try once to reap it. Returns true once nothing is left
 /// to reap.
 fn try_reap_hook(child: &mut std::process::Child) -> bool {
@@ -918,44 +912,93 @@ fn try_reap_hook(child: &mut std::process::Child) -> bool {
     }
 }
 
-/// Try to reap every parked hook; returns how many are still unreaped.
-/// Never blocks.
-fn sweep_unreaped_hooks() -> usize {
-    let mut parked = UNREAPED_HOOKS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    parked.retain_mut(|child| !try_reap_hook(child));
-    parked.len()
+/// What a hook's standby reaper has been told to do.
+enum ReaperOrder {
+    /// Nothing yet: the hook is still running.
+    Standby,
+    /// The hook was reaped by its caller; the reaper is not needed.
+    Dismissed,
+    /// Take over this killed hook and reap it.
+    Reap(std::process::Child),
 }
 
-/// Take a hook that must not keep running out of service: kill it and reap
-/// it. The caller waits at most `HOOK_REAP_GRACE`. A hook still unreaped by
-/// then is parked in `UNREAPED_HOOKS`, which keeps owning it: a background
-/// reaper sweeps the list until it is empty, and if that thread cannot be
-/// started the list is swept again by every later hook run.
-fn retire_hook(mut child: std::process::Child) {
-    let deadline = Instant::now() + HOOK_REAP_GRACE;
-    loop {
-        if try_reap_hook(&mut child) {
-            return;
-        }
-        if Instant::now() >= deadline {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
+/// The reaper thread of exactly one hook. It is started before the hook
+/// itself, so a hook that had to be killed can always be handed to a thread
+/// that already exists, whatever the system allows at that later moment.
+/// The thread serves only its own hook: it ends as soon as that hook is
+/// reaped, or at once when the hook needed no reaper, and never waits on
+/// any other hook.
+struct HookReaper {
+    order: std::sync::Arc<(std::sync::Mutex<ReaperOrder>, std::sync::Condvar)>,
+}
+
+impl HookReaper {
+    fn start() -> std::io::Result<Self> {
+        let order = std::sync::Arc::new((
+            std::sync::Mutex::new(ReaperOrder::Standby),
+            std::sync::Condvar::new(),
+        ));
+        let shared = std::sync::Arc::clone(&order);
+        std::thread::Builder::new()
+            .name("service-hook-reaper".into())
+            .spawn(move || {
+                let (lock, signal) = &*shared;
+                let mut order = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                let mut child = loop {
+                    match std::mem::replace(&mut *order, ReaperOrder::Standby) {
+                        ReaperOrder::Standby => {
+                            order = signal
+                                .wait(order)
+                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        }
+                        ReaperOrder::Dismissed => return,
+                        ReaperOrder::Reap(child) => break child,
+                    }
+                };
+                drop(order);
+                while !try_reap_hook(&mut child) {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            })?;
+        Ok(Self { order })
     }
-    UNREAPED_HOOKS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .push(child);
-    // Failing to start the reaper loses nothing: the hook stays parked.
-    let _ = std::thread::Builder::new()
-        .name("service-hook-reaper".into())
-        .spawn(|| {
-            while sweep_unreaped_hooks() > 0 {
-                std::thread::sleep(Duration::from_millis(100));
+
+    fn give(&self, order: ReaperOrder) {
+        let (lock, signal) = &*self.order;
+        *lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = order;
+        signal.notify_one();
+    }
+
+    /// Take a hook that must not keep running out of service: kill it and
+    /// reap it. The caller waits at most `HOOK_REAP_GRACE`; a hook still
+    /// unreaped by then is handed to the standby reaper, which keeps
+    /// killing and waiting until it is reaped.
+    fn retire(&self, mut child: std::process::Child) {
+        let deadline = Instant::now() + HOOK_REAP_GRACE;
+        loop {
+            if try_reap_hook(&mut child) {
+                return;
             }
-        });
+            if Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        self.give(ReaperOrder::Reap(child));
+    }
+}
+
+impl Drop for HookReaper {
+    /// Release the standby thread when the hook never needed it. A hook
+    /// already handed over is left with the reaper.
+    fn drop(&mut self) {
+        let (lock, signal) = &*self.order;
+        let mut order = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if matches!(*order, ReaperOrder::Standby) {
+            *order = ReaperOrder::Dismissed;
+            signal.notify_one();
+        }
+    }
 }
 
 /// Run a lifecycle hook command and return structured result.
@@ -970,9 +1013,20 @@ fn retire_hook(mut child: std::process::Child) {
 /// longer than a short grace, even if a process the hook left behind
 /// still holds the pipes.
 fn run_hook(hook_name: &str, command: &str, timeout_secs: u64) -> Value {
-    // Finish reaping any earlier hook that outlived its bounded wait.
-    sweep_unreaped_hooks();
     let start = Instant::now();
+    // The reaper must exist before the hook does: a hook is only started
+    // when something is already in place to reap it.
+    let reaper = match HookReaper::start() {
+        Ok(reaper) => reaper,
+        Err(e) => {
+            return json!({
+                "step": hook_name,
+                "status": "error",
+                "error": format!("cannot start hook reaper: {e}"),
+                "duration_ms": start.elapsed().as_millis() as u64,
+            });
+        }
+    };
     let shell_cmd = build_shell_command(command);
     let mut hook = Command::new(&shell_cmd.0);
     hook.args(&shell_cmd.1)
@@ -1007,7 +1061,7 @@ fn run_hook(hook_name: &str, command: &str, timeout_secs: u64) -> Value {
     let (stdout_stream, stderr_stream) = match readers {
         Ok(streams) => streams,
         Err(e) => {
-            retire_hook(child);
+            reaper.retire(child);
             return json!({
                 "step": hook_name,
                 "status": "error",
@@ -1037,11 +1091,11 @@ fn run_hook(hook_name: &str, command: &str, timeout_secs: u64) -> Value {
     let exit_status = match waited {
         Ok(Some(status)) => Some(status),
         Ok(None) => {
-            retire_hook(child);
+            reaper.retire(child);
             None
         }
         Err(e) => {
-            retire_hook(child);
+            reaper.retire(child);
             return json!({
                 "step": hook_name,
                 "status": "error",
