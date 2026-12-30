@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::apps::permission_review::PermissionReview;
-use crate::caps::{AppPermission, Manifest};
+use crate::caps::Manifest;
 use crate::provenance::runtime::PackageRef;
 use crate::provenance::{PackageKind, TrustTier, VerifiedPackage};
 
@@ -529,19 +529,42 @@ fn consume_with_delivery(
             return Err("App installation requires an approved, current system review".into());
         }
         require_package(&record, package)?;
-        super::app_policy::settle_publisher_locked(owner, &record.package)?;
-        for (id, &allowed) in &record.permission_choices {
-            if let Some(permission) = AppPermission::parse(id) {
-                super::app_policy::set_coarse_permission_locked(
-                    owner,
-                    &record.package.id,
-                    permission,
-                    allowed,
-                )?;
-            }
-        }
+        // The confirmed choices land in one write, never over an answer the
+        // owner gave after confirming. Closing the review is what commits
+        // them, and only a confirmed commit is success. If it fails, the
+        // review is put back as approved and the choices are taken back with
+        // it; whatever could not be undone is said in the error.
+        let approved = record.clone();
+        let before = super::app_policy::apply_review_choices_locked(
+            owner,
+            &record.package,
+            &record.permission_choices,
+        )?;
         record.state = ReviewState::Consumed;
-        save(&record)?;
+        if let Err(error) = save(&record) {
+            // The failed write may already have replaced the record.
+            let reopened = save(&approved);
+            let closed = reopened.is_err()
+                && get(owner, id).is_ok_and(|saved| saved.state == ReviewState::Consumed);
+            if closed {
+                // The record still reads consumed, so its choices stay with
+                // it rather than leaving a consumed review that granted
+                // nothing. That outcome is not committed and is not success.
+                return Err(format!(
+                    "{error}; the review is recorded as consumed with its App permission choices in effect, but that record is not committed and could not be reopened"
+                ));
+            }
+            let restored = super::app_policy::restore_review_locked(owner, &before);
+            return Err(match (reopened, restored) {
+                (_, Err(restore)) => format!(
+                    "{error}; the App permission choices are still in effect and could not be restored: {restore}"
+                ),
+                (Err(reopen), Ok(())) => format!(
+                    "{error}; the App permission choices were restored, but reopening the review is not committed: {reopen}"
+                ),
+                (Ok(()), Ok(())) => error,
+            });
+        }
         Ok(record)
     })
 }

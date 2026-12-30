@@ -27,7 +27,7 @@
 //! a grant that expires all drop their rows without needing anybody to
 //! call a cleanup.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -278,6 +278,9 @@ struct Inner {
     by_session: HashMap<String, HandleKey>,
     children: HashMap<GrantId, Vec<HandleKey>>,
     id_index: HashMap<GrantId, HandleKey>,
+    /// Host grants minted for an ordinary owner process. They share the
+    /// host issuer but hold only the capabilities written in them.
+    bounded: HashSet<GrantId>,
     last_sweep: Option<Instant>,
 }
 
@@ -554,7 +557,18 @@ impl Authority {
     }
 
     /// Reuse an existing unbounded host grant for `(principal, session_id, app_id)`
-    /// or insert one without counting against session/owner/process quotas.
+    /// carrying exactly `caps`, or insert one without counting against
+    /// session/owner/process quotas.
+    ///
+    /// The capability set is part of the match: a bounded grant minted for
+    /// an ordinary owner process and a wider one minted for a verified
+    /// system component never stand in for each other.
+    ///
+    /// `bounded` marks the grant of an ordinary owner process: every use is
+    /// checked against the capabilities written in it, and it claims the
+    /// session index only while that is free, so a host grant can never
+    /// re-point an identifier another grant holds.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn resolve_or_issue_host_grant(
         &self,
         principal: Principal,
@@ -562,6 +576,9 @@ impl Authority {
         app_id: Option<String>,
         caps: CapSet,
         lifetime: Duration,
+        audience: AudienceSet,
+        binding: Binding,
+        bounded: bool,
     ) -> GrantView {
         let now = Instant::now();
         let mut inner = self.lock();
@@ -575,16 +592,26 @@ impl Authority {
                 && grant.principal.start_time_ticks == principal.start_time_ticks
                 && grant.subject.session_id.as_deref() == Some(session_id)
                 && grant.subject.app_id == app_id
+                && grant.caps == caps
+                && grant.audience == audience
+                && grant.binding == binding
+                && inner.bounded.contains(&grant.id) == bounded
         }) {
             return view_of(existing, now);
         }
+        let index_session = bounded && !inner.by_session.contains_key(session_id);
         let id = inner.allocate_id();
+        if bounded {
+            let Inner { bounded, id_index, .. } = &mut *inner;
+            bounded.retain(|known| id_index.contains_key(known));
+            bounded.insert(id);
+        }
         let Some(handle) = GrantHandle::generate().ok() else {
             return GrantView {
                 id,
                 issuer: Issuer::TrustedSession,
                 subject: Subject::session(session_id).with_app(app_id),
-                audience: AudienceSet::all(),
+                audience,
                 caps,
                 owner_uid: principal.uid,
                 bound_pid: principal.pid,
@@ -602,9 +629,9 @@ impl Authority {
             key,
             issuer: Issuer::TrustedSession,
             principal,
-            binding: Binding::ProcessTree,
+            binding,
             subject: Subject::session(session_id).with_app(app_id),
-            audience: AudienceSet::all(),
+            audience,
             caps,
             issued_at: now,
             expires_at: now + lifetime,
@@ -617,7 +644,7 @@ impl Authority {
             #[cfg(test)]
             unit_app_evidence: None,
         };
-        inner.insert(grant, now, false)
+        inner.insert(grant, now, index_session)
     }
 
     fn check_app_withdrawal(
@@ -681,7 +708,8 @@ impl Authority {
         let official_app = grant.subject.task_id.is_none()
             && grant.subject.activity.is_none()
             && grant.subject.workspace.is_none()
-            && grant.issuer == Issuer::TrustedSession;
+            && grant.issuer == Issuer::TrustedSession
+            && !inner.bounded.contains(&grant.id);
         for cap in required {
             let covered = official_app || grant.caps.covers(cap);
             if !covered {

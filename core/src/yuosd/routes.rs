@@ -1733,6 +1733,13 @@ routes! {
                 c.params["action"].as_str(),
                 Some("show_choices" | "allow" | "deny" | "grant" | "revoke" | "enable" | "disable" | "set" | "overview" | "by_permission")
             ) && authority.is_official()
+                // Only the system Settings window the display Host started
+                // turns a permission on here; any other official caller is
+                // left to `control`, which never does.
+                && (!super::app_permissions::widens_app_authority(
+                    c.params["action"].as_str().unwrap_or_default(),
+                    &c.params,
+                ) || super::authority::is_host_settings_window(c.client))
             {
                 let uid = c.client.require_uid().map_err(BrokerError::authorization)?;
                 let home = c.client.require_home_dir().map_err(BrokerError::authorization)?;

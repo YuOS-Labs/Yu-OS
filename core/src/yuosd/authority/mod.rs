@@ -378,8 +378,9 @@ pub async fn authorize(
         descriptor.audience,
         route_name,
     );
-    // Only a process acting with its owner's own authority may name the App
-    // it speaks for. An App or MCP session is whoever the daemon registered.
+    // Only a verified official caller may name the App it speaks for. An
+    // ordinary owner process, an App and an MCP session are whoever the
+    // daemon registered, whatever the request says.
     let requested_app = (is_official_caller(client)
         && !matches!(
             route_name,
@@ -392,6 +393,8 @@ pub async fn authorize(
     .flatten();
 
     let mut request_grant = None;
+    // Set only for a session authenticated against the root-owned registry.
+    let mut trusted_session = false;
     let view = match descriptor.subject {
         SubjectSource::Peer => unreachable!("handled above"),
         SubjectSource::Session => {
@@ -400,21 +403,32 @@ pub async fn authorize(
             presentation.session_id = Some(session_id.clone());
             match authority().resolve_session(&session_id, &presentation) {
                 Ok(mut view) => {
+                    // An ordinary owner process re-proves on every request
+                    // that it is not running inside an App session.
+                    if view.issuer == Issuer::TrustedSession
+                        && !is_official_caller(client)
+                        && super::app_sessions::require_non_app_caller(client)
+                            .await
+                            .is_err()
+                    {
+                        return Err(unresolved(
+                            route_name,
+                            descriptor,
+                            uid,
+                            Some(&session_id),
+                            AuthorityError::PrincipalMismatch,
+                        ));
+                    }
                     if view.subject.app_id.is_none() && requested_app.is_some() {
                         view.subject.app_id = requested_app;
                     }
                     view
                 }
-                Err(error) => mint_host_official_app_grant_with_app(
-                    client,
-                    uid,
-                    pid,
-                    &session_id,
-                    requested_app,
-                )
-                .ok_or_else(|| {
-                    unresolved(route_name, descriptor, uid, Some(&session_id), error)
-                })?,
+                Err(error) => mint_host_grant(client, uid, pid, &session_id, requested_app)
+                    .await
+                    .ok_or_else(|| {
+                        unresolved(route_name, descriptor, uid, Some(&session_id), error)
+                    })?,
             }
         }
         SubjectSource::PeerSession => {
@@ -423,6 +437,7 @@ pub async fn authorize(
             match mint_peer_session_grant(route_name, descriptor, client, uid, &session_id).await {
                 Ok(mut view) => {
                     request_grant = Some(RequestGrant::new(view.id));
+                    trusted_session = view.issuer == Issuer::TrustedSession;
                     if view.subject.app_id.is_none() && requested_app.is_some() {
                         view.subject.app_id = requested_app;
                     }
@@ -482,6 +497,7 @@ pub async fn authorize(
         view,
         presentation,
         None,
+        trusted_session,
         uid,
         client,
     )
@@ -499,15 +515,24 @@ async fn finish(
     view: GrantView,
     presentation: Presentation,
     relay: Option<RelayProof>,
+    trusted_session: bool,
     uid: u32,
     client: &ClientIdentity,
 ) -> Result<Option<Decision>, Fault> {
     let protected_invitation = view.issuer == Issuer::AppGateway
         && super::calendar_invitations::is_source(view.subject.app_tool.as_deref());
+    // The bounded grant of an ordinary owner process shares the host issuer
+    // but is never official: it is neither a registry-authenticated session
+    // nor a verified caller, so it spends its own capabilities like any
+    // other grant.
+    let owner_host = view.issuer == Issuer::TrustedSession
+        && !trusted_session
+        && !is_official_caller(client);
     let official = !protected_invitation
+        && !owner_host
         && client.app_official.unwrap_or_else(|| {
             is_official_caller(client)
-                || view.issuer == Issuer::TrustedSession
+                || trusted_session
                 || view.subject.app_id.as_deref().is_some_and(is_official_app_id)
         });
     if view.owner_uid != uid && !official {
@@ -526,7 +551,7 @@ async fn finish(
         _ => None,
     };
     let session = session.or_else(|| {
-        if official {
+        if official || owner_host {
             let pid = client.pid.unwrap_or(view.bound_pid);
             let session_id = view
                 .subject
@@ -545,12 +570,20 @@ async fn finish(
                 workdir: None,
                 exit_code: None,
                 ended_at: None,
-                tier: Some(0),
+                tier: Some(if official {
+                    0
+                } else {
+                    crate::caps::Role::Worker.credential_tier()
+                }),
                 scope: None,
                 priority: None,
                 caps: Some(view.caps.clone()),
                 transient_caps: None,
-                role: Some("admin".to_string()),
+                role: Some(if official {
+                    "admin".to_string()
+                } else {
+                    crate::caps::Role::Worker.name().to_string()
+                }),
                 app_id: view.subject.app_id.clone(),
                 pending_bind: false,
                 start_time_ticks: client.start_time_ticks,
@@ -684,6 +717,7 @@ pub async fn authorize_relayed(
         view,
         presentation,
         Some(proof),
+        false,
         uid,
         &client,
     )
@@ -748,15 +782,281 @@ fn session_package_is_official(owner: u32, session_id: &str) -> bool {
         .is_some_and(|package| package.tier == "vendor" || package.tier == "system-desktop")
 }
 
+/// Is the peer a verified official caller?
+///
+/// Official identity comes from evidence the caller cannot write: the
+/// daemon's own registration behind a Root-held private GUI endpoint or relay
+/// (`app_official`), a root-run system component, or the display registry
+/// showing that the signed-in person's authenticated display Host started
+/// exactly this process as an official component
+/// ([`display_started_component`]). The uid an ordinary signed-in person
+/// shares with every program they start proves nothing, and neither does
+/// what such a process reports about itself in a request field or its
+/// environment, so any other peer is never official. It keeps its ordinary,
+/// bounded access through [`mint_owner_host_grant`].
 pub(crate) fn is_official_caller(client: &ClientIdentity) -> bool {
     if let Some(official) = client.app_official {
         return official;
     }
-    match client.uid {
-        Some(0) => true,
-        Some(uid) if (1000..60_000).contains(&uid) && client.extension_host.is_none() => true,
+    client.uid == Some(0) || display_started_component(client).is_some()
+}
+
+/// The official component this peer is, or is the `yu` client of.
+///
+/// The desktop Shell and official Apps run on the host as the signed-in
+/// person, and reach the daemon through the protected `yu` client they
+/// start. What tells them from any other program of that person is read from
+/// the kernel and the root-owned display registry, never from the request:
+///
+/// - the peer belongs to the login whose display is authenticated there;
+/// - the peer is the component itself, or the root-owned `/usr/local/bin/yu`
+///   started directly by it (for the Shell, also by one of the Shell's own
+///   scripts under the system interpreter);
+/// - the component is the Shell binary the display Host started itself, the
+///   direct child of the Host's own `yu` launcher for a verified official
+///   App, or the installed entry binary of a verified official App.
+///
+/// Every executable is matched by the file the process really runs, and must
+/// be root-owned. Any other descendant of a component, and any program that
+/// only names one, is an ordinary caller.
+#[cfg(target_os = "linux")]
+pub(crate) fn display_started_component(client: &ClientIdentity) -> Option<String> {
+    display_started(client).map(|(app_id, _)| app_id)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn display_started_component(_client: &ClientIdentity) -> Option<String> {
+    None
+}
+
+/// Is the peer the system Settings window the display Host started?
+#[cfg(target_os = "linux")]
+pub(crate) fn is_host_settings_window(client: &ClientIdentity) -> bool {
+    display_started(client).is_some_and(|(app_id, exe)| {
+        app_id == "yuos-settings"
+            && exe.file_name().is_some_and(|name| name == "yuos-settings")
+            && std::fs::canonicalize("/usr/lib/yuos/apps/yuos-settings")
+                .is_ok_and(|root| exe.starts_with(root))
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn is_host_settings_window(_client: &ClientIdentity) -> bool {
+    false
+}
+
+#[cfg(target_os = "linux")]
+fn display_started(client: &ClientIdentity) -> Option<(String, std::path::PathBuf)> {
+    use std::path::Path;
+    use yuos_display_registry::registry::Registry;
+
+    if client.app_official.is_some()
+        || client.extension_host.is_some()
+        || !client.uid.is_some_and(|uid| (1000..60_000).contains(&uid))
+    {
+        return None;
+    }
+    let registry = Registry::get().ok()?;
+    let peer = super::app_sessions::gui::kernel_peer(client).ok()?;
+    let display = registry.for_process(&peer).ok()?;
+    // The component, followed by a Shell script between it and its client.
+    let mut above = Vec::new();
+    if protected_exe(&peer)? == Path::new("/usr/local/bin/yu") {
+        let parent = parent_process(&peer)?;
+        if runs_shell_script(&parent) {
+            above.push(parent_process(&parent)?);
+        }
+        above.insert(0, parent);
+    }
+    let through_script = above.len() == 2;
+    let component = above.last().unwrap_or(&peer);
+    if component.uid() != peer.uid()
+        || !std::sync::Arc::ptr_eq(&registry.for_process(component).ok()?, &display)
+    {
+        return None;
+    }
+    let exe = protected_exe(component)?;
+    let app_id = host_component(component, &exe, &display)?;
+    if through_script && app_id != yuos_display_registry::SHELL_APP {
+        return None;
+    }
+    for process in above.iter().chain([&peer]) {
+        process.assert_current().ok()?;
+    }
+    Some((app_id, exe))
+}
+
+/// The executable a process really runs, if it is a root-owned file nobody
+/// else can write. The path is only believed when it names that same file
+/// here, so a private mount cannot dress another program up as it.
+#[cfg(target_os = "linux")]
+fn protected_exe(process: &yuos_display_control::ProcessIdentity) -> Option<std::path::PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+
+    let link = format!("/proc/{}/exe", process.pid());
+    let path = std::fs::read_link(&link).ok()?;
+    let running = std::fs::metadata(&link).ok()?;
+    let named = std::fs::metadata(&path).ok()?;
+    process.assert_current().ok()?;
+    (running.dev() == named.dev()
+        && running.ino() == named.ino()
+        && named.is_file()
+        && named.uid() == 0
+        && named.mode() & 0o022 == 0)
+        .then_some(path)
+}
+
+/// The live parent of a process, pinned while it is still that parent.
+#[cfg(target_os = "linux")]
+fn parent_process(
+    process: &yuos_display_control::ProcessIdentity,
+) -> Option<yuos_display_control::ProcessIdentity> {
+    use std::os::fd::{AsFd, FromRawFd, OwnedFd};
+    use yuos_display_registry::registry::parent_pid;
+
+    let pid = parent_pid(process).ok()?;
+    if pid <= 1 {
+        return None;
+    }
+    let raw = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+    if raw < 0 {
+        return None;
+    }
+    let descriptor = unsafe { OwnedFd::from_raw_fd(raw as i32) };
+    let parent = yuos_display_control::ProcessIdentity::from_pidfd(descriptor.as_fd()).ok()?;
+    if parent_pid(process).ok()? != pid {
+        return None;
+    }
+    process.assert_current().ok()?;
+    Some(parent)
+}
+
+/// Is this the system interpreter running one of the Shell's own scripts?
+#[cfg(target_os = "linux")]
+fn runs_shell_script(process: &yuos_display_control::ProcessIdentity) -> bool {
+    let Some(exe) = protected_exe(process) else {
+        return false;
+    };
+    if !std::fs::canonicalize("/usr/bin/python3").is_ok_and(|python| python == exe) {
+        return false;
+    }
+    let Ok(arguments) = yuos_display_control::identity::read_bounded(
+        &format!("/proc/{}/cmdline", process.pid()),
+        16 * 1024,
+    ) else {
+        return false;
+    };
+    let Some(script) = arguments.split('\0').nth(1) else {
+        return false;
+    };
+    let scripts = "/usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/utils/scripts";
+    match (std::fs::canonicalize(script), std::fs::canonicalize(scripts)) {
+        (Ok(script), Ok(scripts)) => script.parent() == Some(scripts.as_path()),
         _ => false,
     }
+}
+
+/// Which official component this process is, by how it was started and what
+/// it runs.
+#[cfg(target_os = "linux")]
+fn host_component(
+    component: &yuos_display_control::ProcessIdentity,
+    exe: &std::path::Path,
+    display: &std::sync::Mutex<yuos_display_registry::registry::Display>,
+) -> Option<String> {
+    use yuos_display_registry::registry::parent_pid;
+    use yuos_display_registry::SHELL_APP;
+
+    let system_desktop = std::fs::canonicalize("/usr/lib/yuos/system-desktop").ok();
+    let parent = parent_pid(component).ok()?;
+    {
+        let display = display.lock().ok()?;
+        if parent == display.host.pid() {
+            display.host.assert_current().ok()?;
+            if system_desktop
+                .as_ref()
+                .is_some_and(|root| exe == root.join("bin/yuos-desktop-shell"))
+            {
+                return Some(SHELL_APP.to_string());
+            }
+        } else if let Some(launcher) = parent_process(component) {
+            // Only the display Host's own `yu` child passes; the Host wrote
+            // its arguments, and they name the one App that launcher starts.
+            if display.gui_launcher(&launcher).ok().flatten().is_some() {
+                drop(display);
+                let arguments = yuos_display_control::identity::read_bounded(
+                    &format!("/proc/{}/cmdline", launcher.pid()),
+                    16 * 1024,
+                )
+                .ok()?;
+                launcher.assert_current().ok()?;
+                let mut arguments = arguments.split('\0').skip(1);
+                if arguments.next() != Some("app") {
+                    return None;
+                }
+                return match (arguments.next()?, arguments.next()) {
+                    ("--system-desktop", _) => system_desktop
+                        .is_some_and(|root| exe.starts_with(root))
+                        .then(|| SHELL_APP.to_string()),
+                    (app_id, Some("--gui")) => {
+                        verified_official_app(app_id).then(|| app_id.to_string())
+                    }
+                    _ => None,
+                };
+            }
+        }
+    }
+    // The entry binary of an installed official App, as the display Host and
+    // the Shell start it. A terminal runs whatever its owner types, so it
+    // never lends its standing to the programs inside it.
+    let app_id = exe.file_name()?.to_str()?;
+    if app_id == "yuos-term" || !verified_official_app(app_id) {
+        return None;
+    }
+    let root = std::fs::canonicalize(std::path::Path::new("/usr/lib/yuos/apps").join(app_id)).ok()?;
+    (exe == root.join("bin").join(app_id)).then(|| app_id.to_string())
+}
+
+/// Does this id name an installed App whose package verifies as official?
+///
+/// A verified answer is reused for a few seconds, since a host component is
+/// asked about on every request it makes.
+#[cfg(target_os = "linux")]
+fn verified_official_app(app_id: &str) -> bool {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    const FRESH: Duration = Duration::from_secs(5);
+    static RECENT: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
+
+    // These two names are accepted without a package, so they are never
+    // taken from a launcher's arguments.
+    if app_id.is_empty()
+        || app_id.len() > 128
+        || !app_id.starts_with(|c: char| c.is_ascii_lowercase())
+        || !app_id
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'-' | b'_'))
+        || matches!(app_id, "desktop-shell" | "yuos-host")
+    {
+        return false;
+    }
+    let recent = RECENT.get_or_init(Default::default);
+    if recent
+        .lock()
+        .is_ok_and(|recent| recent.get(app_id).is_some_and(|at| at.elapsed() < FRESH))
+    {
+        return true;
+    }
+    if !is_official_app_id(app_id) {
+        return false;
+    }
+    if let Ok(mut recent) = recent.lock() {
+        recent.retain(|_, at| at.elapsed() < FRESH);
+        recent.insert(app_id.to_string(), Instant::now());
+    }
+    true
 }
 
 pub(crate) fn detect_host_official_app_id(mut pid: u32) -> Option<String> {
@@ -778,18 +1078,8 @@ pub(crate) fn detect_host_official_app_id(mut pid: u32) -> Option<String> {
                 }
             }
         }
-        if let Ok(environ) = std::fs::read(format!("/proc/{pid}/environ")) {
-            for entry in environ.split(|&b| b == 0) {
-                if let Some(val) = entry.strip_prefix(b"YUOS_APP_ID=") {
-                    if let Ok(app_id) = std::str::from_utf8(val) {
-                        let app_id = app_id.trim();
-                        if is_official_app_id(app_id) {
-                            return Some(app_id.to_string());
-                        }
-                    }
-                }
-            }
-        }
+        // A process's environment is whatever it or its parent wrote there,
+        // so `YUOS_APP_ID` names no App on anybody's behalf.
         let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
             break;
         };
@@ -811,6 +1101,79 @@ pub(crate) fn detect_host_official_app_id(mut pid: u32) -> Option<String> {
     None
 }
 
+/// The host grant a session-addressed route falls back to when the peer
+/// holds no session grant of its own: the official one for a verified
+/// caller, the bounded owner one for an ordinary signed-in person's program.
+async fn mint_host_grant(
+    client: &ClientIdentity,
+    uid: u32,
+    pid: u32,
+    session_id: &str,
+    requested_app: Option<String>,
+) -> Option<GrantView> {
+    if is_official_caller(client) {
+        return mint_host_official_app_grant_with_app(client, uid, pid, session_id, requested_app);
+    }
+    mint_owner_host_grant(client, uid, pid).await
+}
+
+/// Mint the grant an ordinary signed-in person's own program runs under.
+///
+/// It is the daemon's own owner baseline ([`system_agent_caps`]): the
+/// routine, owner-scoped capabilities, and none of the sensitive ones
+/// (packages, services, identity, credentials, App permission management).
+/// It names no App and is never official, so every route still spends the
+/// exact capability it needs against it, and an App-only route refuses it.
+///
+/// Refused, rather than narrowed, whenever the peer cannot be shown to be
+/// such a program: an App or Extension Host connection, a process inside a
+/// registered App session, an unverifiable process or an unresolvable home.
+/// The session id is derived from the peer, never taken from the request,
+/// and the grant is bound to that one process and to the session-addressed
+/// system routes alone.
+///
+/// [`system_agent_caps`]: super::system_caps::system_agent_caps
+async fn mint_owner_host_grant(
+    client: &ClientIdentity,
+    uid: u32,
+    pid: u32,
+) -> Option<GrantView> {
+    if client.app_official.is_some()
+        || client.extension_host.is_some()
+        || !(1000..60_000).contains(&uid)
+    {
+        return None;
+    }
+    let start_time_ticks = client.start_time_ticks?;
+    if crate::proc::read_start_time_ticks_pub(pid) != Some(start_time_ticks) {
+        return None;
+    }
+    super::app_sessions::require_non_app_caller(client)
+        .await
+        .ok()?;
+    let home = client.home_dir()?;
+    let caps = super::system_caps::system_agent_caps(uid, &home);
+    if caps.is_empty() {
+        return None;
+    }
+    let principal = Principal {
+        uid,
+        pid,
+        start_time_ticks: Some(start_time_ticks),
+        unit: None,
+    };
+    Some(authority().resolve_or_issue_host_grant(
+        principal,
+        &format!("host-{pid}"),
+        None,
+        caps,
+        PEER_SESSION_GRANT_TTL,
+        AudienceSet::one(Audience::SystemService),
+        Binding::Process,
+        true,
+    ))
+}
+
 fn mint_host_official_app_grant_with_app(
     client: &ClientIdentity,
     uid: u32,
@@ -821,7 +1184,9 @@ fn mint_host_official_app_grant_with_app(
     if !is_official_caller(client) {
         return None;
     }
-    let app_id = requested_app.or_else(|| detect_host_official_app_id(pid));
+    let app_id = requested_app
+        .or_else(|| display_started_component(client))
+        .or_else(|| detect_host_official_app_id(pid));
     let start_time_ticks = client
         .start_time_ticks
         .or_else(|| crate::proc::read_start_time_ticks_pub(pid))
@@ -843,6 +1208,9 @@ fn mint_host_official_app_grant_with_app(
         app_id,
         caps,
         PEER_SESSION_GRANT_TTL,
+        AudienceSet::all(),
+        Binding::ProcessTree,
+        false,
     ))
 }
 
