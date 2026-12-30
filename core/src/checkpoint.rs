@@ -1057,6 +1057,17 @@ fn namespace_base_dir() -> PathBuf {
     crate::paths::data_dir().join("overlay-namespaces")
 }
 
+fn validate_namespace_name(name: &str) -> Result<(), String> {
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err("namespace name must be alphanumeric (hyphens/underscores allowed)".into());
+    }
+    Ok(())
+}
+
 /// List all overlay namespaces.
 ///
 /// Usage: yu checkpoint namespaces [--create <name>] [--destroy <name>] [--status <name>]
@@ -1089,10 +1100,12 @@ fn list_namespaces() -> Result<Value, String> {
     let entries = fs::read_dir(&base).map_err(|e| format!("failed to read namespaces: {e}"))?;
 
     for entry in entries.flatten() {
-        if !entry.path().is_dir() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if validate_namespace_name(&name).is_err() || !entry.path().is_dir() {
             continue;
         }
-        let name = entry.file_name().to_string_lossy().to_string();
         let upper = entry.path().join("upper");
         let cps = entry.path().join("checkpoints");
         let pending = if upper.exists() {
@@ -1137,13 +1150,7 @@ fn list_namespaces() -> Result<Value, String> {
 
 fn create_namespace(name: &str) -> Result<Value, String> {
     require_or_json(Verb::SYS_KERNEL, Scope::name(name)).map_err(|v| v.to_string())?;
-
-    if !name
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-    {
-        return Err("namespace name must be alphanumeric (hyphens/underscores allowed)".into());
-    }
+    validate_namespace_name(name)?;
 
     let ns_dir = namespace_base_dir().join(name);
     if ns_dir.exists() {
@@ -1167,6 +1174,7 @@ fn create_namespace(name: &str) -> Result<Value, String> {
 
 fn destroy_namespace(name: &str) -> Result<Value, String> {
     require_or_json(Verb::SYS_KERNEL, Scope::name(name)).map_err(|v| v.to_string())?;
+    validate_namespace_name(name)?;
 
     let ns_dir = namespace_base_dir().join(name);
     if !ns_dir.exists() {
@@ -1181,6 +1189,7 @@ fn destroy_namespace(name: &str) -> Result<Value, String> {
 }
 
 fn namespace_status(name: &str) -> Result<Value, String> {
+    validate_namespace_name(name)?;
     let ns_dir = namespace_base_dir().join(name);
     if !ns_dir.exists() {
         return Err(format!("namespace not found: {name}"));

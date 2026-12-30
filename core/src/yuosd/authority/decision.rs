@@ -241,6 +241,25 @@ impl Decision {
         Ok(())
     }
 
+    /// Is this the bounded host decision of an ordinary owner process: one
+    /// that is not official and speaks for no App?
+    pub(crate) fn is_owner_process(&self) -> bool {
+        !self.official && self.issuer == Issuer::TrustedSession && self.subject.app_id.is_none()
+    }
+
+    /// Let a route answer an ordinary owner process it has checked itself.
+    ///
+    /// Such a process holds no capability for looking at or turning off its
+    /// own Apps' permissions, and needs none. This meets the route's
+    /// obligation for that caller only and lends it no capability.
+    pub(crate) fn acknowledge_owner_process(&self) -> Result<(), String> {
+        if !self.is_owner_process() {
+            return Err("this caller must be authorized by a capability".into());
+        }
+        self.exercised.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
     /// Revalidate a long-running session operation without spending another use.
     /// A replaced transient grant is a different invocation, not a renewal.
     pub(crate) fn ensure_current(&self) -> Result<(), String> {

@@ -1,43 +1,82 @@
 /// Configuration loading for Yu OS.
 ///
 /// Reads `~/.config/yuos/config.json` (or `YUOS_CONFIG_PATH` override)
-/// and provides typed access to settings. Falls back to sensible
-/// defaults if the config file is missing or malformed. The file is
+/// and provides typed access to settings. Only an absent file gets
+/// first-run defaults. A failed load stays bound to its snapshot. The file is
 /// per-user; `yu agent setup` (and the yuos-settings agent page)
 /// write to it under the running user's `$HOME`, so changes don't
 /// need root.
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::future::Future;
+use std::io::{self, Read};
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 static CONFIG: OnceLock<YuConfig> = OnceLock::new();
 static CONFIG_SNAPSHOT: OnceLock<Arc<YuConfig>> = OnceLock::new();
+// The broker reads owner-provided files. Bound allocation even if the
+// file grows between the metadata check and the read.
+const MAX_CONFIG_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Paths, OS error text and serde messages can contain user input.
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum ConfigLoadError {
+    #[error("cannot read the file ({0:?}). Check its permissions and UTF-8 encoding")]
+    Read(io::ErrorKind),
+    #[error("expected a regular JSON file. Check the path")]
+    NotFile,
+    #[error("file too large. Reduce it to at most {MAX_CONFIG_BYTES} bytes")]
+    TooLarge,
+    #[error("invalid configuration at line {line}, column {column}. Check JSON syntax and field types")]
+    Invalid {
+        line: usize,
+        column: usize,
+        editable: bool,
+    },
+}
+
+impl ConfigLoadError {
+    fn message(&self) -> String {
+        format!(
+            "Configuration error in ~/.config/yuos/config.json (or its YUOS_CONFIG_PATH / \
+             YUOS_USER_CONFIG_DIR override): {self}, then retry."
+        )
+    }
+
+    fn report(&self, owner_uid: Option<u32>) -> String {
+        let message = self.message();
+        tracing::error!(?owner_uid, "{message}");
+        message
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct YuConfig {
+    /// Local load state only. It cannot be supplied by the configuration file.
+    #[serde(skip)]
+    pub load_error: Option<ConfigLoadError>,
     #[serde(default = "default_version")]
     pub version: String,
     #[serde(default = "default_home")]
     pub home: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "config_object")]
     pub exec: ExecConfig,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "config_object")]
     pub net: NetConfig,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "config_object")]
     pub web: WebConfig,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "config_object")]
     pub agent: AgentConfig,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "config_object")]
     pub embed: EmbedConfig,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "config_object")]
     pub decision: DecisionConfig,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "config_object")]
     pub imagegen: ImageGenConfig,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "config_object")]
     pub stt: SttConfig,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "config_object")]
     pub tts: TtsConfig,
 }
 
@@ -901,6 +940,7 @@ impl Default for WebConfig {
 impl Default for YuConfig {
     fn default() -> Self {
         Self {
+            load_error: None,
             version: default_version(),
             home: default_home(),
             exec: ExecConfig::default(),
@@ -1036,19 +1076,41 @@ impl Default for AgentConfig {
     }
 }
 
-/// Load config from disk, or return defaults if file is missing/invalid.
-///
-/// Read or parse failures are surfaced via `tracing::error!` rather
-/// than silently falling back to defaults. The previous silent-default
-/// behaviour meant an operator who hand-edited
-/// `~/.config/yuos/config.json` and introduced a JSON syntax error
-/// would get a fully default config (different shell, no AI provider,
-/// network outbound enabled, etc.) with no indication anything was
-/// wrong. The audit explicitly called out "we never silently keep
-/// stale config on a parse failure" — when the on-disk file is
-/// unreadable we still return defaults so yu can boot, but we log
-/// the underlying error at ERROR severity so it shows up in logs and
-/// observability dashboards.
+impl YuConfig {
+    /// Check the same snapshot that will be used to execute the operation.
+    pub fn ensure_valid(&self) -> Result<(), String> {
+        match &self.load_error {
+            Some(error) => Err(error.message()),
+            None => Ok(()),
+        }
+    }
+
+    // Keep diagnostics and the legacy infallible snapshot API usable. In
+    // particular, background jobs can receive a snapshot without passing
+    // through the CLI. They must have no provider, tools or discovery, even
+    // when the machine has local inference models installed.
+    fn unavailable(error: ConfigLoadError) -> Self {
+        error.report(crate::paths::current_owner_uid_override());
+        let mut cfg = Self {
+            load_error: Some(error),
+            ..Self::default()
+        };
+        cfg.net.allow_outbound = false;
+        cfg.net.timeout = 1;
+        cfg.web.timeout = 1;
+        cfg.web.max_content_length = 1;
+        cfg.agent.tool_allow = Some(Vec::new());
+        cfg.agent.agent_api_discovery_enabled = false;
+        cfg.agent.max_turns = 1;
+        cfg.agent.max_tokens = 1;
+        // Zero means unlimited. No model is enabled on this snapshot.
+        cfg.agent.system_budget_monthly_units = 1;
+        cfg.embed.provider = "none".into();
+        cfg.tts.provider = "none".into();
+        cfg
+    }
+}
+
 fn load_from_disk() -> YuConfig {
     let path = std::env::var_os("YUOS_CONFIG_PATH")
         .map(std::path::PathBuf::from)
@@ -1057,41 +1119,87 @@ fn load_from_disk() -> YuConfig {
     load_from_path(path.as_ref())
 }
 
-/// Load a `YuConfig` from a specific path on disk. Missing file
-/// returns defaults silently (matches `load_from_disk` semantics).
-/// Read/parse errors log at ERROR severity and fall back to defaults.
-///
-/// Public for yuosd, which resolves the requesting peer's `$HOME` from
-/// `SO_PEERCRED` and reads *their* `<home>/.config/yuos/config.json`
-/// rather than its own root-owned file.
+/// Load the selected user's file without changing process-wide error state.
 pub fn load_from_path(path: &Path) -> YuConfig {
-    if !path.is_file() {
-        return YuConfig::default();
-    }
+    read_config(path).unwrap_or_else(YuConfig::unavailable)
+}
 
-    let data = match fs::read_to_string(path) {
-        Ok(d) => d,
-        Err(e) => {
-            tracing::error!(
-                "config: failed to read {}: {e} — falling back to defaults",
-                path.display()
-            );
-            return YuConfig::default();
+// A dangling link (including one in a parent directory) also produces
+// NotFound on open. Only a genuinely absent path permits first-run defaults.
+fn missing_config(path: &Path) -> bool {
+    for ancestor in path.ancestors().filter(|p| !p.as_os_str().is_empty()) {
+        match fs::symlink_metadata(ancestor) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Ok(_) => return ancestor != path && ancestor.is_dir(),
+            Err(_) => return false,
         }
+    }
+    !path.as_os_str().is_empty()
+}
+
+fn read_config(path: &Path) -> Result<YuConfig, ConfigLoadError> {
+    let read_error = |error: io::Error| ConfigLoadError::Read(error.kind());
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // Do not block a shared daemon opening a FIFO in a user's home.
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY);
+    }
+    let file = match options.open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound && missing_config(path) => {
+            return Ok(YuConfig::default());
+        }
+        Err(e) => return Err(read_error(e)),
     };
+    if !file.metadata().map_err(read_error)?.is_file() {
+        return Err(ConfigLoadError::NotFile);
+    }
+    let mut data = String::new();
+    file.take(MAX_CONFIG_BYTES + 1)
+        .read_to_string(&mut data)
+        .map_err(read_error)?;
+    if data.len() as u64 > MAX_CONFIG_BYTES {
+        return Err(ConfigLoadError::TooLarge);
+    }
+    #[derive(Deserialize)]
+    struct ConfigFile(#[serde(deserialize_with = "config_object")] YuConfig);
+    serde_json::from_str::<ConfigFile>(&data)
+        .map(|file| file.0)
+        .map_err(|error| ConfigLoadError::Invalid {
+            line: error.line(),
+            column: error.column(),
+            // Setup can edit individual fields only in an intact JSON object.
+            editable: error.is_data()
+                && serde_json::from_str::<serde_json::Value>(&data).is_ok_and(|v| v.is_object()),
+        })
+}
 
-    match serde_json::from_str::<YuConfig>(&data) {
-        Ok(cfg) => cfg,
-        Err(e) => {
-            tracing::error!(
-                "config: failed to parse {} as JSON: {e} — falling back to defaults. \
-                 Check the file with `jq . {}` and re-run yu.",
-                path.display(),
-                path.display()
-            );
-            YuConfig::default()
+// Serde also accepts positional arrays for structs, including [] for
+// all-default sections. Require JSON objects and retain duplicate-field
+// checks by passing the original map directly to the typed deserializer.
+fn config_object<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct Object<T>(std::marker::PhantomData<T>);
+
+    impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Object<T> {
+        type Value = T;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a configuration object")
+        }
+
+        fn visit_map<M: serde::de::MapAccess<'de>>(self, map: M) -> Result<T, M::Error> {
+            T::deserialize(serde::de::value::MapAccessDeserializer::new(map))
         }
     }
+
+    deserializer.deserialize_map(Object(std::marker::PhantomData))
 }
 
 // ---------------------------------------------------------------------------
@@ -1127,8 +1235,19 @@ tokio::task_local! {
 
 /// Load an immutable snapshot of `<home>/.config/yuos/config.json`.
 pub fn load_for_home(home: &Path) -> Arc<YuConfig> {
-    let path = crate::paths::user_config_path_for(home);
-    Arc::new(load_from_path(&path))
+    Arc::new(read_for_home(home).unwrap_or_else(YuConfig::unavailable))
+}
+
+fn read_for_home(home: &Path) -> Result<YuConfig, ConfigLoadError> {
+    read_config(&crate::paths::user_config_path_for(home))
+}
+
+/// Jobs load before entering the owner scope. Use the job's numeric owner
+/// for the log only, and return a sanitized error before starting the job.
+pub(crate) fn load_for_job(home: &Path, owner_uid: Option<u32>) -> Result<Arc<YuConfig>, String> {
+    read_for_home(home)
+        .map(Arc::new)
+        .map_err(|error| error.report(owner_uid))
 }
 
 /// Re-read the standard user config (`~/.config/yuos/config.json` or
@@ -1142,10 +1261,7 @@ pub fn load_for_home(home: &Path) -> Arc<YuConfig> {
 /// `config::current_snapshot()`
 /// call in the handler sees the current on-disk state.
 pub fn load_user_config() -> Arc<YuConfig> {
-    let path = std::env::var_os("YUOS_CONFIG_PATH")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(crate::paths::user_config_path);
-    Arc::new(load_from_path(&path))
+    Arc::new(load_from_disk())
 }
 
 /// Run `fut` with `cfg` installed as the per-task override visible to
@@ -1197,9 +1313,16 @@ pub fn get() -> &'static YuConfig {
 /// Return config values as environment variables for Python app subprocesses.
 pub fn as_env_vars() -> Vec<(String, String)> {
     let cfg = current_snapshot();
+    // Keep the diagnostic exec fields intact, but never export a usable
+    // default shell to subprocesses on a failed load.
+    let (timeout, shell) = if cfg.load_error.is_some() {
+        (1, "/bin/false")
+    } else {
+        (cfg.exec.timeout, cfg.exec.shell.as_str())
+    };
     vec![
-        ("YUOS_EXEC_TIMEOUT".into(), cfg.exec.timeout.to_string()),
-        ("YUOS_EXEC_SHELL".into(), cfg.exec.shell.clone()),
+        ("YUOS_EXEC_TIMEOUT".into(), timeout.to_string()),
+        ("YUOS_EXEC_SHELL".into(), shell.into()),
         ("YUOS_NET_TIMEOUT".into(), cfg.net.timeout.to_string()),
         (
             "YUOS_NET_ALLOW_OUTBOUND".into(),

@@ -809,6 +809,62 @@ fn parse_multi_flag(args: &[String], flag: &str) -> Vec<String> {
     values
 }
 
+/// What one look at a watched process or service found. Only `Fired` is a
+/// real event; the other outcomes must never be reported as one.
+enum SourceProbe {
+    /// Queried fine, nothing happened yet.
+    Quiet,
+    /// The watched event really occurred; carries the query result.
+    Fired(Value),
+    /// There is nothing to watch (no health check, unknown session).
+    NotConfigured(String),
+    /// The state could not be queried on this machine.
+    QueryError(String),
+}
+
+/// Has the process session exited? `yu proc status` reports a missing
+/// session as an error, which is not an exit, and an unreadable registry as
+/// a different error, which is not a missing session.
+fn probe_proc_source(session: &str) -> SourceProbe {
+    match crate::proc::run("status", &[session.to_string()]) {
+        Ok(v) => {
+            if v["status"] == "exited" {
+                SourceProbe::Fired(v)
+            } else if v["status"] == "not_found" {
+                SourceProbe::NotConfigured(format!("session not found: {session}"))
+            } else {
+                SourceProbe::Quiet
+            }
+        }
+        Err(e) if e.starts_with("session not found") => SourceProbe::NotConfigured(e),
+        // The underlying message can name local registry or lock files and
+        // this result is written to the watch history, so only the fact
+        // that the query failed is reported.
+        Err(_) => SourceProbe::QueryError("process state could not be queried".to_string()),
+    }
+}
+
+/// Did the service's health check fail? Uses `yu service health
+/// --no-restart`, which answers `healthy: false` only for a check that ran
+/// and failed, `configured: false` when the service has no health check,
+/// and an error when the check could not be run.
+fn probe_service_source(service: &str) -> SourceProbe {
+    match crate::service::run("health", &[service.to_string(), "--no-restart".into()]) {
+        Ok(v) => {
+            if v["configured"] == false {
+                SourceProbe::NotConfigured(format!(
+                    "no health check is configured for service {service}"
+                ))
+            } else if v["healthy"] == false {
+                SourceProbe::Fired(v)
+            } else {
+                SourceProbe::Quiet
+            }
+        }
+        Err(e) => SourceProbe::QueryError(e),
+    }
+}
+
 /// Polling-based multi-source watcher. On Linux, file/dir watches could use
 /// inotify internally, but the outer loop still polls proc/service sources.
 fn watch_multi_poll(
@@ -927,25 +983,31 @@ fn watch_multi_poll(
 
         // --- Check procs (every poll cycle) ---
         for proc_session in procs {
-            let status_result = crate::proc::run("status", std::slice::from_ref(proc_session));
-            match status_result {
-                Ok(v) => {
-                    let st = v["status"].as_str().unwrap_or("");
-                    if st == "exited" || st == "not_found" {
-                        return Ok(json!({
-                            "status": "triggered",
-                            "source": "proc",
-                            "session": proc_session,
-                            "event": "exited",
-                        }));
-                    }
-                }
-                Err(_) => {
+            match probe_proc_source(proc_session) {
+                SourceProbe::Quiet => {}
+                SourceProbe::Fired(_) => {
                     return Ok(json!({
                         "status": "triggered",
                         "source": "proc",
                         "session": proc_session,
                         "event": "exited",
+                    }));
+                }
+                // An unknown session never exited: there is nothing to watch.
+                SourceProbe::NotConfigured(detail) => {
+                    return Ok(json!({
+                        "status": "not_configured",
+                        "source": "proc",
+                        "session": proc_session,
+                        "message": detail,
+                    }));
+                }
+                SourceProbe::QueryError(error) => {
+                    return Ok(json!({
+                        "status": "error",
+                        "source": "proc",
+                        "session": proc_session,
+                        "error": error,
                     }));
                 }
             }
@@ -957,25 +1019,30 @@ fn watch_multi_poll(
         {
             last_service_check = Instant::now();
             for svc in services {
-                let health = crate::service::run("health", &[svc.clone(), "--no-restart".into()]);
-                match health {
-                    Ok(v) => {
-                        if v["healthy"] == false {
-                            return Ok(json!({
-                                "status": "triggered",
-                                "source": "service",
-                                "service": svc,
-                                "event": "health-fail",
-                            }));
-                        }
-                    }
-                    Err(e) => {
+                match probe_service_source(svc) {
+                    SourceProbe::Quiet => {}
+                    SourceProbe::Fired(_) => {
                         return Ok(json!({
                             "status": "triggered",
                             "source": "service",
                             "service": svc,
                             "event": "health-fail",
-                            "error": e,
+                        }));
+                    }
+                    SourceProbe::NotConfigured(detail) => {
+                        return Ok(json!({
+                            "status": "not_configured",
+                            "source": "service",
+                            "service": svc,
+                            "message": detail,
+                        }));
+                    }
+                    SourceProbe::QueryError(error) => {
+                        return Ok(json!({
+                            "status": "error",
+                            "source": "service",
+                            "service": svc,
+                            "error": error,
                         }));
                     }
                 }
@@ -1137,6 +1204,7 @@ fn watch_proc_exit(args: &[String], timeout: u64) -> Result<Value, String> {
         "--timeout".into(),
         timeout.to_string(),
     ];
+    // A missing session or failed query stays an error, never an exit.
     let result = crate::proc::run("wait", &wait_args)?;
 
     let status = result["status"].as_str().unwrap_or("unknown");
@@ -1169,26 +1237,32 @@ fn watch_service_health_fail(args: &[String], timeout: u64) -> Result<Value, Str
 
     loop {
         // Check service health via the service module
-        let health_result =
-            crate::service::run("health", &[service_name.to_string(), "--no-restart".into()]);
-
-        match health_result {
-            Ok(v) => {
-                if v["healthy"] == false {
-                    return Ok(json!({
-                        "event": "service.health-fail",
-                        "triggered": true,
-                        "service": service_name,
-                        "details": v,
-                    }));
-                }
-            }
-            Err(e) => {
+        match probe_service_source(service_name) {
+            SourceProbe::Quiet => {}
+            SourceProbe::Fired(v) => {
                 return Ok(json!({
                     "event": "service.health-fail",
                     "triggered": true,
                     "service": service_name,
-                    "error": e,
+                    "details": v,
+                }));
+            }
+            SourceProbe::NotConfigured(detail) => {
+                return Ok(json!({
+                    "event": "service.health-fail",
+                    "triggered": false,
+                    "service": service_name,
+                    "status": "not_configured",
+                    "message": detail,
+                }));
+            }
+            SourceProbe::QueryError(error) => {
+                return Ok(json!({
+                    "event": "service.health-fail",
+                    "triggered": false,
+                    "service": service_name,
+                    "status": "error",
+                    "error": error,
                 }));
             }
         }

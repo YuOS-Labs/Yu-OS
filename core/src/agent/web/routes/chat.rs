@@ -244,6 +244,7 @@ async fn drive_chat(
     turn_lease: TurnLease,
 ) -> Result<(), String> {
     let config = crate::config::load_user_config();
+    config.ensure_valid()?;
     with_request_snapshot(
         config,
         drive_chat_scoped(

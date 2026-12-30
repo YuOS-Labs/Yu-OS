@@ -1,4 +1,9 @@
     use super::*;
+    use crate::agent::trust::{LabeledSegment, SourceKind};
+
+    fn user_segment() -> LabeledSegment {
+        LabeledSegment::of(SourceKind::UserMessage, "")
+    }
 
     // ---- FactCategory --------------------------------------------------
 
@@ -313,7 +318,7 @@
     #[test]
     fn normalized_representation_gets_a_final_secret_check() {
         let raw = parse_facts(
-            r#"<fact category="preference" entity="abcdefghijkl mnopqrstuvwx" attribute="name" value="safe" confidence="0.9">safe</fact>"#,
+            r#"<fact category="preference" entity="abcdefghijkl mnopqrstuvwx" attribute="name" value="safe" source_message_id="7" confidence="0.9">safe</fact>"#,
         )
         .remove(0);
         assert!(!fact_looks_secret(&raw));
@@ -324,9 +329,9 @@
             role: "user".into(),
             content: "remember this".into(),
             ts_ms: 1_700_000_000_000,
-            trust_class: None,
-            trust_source: None,
-            trust_lineage: None,
+            trust_class: Some(user_segment().class().wire_tag().into()),
+            trust_source: Some(SourceKind::UserMessage.tag().into()),
+            trust_lineage: Some(SourceKind::UserMessage.tag().into()),
         }];
         let normalized =
             normalize_fact_for_persistence(&raw, "session-1", &messages, "2026-08-27").unwrap();
@@ -343,15 +348,15 @@
             r#"<fact category="preference" entity="editor" attribute="name" value="helix" source_message_id="7" confidence="0.9">safe</fact>"#,
         )
         .remove(0);
-        let messages = vec![MessageRow {
+        let mut messages = vec![MessageRow {
             id: 7,
-            session_id: "session-1".into(),
+            session_id: "550e8400-e29b-41d4-a716-446655440000".into(),
             role: "user".into(),
             content: "remember this".into(),
             ts_ms: 1_700_000_000_000,
-            trust_class: None,
-            trust_source: None,
-            trust_lineage: None,
+            trust_class: Some(user_segment().class().wire_tag().into()),
+            trust_source: Some(SourceKind::UserMessage.tag().into()),
+            trust_lineage: Some(SourceKind::UserMessage.tag().into()),
         }];
         let uuid_normalized = normalize_fact_for_persistence(
             &raw,
@@ -362,6 +367,7 @@
         .unwrap();
         assert!(render_persistable_fact_line(&uuid_normalized, "2026-08-27").is_some());
 
+        messages[0].session_id = "ABCDEFGHIJKLMNOPQRSTUVWXYZ123456".into();
         let normalized = normalize_fact_for_persistence(
             &raw,
             "ABCDEFGHIJKLMNOPQRSTUVWXYZ123456",
@@ -391,9 +397,9 @@
             role: "user".into(),
             content: "Python is installed".into(),
             ts_ms: 1_700_000_000_000,
-            trust_class: None,
-            trust_source: None,
-            trust_lineage: None,
+            trust_class: Some(user_segment().class().wire_tag().into()),
+            trust_source: Some(SourceKind::UserMessage.tag().into()),
+            trust_lineage: Some(SourceKind::UserMessage.tag().into()),
         }];
         assert!(
             normalize_fact_for_persistence(&raw, "session-1", &messages, "2026-08-27")
@@ -710,9 +716,9 @@ other content
         let aux = AuxiliaryClient::new(provider, AuxiliaryConfig::new("mock", "mock-aux"));
 
         let db = MemoryDb::open_in_memory().expect("memory db");
-        db.record_message("sess-1", "user", "I love Rust!").unwrap();
+        db.record_labeled_message("sess-1", "user", &user_segment(), "I love Rust!").unwrap();
         db.record_message("sess-1", "assistant", "Noted.").unwrap();
-        db.record_message("sess-1", "user", "I'm on Windows 11.")
+        db.record_labeled_message("sess-1", "user", &user_segment(), "I'm on Windows 11.")
             .unwrap();
         db.record_injected("sess-1", "context_packet", "DO_NOT_LEARN_INJECTED_MEMORY")
             .unwrap();
@@ -794,20 +800,25 @@ other content
         let cfg = AgentConfig::default();
         let provider = MockProvider::new("mock-aux", &cfg);
         provider.push_response(MockResponse::Text(
-            r#"<fact category="preference" entity="editor" attribute="name" value="helix" confidence="0.95">User prefers helix</fact>
-<fact category="environment" entity="secret-store" attribute="owner" value="local" confidence="0.95">Entity field should be filtered</fact>
-<fact category="environment" entity="service" attribute="access_token" value="configured" confidence="0.95">Attribute field should be filtered</fact>
-<fact category="environment" entity="editor" attribute="name" value="Bearer demo-credential" confidence="0.95">Value field should be filtered</fact>
-<fact category="identity" entity="machine" attribute="id" value="550e8400-e29b-41d4-a716-446655440000" confidence="0.95">UUID-shaped credential</fact>
-<fact category="password" entity="shell" attribute="name" value="fish" confidence="0.95">Rendered line should be filtered</fact>"#
+            r#"<fact category="preference" entity="editor" attribute="name" value="helix" source_message_id="1" confidence="0.95">User prefers helix</fact>
+<fact category="environment" entity="secret-store" attribute="owner" value="local" source_message_id="1" confidence="0.95">Entity field should be filtered</fact>
+<fact category="environment" entity="service" attribute="access_token" value="configured" source_message_id="1" confidence="0.95">Attribute field should be filtered</fact>
+<fact category="environment" entity="editor" attribute="name" value="Bearer demo-credential" source_message_id="1" confidence="0.95">Value field should be filtered</fact>
+<fact category="identity" entity="machine" attribute="id" value="550e8400-e29b-41d4-a716-446655440000" source_message_id="1" confidence="0.95">UUID-shaped credential</fact>
+<fact category="password" entity="shell" attribute="name" value="fish" source_message_id="1" confidence="0.95">Rendered line should be filtered</fact>"#
                 .to_string(),
         ));
         let provider: Arc<dyn Provider> = Arc::new(provider);
         let aux = AuxiliaryClient::new(provider, AuxiliaryConfig::new("mock", "mock-aux"));
 
         let db = MemoryDb::open_in_memory().unwrap();
-        db.record_message("sess-1", "user", "Remember my editor preference")
-            .unwrap();
+        db.record_labeled_message(
+            "sess-1",
+            "user",
+            &user_segment(),
+            "Remember my editor preference",
+        )
+        .unwrap();
 
         let dir = std::env::temp_dir().join(format!(
             "yuos-curator-secret-fields-{}-{}",
@@ -863,8 +874,13 @@ other content
         let aux = AuxiliaryClient::new(provider, AuxiliaryConfig::new("mock", "mock-aux"));
 
         let db = MemoryDb::open_in_memory().unwrap();
-        db.record_message("sess-alias", "user", "This machine runs Ubuntu")
-            .unwrap();
+        db.record_labeled_message(
+            "sess-alias",
+            "user",
+            &user_segment(),
+            "This machine runs Ubuntu",
+        )
+        .unwrap();
 
         let dir = std::env::temp_dir().join(format!(
             "yuos-curator-alias-{}-{}",
@@ -914,18 +930,23 @@ other content
 
         let provider = MockProvider::new("mock-aux", &AgentConfig::default());
         provider.push_response(MockResponse::Text(
-            r#"<fact category="preference" confidence="0.95">missing structured fields</fact>
-<fact category="task" entity="task" attribute="current_goal" value="finish issue" lifetime="session" confidence="0.95">task state</fact>
-<fact category="procedure" entity="release" attribute="steps" value="build then publish" lifetime="procedure" confidence="0.95">workflow</fact>
-<fact category="preference" entity="broken" attribute="name" value="unterminated" confidence="0.95">oops"#
+            r#"<fact category="preference" source_message_id="1" confidence="0.95">missing structured fields</fact>
+<fact category="task" entity="task" attribute="current_goal" value="finish issue" lifetime="session" source_message_id="1" confidence="0.95">task state</fact>
+<fact category="procedure" entity="release" attribute="steps" value="build then publish" lifetime="procedure" source_message_id="1" confidence="0.95">workflow</fact>
+<fact category="preference" entity="broken" attribute="name" value="unterminated" source_message_id="1" confidence="0.95">oops"#
                 .to_string(),
         ));
         let provider: Arc<dyn Provider> = Arc::new(provider);
         let aux = AuxiliaryClient::new(provider, AuxiliaryConfig::new("mock", "mock-aux"));
 
         let db = MemoryDb::open_in_memory().unwrap();
-        db.record_message("sess-malformed", "user", "temporary instructions")
-            .unwrap();
+        db.record_labeled_message(
+            "sess-malformed",
+            "user",
+            &user_segment(),
+            "temporary instructions",
+        )
+        .unwrap();
         let dir = std::env::temp_dir().join(format!(
             "yuos-curator-malformed-{}-{}",
             std::process::id(),
@@ -950,7 +971,7 @@ other content
     }
 
     #[tokio::test]
-    async fn curate_session_marks_invalid_source_provenance_unknown() {
+    async fn curate_session_rejects_invalid_source_provenance() {
         use crate::agent::llm::auxiliary::{AuxiliaryClient, AuxiliaryConfig};
         use crate::agent::llm::providers::mock::{MockProvider, MockResponse};
         use crate::agent::llm::Provider;
@@ -968,7 +989,7 @@ other content
 
         let db = MemoryDb::open_in_memory().unwrap();
         let _source_id = db
-            .record_message("sess-source", "user", "I prefer helix")
+            .record_labeled_message("sess-source", "user", &user_segment(), "I prefer helix")
             .unwrap();
         db.record_message("sess-source", "assistant", "noted")
             .unwrap();
@@ -988,18 +1009,9 @@ other content
             .curate_session(&db, "sess-source", false)
             .await
             .unwrap();
-        assert_eq!(outcome.facts_added.len(), 1);
-        let added = &outcome.facts_added[0];
-        assert_eq!(added.source_session_id.as_deref(), Some("sess-source"));
-        assert_eq!(added.source_message_id, None);
-        assert_eq!(added.observed_at, None);
-        assert_eq!(added.lifetime, Some(FactLifetime::Durable));
-
-        let memory = notes.read(MEMORY_FILE).unwrap().unwrap();
-        assert!(memory.contains("source_session:sess-source"));
-        assert!(memory.contains("source_message:unknown"));
-        assert!(memory.contains("observed_at=unknown"));
-        assert!(memory.contains("lifetime=durable"));
+        assert!(outcome.facts_added.is_empty());
+        let memory = notes.read(MEMORY_FILE).unwrap().unwrap_or_default();
+        assert!(!memory.contains("editor.name = helix"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1014,14 +1026,15 @@ other content
         use std::sync::Arc;
 
         let db = MemoryDb::open_in_memory().unwrap();
-        let source_id = db
-            .record_message_at(
-                "sess-observed",
-                "user",
-                "Python 3.13 is installed",
-                1_704_067_200_000,
-            )
-            .unwrap();
+        let source_id = crate::agent::memory::sqlite_fts::insert_labeled_message_at(
+            &*db.lock_conn().unwrap(),
+            "sess-observed",
+            "user",
+            &user_segment(),
+            "Python 3.13 is installed",
+            1_704_067_200_000,
+        )
+        .unwrap();
 
         let provider = MockProvider::new("mock-aux", &AgentConfig::default());
         provider.push_response(MockResponse::Text(format!(
@@ -1142,14 +1155,14 @@ other content
         let cfg = AgentConfig::default();
         let provider = MockProvider::new("mock-aux", &cfg);
         provider.push_response(MockResponse::Text(
-            r#"<fact category="preference" entity="editor" attribute="name" value="helix" confidence="0.95">User switched to helix</fact>"#
+            r#"<fact category="preference" entity="editor" attribute="name" value="helix" source_message_id="1" confidence="0.95">User switched to helix</fact>"#
                 .to_string(),
         ));
         let provider: Arc<dyn Provider> = Arc::new(provider);
         let aux = AuxiliaryClient::new(provider, AuxiliaryConfig::new("mock", "mock-aux"));
 
         let db = MemoryDb::open_in_memory().unwrap();
-        db.record_message("sess-1", "user", "stuff").unwrap();
+        db.record_labeled_message("sess-1", "user", &user_segment(), "stuff").unwrap();
 
         let dir = std::env::temp_dir().join(format!(
             "yuos-curator-correct-{}-{}",
@@ -1192,14 +1205,14 @@ other content
         let cfg = AgentConfig::default();
         let provider = MockProvider::new("mock-aux", &cfg);
         provider.push_response(MockResponse::Text(
-            r#"<fact category="preference" entity="editor" attribute="name" value="helix" confidence="0.95">Still helix</fact>"#
+            r#"<fact category="preference" entity="editor" attribute="name" value="helix" source_message_id="1" confidence="0.95">Still helix</fact>"#
                 .to_string(),
         ));
         let provider: Arc<dyn Provider> = Arc::new(provider);
         let aux = AuxiliaryClient::new(provider, AuxiliaryConfig::new("mock", "mock-aux"));
 
         let db = MemoryDb::open_in_memory().unwrap();
-        db.record_message("sess-1", "user", "stuff").unwrap();
+        db.record_labeled_message("sess-1", "user", &user_segment(), "stuff").unwrap();
 
         let dir = std::env::temp_dir().join(format!(
             "yuos-curator-same-{}-{}",
@@ -1241,14 +1254,14 @@ other content
         let cfg = AgentConfig::default();
         let provider = MockProvider::new("mock-aux", &cfg);
         provider.push_response(MockResponse::Text(
-            r#"<fact category="preference" confidence="0.9">User prefers Rust over Go</fact>"#
+            r#"<fact category="preference" source_message_id="1" confidence="0.9">User prefers Rust over Go</fact>"#
                 .to_string(),
         ));
         let provider: Arc<dyn Provider> = Arc::new(provider);
         let aux = AuxiliaryClient::new(provider, AuxiliaryConfig::new("mock", "mock-aux"));
 
         let db = MemoryDb::open_in_memory().unwrap();
-        db.record_message("sess-1", "user", "stuff").unwrap();
+        db.record_labeled_message("sess-1", "user", &user_segment(), "stuff").unwrap();
 
         let dir = std::env::temp_dir().join(format!(
             "yuos-curator-dedupe-{}-{}",
@@ -1301,7 +1314,7 @@ other content
         let aux = AuxiliaryClient::new(provider, AuxiliaryConfig::new("mock", "mock-aux"));
 
         let db = MemoryDb::open_in_memory().unwrap();
-        db.record_message("sess-1", "user", "hi").unwrap();
+        db.record_labeled_message("sess-1", "user", &user_segment(), "hi").unwrap();
 
         let dir = std::env::temp_dir().join(format!(
             "yuos-curator-dry-{}-{}",

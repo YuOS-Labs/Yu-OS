@@ -67,6 +67,32 @@ use provider_commands::{provider_doctor_cmd, run_active_provider_probe};
 
 /// Dispatch a `yu agent <command>` invocation.
 pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
+    let config = crate::config::current_snapshot();
+    if let Err(error) = config.ensure_valid() {
+        let sub = args.first().map(String::as_str).unwrap_or("");
+        match command {
+            "stop" | "ls" | "show" | "diagnose" | "usage" => {}
+            "service" if sub != "submit" => {}
+            "dev" if matches!(sub, "" | "list" | "--help" | "-h") => {}
+            "doctor" if !args.iter().any(|a| a == "--probe-network") => {
+                // The normal media probes re-read raw settings. Stop at
+                // the failed check instead of displaying any of that input.
+                return Ok(serde_json::json!({
+                    "status": "fail",
+                    "summary": { "ok": 0, "warn": 0, "fail": 1 },
+                    "checks": { "configuration": { "status": "fail", "error": error } },
+                }));
+            }
+            "setup" if args.is_empty() => {
+                let mut help = setup::help_doc();
+                help["configuration_error"] = error.into();
+                return Ok(help);
+            }
+            "setup" if setup_can_repair(&config, args) => {}
+            _ => return Err(error),
+        }
+    }
+
     match command {
         "ask" => conversation_commands::ask_cmd(args),
         "chat" => conversation_commands::chat_cmd(args),
@@ -95,6 +121,27 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
         other => Err(format!(
             "unknown command: {other}. try: setup | ask | chat | serve | budget | override | usage | status | sessions | recall | service | notes | memory | skills | todo | mcp | doctor | diagnose | dev | ls | show | stop | undo | resume"
         )),
+    }
+}
+
+// Setup accepts the modality before or after its action. Never run a
+// verification probe on a failed snapshot, or let a write replace an
+// unreadable file with an empty configuration.
+fn setup_can_repair(config: &crate::config::YuConfig, args: &[String]) -> bool {
+    if args.iter().any(|a| a == "--verify-only") {
+        return false;
+    }
+    let action = args
+        .iter()
+        .map(String::as_str)
+        .find(|a| setup::Modality::parse(a).is_none());
+    match action {
+        Some("-h" | "--help" | "providers" | "--providers") => true,
+        Some("apply" | "reset" | "--reset") => matches!(
+            config.load_error.as_ref(),
+            Some(crate::config::ConfigLoadError::Invalid { editable: true, .. })
+        ),
+        _ => false,
     }
 }
 

@@ -161,6 +161,72 @@ pub(super) fn set_coarse_permission_locked(
     write_coarse_store_unlocked(uid, &store)
 }
 
+/// The owner's record as it stood before a confirmed review was applied.
+pub(super) struct BeforeReview(OwnerCoarseStore);
+
+/// Record a confirmed review's choices for one App in a single write.
+///
+/// The review asked only about permissions the owner had not answered yet,
+/// so an answer found here was given after the confirmation, in Settings or
+/// by a denial or revocation. That later answer stands; the confirmed one
+/// fills only what is still unanswered. Nothing is written when nothing
+/// changes. The returned record puts everything back with
+/// [`restore_review_locked`] if the review cannot be closed.
+///
+/// A write that fails may already have replaced the record, so a failure
+/// here puts the earlier record back before it is reported, and says so if
+/// it could not.
+pub(super) fn apply_review_choices_locked(
+    uid: u32,
+    package: &PackageRef,
+    choices: &Choices,
+) -> Result<BeforeReview, String> {
+    let before = read_coarse_store_unlocked(uid)?;
+    let mut store = before.clone();
+    let publisher = package.publisher_key_id.as_deref().unwrap_or_default();
+    if store.publishers.get(&package.id).is_some_and(|known| known != publisher) {
+        store.forget(&package.id);
+    }
+    store.publishers.insert(package.id.clone(), publisher.to_string());
+    for (name, &allowed) in choices {
+        if AppPermission::parse(name).is_some() {
+            store
+                .apps
+                .entry(package.id.clone())
+                .or_default()
+                .entry(name.clone())
+                .or_insert(allowed);
+        }
+    }
+    let before = BeforeReview(before);
+    if store != before.0 {
+        if let Err(error) = write_coarse_store_unlocked(uid, &store) {
+            return Err(match restore_review_locked(uid, &before) {
+                Ok(()) => error,
+                Err(restore) => format!(
+                    "{error}; the App permission choices may be in effect and could not be restored: {restore}"
+                ),
+            });
+        }
+    }
+    Ok(before)
+}
+
+/// Put the owner's record back as it was. Succeeds only once the record is
+/// read back unchanged, whatever the write itself reported.
+pub(super) fn restore_review_locked(uid: u32, before: &BeforeReview) -> Result<(), String> {
+    if read_coarse_store_unlocked(uid).is_ok_and(|current| current == before.0) {
+        return Ok(());
+    }
+    let written = write_coarse_store_unlocked(uid, &before.0);
+    if read_coarse_store_unlocked(uid).is_ok_and(|current| current == before.0) {
+        return Ok(());
+    }
+    Err(written
+        .err()
+        .unwrap_or_else(|| "the earlier App permission choices could not be read back".into()))
+}
+
 pub fn set_coarse_permission(
     uid: u32,
     app_id: &str,
@@ -284,6 +350,65 @@ pub fn set_app_call_permission(
     super::ensure_dirs().map_err(|error| error.to_string())?;
     crate::filelock::with_exclusive_path_lock(&super::grant_lock_path(), || {
         set_app_call_permission_locked(uid, caller_id, target, allowed)
+    })
+}
+
+fn answers_digest_of(store: &OwnerCoarseStore, app_id: &str) -> Result<String, String> {
+    let answers = serde_json::to_vec(&(store.apps.get(app_id), store.app_calls.get(app_id)))
+        .map_err(|error| format!("serialize App permission answers: {error}"))?;
+    Ok(format!("{:x}", Sha256::digest(answers)))
+}
+
+/// One digest over every answer saved for an App: its permissions and the
+/// Apps it may call. It changes whenever any of them is set or cleared.
+pub(crate) fn answers_digest(uid: u32, app_id: &str) -> Result<String, String> {
+    super::ensure_dirs().map_err(|error| error.to_string())?;
+    crate::filelock::with_exclusive_path_lock(&super::grant_lock_path(), || {
+        answers_digest_of(&read_coarse_store_unlocked(uid)?, app_id)
+    })
+}
+
+/// What a choice in the system Settings window is about.
+#[derive(Clone, Copy)]
+pub(crate) enum SettingsChoice<'a> {
+    Permission(AppPermission),
+    AppCall(&'a str),
+}
+
+/// Save one choice made in the system Settings window.
+///
+/// `shown` is the [`answers_digest`] the owner was looking at. The saved
+/// answers are compared with it under the same lock every writer takes, so a
+/// choice made on an older view never replaces a denial or revocation saved
+/// since. Returns `false`, having changed nothing, when the view is stale.
+pub(crate) fn set_settings_choice(
+    uid: u32,
+    app_id: &str,
+    choice: SettingsChoice<'_>,
+    allowed: bool,
+    shown: Option<&str>,
+) -> Result<bool, String> {
+    if let SettingsChoice::AppCall(target) = choice {
+        if crate::caps::Manifest::parse_app_call(target).is_none() {
+            return Err("App call target must be `<app-id>/<tool>`".into());
+        }
+    }
+    super::ensure_dirs().map_err(|error| error.to_string())?;
+    crate::filelock::with_exclusive_path_lock(&super::grant_lock_path(), || {
+        if let Some(shown) = shown {
+            if answers_digest_of(&read_coarse_store_unlocked(uid)?, app_id)? != shown {
+                return Ok(false);
+            }
+        }
+        match choice {
+            SettingsChoice::Permission(perm) => {
+                set_coarse_permission_locked(uid, app_id, perm, allowed)?
+            }
+            SettingsChoice::AppCall(target) => {
+                set_app_call_permission_locked(uid, app_id, target, allowed)?
+            }
+        }
+        Ok(true)
     })
 }
 

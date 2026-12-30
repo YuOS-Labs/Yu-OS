@@ -3,7 +3,7 @@
 //! the web UI can be a first-class onboarding surface (the SSE chat
 //! route deliberately *doesn't* gate on `is_ready`, see `web::mod`).
 //!
-//! Every endpoint is a thin wrapper around `crate::agent::setup::run`
+//! Every endpoint is a thin wrapper around `crate::agent::run("setup", ...)`
 //! — we build a `Vec<String>` argv as if the user had typed it on the
 //! CLI, hand it to the existing dispatcher, and return the JSON it
 //! produces verbatim. Keeps the web surface and the terminal surface
@@ -16,7 +16,6 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::agent::setup;
 use crate::agent::web::state::AppState;
 
 async fn run_args(args: Vec<String>) -> Response {
@@ -38,7 +37,8 @@ async fn run_args(args: Vec<String>) -> Response {
     // just configured the provider.
     let cfg = crate::config::load_user_config();
     crate::config::with_snapshot(cfg, async move {
-        let outcome = tokio::task::block_in_place(|| setup::run(&args));
+        // Share the CLI repair checks against this request's fresh snapshot.
+        let outcome = tokio::task::block_in_place(|| crate::agent::run("setup", &args));
         match outcome {
             Ok(v) => Json(v).into_response(),
             Err(e) => {

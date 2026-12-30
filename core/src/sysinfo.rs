@@ -272,35 +272,31 @@ pub(crate) fn parse_os_release(raw: &str) -> std::collections::BTreeMap<String, 
 
 fn cmd_env(args: &[String]) -> Result<Value, String> {
     let include_secrets = args.iter().any(|a| a == "--include-secrets");
-
-    // Build the raw map first, then redact unless the caller opted
-    // in via --include-secrets. Without this, any caller with the
-    // (broad) `sysinfo` capability could exfiltrate `OPENAI_API_KEY`,
-    // `AWS_SECRET_ACCESS_KEY`, GitHub PATs, etc. inherited from the
-    // parent shell. The redaction policy mirrors the cred-name
-    // patterns elsewhere in the codebase.
-    let raw: std::collections::BTreeMap<String, String> =
-        if let Some(pattern) = args.iter().find(|a| !a.starts_with("--")) {
-            let pat = pattern.to_lowercase();
-            env::vars()
-                .filter(|(k, _)| k.to_lowercase().contains(&pat))
-                .collect()
-        } else {
-            env::vars().collect()
-        };
-
+    let pattern = args
+        .iter()
+        .find(|a| !a.starts_with("--"))
+        .map(|a| a.to_lowercase());
+    let mut vars = std::collections::BTreeMap::new();
     let mut redacted = 0_usize;
-    let vars: std::collections::BTreeMap<String, String> = raw
-        .into_iter()
-        .map(|(k, v)| {
-            if include_secrets || !looks_like_secret_key(&k) {
-                (k, v)
-            } else {
-                redacted += 1;
-                (k, "***REDACTED***".into())
-            }
-        })
-        .collect();
+    for (key, value) in env::vars_os() {
+        let Ok(key) = key.into_string() else { continue };
+        if pattern
+            .as_ref()
+            .is_some_and(|p| !key.to_lowercase().contains(p))
+        {
+            continue;
+        }
+        // The filter only selects names. Only the separately authorized
+        // sys.security request may opt out of the value policy.
+        let visible = include_secrets || value.to_str().is_some_and(|v| safe_env_value(&key, v));
+        let display = if visible {
+            value.to_string_lossy().into_owned()
+        } else {
+            redacted += 1;
+            "***REDACTED***".into()
+        };
+        vars.insert(key, display);
+    }
     Ok(json!({
         "env": vars,
         "count": vars.len(),
@@ -309,56 +305,37 @@ fn cmd_env(args: &[String]) -> Result<Value, String> {
     }))
 }
 
-/// Heuristic match for environment variable NAMES that almost
-/// certainly hold credentials. Substring (case-insensitive) hits on
-/// well-known suffixes/prefixes. Conservatively over-redacts: a
-/// developer wanting the unredacted view can re-run with
-/// `--include-secrets`.
-fn looks_like_secret_key(key: &str) -> bool {
-    let upper = key.to_ascii_uppercase();
-    const SUFFIX_HITS: &[&str] = &[
-        "_API_KEY",
-        "_TOKEN",
-        "_SECRET",
-        "_PASSWORD",
-        "_PASS",
-        "_PRIVATE_KEY",
-        "_CREDENTIALS",
-        "_AUTH",
-    ];
-    const FULL_HITS: &[&str] = &[
-        "OPENAI_API_KEY",
-        "ANTHROPIC_API_KEY",
-        "GITHUB_TOKEN",
-        "GOOGLE_API_KEY",
-        "AWS_SECRET_ACCESS_KEY",
-        "AWS_SESSION_TOKEN",
-        "AWS_ACCESS_KEY_ID",
-        "GH_TOKEN",
-    ];
-    const PREFIX_HITS: &[&str] = &[
-        "OPENAI_",
-        "ANTHROPIC_",
-        "GOOGLE_",
-        "AWS_",
-        "AZURE_",
-        "GITHUB_",
-        "GH_",
-        "STRIPE_",
-        "TWILIO_",
-    ];
-    if FULL_HITS.iter().any(|n| upper == *n) {
-        return true;
+/// Even familiar names can contain arbitrary strings. Admit only bounded
+/// diagnostic values, never free-form paths, URLs or identity fields.
+fn safe_env_value(key: &str, value: &str) -> bool {
+    match key {
+        "TERM" => matches!(
+            value,
+            "dumb" | "linux" | "vt100" | "xterm" | "xterm-color" | "xterm-256color"
+                | "screen" | "screen-256color" | "tmux" | "tmux-256color" | "xterm-kitty"
+        ),
+        "COLORTERM" => matches!(value, "truecolor" | "24bit"),
+        "XDG_SESSION_TYPE" => matches!(value, "tty" | "wayland" | "x11" | "unspecified"),
+        "SHELL" | "YUOS_EXEC_SHELL" => matches!(
+            value,
+            "/bin/sh" | "/bin/bash" | "/bin/zsh" | "/usr/bin/bash" | "/usr/bin/zsh" | "/usr/bin/fish"
+        ),
+        "LANG" | "LC_ALL" | "LC_CTYPE" | "LC_MESSAGES" => {
+            static LOCALE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+            LOCALE
+                .get_or_init(|| {
+                    regex::Regex::new(r"\A(?:C|POSIX|[a-z]{2,3}(?:_[A-Z]{2})?)(?:\.(?i:utf-?8))?\z")
+                        .expect("static locale expression")
+                })
+                .is_match(value)
+        }
+        "LINES" | "COLUMNS" | "YUOS_EXEC_TIMEOUT" | "YUOS_NET_TIMEOUT" | "YUOS_WEB_TIMEOUT"
+        | "YUOS_WEB_MAX_CONTENT_LENGTH" => {
+            (1..=8).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit())
+        }
+        "YUOS_NET_ALLOW_OUTBOUND" => matches!(value, "true" | "false"),
+        _ => false,
     }
-    if SUFFIX_HITS.iter().any(|s| upper.ends_with(s)) {
-        return true;
-    }
-    if PREFIX_HITS.iter().any(|p| upper.starts_with(p))
-        && (upper.contains("KEY") || upper.contains("SECRET") || upper.contains("TOKEN"))
-    {
-        return true;
-    }
-    false
 }
 
 fn cmd_resources() -> Result<Value, String> {

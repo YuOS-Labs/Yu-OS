@@ -976,7 +976,6 @@ pub(crate) async fn prepare_app_service_call(
         &delegation,
         audit.context,
         uid,
-        false,
     )
 }
 
@@ -988,6 +987,11 @@ pub(crate) async fn prepare_app_service_call(
 /// authenticated delegation, and a daemon-derived call context, it
 /// resolves the manifest tool and applies the ceiling, resource policy and
 /// consent to that tool's exact target capabilities.
+///
+/// How the call was started never widens a third-party App: an attended
+/// local terminal gets the same manifest, saved owner answers (including a
+/// denial or revocation) and package ceiling as every other caller. Only a
+/// verified built-in package takes the built-in path.
 fn finalize_prepared_app_service_call(
     app: &App,
     tool: &str,
@@ -995,7 +999,6 @@ fn finalize_prepared_app_service_call(
     delegation: &Delegation,
     context: crate::agent::tools::app_gateway::McpCallContext,
     uid: u32,
-    local_defaults: bool,
 ) -> Result<super::app_services::PreparedAppServiceCall, BrokerError> {
     let app_id = app.manifest.id.as_str();
     let verified = app.require_verified()?;
@@ -1060,7 +1063,7 @@ fn finalize_prepared_app_service_call(
             &delegation.paths.home,
             delegation,
             &ceiling,
-            official || local_defaults,
+            official,
         )?
     };
     let activity = delegation
@@ -1195,7 +1198,6 @@ pub(crate) async fn prepare_cli_app_service_call(
         &delegation,
         context,
         uid,
-        launcher.parent.is_none() && client.attended_local,
     )
 }
 
@@ -1291,7 +1293,7 @@ pub(crate) fn prepare_widget_app_service_call(
     };
     context.validate().map_err(BrokerError::authorization)?;
 
-    finalize_prepared_app_service_call(&app, tool, &supplied, &delegation, context, uid, false)
+    finalize_prepared_app_service_call(&app, tool, &supplied, &delegation, context, uid)
 }
 
 /// Controlled App→App call preparation.
@@ -1302,8 +1304,10 @@ pub(crate) fn prepare_widget_app_service_call(
 /// caller in `app_calls`, the target in that tool's `app_access`. The
 /// target receives only authority derived from its own `needs[]` with an
 /// empty ceiling, so nothing is inherited from the caller. A built-in
-/// caller (protected vendor package selected by the OS) gets the target's
-/// preinstalled defaults; every other caller uses the ordinary approvals.
+/// caller (protected vendor package selected by the OS) needs no saved
+/// answer for the call itself; the target's own capabilities are always
+/// its manifest, its owner's saved answers and its package ceiling, and
+/// only a verified built-in target takes the built-in path.
 pub(crate) async fn prepare_app_to_app_call(
     params: Value,
     decision: &authority::Decision,
@@ -1493,7 +1497,6 @@ pub(crate) async fn prepare_app_to_app_call(
         &delegation,
         context,
         uid,
-        builtin,
     )?;
     decision
         .ensure_current()
@@ -1562,7 +1565,6 @@ pub(super) fn prepare_calendar_invitation(
         &delegation,
         context,
         uid,
-        false,
     )
 }
 
@@ -1608,7 +1610,7 @@ pub(super) fn prepare_calendar_write(
         assertions: BTreeMap::new(),
     };
     context.validate().map_err(BrokerError::authorization)?;
-    finalize_prepared_app_service_call(app, tool, supplied, &delegation, context, uid, true)
+    finalize_prepared_app_service_call(app, tool, supplied, &delegation, context, uid)
 }
 
 pub async fn set_transient(
@@ -2299,12 +2301,14 @@ fn non_app_ancestry_is_local_cli<'a>(
     Err("launcher session ancestry contains a cycle".to_string())
 }
 
+/// Refuse a peer that runs inside an App session.
+///
+/// Decided from the root-owned session registry and the peer's process
+/// ancestry for every caller. The uid an App shares with its owner is not
+/// evidence that the owner is the one speaking, so an ordinary uid takes the
+/// same check as everybody else, and a peer whose ancestry cannot be
+/// resolved is refused.
 pub(crate) async fn require_non_app_caller(client: &ClientIdentity) -> Result<(), String> {
-    if let Some(uid) = client.uid {
-        if (1000..60_000).contains(&uid) && client.extension_host.is_none() {
-            return Ok(());
-        }
-    }
     let uid = client.require_uid()?;
     let home = client.require_home_dir()?;
     authenticate_launcher(client, uid, home).await.map(|_| ())
@@ -2617,14 +2621,9 @@ fn authorize_coarse_app_permissions(
         }
     };
 
-    let mut declared = app.manifest.effective_permissions();
-    if let Ok(saved) = app_policy::coarse_choices(uid, app_id) {
-        for (&perm, &allowed) in &saved {
-            if allowed && !declared.contains(&perm) {
-                declared.push(perm);
-            }
-        }
-    }
+    // Only what the current manifest declares: an answer saved for an older
+    // package grants nothing the App no longer asks for.
+    let declared = app.manifest.effective_permissions();
 
     let mut granted_perms = Vec::new();
     let mut needs_prompt = Vec::new();

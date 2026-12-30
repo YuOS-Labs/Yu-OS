@@ -386,6 +386,42 @@ fn load_registry() -> Registry {
     }
 }
 
+/// Whether the registry file exists. Only a definite "no such file" counts
+/// as absent; a path that cannot be examined, or that is not a regular
+/// file, is an error rather than an empty registry.
+fn registry_file_exists(path: &std::path::Path) -> Result<bool, String> {
+    match fs::metadata(path) {
+        Ok(meta) if meta.is_file() => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        _ => Err("process registry could not be read".to_string()),
+    }
+}
+
+/// Registry read for commands that report whether a session exited. Unlike
+/// [`load_registry`], an unreadable or corrupt registry is an error here, so
+/// it can never look like "that session does not exist". A registry file
+/// that does not exist yet is simply empty. The message carries no local
+/// path.
+fn try_load_registry() -> Result<Registry, String> {
+    let path = registry_path();
+    if !registry_file_exists(&path)? {
+        return Ok(Registry::default());
+    }
+    match crate::filelock::read_locked(&path) {
+        Ok(Some(data)) => serde_json::from_str(&data)
+            .map_err(|_| "process registry could not be parsed".to_string()),
+        // The file was there a moment ago. Treat it as empty only if it is
+        // now definitely gone; anything else is a failed read.
+        Ok(None) | Err(_) => {
+            if registry_file_exists(&path)? {
+                Err("process registry could not be read".to_string())
+            } else {
+                Ok(Registry::default())
+            }
+        }
+    }
+}
+
 /// Atomic read-modify-write on the proc registry. Every mutation goes
 /// through this helper so a stale reader cannot overwrite a concurrent
 /// spawn, bind, status update, or cleanup.
@@ -1538,7 +1574,7 @@ fn cmd_spawn(args: &[String]) -> Result<Value, String> {
 fn cmd_status(args: &[String]) -> Result<Value, String> {
     require_or_json(Verb::PROC_OBSERVE, Scope::wild()).map_err(|v| v.to_string())?;
     let sid = args.first().ok_or("usage: yu proc status <session-id>")?;
-    let mut reg = load_registry();
+    let mut reg = try_load_registry()?;
     let idx = reg
         .sessions
         .iter()
@@ -1876,6 +1912,21 @@ fn kill_process(pid: u32) -> Result<(), String> {
     }
 }
 
+/// A wait target that was registered but has no process yet.
+fn wait_target_is_unbound(info: &SessionInfo) -> bool {
+    info.pid == 0 && info.pending_bind
+}
+
+/// Whether `latest` is the registration `target` was taken from, as opposed
+/// to a later registration that reused the session ID. Binding a process
+/// changes none of these fields.
+fn same_registration(latest: &SessionInfo, target: &SessionInfo) -> bool {
+    latest.started_at == target.started_at
+        && latest.group == target.group
+        && latest.parent == target.parent
+        && latest.app_id == target.app_id
+}
+
 fn cmd_wait(args: &[String]) -> Result<Value, String> {
     require_or_json(Verb::PROC_OBSERVE, Scope::wild()).map_err(|v| v.to_string())?;
     let mut timeout: Option<u64> = None;
@@ -1902,14 +1953,17 @@ fn cmd_wait(args: &[String]) -> Result<Value, String> {
         }
     }
 
-    let reg = load_registry();
+    let reg = try_load_registry()?;
 
-    // Collect PIDs and session IDs to wait on
-    let targets: Vec<(String, u32)> = if let Some(g) = group_name {
+    // Collect the sessions to wait on. The whole registry row is kept so
+    // liveness uses the same identity rules as `yu proc status`: a session
+    // still waiting to be bound is live, and a PID that now belongs to a
+    // different process counts as exited.
+    let mut targets: Vec<SessionInfo> = if let Some(g) = group_name {
         reg.sessions
             .iter()
             .filter(|s| s.group.as_deref() == Some(g))
-            .map(|s| (s.session_id.clone(), s.pid))
+            .cloned()
             .collect()
     } else if let Some(sid) = session_id {
         let info = reg
@@ -1917,7 +1971,7 @@ fn cmd_wait(args: &[String]) -> Result<Value, String> {
             .iter()
             .find(|s| s.session_id == sid)
             .ok_or_else(|| session_not_found(sid))?;
-        vec![(info.session_id.clone(), info.pid)]
+        vec![info.clone()]
     } else {
         return Err("usage: yu proc wait <session-id> [--timeout N] or --group <name>".into());
     };
@@ -1932,18 +1986,57 @@ fn cmd_wait(args: &[String]) -> Result<Value, String> {
     let timeout_dur = timeout.map(Duration::from_secs);
 
     loop {
-        let all_dead = targets.iter().all(|(_, pid)| !is_alive(*pid));
+        // A target that has no process yet takes the one its registration
+        // is bound to, read fresh on every poll so a bind is never missed
+        // because the bind window ran out between polls. Once a target has
+        // a process its identity is fixed: it is never refreshed, so a
+        // later registration under the same session ID cannot stand in for
+        // the process being waited on.
+        if targets.iter().any(wait_target_is_unbound) {
+            let latest = try_load_registry()?;
+            for target in targets.iter_mut() {
+                if !wait_target_is_unbound(target) {
+                    continue;
+                }
+                let current = latest
+                    .sessions
+                    .iter()
+                    .find(|s| s.session_id == target.session_id)
+                    .filter(|info| same_registration(info, target));
+                match current {
+                    Some(info) => *target = info.clone(),
+                    // The registration is gone or was replaced before it
+                    // was bound. Inside the bind window that is not an
+                    // exit; afterwards it had already lapsed.
+                    None if pending_bind_is_fresh(target) => {
+                        return Err(format!(
+                            "session {} was removed or re-registered before it was bound",
+                            target.session_id
+                        ));
+                    }
+                    None => {}
+                }
+            }
+        }
+
+        let all_dead = targets.iter().all(|info| !registry_session_is_active(info));
         if all_dead {
             // Auto-capture ended_at for all exited sessions
             let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
-            let target_ids = targets
+            let exited = targets
                 .iter()
-                .map(|(sid, _)| sid.clone())
+                .map(|info| (info.session_id.clone(), info.pid, info.start_time_ticks))
                 .collect::<Vec<_>>();
             update_registry(|mut latest| {
-                for sid in &target_ids {
+                for (sid, pid, start_time_ticks) in &exited {
                     if let Some(info) = latest.sessions.iter_mut().find(|s| &s.session_id == sid) {
-                        if info.ended_at.is_none() && !registry_session_is_active(info) {
+                        // Only the registration that was waited on; a
+                        // newer one under the same ID is left alone.
+                        if info.pid == *pid
+                            && info.start_time_ticks == *start_time_ticks
+                            && info.ended_at.is_none()
+                            && !registry_session_is_active(info)
+                        {
                             info.ended_at = Some(now.clone());
                         }
                     }
@@ -1952,24 +2045,21 @@ fn cmd_wait(args: &[String]) -> Result<Value, String> {
             })?;
 
             // Build results with output tails for each exited session
-            let reg = load_registry();
             let results: Vec<Value> = targets
                 .iter()
-                .map(|(sid, pid)| {
+                .map(|target| {
                     let mut v = json!({
-                        "session_id": sid,
-                        "pid": pid,
+                        "session_id": target.session_id,
+                        "pid": target.pid,
                         "status": "exited",
                     });
-                    if let Some(info) = reg.sessions.iter().find(|s| &s.session_id == sid) {
-                        let stdout_tail = read_capped(&info.stdout_path, Some(10));
-                        let stderr_tail = read_capped(&info.stderr_path, Some(10));
-                        if !stdout_tail.is_empty() {
-                            v["stdout_tail"] = json!(stdout_tail);
-                        }
-                        if !stderr_tail.is_empty() {
-                            v["stderr_tail"] = json!(stderr_tail);
-                        }
+                    let stdout_tail = read_capped(&target.stdout_path, Some(10));
+                    let stderr_tail = read_capped(&target.stderr_path, Some(10));
+                    if !stdout_tail.is_empty() {
+                        v["stdout_tail"] = json!(stdout_tail);
+                    }
+                    if !stderr_tail.is_empty() {
+                        v["stderr_tail"] = json!(stderr_tail);
                     }
                     v
                 })
@@ -1985,11 +2075,18 @@ fn cmd_wait(args: &[String]) -> Result<Value, String> {
             if elapsed >= td {
                 let results: Vec<Value> = targets
                     .iter()
-                    .map(|(sid, pid)| {
+                    .map(|info| {
+                        let status = if pending_bind_is_fresh(info) {
+                            "binding"
+                        } else if is_alive_for_info(info) {
+                            "running"
+                        } else {
+                            "exited"
+                        };
                         json!({
-                            "session_id": sid,
-                            "pid": pid,
-                            "status": if is_alive(*pid) { "running" } else { "exited" },
+                            "session_id": info.session_id,
+                            "pid": info.pid,
+                            "status": status,
                         })
                     })
                     .collect();
@@ -2422,24 +2519,86 @@ fn read_from_offset(path: &str, offset: u64) -> (String, u64) {
         Err(_) => return (String::new(), offset),
     };
     buf.truncate(n);
+    // When the byte cap (not end-of-file) ended this chunk in the middle of
+    // a UTF-8 character, leave that character for the next increment so the
+    // returned offset always resumes on a character boundary.
+    if offset + (n as u64) < file_len {
+        let keep = buf.len() - incomplete_utf8_suffix_len(&buf);
+        if keep > 0 {
+            buf.truncate(keep);
+        }
+    }
+    let consumed = buf.len() as u64;
     let content = String::from_utf8_lossy(&buf).to_string();
-    (content, offset + n as u64)
+    (content, offset + consumed)
+}
+
+/// Number of trailing bytes that form the start of a UTF-8 character whose
+/// remaining bytes are missing. Returns 0 for complete or simply invalid
+/// endings, so non-UTF-8 data is never held back.
+fn incomplete_utf8_suffix_len(buf: &[u8]) -> usize {
+    let len = buf.len();
+    for back in 1..=len.min(3) {
+        let byte = buf[len - back];
+        if byte & 0xC0 == 0x80 {
+            continue;
+        }
+        let expected = match byte {
+            0xC2..=0xDF => 2,
+            0xE0..=0xEF => 3,
+            0xF0..=0xF4 => 4,
+            _ => return 0,
+        };
+        return if expected > back { back } else { 0 };
+    }
+    0
+}
+
+/// Read at most the last `max_bytes` bytes of `path` without loading the
+/// whole file. Returns the bytes and whether earlier content was dropped.
+/// A cut that lands inside a UTF-8 character drops that partial character.
+pub(crate) fn read_tail_bytes(
+    path: &std::path::Path,
+    max_bytes: usize,
+) -> std::io::Result<(Vec<u8>, bool)> {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let mut file = fs::File::open(path)?;
+    let file_len = file.metadata()?.len();
+    let cap = max_bytes as u64;
+    let truncated = file_len > cap;
+    if truncated {
+        file.seek(SeekFrom::Start(file_len - cap))?;
+    }
+    let mut buf = Vec::new();
+    file.take(cap).read_to_end(&mut buf)?;
+    if truncated {
+        let skip = buf
+            .iter()
+            .take(3)
+            .take_while(|byte| **byte & 0xC0 == 0x80)
+            .count();
+        if skip > 0 {
+            buf.drain(..skip);
+        }
+    }
+    Ok((buf, truncated))
 }
 
 fn read_capped(path: &str, tail_lines: Option<usize>) -> String {
-    let content = match fs::read_to_string(path) {
-        Ok(c) => c,
+    let (bytes, truncated) = match read_tail_bytes(std::path::Path::new(path), MAX_OUTPUT_BYTES) {
+        Ok(read) => read,
         Err(_) => return String::new(),
     };
+    let text = String::from_utf8_lossy(&bytes);
 
-    let content = if content.len() > MAX_OUTPUT_BYTES {
-        let truncated = &content[content.len() - MAX_OUTPUT_BYTES..];
+    let content = if truncated {
         format!(
-            "[truncated, showing last {}KB]\n{truncated}",
+            "[truncated, showing last {}KB]\n{text}",
             MAX_OUTPUT_BYTES / 1024
         )
     } else {
-        content
+        text.into_owned()
     };
 
     if let Some(n) = tail_lines {

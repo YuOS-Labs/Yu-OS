@@ -393,6 +393,17 @@ impl MemoryDb {
             return Err(ConversationMemoryError::DestinationExists);
         }
 
+        // A bound copy names its original through the copied binding. An
+        // unbound copy of an owner prompt has nothing else that tells it from
+        // a prompt typed here, so its lineage records that it is a replay.
+        let user = crate::agent::trust::SourceKind::UserMessage.tag();
+        let replayed = crate::agent::trust::SourceKind::ReplayedUserTurn.tag();
+        let bound = snapshot
+            .bindings
+            .members
+            .iter()
+            .map(|binding| binding.message_id)
+            .collect::<BTreeSet<_>>();
         let mut mapped = BTreeMap::new();
         {
             let mut insert = tx.prepare(
@@ -402,6 +413,16 @@ impl MemoryDb {
                  ) VALUES (?, ?, ?, ?, ?, ?, ?)",
             )?;
             for row in &snapshot.rows {
+                let lineage = match row.trust_lineage.as_deref() {
+                    Some(lineage)
+                        if row.trust_source.as_deref() == Some(user)
+                            && !bound.contains(&row.id)
+                            && !lineage.split(',').any(|tag| tag == replayed) =>
+                    {
+                        Some(format!("{lineage},{replayed}"))
+                    }
+                    _ => row.trust_lineage.clone(),
+                };
                 insert.execute(params![
                     session_id,
                     row.role,
@@ -409,7 +430,7 @@ impl MemoryDb {
                     row.ts_ms,
                     row.trust_class,
                     row.trust_source,
-                    row.trust_lineage
+                    lineage
                 ])?;
                 mapped.insert(row.id, tx.last_insert_rowid());
             }

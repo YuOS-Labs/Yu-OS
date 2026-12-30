@@ -455,6 +455,37 @@ pub fn dispatch_with_stdin_typed(
         .map_err(|message| CommandError::execution(command, message))
 }
 
+/// The audit name of a credential command. Anything outside the known set is
+/// caller-supplied text and is recorded under one fixed name.
+fn credential_audit_command(command: &str) -> &'static str {
+    match command {
+        "store" => "store",
+        "load" => "load",
+        "revoke" => "revoke",
+        "list" => "list",
+        "match" => "match",
+        "set-access" => "set-access",
+        "bundle" => "bundle",
+        "load-bundle" => "load-bundle",
+        "oauth-login" => "oauth-login",
+        "oauth-refresh" => "oauth-refresh",
+        _ => "unknown",
+    }
+}
+
+/// The audit class of a credential failure. The message itself can quote
+/// arguments, so only the class is recorded.
+fn credential_audit_error(kind: credential::CredentialErrorKind) -> &'static str {
+    match kind {
+        credential::CredentialErrorKind::InvalidInput => "invalid_input",
+        credential::CredentialErrorKind::NotAuthorized => "not_authorized",
+        credential::CredentialErrorKind::Unavailable => "unavailable",
+        credential::CredentialErrorKind::Corrupt => "corrupt",
+        credential::CredentialErrorKind::NotFound => "not_found",
+        credential::CredentialErrorKind::External => "external",
+    }
+}
+
 fn dispatch_credential_typed(args: &[String]) -> CommandResult<Option<String>> {
     let app_name = "credential";
     let help_only = args.len() == 1
@@ -482,9 +513,10 @@ fn dispatch_credential_typed(args: &[String]) -> CommandResult<Option<String>> {
 
     let start = std::time::Instant::now();
     let audit_p = audit_path();
+    let audit_command = credential_audit_command(command);
     match credential::run_typed(command, &cmd_args) {
         Ok(value) => {
-            audit::log_entry(&audit_p, app_name, command, &cmd_args, start, "ok", None);
+            audit::log_entry(&audit_p, app_name, audit_command, &[], start, "ok", None);
             if value.is_null() {
                 Ok(None)
             } else {
@@ -496,11 +528,11 @@ fn dispatch_credential_typed(args: &[String]) -> CommandResult<Option<String>> {
             audit::log_entry(
                 &audit_p,
                 app_name,
-                command,
-                &cmd_args,
+                audit_command,
+                &[],
                 start,
                 "error",
-                Some(&raw),
+                Some(credential_audit_error(error.kind())),
             );
             let message = if let Some(recovery) = recovery_hint(&raw) {
                 let mut output = json!({
@@ -1301,10 +1333,12 @@ fn dispatch_with_stdin_impl(
         return dispatch_app(&args[1..], stdin_data);
     }
     if name == "ai" && args.get(1).is_some_and(|command| command == "infer") {
+        crate::config::current_snapshot().ensure_valid()?;
         return crate::ai::inference::cli(&args[2..], stdin_data.as_deref())
             .map(|value| Some(value.to_string()));
     }
     if name == "ai" && args == ["ai", "chat", "--request-stdin"] {
+        crate::config::current_snapshot().ensure_valid()?;
         return crate::ai::chat::structured_cmd(stdin_data.as_deref())
             .map(|value| Some(value.to_string()));
     }
@@ -1806,6 +1840,7 @@ fn dispatch_agent(args: &[String]) -> Result<Option<String>, String> {
         let interactive = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
         if interactive {
             let config = crate::config::current_snapshot();
+            config.ensure_valid()?;
             let cfg = &config.agent;
             let mut rewritten: Vec<String> = Vec::with_capacity(3);
             rewritten.push(args[0].clone());
@@ -1851,6 +1886,16 @@ fn dispatch_builtin(
     // Operands after -- are data, including an object ID named --schema.
     if app_commands::schema_requested(&cmd_args) {
         return cli_help::show_command_schema(app_name, command);
+    }
+
+    let needs_config = match app_name {
+        "model" => !matches!(command.as_str(), "list" | "catalog" | "unload"),
+        "ai" => matches!(command.as_str(), "chat" | "tool"),
+        "cloud" => command == "run",
+        _ => false,
+    };
+    if needs_config {
+        crate::config::current_snapshot().ensure_valid()?;
     }
 
     let start = std::time::Instant::now();

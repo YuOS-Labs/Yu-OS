@@ -112,12 +112,14 @@ fn cmd_exec(args: &[String]) -> Result<Value, String> {
 
 /// Parse the tool arguments.
 fn parse_exec(args: &[String]) -> Result<ExecRequest, String> {
+    let config = crate::config::current_snapshot();
+    config.ensure_valid()?;
     let mut isolated = false;
     let mut as_root = false;
     let mut read_only = None;
     let mut workspace = crate::paths::current_home_override()
         .map(|path| path.to_string_lossy().into_owned())
-        .unwrap_or_else(|| crate::config::current_snapshot().home.clone());
+        .unwrap_or_else(|| config.home.clone());
     let mut limits = Limits::operation();
     limits.memory_bytes = DEFAULT_MEMORY_BYTES;
     limits.cpu_percent = DEFAULT_CPU_PERCENT;

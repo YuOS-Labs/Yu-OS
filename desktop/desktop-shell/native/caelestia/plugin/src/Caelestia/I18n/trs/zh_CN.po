@@ -1209,6 +1209,11 @@ msgstr "允许 %1 使用“%2”？"
 
 #: modules/review/PermissionReview.qml
 #, qt-format
+msgid "%1 requests: %2"
+msgstr "%1 请求：%2"
+
+#: modules/review/PermissionReview.qml
+#, qt-format
 msgid "Allow %1?"
 msgstr "允许 %1？"
 
@@ -1281,6 +1286,26 @@ msgstr "本次会话"
 #: modules/review/PermissionReview.qml
 msgid "30 Days"
 msgstr "30 天"
+
+#: modules/review/PermissionReview.qml
+msgid "Low risk"
+msgstr "低风险"
+
+#: modules/review/PermissionReview.qml
+msgid "Medium risk"
+msgstr "中风险"
+
+#: modules/review/PermissionReview.qml
+msgid "High risk"
+msgstr "高风险"
+
+#: modules/review/PermissionReview.qml
+msgid "Critical risk"
+msgstr "严重风险"
+
+#: modules/review/PermissionReview.qml
+msgid "Risk level unknown"
+msgstr "风险等级未知"
 
 #: modules/switcher/WindowSwitcher.qml
 msgid "Window"
