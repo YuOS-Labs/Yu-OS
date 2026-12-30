@@ -161,7 +161,7 @@ pub fn begin(
 ///
 /// The journal's own description names the operation and can quote a storage error with
 /// its path. It stays in the alarm for `system.component.retire`, whose caller is
-/// promised a fixed message and so gets the handler's text back.
+/// promised a fixed message even if recording the completion fails.
 pub fn finish(guard: MutationGuard, id: &RequestId, response: &Response) -> Option<Response> {
     let (partition, operation, start_seq) = guard.reference();
     let command = guard.command;
@@ -222,13 +222,18 @@ pub fn finish(guard: MutationGuard, id: &RequestId, response: &Response) -> Opti
                 "indeterminate",
                 owner_uid,
             );
-            Some(Response::indeterminate(
-                id.clone(),
-                "mutation_indeterminate",
+            let message = if command == Command::SystemComponentRetire.route().name {
+                "The system component may already be retired: journal completion was not confirmed; do not retry automatically".to_owned()
+            } else {
                 outcome_unknown(
                     &unresolved,
                     "its completion was not recorded in the session journal",
-                ),
+                )
+            };
+            Some(Response::indeterminate(
+                id.clone(),
+                "mutation_indeterminate",
+                message,
             ))
         }
     }
