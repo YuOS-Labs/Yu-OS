@@ -172,6 +172,10 @@ pub(super) struct BeforeReview(OwnerCoarseStore);
 /// fills only what is still unanswered. Nothing is written when nothing
 /// changes. The returned record puts everything back with
 /// [`restore_review_locked`] if the review cannot be closed.
+///
+/// A write that fails may already have replaced the record, so a failure
+/// here puts the earlier record back before it is reported, and says so if
+/// it could not.
 pub(super) fn apply_review_choices_locked(
     uid: u32,
     package: &PackageRef,
@@ -194,17 +198,33 @@ pub(super) fn apply_review_choices_locked(
                 .or_insert(allowed);
         }
     }
-    if store != before {
-        write_coarse_store_unlocked(uid, &store)?;
+    let before = BeforeReview(before);
+    if store != before.0 {
+        if let Err(error) = write_coarse_store_unlocked(uid, &store) {
+            return Err(match restore_review_locked(uid, &before) {
+                Ok(()) => error,
+                Err(restore) => format!(
+                    "{error}; the App permission choices may be in effect and could not be restored: {restore}"
+                ),
+            });
+        }
     }
-    Ok(BeforeReview(before))
+    Ok(before)
 }
 
+/// Put the owner's record back as it was. Succeeds only once the record is
+/// read back unchanged, whatever the write itself reported.
 pub(super) fn restore_review_locked(uid: u32, before: &BeforeReview) -> Result<(), String> {
-    if read_coarse_store_unlocked(uid)? == before.0 {
+    if read_coarse_store_unlocked(uid).is_ok_and(|current| current == before.0) {
         return Ok(());
     }
-    write_coarse_store_unlocked(uid, &before.0)
+    let written = write_coarse_store_unlocked(uid, &before.0);
+    if read_coarse_store_unlocked(uid).is_ok_and(|current| current == before.0) {
+        return Ok(());
+    }
+    Err(written
+        .err()
+        .unwrap_or_else(|| "the earlier App permission choices could not be read back".into()))
 }
 
 pub fn set_coarse_permission(

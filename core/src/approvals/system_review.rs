@@ -531,8 +531,9 @@ fn consume_with_delivery(
         require_package(&record, package)?;
         // The confirmed choices land in one write, never over an answer the
         // owner gave after confirming. Closing the review is what commits
-        // them: if that cannot be done, the review is put back as approved
-        // and the choices are taken back with it, so the two never disagree.
+        // them, and only a confirmed commit is success. If it fails, the
+        // review is put back as approved and the choices are taken back with
+        // it; whatever could not be undone is said in the error.
         let approved = record.clone();
         let before = super::app_policy::apply_review_choices_locked(
             owner,
@@ -543,17 +544,24 @@ fn consume_with_delivery(
         if let Err(error) = save(&record) {
             // The failed write may already have replaced the record.
             let reopened = save(&approved);
-            if get(owner, id).is_ok_and(|saved| saved.state == ReviewState::Consumed) {
-                // The review stayed closed, so its choices stay with it.
-                tracing::warn!(review = id, %error, "system review closed without a confirmed commit");
-                return Ok(record);
+            let closed = reopened.is_err()
+                && get(owner, id).is_ok_and(|saved| saved.state == ReviewState::Consumed);
+            if closed {
+                // The record still reads consumed, so its choices stay with
+                // it rather than leaving a consumed review that granted
+                // nothing. That outcome is not committed and is not success.
+                return Err(format!(
+                    "{error}; the review is recorded as consumed with its App permission choices in effect, but that record is not committed and could not be reopened"
+                ));
             }
             let restored = super::app_policy::restore_review_locked(owner, &before);
             return Err(match (reopened, restored) {
-                (_, Err(restore)) => {
-                    format!("{error}; App permission choices were not restored: {restore}")
-                }
-                (Err(reopen), Ok(())) => format!("{error}; reopening the review: {reopen}"),
+                (_, Err(restore)) => format!(
+                    "{error}; the App permission choices are still in effect and could not be restored: {restore}"
+                ),
+                (Err(reopen), Ok(())) => format!(
+                    "{error}; the App permission choices were restored, but reopening the review is not committed: {reopen}"
+                ),
                 (Ok(()), Ok(())) => error,
             });
         }
